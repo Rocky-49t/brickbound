@@ -1,0 +1,25 @@
+<!doctype html><body style="margin:0;background:#000"><canvas id="c" style="width:100vw;height:100vh;display:block"></canvas><script type="module">
+import { Renderer, PRESETS } from '/src/engine/render/renderer.ts'
+import { World, BatchBuilder } from '/src/engine/world.ts'
+import { B, blocks, stateOf } from '/src/content/blocks.ts'
+import W from '/src/engine/worker.ts?worker'
+const q = new URLSearchParams(location.search)
+const r = new Renderer(document.getElementById('c')); r.setQuality(PRESETS[q.get('p') ?? 'high']); r.resize(innerWidth, innerHeight, true)
+const w = new World(), b = new BatchBuilder()
+const box=(x0,y0,z0,x1,y1,z1,s)=>{for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)for(let z=z0;z<=z1;z++)b.set(x,y,z,typeof s==='function'?s(x,y,z):s)}
+box(250,63,250,281,63,275,B.oak_planks); box(250,64,250,281,75,250,B.plaster); box(250,64,275,281,75,275,B.brick); box(250,64,250,250,75,275,B.plaster); box(281,64,250,281,75,275,B.stone_brick)
+for(let k=0;k<14;k++){box(249,76+k,249+k,282,76+k,249+k,stateOf(B.roof_tile_slope>>6,0));box(249,76+k,276-k,282,76+k,276-k,stateOf(B.roof_tile_slope>>6,2))}
+box(256,66,250,262,71,250,B.glass);box(268,66,250,276,71,250,B.glass_azure)
+box(265,64,250,266,67,250,(x,y)=>stateOf(B.oak_door>>6,0|((x-265)<<3)|((y-64)<<4)))
+b.set(260,74,260,B.lantern);b.set(272,74,262,B.lantern);b.set(264,69,249,stateOf(B.torch>>6,3))
+for(const [tx,tz] of [[240,238],[290,240]]){box(tx,64,tz,tx+1,74,tz+1,B.oak_log);box(tx-4,73,tz-4,tx+5,79,tz+5,(x,y,z)=>Math.hypot(x-tx-.5,(y-76)*1.2,z-tz-.5)<5.2?B.oak_leaves:0)}
+box(268,63,228,280,63,240,B.water)
+blocks.forEach((d,i)=>{ if(i%5===1&&i<330) b.set(236+(i/5|0)%40, 64+((i/5|0)/40|0)*2, 220, stateOf(i)) })
+for(let i=0;i<120;i++)b.set(230+(i*37)%60,64,225+(i*53)%22,[B.tuft,B.daisy,B.poppy,B.bluebell,B.tuft,B.tuft][i%6])
+const wk=new W(); wk.onmessage=e=>{ if(e.data.t==='mesh')for(const m of e.data.list)r.setChunk(m.ci,m.passes); if(e.data.t==='idle')window.idle=true }
+wk.postMessage({t:'cam',x:256,y:64,z:256}); wk.postMessage({t:'edit',batch:b.build(w)}); wk.postMessage({t:'start'})
+const [cx,cy,cz,lx,ly,lz]=(q.get('v')??'250,72,212,266,70,250').split(',').map(Number)
+r.camera.position.set(cx,cy,cz); r.camera.lookAt(lx,ly,lz); r.weather=q.get('w')??'clear'
+const T=+(q.get('t')??15); for(let i=0;i<50;i++)r.setTime(T,.2)
+let n=0;const loop=()=>{r.render(n++/60);if(window.idle)window.frames2=(window.frames2??0)+1;window.st=r.stats;requestAnimationFrame(loop)};loop()
+</script>

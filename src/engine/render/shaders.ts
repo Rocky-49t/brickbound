@@ -1,0 +1,373 @@
+export const COMMON = /* glsl */ `
+precision highp float;
+precision highp int;
+precision highp sampler2DArray;
+precision highp sampler2DShadow;
+uniform vec3 uCam;
+uniform float uTime;
+uniform vec3 uSunDir;     // towards the brighter of sun and moon
+uniform vec3 uSunCol;
+uniform vec3 uRealSun;
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+uniform vec3 uGlow;
+uniform vec3 uAmb;
+uniform float uNight;
+uniform float uRain;
+uniform vec2 uFog;
+`
+export const SKYFN = /* glsl */ `
+vec3 skyBase(vec3 d) {
+  float h = max(d.y, 0.0);
+  vec3 c = mix(uHorizon, uZenith, 1.0 - pow(1.0 - h, 3.0));
+  float s = max(dot(normalize(vec3(d.x, max(d.y, 0.0) * 0.6, d.z)), normalize(vec3(uRealSun.x, max(uRealSun.y, 0.0) * 0.6, uRealSun.z))), 0.0);
+  float low = exp(-h * 5.0);
+  c += uGlow * (pow(s, 6.0) * 0.7 + pow(s, 48.0) * 0.8 + 0.1) * low;
+  return c;
+}
+vec3 applyFog(vec3 c, vec3 world) {
+  vec3 v = world - uCam;
+  float d = length(v.xz);
+  float f = smoothstep(uFog.x, uFog.y, d);
+  f = max(f, 1.0 - exp(-pow(d / uFog.y, 2.0) * (0.28 + uRain * 1.6)));
+  vec3 dir = normalize(v);
+  return mix(c, skyBase(normalize(vec3(dir.x, max(dir.y * 0.35, 0.0), dir.z))), f);
+}
+`
+export const LIGHTFN = /* glsl */ `
+uniform sampler2DShadow uShadow;
+uniform mat4 uShadowMat[4];
+uniform vec4 uCascade;    // far distance of each cascade
+uniform int uCascades;
+uniform float uShadowTexel;
+uniform float uBright;
+float shadowAt(vec3 w, vec3 n, float open) {
+  if (uCascades == 0) return open;
+  float d = distance(w, uCam);
+  int c = 0;
+  for (int i = 0; i < 4; i++) { if (i < uCascades && d > uCascade[i]) c = i + 1; }
+  if (c >= uCascades) return open;
+  vec3 p = w + n * (0.06 + 0.07 * float(c)) ;
+  vec4 q = uShadowMat[c] * vec4(p, 1.0);
+  float r = 0.0;
+  vec2 lo = uCascades == 1 ? vec2(0.0) : vec2(float(c & 1), float(c >> 1)) * 0.5;
+  vec2 hi = lo + (uCascades == 1 ? 1.0 : 0.5);
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 uv = clamp(q.xy + vec2(x, y) * uShadowTexel, lo + uShadowTexel, hi - uShadowTexel);
+    r += texture(uShadow, vec3(uv, q.z));
+  }
+  r /= 9.0;
+  float edge = uCascade[uCascades - 1];
+  return mix(r, open, smoothstep(edge * 0.82, edge, d));
+}
+vec3 lit(vec3 albedo, vec3 n, vec3 w, vec2 light, float ao) {
+  float s = light.x, open = smoothstep(0.8, 1.0, s);
+  float sky = pow(s, 1.7);
+  float nl = max(dot(n, uSunDir), 0.0);
+  float sh = nl > 0.0 && s > 0.05 ? shadowAt(w, n, open) * smoothstep(0.0, 0.12, s) : 0.0;
+  vec3 hemi = uAmb * (0.72 + 0.28 * n.y + 0.06 * abs(n.x));
+  float lamp = pow(light.y, 1.9);
+  vec3 warm = mix(vec3(1.0, 0.52, 0.22), vec3(1.0, 0.82, 0.58), lamp) * lamp * 1.55;
+  vec3 l = hemi * sky + uSunCol * nl * sh + warm * (0.86 + 0.14 * n.y) + uBright * vec3(0.8, 0.9, 1.0);
+  return albedo * l * mix(1.0, ao, 0.85);
+}
+`
+const NORMALS = /* glsl */ `
+const vec3 NRM[14] = vec3[14](vec3(1,0,0),vec3(-1,0,0),vec3(0,1,0),vec3(0,-1,0),vec3(0,0,1),vec3(0,0,-1),
+  vec3(0,.7071,-.7071),vec3(.7071,.7071,0),vec3(0,.7071,.7071),vec3(-.7071,.7071,0),
+  vec3(0,-.7071,-.7071),vec3(.7071,-.7071,0),vec3(0,-.7071,.7071),vec3(-.7071,-.7071,0));
+`
+const SWAY = /* glsl */ `
+vec3 swayed(vec3 w, vec3 p, uint kind) {
+  #ifdef SWAY
+  if (kind == 1u) {
+    float t = uTime * 1.6 + w.x * 0.35 + w.z * 0.27;
+    float k = fract(p.y) > 0.5 || fract(p.y) == 0.0 ? 1.0 : 0.25;
+    w.xz += vec2(sin(t), cos(t * 0.83 + w.y)) * 0.045 * k * (1.0 + uRain);
+  } else if (kind == 2u) w.y -= 0.12 + 0.05 * sin(uTime * 1.3 + w.x * 0.7) + 0.05 * cos(uTime * 1.1 + w.z * 0.6);
+  #endif
+  return w;
+}
+`
+export const CHUNK_VS = /* glsl */ `
+${COMMON}
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+in uvec2 data;
+out vec3 vUv; out vec3 vWorld; out vec3 vLight; flat out vec3 vN; flat out uint vFlag;
+${NORMALS}${SWAY}
+void main() {
+  vec3 p = vec3(float(data.x & 1023u), float((data.x >> 10) & 1023u), float((data.x >> 20) & 1023u)) / 16.0;
+  uint n = data.y & 15u;
+  vN = NRM[n];
+  vec2 uv = n < 2u ? p.zy : (n < 4u || n > 5u) ? p.xz : p.xy;
+  if (((data.y >> 24) & 1u) == 1u) uv = uv.yx;
+  vUv = vec3(uv, float((data.y >> 4) & 1023u));
+  vLight = vec3(float((data.y >> 14) & 31u), float((data.y >> 19) & 31u), 0.0) / 31.0;
+  vLight.z = 0.4 + 0.2 * float(data.x >> 30);
+  vFlag = (data.y >> 25) & 7u;
+  vec4 w = modelMatrix * vec4(p, 1.0);
+  w.xyz = swayed(w.xyz, p, vFlag & 3u);
+  vWorld = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+  #ifdef HELD
+  gl_Position.z = gl_Position.z * 0.01 - gl_Position.w * 0.985;
+  #endif
+}`
+export const CHUNK_FS = /* glsl */ `
+${COMMON}
+uniform sampler2DArray uTiles;
+uniform float uAlpha;
+uniform vec2 uHeldLight;
+${SKYFN}${LIGHTFN}
+in vec3 vUv; in vec3 vWorld; in vec3 vLight; flat in vec3 vN; flat in uint vFlag;
+out vec4 outColor;
+void main() {
+  vec4 t = texture(uTiles, vUv);
+  #ifdef CUT
+  float cutAt = mix(0.5, 0.22, smoothstep(30.0, 160.0, distance(vWorld, uCam)));
+  if (t.a < cutAt) discard;
+  t.a = 1.0;
+  #endif
+  vec3 light = vLight;
+  #ifdef HELD
+  light = vec3(uHeldLight, 1.0);
+  #endif
+  vec3 c = lit(t.rgb, vN, vWorld, light.xy, light.z);
+  if ((vFlag & 4u) != 0u) c = t.rgb * mix(1.25, 2.6, pow(max(t.r, max(t.g, t.b)), 4.0));
+  float a = t.a;
+  #ifdef BLEND
+  vec3 v = normalize(vWorld - uCam);
+  if ((vFlag & 3u) == 2u) {
+    vec3 n = vN;
+    if (vN.y > 0.5) n = normalize(vec3(sin(vWorld.x * 1.9 + uTime * 1.4) * 0.05 + sin(vWorld.z * 3.1 - uTime) * 0.03, 1.0, cos(vWorld.z * 2.1 + uTime * 1.2) * 0.05));
+    vec3 r = reflect(v, n);
+    float fr = 0.04 + 0.96 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
+    c = mix(c, skyBase(vec3(r.x, abs(r.y), r.z)) * light.x, fr * 0.8);
+    c += uSunCol * pow(max(dot(r, uSunDir), 0.0), 220.0) * 3.0 * light.x;
+    a = mix(a, 0.96, fr);
+  } else {
+    vec3 r = reflect(v, vN);
+    float fr = pow(1.0 - max(dot(-v, vN), 0.0), 4.0);
+    c = mix(c, skyBase(vec3(r.x, abs(r.y), r.z)) * light.x, fr * 0.45);
+    c += uSunCol * pow(max(dot(r, uSunDir), 0.0), 120.0) * light.x;
+  }
+  #endif
+  outColor = vec4(applyFog(c, vWorld), a * uAlpha);
+}`
+export const DEPTH_VS = /* glsl */ `
+${COMMON}
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+in uvec2 data;
+out vec3 vUv;
+${SWAY}
+void main() {
+  vec3 p = vec3(float(data.x & 1023u), float((data.x >> 10) & 1023u), float((data.x >> 20) & 1023u)) / 16.0;
+  uint n = data.y & 15u;
+  vUv = vec3(n < 2u ? p.zy : (n < 4u || n > 5u) ? p.xz : p.xy, float((data.y >> 4) & 1023u));
+  vec4 w = modelMatrix * vec4(p, 1.0);
+  w.xyz = swayed(w.xyz, p, (data.y >> 25) & 3u);
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`
+export const DEPTH_FS = /* glsl */ `
+precision highp float; precision highp sampler2DArray;
+uniform sampler2DArray uTiles;
+in vec3 vUv; out vec4 o;
+void main() {
+  #ifdef CUT
+  if (texture(uTiles, vUv).a < 0.4) discard;
+  #endif
+  o = vec4(1.0);
+}`
+/** Vertex-coloured models: avatars, first-person arm, dropped tools. */
+export const MODEL_VS = /* glsl */ `
+${COMMON}
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+in vec3 position; in vec3 normal; in vec3 color;
+out vec3 vC; out vec3 vN; out vec3 vWorld;
+void main() {
+  vC = color; vN = normalize(mat3(modelMatrix) * normal);
+  vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+  #ifdef HELD
+  gl_Position.z = gl_Position.z * 0.01 - gl_Position.w * 0.985;
+  #endif
+}`
+export const MODEL_FS = /* glsl */ `
+${COMMON}
+uniform vec2 uLight; uniform float uFlash;
+${SKYFN}${LIGHTFN}
+in vec3 vC; in vec3 vN; in vec3 vWorld; out vec4 outColor;
+void main() {
+  vec3 n = normalize(vN);
+  vec3 c = vC.r > 1.5 ? (vC - 2.0) * 2.2 : lit(vC, n, vWorld, uLight, 1.0);
+  outColor = vec4(applyFog(c + uFlash, vWorld), 1.0);
+}`
+/** Endless meadow beyond the playable area. */
+export const GROUND_VS = /* glsl */ `
+${COMMON}
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+in vec3 position; out vec3 vWorld;
+void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`
+export const GROUND_FS = /* glsl */ `
+${COMMON}
+uniform sampler2DArray uTiles; uniform float uGrass;
+${SKYFN}${LIGHTFN}
+in vec3 vWorld; out vec4 outColor;
+void main() {
+  vec3 t = texture(uTiles, vec3(vWorld.xz, uGrass)).rgb;
+  outColor = vec4(applyFog(lit(t, vec3(0,1,0), vWorld, vec2(1.0, 0.0), 1.0), vWorld), 1.0);
+}`
+export const FULL_VS = /* glsl */ `
+precision highp float;
+in vec3 position; out vec2 vUv;
+void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 1.0, 1.0); }`
+export const SKY_FS = /* glsl */ `
+${COMMON}
+uniform mat4 uInvVP; uniform int uClouds;
+${SKYFN}
+in vec2 vUv; out vec4 outColor;
+float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1,0)), f.x), mix(h21(i + vec2(0,1)), h21(i + vec2(1,1)), f.x), f.y); }
+float cloud(vec2 p) { // whole cells, so clouds look built from blocks
+  vec2 q = floor(p / 14.0);
+  float n = vn(q * 0.085) * 0.62 + vn(q * 0.21 + 7.0) * 0.28 + vn(q * 0.6) * 0.1;
+  return n - mix(0.56, 0.36, uRain);
+}
+void main() {
+  vec4 a = uInvVP * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+  vec3 d = normalize(a.xyz / a.w - uCam);
+  vec3 c = skyBase(d);
+  float sunD = dot(d, uRealSun), clear = 1.0 - uRain;
+  if (uNight > 0.01) {
+    vec3 g = d * 130.0; vec3 q = floor(g); vec3 f = fract(g) - 0.5;
+    float r = h21(q.xy + q.z * 17.3);
+    float tw = 0.65 + 0.35 * sin(uTime * (1.0 + r * 3.0) + r * 50.0);
+    float st = step(0.988, r) * smoothstep(0.35, 0.05, length(f)) * tw;
+    float band = smoothstep(0.35, 0.0, abs(dot(d, normalize(vec3(0.5, 0.45, -0.74)))));
+    c += (st * mix(vec3(0.7, 0.8, 1.0), vec3(1.0, 0.85, 0.65), fract(r * 91.0)) * 1.6 + band * vec3(0.012, 0.014, 0.03) * vn(d.xz * 9.0 + d.y * 5.0) * 2.0) * uNight * smoothstep(-0.02, 0.25, d.y) * clear;
+    float m = dot(d, -uRealSun);
+    if (m > 0.9985) { vec3 u = normalize(cross(uRealSun, vec3(0,0,1))), w = cross(u, uRealSun); vec2 mp = floor(vec2(dot(d, u), dot(d, w)) * 170.0);
+      c = mix(c, vec3(0.95, 0.96, 1.0) * (1.35 - 0.4 * step(0.62, h21(mp))), clear * uNight); }
+    c += vec3(0.12, 0.15, 0.24) * pow(max(m, 0.0), 180.0) * uNight * clear;
+  }
+  float up = smoothstep(-0.03, 0.02, d.y);
+  c += (vec3(9.0, 7.4, 5.0) * smoothstep(0.9988, 0.9993, sunD) + vec3(1.0, 0.75, 0.45) * pow(max(sunD, 0.0), 350.0) * 0.8) * up * clear * (1.0 - uNight);
+  if (uClouds > 0 && d.y > 0.02) {
+    vec2 wind = vec2(uTime * 2.2, uTime * 0.7);
+    float base = 330.0 - uCam.y * 0.4;
+    vec3 lightC = (uSunCol * 0.42 + uAmb * 0.75) * (1.0 - uNight * 0.55), darkC = uAmb * 0.62 * (1.0 - uNight * 0.5);
+    float fade = smoothstep(0.02, 0.16, d.y) * (0.9 - uRain * 0.1);
+    if (uClouds == 1) { vec2 p = uCam.xz + d.xz / d.y * base + wind; if (cloud(p) > 0.0) c = mix(c, lightC, fade * 0.82); }
+    else {
+      const int N = 10; float thick = 30.0, al = 0.0;
+      for (int i = 0; i < N; i++) {
+        float hh = base + thick * float(i) / float(N - 1);
+        vec2 p = uCam.xz + d.xz / d.y * hh + wind;
+        float k = cloud(p), top = clamp(k * 5.0, 0.0, 1.0);
+        if (k > 0.0 && float(i) / float(N - 1) <= 0.25 + top) {
+          float toSun = cloud(p + uSunDir.xz * 16.0);
+          vec3 cc = mix(darkC, lightC, clamp(float(i) / float(N - 1) * 1.2 + 0.25 + (toSun < 0.0 ? 0.35 : 0.0), 0.0, 1.0));
+          c = mix(c, cc, fade * 0.95); break;
+        }
+      }
+    }
+  }
+  outColor = vec4(c, 1.0);
+}`
+export const SSAO_FS = /* glsl */ `
+precision highp float;
+uniform sampler2D uDepth; uniform mat4 uInvP, uP; uniform vec2 uSize;
+in vec2 vUv; out vec4 o;
+vec3 pos(vec2 uv) { float z = textureLod(uDepth, uv, 0.0).r; vec4 p = uInvP * vec4(vec3(uv, z) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
+void main() {
+  float z0 = textureLod(uDepth, vUv, 0.0).r;
+  if (z0 >= 0.99999 || z0 < 0.03) { o = vec4(1.0); return; }
+  vec3 p = pos(vUv); vec2 px = 1.0 / uSize;
+  vec3 dx1 = pos(vUv + vec2(px.x, 0)) - p, dx2 = p - pos(vUv - vec2(px.x, 0)), dy1 = pos(vUv + vec2(0, px.y)) - p, dy2 = p - pos(vUv - vec2(0, px.y));
+  vec3 n = normalize(cross(abs(dx1.z) < abs(dx2.z) ? dx1 : dx2, abs(dy1.z) < abs(dy2.z) ? dy1 : dy2));
+  float a0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831;
+  float R = 1.6, occ = 0.0, scale = R * uP[1][1] * 0.5 / -p.z;
+  for (int i = 0; i < 12; i++) {
+    float r = (float(i) + 0.5) / 12.0, a = a0 + float(i) * 2.39996;
+    vec2 q = vUv + vec2(cos(a) * uP[0][0] / uP[1][1], sin(a)) * r * min(scale, 0.25);
+    vec3 v = pos(q) - p; float l = length(v);
+    occ += max(dot(v / max(l, 0.001), n) - 0.12, 0.0) * smoothstep(R * 1.6, R * 0.4, l);
+  }
+  float ao = 1.0 - occ / 12.0 * 1.9;
+  o = vec4(mix(clamp(ao, 0.0, 1.0), 1.0, smoothstep(70.0, 160.0, -p.z)), 0.0, 0.0, 1.0);
+}`
+export const BLUR_FS = /* glsl */ `
+precision highp float;
+uniform sampler2D uTex; uniform vec2 uPx; in vec2 vUv; out vec4 o;
+void main() { float s = 0.0; for (int y = -2; y < 2; y++) for (int x = -2; x < 2; x++) s += textureLod(uTex, vUv + (vec2(x, y) + 0.5) * uPx, 0.0).r; o = vec4(s / 16.0); }`
+export const DOWN_FS = /* glsl */ `
+precision highp float;
+uniform sampler2D uTex; uniform vec2 uPx; uniform float uFirst; in vec2 vUv; out vec4 o;
+vec3 s(float x, float y) { vec3 c = textureLod(uTex, vUv + vec2(x, y) * uPx, 0.0).rgb; if (uFirst > 0.5) { float b = max(c.r, max(c.g, c.b)); c *= smoothstep(0.95, 2.4, b); c = min(c, vec3(8.0)); } return c; }
+void main() { o = vec4(s(0.,0.) * 0.25 + (s(-1.,-1.) + s(1.,-1.) + s(-1.,1.) + s(1.,1.)) * 0.1875 * 0.6667 + (s(-2.,0.) + s(2.,0.) + s(0.,-2.) + s(0.,2.)) * 0.0625, 1.0); }`
+export const UP_FS = /* glsl */ `
+precision highp float;
+uniform sampler2D uTex; uniform vec2 uPx; in vec2 vUv; out vec4 o;
+vec3 s(float x, float y) { return textureLod(uTex, vUv + vec2(x, y) * uPx, 0.0).rgb; }
+void main() { o = vec4((s(-1.,-1.) + s(1.,-1.) + s(-1.,1.) + s(1.,1.) + (s(0.,-1.) + s(0.,1.) + s(-1.,0.) + s(1.,0.)) * 2.0 + s(0.,0.) * 4.0) / 16.0, 1.0); }`
+export const FINAL_FS = /* glsl */ `
+precision highp float;
+uniform sampler2D uTex, uBloom, uAo; uniform float uBloomK, uAoOn, uExposure, uUnder; in vec2 vUv; out vec4 o;
+vec3 tone(vec3 x) { // filmic curve that keeps mid-tone colour
+  x *= 0.86; vec3 a = x * (2.51 * x + 0.03), b = x * (2.43 * x + 0.59) + 0.14;
+  vec3 f = clamp(a / b, 0.0, 1.0); float l = dot(f, vec3(0.2126, 0.7152, 0.0722)); return clamp(mix(vec3(l), f, 0.93), 0.0, 1.0);
+}
+void main() {
+  vec3 c = textureLod(uTex, vUv, 0.0).rgb;
+  if (uAoOn > 0.5) c *= mix(1.0, textureLod(uAo, vUv, 0.0).r, 0.8);
+  c += textureLod(uBloom, vUv, 0.0).rgb * uBloomK;
+  if (uUnder > 0.5) c = mix(c * vec3(0.35, 0.65, 0.95), vec3(0.05, 0.2, 0.4), 0.25);
+  c = tone(c * uExposure);
+  vec2 q = vUv - 0.5; c *= 1.0 - dot(q, q) * 0.28;
+  c = mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+  o = vec4(c, 1.0);
+}`
+export const FXAA_FS = /* glsl */ `
+precision highp float;
+uniform sampler2D uTex; uniform vec2 uPx; in vec2 vUv; out vec4 o;
+float L(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+vec3 T(vec2 p) { return textureLod(uTex, p, 0.0).rgb; }
+void main() {
+  vec3 m = T(vUv);
+  float lM = L(m), nw = L(T(vUv + vec2(-1, -1) * uPx)), ne = L(T(vUv + vec2(1, -1) * uPx)), sw = L(T(vUv + vec2(-1, 1) * uPx)), se = L(T(vUv + vec2(1, 1) * uPx));
+  float lo = min(lM, min(min(nw, ne), min(sw, se))), hi = max(lM, max(max(nw, ne), max(sw, se)));
+  if (hi - lo < max(0.05, hi * 0.12)) { o = vec4(m, 1.0); return; }
+  vec2 d = vec2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));
+  float red = max((nw + ne + sw + se) * 0.03125, 0.0078125);
+  d = clamp(d / (min(abs(d.x), abs(d.y)) + red), -8.0, 8.0) * uPx;
+  vec3 a = 0.5 * (T(vUv + d * (1.0 / 3.0 - 0.5)) + T(vUv + d * (2.0 / 3.0 - 0.5)));
+  vec3 b = a * 0.5 + 0.25 * (T(vUv - d * 0.5) + T(vUv + d * 0.5));
+  float lb = L(b);
+  o = vec4(lb < lo || lb > hi ? a : b, 1.0);
+}`
+export const POINT_VS = /* glsl */ `
+${COMMON}
+uniform mat4 viewMatrix, projectionMatrix; uniform float uScale;
+in vec3 position; in vec4 color; out vec4 vC; out vec3 vWorld;
+void main() { vC = color; vWorld = position; vec4 v = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = color.a * uScale / max(-v.z, 0.1); }`
+export const POINT_FS = /* glsl */ `
+${COMMON}
+${SKYFN}
+in vec4 vC; in vec3 vWorld; out vec4 o; void main() { o = vec4(applyFog(vC.rgb, vWorld), 1.0); }`
+export const RAIN_VS = /* glsl */ `
+${COMMON}
+uniform mat4 viewMatrix, projectionMatrix; uniform float uSnow;
+in vec4 position; out float vA;
+void main() {
+  float speed = mix(58.0, 7.0, uSnow); vec3 box = vec3(48.0, 40.0, 48.0);
+  vec3 p = position.xyz * box; p.y -= uTime * speed * (0.85 + 0.3 * fract(position.x * 37.0));
+  if (uSnow > 0.5) p.xz += vec2(sin(uTime + position.x * 60.0), cos(uTime * 0.8 + position.z * 60.0));
+  p = mod(p - uCam, box) - box * 0.5 + uCam;
+  p.y += position.w * mix(1.5, 0.14, uSnow); p.x += position.w * 0.08;
+  vA = smoothstep(24.0, 8.0, distance(p.xz, uCam.xz));
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}`
+export const RAIN_FS = /* glsl */ `
+${COMMON}
+uniform float uSnow; in float vA; out vec4 o;
+void main() { o = vec4(mix(uAmb * vec3(0.8, 0.95, 1.2), uAmb * 1.7, uSnow), vA * mix(0.32, 0.9, uSnow)); }`
