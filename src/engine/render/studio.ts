@@ -68,7 +68,7 @@ export const ICON = 64, ICON_COLS = 24
 export function iconSheet(): { url: string; index: Map<string, number>; rows: number } {
   const items = ALL_ITEMS.filter((i) => !i.tool), rows = Math.ceil(items.length / ICON_COLS), W = ICON * ICON_COLS, H = ICON * rows
   const gl = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true })
-  gl.setSize(W, H, false); gl.autoClear = false; gl.clear()
+  gl.setSize(W, H, false); gl.autoClear = false; gl.setClearColor(0, 0); gl.clear()
   const px = paintTiles(), data = new Uint8Array(px.length * 1024)
   px.forEach((d, i) => { for (let y = 0; y < 16; y++) data.set(d.subarray((15 - y) * 64, (16 - y) * 64), i * 1024 + y * 64) })
   const t = new THREE.DataArrayTexture(data, 16, 16, px.length); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true

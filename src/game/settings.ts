@@ -12,13 +12,14 @@ export interface Settings {
   master: number; effects: number; ambience: number; music: number; uiVolume: number
   theme: 'dark' | 'light' | 'system'; uiScale: number; chatSize: number; chatOpacity: number; crosshair: 'cross' | 'dot' | 'ring'; filter: boolean
   contrast: boolean; colorblind: boolean; reducedMotion: boolean; viewBob: boolean; readable: boolean
+  hotbars: Record<string, (string | null)[]> // saved hotbar layouts, by slot number
 }
 export const DEFAULTS: Settings = {
   preset: 'auto', quality: { clouds: 1, shadows: 1, sway: true, bloom: true, ssao: false, aa: 'fxaa', viewDistance: 256, scale: 1, brightness: 0.5 }, dynamic: false, fpsLimit: 0, showFps: false, fov: 75,
   sensitivity: 1, invert: false, toggleSprint: true, toggleCrouch: false, keys: Object.fromEntries(Object.entries(ACTIONS).map(([k, v]) => [k, v[1]])) as Record<Action, string>,
   master: 0.8, effects: 0.8, ambience: 0.5, music: 0.35, uiVolume: 0.6,
   theme: 'dark', uiScale: 1, chatSize: 1, chatOpacity: 0.45, crosshair: 'cross', filter: false,
-  contrast: false, colorblind: false, reducedMotion: false, viewBob: true, readable: false,
+  contrast: false, colorblind: false, reducedMotion: false, viewBob: true, readable: false, hotbars: {},
 }
 export function mergeSettings(s: any): Settings {
   const o = structuredClone(DEFAULTS) as any

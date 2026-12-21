@@ -321,7 +321,7 @@ export class Renderer {
     }
     const f = P.final.uniforms
     f.uTex.value = this.rt.texture; f.uBloom.value = q.bloom ? this.bloom[0].texture : this.black; f.uBloomK.value = 0.16; f.uAoOn.value = q.ssao ? 1 : 0; f.uAo.value = q.ssao ? this.ao2.texture : this.black
-    f.uExposure.value = 0.78 + U.uNight.value * 0.5; f.uUnder.value = this.underwater ? 1 : 0
+    f.uExposure.value = 0.68 + U.uNight.value * 0.5; f.uUnder.value = this.underwater ? 1 : 0
     if (q.aa === 'fxaa') {
       this.drawPass(P.final, this.ldr)
       P.fxaa.uniforms.uTex.value = this.ldr.texture; P.fxaa.uniforms.uPx.value.set(1 / W, 1 / H)

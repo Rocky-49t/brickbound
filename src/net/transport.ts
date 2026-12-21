@@ -90,10 +90,12 @@ export class Link {
     const e = this.pcs.get(m.from)
     try {
       if (m.k === 'offer' && this.onconn) {
-        const n = this.peer(m.from), cs: Record<string, RTCDataChannel> = {}
+        const n = this.peer(m.from), cs: Record<string, RTCDataChannel> = {}, early: [RTCDataChannel, MessageEvent][] = []
         n.pc.ondatachannel = (ev) => {
-          cs[ev.channel.label] = ev.channel
-          if (cs.r && cs.u) this.onconn?.(new RtcConn(m.from, n.pc, cs.r, cs.u))
+          const ch = (cs[ev.channel.label] = ev.channel)
+          // The guest may speak on one channel before the other one is announced.
+          ch.binaryType = 'arraybuffer'; ch.onmessage = (x) => early.push([ch, x])
+          if (cs.r && cs.u) { this.onconn?.(new RtcConn(m.from, n.pc, cs.r, cs.u)); for (const [c, x] of early) c.onmessage?.(x) }
         }
         await this.describe(n, m.v); await n.pc.setLocalDescription(await n.pc.createAnswer()); this.post(m.from, 'answer', n.pc.localDescription)
       } else if (m.k === 'answer' && e) await this.describe(e, m.v)

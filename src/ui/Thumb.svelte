@@ -6,7 +6,7 @@
   // Until a picture exists, draw a little skyline that is always the same for the same game.
   const seed = $derived([...game.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7))
   const hues = $derived([12, 32, 158, 206, 262, 338][seed % 6])
-  const cols = $derived(Array.from({ length: 16 }, (_, i) => 1 + (((seed >> (i % 13)) * (i + 3)) % 6)))
+  const cols = $derived(Array.from({ length: 16 }, (_, i) => 1 + (((seed >>> (i % 13)) * (i + 3)) % 6)))
 </script>
 <div class="t">
   {#if src}<img {src} alt="" loading="lazy" />

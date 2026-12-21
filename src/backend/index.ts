@@ -1,6 +1,6 @@
 import type { Backend, Card, Game } from './types'
 export * from './types'
-export const api: Backend = import.meta.env.MODE === 'local' ? (await import('./dev')).backend : (await import('./supabase')).backend
+export const api: Backend = import.meta.env.MODE === 'offline' ? (await import('./dev')).backend : (await import('./supabase')).backend
 export const rpc = api.rpc
 
 // Thumbnails are immutable per revision, so they are cached on disk.

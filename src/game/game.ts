@@ -492,7 +492,7 @@ export class Game {
     this.arm.visible = this.view === 0 && !ed.on && !hud.hidden
     this.armSwing = Math.min(1, this.armSwing + dt * 4.6)
     const id = this.inv.held?.id ?? ''
-    if (id !== this.armId) { this.armId = id; freeMesh(this.armObj); this.armObj = itemMesh(id, this.armItem, this.armMat); this.armBase.visible = !this.armObj; if (this.armObj) { const t = id.startsWith('tool:'); this.armObj.scale.setScalar(t ? 0.55 : 0.32); this.armObj.position.set(0.52, -0.42, -0.86); this.armObj.rotation.set(t ? -0.35 : 0, t ? 0.3 : 0.72, t ? -0.12 : 0); this.arm.add(this.armObj) } this.raise = 0 }
+    if (id !== this.armId) { this.armId = id; freeMesh(this.armObj); this.armObj = itemMesh(id, this.armItem, this.armMat); this.armBase.visible = !this.armObj; if (this.armObj) { const t = id.startsWith('tool:'); this.armObj.scale.setScalar(t ? 0.5 : 0.25); this.armObj.position.set(t ? 0.5 : 0.62, t ? -0.42 : -0.5, t ? -0.86 : -1); this.armObj.rotation.set(t ? -0.35 : 0, t ? 0.3 : 0.72, t ? -0.12 : 0); this.arm.add(this.armObj) } this.raise = 0 }
     this.raise = Math.min(1, this.raise + dt * 6)
     const q = Math.sin(this.armSwing * Math.PI), sw = Math.sin(Math.sqrt(this.armSwing) * Math.PI)
     this.arm.position.set(-sw * 0.28 + Math.sin(this.bob * 0.37) * 0.022 * amp, -Math.abs(Math.cos(this.bob * 0.37)) * 0.022 * amp + sw * 0.1 - (1 - this.raise) * 0.5, -q * 0.22); this.arm.rotation.set(-sw * 0.5, sw * 0.22, 0)

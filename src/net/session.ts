@@ -120,6 +120,7 @@ export class Session {
     if (!this.loaded) {
       const d = await rpc<string | null>('bb_load_world', { p_game: this.gid })
       if (d) this.adopt(unb64(d))
+      this.env.off = 9 - ((Date.now() / 50000) % 24) // a fresh room opens in the morning
       this.loaded = true
       this.lastSave = performance.now()
     } else this.touchDirty()
