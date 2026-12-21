@@ -2,25 +2,10 @@ import * as THREE from 'three'
 import { tile } from '../../content/blocks'
 import { paintTiles, TS } from '../../content/textures'
 import { CS, GROUND, NCHUNK, WX, WZ, chunkPos } from '../world'
+import { PRESETS, type Quality } from './quality'
 import * as S from './shaders'
 
-export interface Quality {
-  clouds: 0 | 1 | 2
-  shadows: 0 | 1 | 3 | 4
-  sway: boolean
-  bloom: boolean
-  ssao: boolean
-  aa: 'off' | 'fxaa' | 'msaa'
-  viewDistance: number // blocks
-  scale: number
-  brightness: number
-}
-export const PRESETS: Record<'low' | 'medium' | 'high' | 'ultra', Quality> = {
-  low: { clouds: 1, shadows: 0, sway: false, bloom: false, ssao: false, aa: 'off', viewDistance: 192, scale: 0.85, brightness: 0.5 },
-  medium: { clouds: 1, shadows: 1, sway: true, bloom: true, ssao: false, aa: 'fxaa', viewDistance: 256, scale: 1, brightness: 0.5 },
-  high: { clouds: 2, shadows: 3, sway: true, bloom: true, ssao: true, aa: 'fxaa', viewDistance: 384, scale: 1, brightness: 0.5 },
-  ultra: { clouds: 2, shadows: 4, sway: true, bloom: true, ssao: true, aa: 'msaa', viewDistance: 512, scale: 1, brightness: 0.5 },
-}
+export { PRESETS, type Quality } from './quality'
 export type Weather = 'clear' | 'rain' | 'snow'
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
@@ -66,7 +51,7 @@ export class Renderer {
     uCascades: { value: 0 }, uShadowTexel: { value: 1 / 2048 }, uBright: { value: 0.03 }, uAlpha: { value: 1 }, uHeldLight: { value: new THREE.Vector2(1, 0) },
     uGrass: { value: tile('grass_top') }, uInvVP: { value: new THREE.Matrix4() }, uClouds: { value: 1 }, uScale: { value: 500 }, uSnow: { value: 0 },
   }
-  mat!: { solid: THREE.RawShaderMaterial; cut: THREE.RawShaderMaterial; blend: THREE.RawShaderMaterial; held: THREE.RawShaderMaterial; dSolid: THREE.RawShaderMaterial; dCut: THREE.RawShaderMaterial }
+  mat!: { solid: THREE.RawShaderMaterial; cut: THREE.RawShaderMaterial; blend: THREE.RawShaderMaterial; dSolid: THREE.RawShaderMaterial; dCut: THREE.RawShaderMaterial }
   private sky: THREE.Mesh
   private rain: THREE.LineSegments
   private ground: THREE.Mesh
@@ -138,6 +123,10 @@ export class Renderer {
   modelMaterial(held = false) {
     return this.raw(S.MODEL_VS, S.MODEL_FS, { defines: held ? { HELD: 1 } : {}, side: THREE.DoubleSide }, { uLight: { value: new THREE.Vector2(1, 0) }, uFlash: { value: 0 } })
   }
+  /** Loose blocks: in a hand, dropped, or as a ghost. */
+  itemMaterial(held = false, ghost = false) {
+    return this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { ITEM: 1, ...(held ? { HELD: 1 } : {}), ...(ghost ? {} : { CUT: 1 }) } as Record<string, unknown>, transparent: ghost }, { uHeldLight: { value: new THREE.Vector2(1, 0) }, uAlpha: { value: ghost ? 0.6 : 1 } })
+  }
   private makeMaterials() {
     const sw = this.q.sway ? { SWAY: 1 } : {}
     const old = this.mat
@@ -145,7 +134,6 @@ export class Renderer {
       solid: this.raw(S.CHUNK_VS, S.CHUNK_FS),
       cut: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { CUT: 1, ...sw } as Record<string, unknown> }),
       blend: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { BLEND: 1, ...sw } as Record<string, unknown>, transparent: true, depthWrite: true }),
-      held: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { CUT: 1, HELD: 1 } as Record<string, unknown> }),
       dSolid: this.raw(S.DEPTH_VS, S.DEPTH_FS, { side: THREE.DoubleSide }),
       dCut: this.raw(S.DEPTH_VS, S.DEPTH_FS, { defines: { CUT: 1, ...sw } as Record<string, unknown>, side: THREE.DoubleSide }),
     }

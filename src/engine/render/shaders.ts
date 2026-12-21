@@ -99,6 +99,9 @@ void main() {
   vec3 p = vec3(float(data.x & 1023u), float((data.x >> 10) & 1023u), float((data.x >> 20) & 1023u)) / 16.0;
   uint n = data.y & 15u;
   vN = NRM[n];
+  #ifdef ITEM
+  vN = normalize(mat3(modelMatrix) * vN);
+  #endif
   vec2 uv = n < 2u ? p.zy : (n < 4u || n > 5u) ? p.xz : p.xy;
   if (((data.y >> 24) & 1u) == 1u) uv = uv.yx;
   vUv = vec3(uv, float((data.y >> 4) & 1023u));
@@ -129,7 +132,7 @@ void main() {
   t.a = 1.0;
   #endif
   vec3 light = vLight;
-  #ifdef HELD
+  #ifdef ITEM
   light = vec3(uHeldLight, 1.0);
   #endif
   vec3 c = lit(t.rgb, vN, vWorld, light.xy, light.z);

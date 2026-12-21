@@ -14,7 +14,7 @@ const sky = (l: Light, x: number, y: number, z: number) => l.raw(x, y, z) & 31
 const lamp = (l: Light, x: number, y: number, z: number) => l.raw(x, y, z) >> 5
 
 describe('world', () => {
-  it('packs positions', () => { for (const p of [[0, 0, 0], [511, 255, 511], [31, 64, 300]] as const) expect(keyPos(posKey(...p))).toEqual([...p]) })
+  it('packs positions', () => { for (const p of [[0, 0, 0], [511, 255, 511], [31, 64, 300]] as const) expect(keyPos(posKey(p[0], p[1], p[2]))).toEqual([...p]) })
   it('builds batches without no-ops', () => {
     const w = new World(), b = new BatchBuilder()
     b.set(5, 63, 5, B.grass); b.set(5, 64, 5, B.stone); b.set(-1, 0, 0, B.stone)

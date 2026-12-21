@@ -1,0 +1,105 @@
+import * as THREE from 'three'
+import type { Avatar } from '../../content/avatar'
+import { blocks, defOf } from '../../content/blocks'
+import { paintTiles } from '../../content/textures'
+import { ALL_ITEMS } from '../../game/items'
+import { blockMesh } from '../mesher'
+import { Figure } from './figure'
+import { quadGeometry } from './renderer'
+
+const material = () => new THREE.RawShaderMaterial({
+  glslVersion: THREE.GLSL3, side: THREE.DoubleSide,
+  vertexShader: `precision highp float; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; in vec3 position, normal, color; out vec3 c, n; void main() { c = color; n = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `precision highp float; in vec3 c, n; out vec4 o; void main() { vec3 m = normalize(n); vec3 k = c.r > 1.5 ? (c - 2.0) * 1.1 : c * (0.62 + 0.24 * m.y + 0.42 * max(dot(m, normalize(vec3(0.45, 0.55, 0.85))), 0.0)); o = vec4(pow(clamp(k, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0); }`,
+})
+
+/** Turntable preview for the avatar page. */
+export class Turntable {
+  private gl: THREE.WebGLRenderer
+  private scene = new THREE.Scene()
+  private cam = new THREE.PerspectiveCamera(28, 1, 0.1, 50)
+  fig: Figure
+  spin = 0.35
+  private raf = 0
+  private last = performance.now()
+  constructor(canvas: HTMLCanvasElement, a: Avatar) {
+    this.gl = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true })
+    this.fig = new Figure(material(), a); this.scene.add(this.fig.root)
+    this.cam.position.set(0, 2.5, 9.6); this.cam.lookAt(0, 1.85, 0)
+    let down = false
+    canvas.onpointerdown = (e) => { down = true; canvas.setPointerCapture(e.pointerId) }
+    canvas.onpointerup = () => { down = false }
+    canvas.onpointermove = (e) => { if (down) this.spin += e.movementX * 0.012 }
+    const loop = () => {
+      this.raf = requestAnimationFrame(loop)
+      const w = canvas.clientWidth, h = canvas.clientHeight, d = Math.min(devicePixelRatio, 2), now = performance.now()
+      if (!w) return
+      if (canvas.width !== Math.round(w * d) || canvas.height !== Math.round(h * d)) { this.gl.setPixelRatio(d); this.gl.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix() }
+      this.fig.root.rotation.y = this.spin
+      this.fig.update(Math.min(0.05, (now - this.last) / 1000), { speed: 0 }); this.last = now
+      this.gl.render(this.scene, this.cam)
+    }
+    loop()
+  }
+  dispose() { cancelAnimationFrame(this.raf); this.fig.dispose(); this.gl.dispose(); this.gl.forceContextLoss() }
+}
+
+// Head-and-shoulders portraits, drawn once each by a shared off-screen renderer.
+let shot: { gl: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera; fig: Figure } | null = null
+const shots = new Map<string, string>()
+export function portrait(a: Avatar): string {
+  const k = JSON.stringify(a)
+  let u = shots.get(k)
+  if (u) return u
+  if (!shot) {
+    const gl = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); gl.setSize(144, 144, false)
+    const cam = new THREE.PerspectiveCamera(24, 1, 0.1, 50); cam.position.set(1.7, 3.45, 5.2); cam.lookAt(0, 2.92, 0)
+    shot = { gl, scene: new THREE.Scene(), cam, fig: new Figure(material(), a) }
+    shot.scene.add(shot.fig.root)
+  }
+  shot.fig.dress(a); shot.fig.update(0, { speed: 0 }); shot.gl.render(shot.scene, shot.cam)
+  u = shot.gl.domElement.toDataURL('image/png')
+  shots.set(k, u)
+  return u
+}
+
+export const ICON = 64, ICON_COLS = 24
+/** One sheet with an isometric icon for every placeable item. */
+export function iconSheet(): { url: string; index: Map<string, number>; rows: number } {
+  const items = ALL_ITEMS.filter((i) => !i.tool), rows = Math.ceil(items.length / ICON_COLS), W = ICON * ICON_COLS, H = ICON * rows
+  const gl = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true })
+  gl.setSize(W, H, false); gl.autoClear = false; gl.clear()
+  const px = paintTiles(), data = new Uint8Array(px.length * 1024)
+  px.forEach((d, i) => { for (let y = 0; y < 16; y++) data.set(d.subarray((15 - y) * 64, (16 - y) * 64), i * 1024 + y * 64) })
+  const t = new THREE.DataArrayTexture(data, 16, 16, px.length); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true
+  const mat = new THREE.RawShaderMaterial({
+    glslVersion: THREE.GLSL3, side: THREE.DoubleSide, transparent: true, uniforms: { t: { value: t } },
+    vertexShader: `precision highp float; precision highp int; uniform mat4 viewMatrix, projectionMatrix, modelMatrix; in uvec2 data; out vec3 uv; flat out float s;
+      void main() { vec3 p = vec3(float(data.x & 1023u), float((data.x >> 10) & 1023u), float((data.x >> 20) & 1023u)) / 16.0; uint n = data.y & 15u;
+      vec2 q = n < 2u ? p.zy : (n < 4u || n > 5u) ? p.xz : p.xy; if (((data.y >> 24) & 1u) == 1u) q = q.yx; uv = vec3(q, float((data.y >> 4) & 1023u));
+      s = ((data.y >> 27) & 1u) == 1u ? 1.0 : n == 2u ? 1.0 : n < 2u ? 0.62 : n < 6u ? 0.8 : 0.94; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p, 1.0); }`,
+    fragmentShader: `precision highp float; precision highp sampler2DArray; uniform sampler2DArray t; in vec3 uv; flat in float s; out vec4 o; void main() { vec4 c = texture(t, uv); if (c.a < 0.1) discard; o = vec4(c.rgb * s, max(c.a, 0.75)); }`,
+  })
+  const cam = new THREE.OrthographicCamera(-0.86, 0.86, 0.86, -0.86, 0.1, 10); cam.position.set(-2.5, 2.35, -2.5); cam.lookAt(0, 0, 0)
+  const scene = new THREE.Scene(), index = new Map<string, number>()
+  gl.setScissorTest(true)
+  items.forEach((it, i) => {
+    const d = defOf(it.state), g = new THREE.Group()
+    index.set(it.id, i)
+    const put = (s: number, x: number, y: number, z: number) => { const m = new THREE.Mesh(quadGeometry(blockMesh(s)), mat); m.position.set(x, y, z); m.frustumCulled = false; g.add(m) }
+    let k = 1
+    if (d.shape === 'door') { for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) put(it.state | (c << 3) | (r << 4), c - 1, r - 2, 0); k = 0.36 }
+    else if (d.shape === 'trapdoor') { for (let c = 0; c < 2; c++) for (let r = 0; r < 2; r++) put(it.state | (c << 3) | (r << 4), c - 1, -1, r - 1); k = 0.5 }
+    else if (d.shape === 'button' || d.shape === 'lever') { put(it.state | 2, -0.5, -0.4, -0.5); k = 1.5 }
+    else if (d.shape === 'text') { put((blocks.find((b) => b.key === 'enamel_yellow')!.id) << 6, -0.5, -0.5, -0.5); k = 0.4 }
+    else if (d.shape === 'cross') { put(it.state, -0.5, -0.5, -0.5); k = 1.15 }
+    else put(d.shape === 'log' ? it.state : it.state, -0.5, -0.5, -0.5)
+    g.scale.setScalar(k); scene.add(g)
+    const x = (i % ICON_COLS) * ICON, y = Math.floor(i / ICON_COLS) * ICON
+    gl.setViewport(x, H - y - ICON, ICON, ICON); gl.setScissor(x, H - y - ICON, ICON, ICON); gl.render(scene, cam)
+    scene.remove(g); g.children.forEach((m) => (m as THREE.Mesh).geometry.dispose())
+  })
+  const url = gl.domElement.toDataURL('image/png')
+  t.dispose(); gl.dispose(); gl.forceContextLoss()
+  return { url, index, rows }
+}

@@ -441,7 +441,7 @@ begin
   if w is null or bb.role(g, w) is null then return null; end if;
   return (select jsonb_build_object('id', p.id, 'username', p.username, 'avatar', p.avatar, 'admin', p.admin, 'role', bb.role(g, w)) from bb.profiles p where p.id = w and not p.banned);
 end $$;
-create or replace function public.bb_save_world(p_game uuid, p_token uuid, p_data text, p_note text default '') returns jsonb language plpgsql security definer set search_path = '' as $$
+create or replace function public.bb_save_world(p_game uuid, p_token uuid, p_data text, p_note text default '', p_release boolean default false) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare u uuid := bb.me(); d bytea; v bb.versions;
 begin
   perform bb.need(p_game, u, '{owner,coowner,builder}');
@@ -456,6 +456,7 @@ begin
     delete from bb.versions where game = p_game and id not in (select id from bb.versions where game = p_game order by id desc limit 10);
   end if;
   update bb.games set updated = now() where id = p_game;
+  if p_release then perform public.bb_release(p_game, p_token); end if;
   return jsonb_build_object('version', v.id);
 end $$;
 create or replace function public.bb_load_world(p_game uuid) returns text language plpgsql stable security definer set search_path = '' as $$
@@ -555,6 +556,10 @@ declare u uuid := bb.me();
 begin return (select coalesce(jsonb_agg(x order by at desc), '[]') from (
   select distinct on (o) m.at, bb.person(p, u) || jsonb_build_object('last', m.body, 'at', m.at, 'unread', (select count(*) from bb.messages n where n.sender = p.id and n.recipient = u and not n.read)) x
   from (select *, case when sender = u then recipient else sender end o from bb.messages where recipient is not null and u in (sender, recipient)) m join bb.profiles p on p.id = m.o order by o, m.id desc) q); end $$;
+
+/** Lets a client nudge someone's screen to refresh. */
+create or replace function public.bb_ping_id(p_user text) returns uuid language plpgsql stable security definer set search_path = '' as $$
+begin perform bb.me(); return bb.uid_of(p_user); end $$;
 
 -- ------------------------------------------------------------------ prefabs
 create or replace function public.bb_save_prefab(p_name text, p_vis text, p_size int[], p_thumb text, p_data text) returns uuid language plpgsql security definer set search_path = '' as $$
