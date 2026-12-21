@@ -54,14 +54,39 @@ class RtcConn extends Conn {
   protected shut() { this.pc.close() }
 }
 /** Fallback through the realtime service for networks that block direct connections. */
-class RelayConn extends Conn {
+export class RelayConn extends Conn {
   relayed = true
   protected part = 90000
-  private n = 0
-  constructor(peer: string, private link: Link) { super(peer) }
-  protected raw(d: Uint8Array, _reliable: boolean) { this.link.post(this.peer, 'data', { n: this.n++, d: b64(d) }) }
-  push(m: { d: string }) { this.take(unb64(m.d)) }
-  protected shut() { this.link.relays.delete(this.peer); this.link.post(this.peer, 'bye', 0) }
+  // Broadcasts can be lost or swapped, so reliable ones are numbered, acknowledged and repeated.
+  private out = new Map<number, { v: object; t: number }>()
+  private next = 0
+  private want = 0
+  private early = new Map<number, string>()
+  private owe = false
+  private timer = setInterval(() => this.tick(), 400)
+  constructor(peer: string, private link: Pick<Link, 'post' | 'relays'>, readonly id: string) { super(peer) }
+  private post(v: object) { this.link.post(this.peer, 'data', { ...v, c: this.id }) }
+  protected raw(d: Uint8Array, reliable: boolean) {
+    if (!reliable) { this.post({ d: b64(d) }); return }
+    const v = { n: this.next, d: b64(d) }
+    this.out.set(this.next++, { v, t: performance.now() }); this.post(v)
+  }
+  private tick() {
+    if (this.owe) { this.owe = false; this.post({ a: this.want }) }
+    let k = 0
+    for (const o of this.out.values()) { if (performance.now() - o.t < 1800) continue; o.t = performance.now(); this.post(o.v); if (++k >= 6) break }
+  }
+  push(m: { n?: number; d?: string; a?: number; c?: string }) {
+    if (m.c !== this.id) return // left over from an earlier connection
+    this.heard = performance.now()
+    if (m.a !== undefined) { for (const n of this.out.keys()) if (n < m.a) this.out.delete(n); return }
+    if (m.n === undefined) { this.onmsg(unb64(m.d!).subarray(1)); return }
+    this.owe = true
+    if (m.n >= this.want) this.early.set(m.n, m.d!)
+    for (let d; !this.closed && (d = this.early.get(this.want)) !== undefined; ) { this.early.delete(this.want++); this.take(unb64(d)) }
+  }
+  protected shut() { this.end(); this.link.relays.delete(this.peer); this.link.post(this.peer, 'bye', this.id) }
+  end() { clearInterval(this.timer) }
 }
 
 /** Signalling for one room. */
@@ -100,12 +125,12 @@ export class Link {
         await this.describe(n, m.v); await n.pc.setLocalDescription(await n.pc.createAnswer()); this.post(m.from, 'answer', n.pc.localDescription)
       } else if (m.k === 'answer' && e) await this.describe(e, m.v)
       else if (m.k === 'ice' && e) { if (e.ready) await e.pc.addIceCandidate(m.v).catch(() => {}); else e.ice.push(m.v) }
-      else if (m.k === 'relay' && this.onconn) { const c = new RelayConn(m.from, this); this.relays.set(m.from, c); this.post(m.from, 'relayed', 0); this.onconn(c) }
+      else if (m.k === 'relay' && this.onconn) { const old = this.relays.get(m.from); if (old) { old.end(); old.closed = true; old.onclose() } const c = new RelayConn(m.from, this, m.v); this.relays.set(m.from, c); this.post(m.from, 'relayed', 0); this.onconn(c) }
       else if (m.k === 'probe' && this.onconn) this.post(m.from, 'pong', 0)
       else if (m.k === 'pong') this.pong?.()
       else if (m.k === 'relayed') this.wake?.()
       else if (m.k === 'data') this.relays.get(m.from)?.push(m.v)
-      else if (m.k === 'bye') { const r = this.relays.get(m.from); if (r) { this.relays.delete(m.from); r.closed = true; r.onclose() } }
+      else if (m.k === 'bye') { const r = this.relays.get(m.from); if (r && r.id === m.v) { this.relays.delete(m.from); r.end(); r.closed = true; r.onclose() } }
     } catch (err) { console.warn('signalling', err) }
   }
   private wake: (() => void) | null = null
@@ -120,16 +145,16 @@ export class Link {
       const c = new RtcConn(host, e.pc, r, u)
       const open = Promise.all([r, u].map((d) => new Promise<void>((ok) => (d.onopen = () => ok()))))
       await e.pc.setLocalDescription(await e.pc.createOffer()); this.post(host, 'offer', e.pc.localDescription)
-      await Promise.race([open, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 6000))])
+      await Promise.race([open, new Promise((_, no) => { setTimeout(() => no(new Error('timeout')), 9000); e.pc.oniceconnectionstatechange = () => { if (e.pc.iceConnectionState === 'failed') no(new Error('blocked')) } })])
       return c
     } catch { this.pcs.get(host)?.pc.close(); this.pcs.delete(host) }
-    const c = new RelayConn(host, this)
+    const c = new RelayConn(host, this, crypto.randomUUID().slice(0, 8))
     this.relays.set(host, c)
     await new Promise<void>((ok, no) => {
-      this.wake = ok; this.post(host, 'relay', 0)
+      this.wake = ok; this.post(host, 'relay', c.id)
       setTimeout(() => { if (this.wake === ok) this.wake = null; no(new Error('No answer from the room')) }, 4000)
-    }).catch((e) => { this.relays.delete(host); throw e })
+    }).catch((e) => { c.end(); this.relays.delete(host); throw e })
     return c
   }
-  close() { for (const e of this.pcs.values()) e.pc.close(); this.pcs.clear(); this.relays.clear(); this.ch.close() }
+  close() { for (const e of this.pcs.values()) e.pc.close(); this.pcs.clear(); for (const r of this.relays.values()) r.end(); this.relays.clear(); this.ch.close() }
 }

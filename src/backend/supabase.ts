@@ -19,7 +19,7 @@ export const backend: Backend = {
   async restore() { return !!(await sb.auth.getSession()).data.session },
   async signUp(name, password) { const { error } = await sb.auth.signUp({ email: mail(name), password, options: { data: { username: name } } }); if (error) throw new Error(nice(error)) },
   async signIn(name, password) { const { error } = await sb.auth.signInWithPassword({ email: mail(name), password }); if (error) throw new Error(nice(error)) },
-  async signOut() { await sb.auth.signOut({ scope: 'offline' }) },
+  async signOut() { await sb.auth.signOut({ scope: 'local' }) },
   async setPassword(password) { const { error } = await sb.auth.updateUser({ password }); if (error) throw new Error(nice(error)) },
   async rpc(fn, args) { const { data, error } = await sb.rpc(fn, args); if (error) throw new Error(nice(error)); return data },
   channel(name, on) {

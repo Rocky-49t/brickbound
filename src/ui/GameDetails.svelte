@@ -55,7 +55,7 @@
   .x { position: absolute; right: 16px; top: 16px; z-index: 2; padding: 0 8px; }
   .top { display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; } .pic { border-radius: var(--r-s); overflow: hidden; align-self: start; } .head h1 { padding-right: 44px; overflow-wrap: anywhere; } .play { min-height: 50px; font-size: 1.12rem; } .acts { gap: 7px; }
   .l:hover { text-decoration: underline; } .rm { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 0.9rem; }
-  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 12px; margin: 0; padding: 14px 16px; background: var(--bg-2); border-radius: var(--r-s); } dt { font-size: 0.8rem; color: var(--dim); } dd { margin: 0; font-weight: 600; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); gap: 12px; margin: 0; padding: 14px 16px; background: var(--bg-2); border-radius: var(--r-s); } dt { font-size: 0.8rem; color: var(--dim); } dd { margin: 0; font-weight: 600; }
   .now { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; } section { display: grid; gap: 10px; } .desc { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 68ch; }
   .bars { display: grid; grid-template-columns: 12px minmax(0, 260px) 30px; gap: 4px 10px; align-items: center; font-size: 0.84rem; } .bar { height: 9px; border-radius: 4px; background: var(--card-2); overflow: hidden; } .bar i { display: block; height: 100%; background: var(--gold); }
   .rv { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); } .rv .row { gap: 8px; } .inv { display: grid; gap: 8px; max-height: 190px; overflow: auto; background: var(--bg-2); padding: 12px; border-radius: var(--r-s); } .inv .row { flex-wrap: nowrap; }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import type { Game as Info } from '../backend'
   import { Game } from '../game/game'
   import { ed, hud } from '../game/hud.svelte'
@@ -13,15 +13,15 @@
   import Item from './play/Item.svelte'
   import Menus from './play/Menus.svelte'
   let { id }: { id: string } = $props()
-  let canvas: HTMLCanvasElement, game = $state.raw<Game | null>(null), info = $state.raw<Info | null>(null), now = $state(Date.now()), fail = $state(''), attemptNo = 0
+  let round = $state(0), canvas = $state<HTMLCanvasElement>(), game = $state.raw<Game | null>(null), info = $state.raw<Info | null>(null), now = $state(Date.now()), fail = $state(''), attemptNo = 0
   const K = $derived(app.settings.keys)
   const TIPS = ['Double-tap Space to fly.', 'Middle-click a block to pick it.', 'The Editor Wand opens tools that build whole shapes at once.', 'Crouch while placing to put blocks on doors and buttons.', 'Copy a building in the editor and save it as a prefab.', 'Link a lever to lamps and doors with the Link Tool.', 'Press Tab to switch the editor on and off.', 'Remixing a game keeps a credit to the original.']
   const tip = TIPS[Math.floor(Math.random() * TIPS.length)]
   async function start() {
     const n = ++attemptNo
-    game?.dispose(); fail = ''; hud.ended = ''; hud.loading = 'Loading…'
+    game?.dispose(); game = null; round++; await tick(); if (n !== attemptNo) return; fail = ''; hud.ended = ''; hud.loading = 'Loading…'
     try {
-      const g = new Game(canvas, id, app.me!, myAvatar(), $state.snapshot(app.settings) as Settings, () => { go('/game/' + id); void beat() })
+      const g = new Game(canvas!, id, app.me!, myAvatar(), $state.snapshot(app.settings) as Settings, () => { go('/game/' + id); void beat() })
       game = g; (window as any).__game = import.meta.env.MODE === 'offline' ? g : undefined
       await g.start(); if (n === attemptNo) info = g.session.game as Info
     } catch (e) { if (n === attemptNo) { fail = (e as Error).message; console.error(e) } }
@@ -32,7 +32,7 @@
   const playing = $derived(!hud.loading && !hud.ended && !fail && info && game)
 </script>
 <div class="play">
-  <canvas bind:this={canvas}></canvas>
+  {#key round}<canvas bind:this={canvas}></canvas>{/key}
   <div class="hud" style="zoom:{app.settings.uiScale}">
     {#if playing && game && info}
       {#if !hud.hidden}

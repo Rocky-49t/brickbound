@@ -19,14 +19,14 @@ const until = async (p, f, arg, m, t = 25000) => { try { await p.waitForFunction
 
 async function scenario(name, f) {
   if (only.length && !only.includes(name)) return
-  const b = await chromium.launch({ executablePath: process.env.CHROME || undefined, args }), errors = [], t0 = Date.now()
+  const b = await chromium.launch({ executablePath: process.env.CHROME || undefined, args }), errors = [], pages = [], t0 = Date.now()
   const user = async (q = '') => {
     const c = await b.newContext({ viewport: { width: 1100, height: 700 } }), p = await c.newPage().then((p) => (p.setDefaultTimeout(12000), p)), who = `${name.slice(0, 6)}${++n}_${Date.now() % 1e5}`
     p.on('pageerror', (e) => errors.push(`${who}: ${e.stack?.slice(0, 400)}`))
     await p.goto(URL + q); await p.getByRole('tab', { name: 'Sign up' }).click()
     await p.fill('[name=username]', who); await p.fill('[name=password]', 'correct horse'); await p.fill('[name=again]', 'correct horse')
     await p.getByRole('button', { name: 'Create account' }).click(); await p.waitForSelector('nav')
-    p.who = who
+    p.who = who; pages.push(p); p.log = []; p.on('console', (m) => { if (m.type() === 'warning' && !/GPU stall|\[svelte\]/.test(m.text())) p.log.push(m.text().slice(0, 200)) })
     p.rpc = (fn, a) => p.evaluate(async ([fn, a]) => (await import('/brickbound/src/backend/index.ts')).rpc(fn, a), [fn, a])
     p.play = async (id) => { await p.evaluate((id) => { location.hash = '#/play/' + id }, id); await p.waitForSelector('text=Click to play', { timeout: 45000 }); await p.click('.go') }
     p.at = (x, y, z) => p.evaluate(([x, y, z]) => __game.session.world.get(x, y, z), [x, y, z])
@@ -34,7 +34,9 @@ async function scenario(name, f) {
     p.see = (x, y, z, s, m) => until(p, ([x, y, z, s]) => __game.session.world.get(x, y, z) === s, [x, y, z, s], m)
     return p
   }
-  try { await f(user); if (errors.length) throw new Error('Page errors:\n' + errors.join('\n')); console.log(`ok    ${name} (${((Date.now() - t0) / 1000).toFixed(0)}s)`) } catch (e) { bad++; console.log(`FAIL  ${name}: ${e.message.slice(0, 1500)}`, errors.join('\n').slice(0, 1200)) }
+  try { await f(user); if (errors.length) throw new Error('Page errors:\n' + errors.join('\n')); console.log(`ok    ${name} (${((Date.now() - t0) / 1000).toFixed(0)}s)`) } catch (e) { bad++; console.log(`FAIL  ${name}: ${e.message.slice(0, 1500)}`, errors.join('\n').slice(0, 1200))
+    for (const p of pages) console.log('      ', p.who, await p.evaluate(() => { const s = window.__game?.session, k = s?.conn ?? [...(s?.remotes.values() ?? [])][0]?.conn; return s ? JSON.stringify({ state: s.state, hosting: s.hosting, role: s.role, pid: s.pid, players: [...s.players.keys()], relayed: s.relayed, conn: k && { closed: k.closed, heard: Math.round(performance.now() - k.heard), out: k.out?.size, want: k.want, next: k.next, id: k.id }, edits: __game.history.past.length, cover: document.querySelector('.cover h2')?.textContent, chat: document.querySelector('.lines')?.textContent }) : 'not in a game' }).catch((x) => x.message.slice(0, 80)), p.log.join(' | ').slice(0, 500))
+  }
   await b.close()
 }
 const make = (p, extra = {}) => p.rpc('bb_create_game', { p: { name: 'Test world', visibility: 'public', build: 'everyone', ...extra } }).then((g) => g.id)
@@ -81,10 +83,10 @@ const all = [
     ok(!(await b.put(250, 66, 250, S)), 'visitors cannot build')
     // A tampered client that skips its own checks is still refused by the host.
     await b.evaluate(async (s) => { const w = await import('/brickbound/src/engine/world.ts'), q = new w.BatchBuilder(); q.set(250, 66, 250, s); Object.defineProperty(__game.session, 'can', { value: true }); __game.session.edit(q.build(__game.session.world)) }, S)
-    await b.waitForTimeout(1200); ok((await a.at(250, 66, 250)) === 0, 'the host refuses it'); ok((await b.at(250, 66, 250)) === 0, 'the cheat is rolled back')
+    ok((await b.at(250, 66, 250)) === S, 'the cheat shows on their own screen first'); await b.see(250, 66, 250, 0, 'the cheat is rolled back'); ok((await a.at(250, 66, 250)) === 0, 'the host refuses it')
     await a.evaluate((w) => __game.say(`/role ${w} builder`), b.who); await until(b, () => __game.session.role === 'builder', 0, 'promotion arrives')
     await a.evaluate((w) => __game.say(`/kick ${w}`), b.who); await b.waitForSelector('text=/kicked|removed/i', { timeout: 15000 })
-    await a.evaluate((w) => __game.say(`/ban ${w}`), b.who); await a.waitForTimeout(800); await b.getByRole('button', { name: 'Try again' }).click(); await b.waitForSelector('text=/banned/i', { timeout: 15000 })
+    await a.evaluate((w) => __game.say(`/ban ${w}`), b.who); await a.waitForTimeout(800); await b.getByRole('button', { name: 'Try again' }).click(); await until(b, () => /banned/i.test(document.querySelector('.cover h2')?.textContent ?? ''), 0, 'a banned player is kept out').catch(async (e) => { throw new Error(e.message + ' / ' + (await b.locator('.play').innerText())) })
   }),
   () => scenario('controls', async (user) => {
     const a = await user(), id = await make(a, { rules: { time: 10 } }); await a.play(id); await until(a, () => !!document.pointerLockElement, 0, 'the mouse is captured')
@@ -143,7 +145,7 @@ const all = [
     await a.fill('[name=password]', 'correct horse'); await a.locator('form .main').click(); await a.waitForSelector('nav')
   }),
 ]
-// Software rendering is slow, so only a few browsers run at once.
-const queue = [...all]; await Promise.all([0, 1, 2].map(async () => { while (queue.length) await queue.shift()() }))
+// One at a time: software rendering keeps every core busy.
+for (const run of all) await run()
 stop()
 console.log(bad ? `${bad} failed` : 'All passed'); process.exit(bad ? 1 : 0)

@@ -23,7 +23,7 @@
   const outfits = (o: Me['outfits']) => attempt(async () => { app.me = await rpc<Me>('bb_save_profile', { p: { outfits: o } }) })
   const usesC2 = (s: Slot) => { const p = PART.get(a.parts[s]!); return JSON.stringify([p?.tint, p?.boxes]).includes('c2') }
   const usesC1 = (s: Slot) => { const p = PART.get(a.parts[s]!); return JSON.stringify([p?.tint, p?.boxes]).includes('c1') }
-  const withPart = (s: Slot, id: string): Avatar => { const x = plain(); x.parts[s] = id; return x }
+  const withPart = (s: Slot, id: string): Avatar => { const x = plain(); x.parts[s] = id; if (s === 'hair') x.parts.hat = PARTS.find((p) => p.slot === 'hat')!.id; return x }
 </script>
 <div class="wrap">
   <section class="card stage"><canvas bind:this={canvas} aria-label="Avatar preview. Drag to turn."></canvas>

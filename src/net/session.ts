@@ -69,7 +69,6 @@ export class Session {
   private lastEdit = 0
   private lastSave = 0
   private saving: Promise<void> | null = null
-  private dead = { peer: '', at: 0 }
   private busy = false
   private forceRelay = new URLSearchParams(location.search).has('relay')
 
@@ -101,7 +100,7 @@ export class Session {
         const c = await rpc('bb_claim', { p_game: this.gid, p_peer: this.link.me })
         if (this.ended) break
         if (c.host) { await this.host(c.token); break }
-        if (c.peer === this.link.me || (c.peer === this.dead.peer && performance.now() - this.dead.at < 13000) || !(await this.link.probe(c.peer))) { await wait(500); continue }
+        if (c.peer === this.link.me || !(await this.link.probe(c.peer))) { await wait(500); continue }
         await this.join(c.peer); break
       } catch (e) {
         if (this.ended) break
@@ -329,9 +328,7 @@ export class Session {
   }
   private lost(to?: number) {
     if (!this.conn || this.ended) return
-    const peer = this.conn.peer
     this.conn.onclose = () => {}; this.conn.close(); this.conn = null
-    this.dead = { peer, at: performance.now() }
     this.set('moving')
     // Chosen successor first, then builders, then visitors.
     const delay = to === this.pid ? 0 : to ? 1100 + Math.random() * 400 : (RANK[this.role] >= 1 ? 0 : 2000) + (document.hidden ? 1500 : 0) + Math.random() * 500
@@ -405,8 +402,12 @@ export class Session {
   metaAt(x: number, y: number, z: number) { return this.meta.get(posKey(x, y, z)) }
 
   private hiddenFor = 0
+  private stepAt = 0
   private step() {
     const n = this.tick++, now = performance.now(), me = this.players.get(this.pid)
+    // If this page itself froze, silence says nothing about the others.
+    if (now - this.stepAt > 1500) { if (this.conn) this.conn.heard = now; for (const r of this.remotes.values()) r.conn.heard = now }
+    this.stepAt = now
     if (me) Object.assign(me, this.pose)
     if (this.hosting) {
       if (n % 45 === 0) void rpc('bb_renew', { p_game: this.gid, p_token: this.token }).then((ok) => { if (!ok && this.hosting) { this.hosting = false; this.link.onconn = null; for (const r of this.remotes.values()) r.conn.close(); this.remotes.clear(); this.set('moving'); void this.seek(false) } }).catch(() => {})

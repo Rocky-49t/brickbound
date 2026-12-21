@@ -32,7 +32,7 @@ export class Game {
   inv = new Inventory()
   history = new History()
   editor: Editor
-  body: Body = { x: 256, y: GROUND, z: 256, vx: 0, vy: 0, vz: 0, w: 1.2, h: 3.6, ground: true }
+  body: Body = { x: 256.5, y: GROUND, z: 256.5, vx: 0, vy: 0, vz: 0, w: 1.2, h: 3.6, ground: true }
   yaw = 0
   pitch = 0
   flying = false
@@ -117,7 +117,7 @@ export class Game {
     if (this.dead) return
     hud.loading = 'Building the world…'
     const sp = this.session.game.rules.spawn
-    Object.assign(this.body, sp ? { x: sp[0], y: sp[1], z: sp[2] } : { x: 256, y: GROUND, z: 256 }); this.yaw = sp?.[3] ?? 0
+    Object.assign(this.body, sp ? { x: sp[0], y: sp[1], z: sp[2] } : { x: 256.5, y: GROUND, z: 256.5 }); this.yaw = sp?.[3] ?? 0
     while (overlaps(this.session.world, this.body.x, this.body.y, this.body.z, 0.6, 3.6) && this.body.y < 255) this.body.y++
     this.smoothY = this.body.y; this.session.pose = { ...this.session.pose, x: this.body.x, y: this.body.y, z: this.body.z }
     this.worker.postMessage({ t: 'cam', x: this.body.x, y: this.body.y, z: this.body.z }); this.worker.postMessage({ t: 'start' })
@@ -321,7 +321,7 @@ export class Game {
   }
   /** After leaving the editor inside a wall, move up to open space. */
   teleportSafe() { const b = this.body; b.x = Math.max(1, Math.min(511, b.x)); b.z = Math.max(1, Math.min(511, b.z)); while (overlaps(this.session.world, b.x, b.y, b.z, 0.6, 3.6) && b.y < 300) b.y += 0.5; this.smoothY = b.y }
-  toSpawn() { const s = this.rules.spawn; this.teleport(s?.[0] ?? 256, s?.[1] ?? GROUND, s?.[2] ?? 256); if (s) this.yaw = s[3] }
+  toSpawn() { const s = this.rules.spawn; this.teleport(s?.[0] ?? 256.5, s?.[1] ?? GROUND, s?.[2] ?? 256.5); if (s) this.yaw = s[3] }
   emote(e: string) { this.session.send({ t: 'emote', e }) }
   throwItem(id: string, n: number) { const f = this.forward(); this.session.send({ t: 'drop', id, n, x: this.body.x + f.x, y: this.body.y + 2.7, z: this.body.z + f.z, vx: f.x * 11 + this.body.vx * 0.5, vy: f.y * 11 + 3, vz: f.z * 11 + this.body.vz * 0.5 }) }
   forward() { const c = Math.cos(this.pitch); return new THREE.Vector3(-Math.sin(this.yaw) * c, Math.sin(this.pitch), -Math.cos(this.yaw) * c) }
@@ -373,7 +373,7 @@ export class Game {
     const ps = this.session.players
     for (const [pid, o] of this.others) if (!ps.has(pid)) { o.fig.dispose(); o.fig.root.removeFromParent(); freeSprite(o.tag); freeSprite(o.bubble); this.others.delete(pid) }
     for (const p of ps.values()) if (!this.others.has(p.pid)) {
-      const mat = this.r.modelMaterial(), fig = new Figure(mat, p.avatar), tag = label(p.name, 0.0125, { size: 42, bg: 'rgba(16,18,26,.55)', color: p.admin ? '#ffc56b' : '#fff' })
+      const mat = this.r.modelMaterial(), fig = new Figure(mat, p.avatar), tag = label(p.name, 0.0125, { size: 42, bg: "rgba(16,18,26,.75)", color: p.admin ? '#ffc56b' : '#fff' })
       this.r.models.add(fig.root); this.r.scene.add(tag)
       this.others.set(p.pid, { fig, tag, bubble: null, bubbleT: 0, held: '', heldObj: null, mat, item: this.r.itemMaterial(), x: p.x, y: p.y, z: p.z, step: 0 })
     }
@@ -395,9 +395,9 @@ export class Game {
     for (const [pid, o] of this.others) {
       const p = this.session.players.get(pid)!, mine = pid === this.session.pid
       const q = mine ? { x: this.body.x, y: this.smoothY, z: this.body.z, yaw: this.yaw, pitch: this.pitch, flags: this.flags() } : this.pose(p, now)
-      const sp = Math.hypot(q.x - o.x, q.z - o.z) / Math.max(dt, 0.001), show = !mine || (this.view !== 0 && !ed.on)
+      const sp = Math.hypot(q.x - o.x, q.z - o.z) / Math.max(dt, 0.001), show = mine ? this.view !== 0 && !ed.on : Math.hypot(q.x - cam.x, q.y + 1.8 - cam.y, q.z - cam.z) > 2.1 // never look out from inside someone
       o.x = q.x; o.y = q.y; o.z = q.z
-      o.fig.root.visible = show; o.tag.visible = !mine && !hud.hidden
+      o.fig.root.visible = show; o.tag.visible = !mine && show && !hud.hidden
       if (!show) continue
       o.fig.root.position.set(q.x, q.y, q.z)
       const want = q.yaw + Math.PI, cur = o.fig.root.rotation.y; o.fig.root.rotation.y = cur + Math.atan2(Math.sin(want - cur), Math.cos(want - cur)) * Math.min(1, dt * 16)
@@ -492,7 +492,7 @@ export class Game {
     this.arm.visible = this.view === 0 && !ed.on && !hud.hidden
     this.armSwing = Math.min(1, this.armSwing + dt * 4.6)
     const id = this.inv.held?.id ?? ''
-    if (id !== this.armId) { this.armId = id; freeMesh(this.armObj); this.armObj = itemMesh(id, this.armItem, this.armMat); this.armBase.visible = !this.armObj; if (this.armObj) { const t = id.startsWith('tool:'); this.armObj.scale.setScalar(t ? 0.5 : 0.25); this.armObj.position.set(t ? 0.5 : 0.62, t ? -0.42 : -0.5, t ? -0.86 : -1); this.armObj.rotation.set(t ? -0.35 : 0, t ? 0.3 : 0.72, t ? -0.12 : 0); this.arm.add(this.armObj) } this.raise = 0 }
+    if (id !== this.armId) { this.armId = id; freeMesh(this.armObj); this.armObj = itemMesh(id, this.armItem, this.armMat); this.armBase.visible = !this.armObj; if (this.armObj) { const t = id.startsWith('tool:'); this.armObj.scale.setScalar(t ? 0.5 : 0.19); this.armObj.position.set(t ? 0.5 : 0.6, t ? -0.42 : -0.4, t ? -0.86 : -0.95); this.armObj.rotation.set(t ? -0.35 : 0, t ? 0.3 : 0.72, t ? -0.12 : 0); this.arm.add(this.armObj) } this.raise = 0 }
     this.raise = Math.min(1, this.raise + dt * 6)
     const q = Math.sin(this.armSwing * Math.PI), sw = Math.sin(Math.sqrt(this.armSwing) * Math.PI)
     this.arm.position.set(-sw * 0.28 + Math.sin(this.bob * 0.37) * 0.022 * amp, -Math.abs(Math.cos(this.bob * 0.37)) * 0.022 * amp + sw * 0.1 - (1 - this.raise) * 0.5, -q * 0.22); this.arm.rotation.set(-sw * 0.5, sw * 0.22, 0)

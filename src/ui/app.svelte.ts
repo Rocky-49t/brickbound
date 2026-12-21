@@ -11,7 +11,7 @@ export const app = $state({
   ask: null as null | { title: string; text: string; yes: string; danger?: boolean; done: (ok: boolean) => void },
 })
 let tid = 0
-export function notify(text: string, bad = false) { const id = ++tid; app.toasts.push({ id, text, bad }); setTimeout(() => (app.toasts = app.toasts.filter((t) => t.id !== id)), bad ? 6000 : 3500) }
+export function notify(text: string, bad = false) { const id = ++tid; app.toasts.push({ id, text, bad }); setTimeout(() => { app.toasts = app.toasts.filter((t) => t.id !== id) }, bad ? 6000 : 3500) }
 export const confirmAsk = (title: string, text: string, yes: string, danger = true) => new Promise<boolean>((done) => { app.ask = { title, text, yes, danger, done: (ok) => { app.ask = null; done(ok) } } })
 /** Runs something and shows its error, if any. */
 export async function attempt<T>(f: () => Promise<T>, ok?: string): Promise<T | undefined> { try { const r = await f(); if (ok) notify(ok); return r } catch (e) { notify((e as Error).message, true); sound.ui('error') } }

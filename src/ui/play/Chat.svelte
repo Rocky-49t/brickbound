@@ -22,13 +22,13 @@
   void linkTo
 </script>
 <div class="chat" class:open class:ed={ed.on} style="font-size:{0.95 * app.settings.chatSize}rem;--o:{app.settings.chatOpacity}">
-  <div class="lines" bind:this={box} role="log" aria-live="polite">{#each lines as l (l.id)}<p class={l.kind}>{#if l.from}<b class={l.role}>{l.kind === 'whisper' ? (l.to ? `To ${l.to}` : `${l.from} whispers`) : l.from}:</b> {/if}{game.filter(l.text)}</p>{/each}</div>
+  <div class="lines" bind:this={box} role="log" aria-live="polite">{#each lines as l (l.id)}<p class="k-{l.kind}">{#if l.from}<b class={l.role}>{l.kind === 'whisper' ? (l.to ? `To ${l.to}` : `${l.from} whispers`) : l.from}:</b> {/if}{game.filter(l.text)}</p>{/each}</div>
   {#if open}{#if hints.length}<div class="hints">{#each hints as h, i}<button class:on={i === pick} onclick={() => { hud.draft = h; input?.focus() }}>{h.trim()}</button>{/each}</div>{/if}
     <input bind:this={input} bind:value={hud.draft} maxlength="300" onkeydown={key} placeholder="Say something, or type / for commands" aria-label="Chat message" autocomplete="off" />{/if}
 </div>
 <style>
   .chat { position: absolute; left: 16px; bottom: 96px; width: 420px; max-width: 45vw; display: grid; gap: 6px; z-index: 8; pointer-events: none !important; } .chat.ed { left: 84px; bottom: 20px; } .chat.open { pointer-events: auto !important; z-index: 21; }
   .lines { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; max-height: 40vh; overflow: hidden; } .open .lines { overflow-y: auto; align-items: stretch; } p { background: rgba(10, 12, 18, var(--o)); color: #fff; border-radius: 6px; padding: 3px 9px; overflow-wrap: anywhere; line-height: 1.38; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); }
-  .info { color: #c6cede; } .announce { color: #ffd77a; font-weight: 600; } .whisper { color: #e3bcff; } .owner { color: #ffb04a; } .coowner { color: #ff9672; } .builder { color: #85d8a8; } .visitor { color: #a8cdf7; }
+  .k-info { color: #c6cede; } .k-announce { color: #ffd77a; font-weight: 600; } .k-whisper { color: #e3bcff; } .owner { color: #ffb04a; } .coowner { color: #ff9672; } .builder { color: #85d8a8; } .visitor { color: #a8cdf7; }
   input { background: rgba(10, 12, 18, 0.9) !important; color: #fff; border-color: rgba(255, 255, 255, 0.18) !important; } .hints { display: grid; background: rgba(10, 12, 18, 0.93); border-radius: 8px; padding: 4px; color: #d8deeb; } .hints button { text-align: left; padding: 3px 9px; border-radius: 5px; } .hints .on, .hints button:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
 </style>

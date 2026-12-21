@@ -312,3 +312,14 @@ Each milestone ends working, tested and pushed.
 3. Run the database setup script when milestone 2 is ready (copy, paste, Run).
 4. Sign up first, then run one supplied line that makes your account the admin.
 5. In GitHub, set Pages to deploy from GitHub Actions, and merge to `main` when you want to go live.
+
+## 17. What was built differently
+
+- **Saves, thumbnails and prefabs** live in Postgres instead of Supabase Storage. One access path is easier to secure, and compressed worlds are small.
+- **Far chunks** use full meshes; there are no simplified distant ones. Fog and view distance keep the cost in check.
+- **Anti-aliasing** on High and Ultra is MSAA, not SMAA.
+- **Meshing** uses one worker, not several.
+- **Large edits** are sent as compressed blocks, not as commands to replay.
+- **First launch** picks a graphics preset from the graphics card's name and lowers it if the game runs slowly. There is no benchmark.
+- **Game details** show one thumbnail, not a gallery.
+- **Checks on push** are types, unit tests, database tests and the build. The browser tests run by hand with `npm run e2e`. There is no linter.
