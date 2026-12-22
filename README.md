@@ -1,39 +1,77 @@
 # Brickbound
 
-Bound for bricks. A place to build block worlds with friends, in the browser: make a game, share the link, and build together with a full editor.
+A multiplayer block world that runs in the browser. Make a game, share the link, and build or survive together. There is nothing to install.
 
-Play at <https://rocky-49t.github.io/brickbound/>.
+**Play it at <https://rocky-49t.github.io/brickbound/>**
 
-## Set it up (once)
+![A village on the edge of a snowfield, with lavender hills behind it](docs/images/snow-village.jpg)
 
-1. **Supabase.** In your project, open SQL Editor, paste all of [`supabase/setup.sql`](supabase/setup.sql) and press Run. It ends with "Brickbound is ready". You can run it again after an update; it keeps your data.
-2. **Email confirmation** has to be off (Authentication → Sign In / Providers → Email), because accounts have only a username and a password.
-3. **GitHub Pages.** In the repository, open Settings → Pages and set Source to "GitHub Actions". Every push to `main` then publishes the site.
-4. **Your admin account.** Sign up on the site, then run this in the SQL Editor with your username:
+| | |
+|---|---|
+| ![A camp under cherry trees](docs/images/cherry-camp.jpg) | ![A savanna village with a watchtower](docs/images/savanna-village.jpg) |
+| ![Survival in a birch forest](docs/images/survival.jpg) | ![The editor, with an arch and a replace brush](docs/images/editor.jpg) |
 
-   ```sql
-   select bb.make_admin('YourName');
-   ```
+## What is in it
 
-The project address and publishable key are in `src/backend/config.ts`. The publishable key is meant to be public. Never put a secret or `service_role` key in this repository.
+- **Games that are always open.** Every game has a page with a picture, ratings and reviews, and a Play button that works even when its creator is away. Remixes credit the original.
+- **Generated worlds.** 38 biomes with caves, ores, rivers, mountains and structures, endless or with an edge you choose. Sliders set the climate, mountains, sea level, trees, ores and how common each biome is, and a map shows the result before you start.
+- **Survival.** Mining, crafting, smelting, farming, breeding, fishing, armour, bows and shields, with 21 creatures that react to what happens around them. Unique finds include Emberite, whose tools smelt what they mine, plus rafts and cloth gliders.
+- **Creative building.** A full editor inside the game: shapes, arches, paths, gradients, brushes for land and biomes, replace, symmetry, copy and paste, and a library of more than 100 ready-made models from trees to skyscrapers. Everything can be undone, and several people can edit at once.
+- **A community around it.** Avatars with an item shop, friends, messages, a lobby, player profiles and five interface styles, each dark and light.
 
-## Work on it
+## Controls
+
+| Key | | Key | |
+|---|---|---|---|
+| `W` `A` `S` `D` | Move | `E` | Inventory |
+| `Space` | Jump, swim up; twice to fly in creative | `X` | Editor |
+| `Shift` | Crouch, or fly down | `M` | Map and waypoints |
+| `R` | Sprint | `Tab` | Hold to see who is here |
+| Left mouse | Break or attack | `P` | Player details |
+| Right mouse | Place or use | `T` or `/` | Chat or command |
+| `V` | Change camera | `Q` | Drop |
+
+Every key can be changed under Settings → Controls. Type `/help` in a game for the commands you can use.
+
+## How it works
+
+Brickbound is written in TypeScript with Three.js and Svelte. The site is static and is hosted on GitHub Pages; Supabase provides accounts and storage.
+
+- `src/engine`: the voxel world. Land is generated, lit and turned into meshes in background workers, then drawn by custom WebGL2 shaders.
+- `src/sim`: everything that lives. Creatures, fluids, crops, furnaces and falling blocks.
+- `src/net`: rooms. One player's browser quietly runs the room and the others connect to it directly (WebRTC), or through a relay if their network blocks that. If that player leaves, someone else takes over within seconds.
+- `src/game`: controls, survival rules, inventory, commands, map and the editor.
+- `src/ui`: the site and the in-game interface.
+- `src/content`: blocks, creatures, items and avatars. All textures, models and sounds are made by code.
+- `supabase`: the database. The browser can only call checked `bb_…` functions; the tables themselves are out of reach.
+
+The full design is in [`docs/PLAN.md`](docs/PLAN.md).
+
+## Run it yourself
+
+You need Node 22.
 
 ```bash
 npm install
-npm run dev:local   # runs everything on your machine, with the real SQL and no Supabase
-npm run dev         # uses the real Supabase project
-npm test            # rules, engine, inventory, editor and database tests
-npm run e2e         # drives several real browsers (needs Playwright)
-npm run sql         # rebuilds supabase/setup.sql after changing schema.sql or the avatar shop
+npm run dev:local
 ```
 
-## How it fits together
+`dev:local` runs the whole site on your computer, with the real database code and no account anywhere.
 
-- `src/engine`: the voxel world, light, meshing (in a worker), physics and the WebGL renderer. All textures are drawn by code.
-- `src/net`: rooms. The first player in a game runs the room; the others connect to them directly (WebRTC), or through Supabase Realtime if their network blocks that. If that player leaves, someone else takes over within seconds.
-- `src/game`: controls, inventory, commands and the editor.
-- `src/ui`: the site and the in-game interface (Svelte).
-- `supabase`: all data access goes through checked `bb_…` functions. The tables themselves cannot be reached from the browser.
+| Command | What it does |
+|---|---|
+| `npm test` | Tests for the rules, engine, land, inventory, editor and database |
+| `npm run e2e` | Plays the game in several real browsers at once (needs Playwright) |
+| `npm run check` | Type checks |
+| `npm run build` | Builds the site into `dist` |
+| `npm run sql` | Rebuilds `supabase/setup.sql` after a change to the schema |
 
-More detail is in [`docs/PLAN.md`](docs/PLAN.md).
+### Host your own copy
+
+1. Create a Supabase project, open its SQL Editor and run all of [`supabase/setup.sql`](supabase/setup.sql). Running it again later updates the database and keeps its data.
+2. Under Authentication → Sign In / Providers → Email, switch email confirmation off. Accounts have only a username and a password.
+3. Put your project's address and publishable key into `src/backend/config.ts`. The publishable key is meant to be public. Never add a secret or `service_role` key.
+4. In your fork, set Settings → Pages → Source to "GitHub Actions". Every push to `main` then publishes the site.
+5. Sign up, then make yourself an admin in the SQL Editor: `select bb.make_admin('YourName');`
+
+All names, art and sounds are original. Brickbound is a hobby project and is not connected to any other game.

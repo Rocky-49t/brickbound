@@ -1,6 +1,6 @@
 # Brickbound: design and roadmap
 
-Brickbound is a browser-based voxel platform for groups of friends: a game hub wrapped around a building game, an in-browser world editor, and a survival mode with generated worlds. All names, art, sounds and code are original. This document explains how it is designed, why, and what is being built.
+Brickbound is a browser-based voxel platform for groups of friends: a game hub wrapped around a building game, an in-browser world editor, and a survival mode with generated worlds. All names, art, sounds and code are original. This document explains how it is designed and why.
 
 **Target hardware:** a laptop with integrated graphics and 4 GB of memory should hold at least 30 fps on Medium.
 
@@ -55,7 +55,7 @@ Networks that block direct connections fall back to a Supabase Realtime relay at
 Water spreads 7 blocks, lava 3, both fall, and two water sources make a third. Lava touching water makes stone, cobble or obsidian. Flow is on by default and can be switched off per world or by command.
 
 ### Save size
-A save is a list of changed cells, run-length encoded and compressed. Exploring adds nothing except a few bytes for the map.
+A save is a list of changed cells, run-length encoded and compressed, plus chests, creatures near players and each player's progress. Land that nobody has touched is never stored, so exploring adds nothing except a few bytes for the map.
 
 ---
 
@@ -69,11 +69,11 @@ A world is fully determined by its seed and settings, so every player builds the
 
 | Climate | Biomes |
 |---|---|
-| Cold | Tundra, snowy taiga, frozen peaks, icy ocean and shores |
-| Cool | Taiga, redwood forest, maple forest, lavender highlands, stony mountains |
-| Mild | Plains, flower meadow, forest, birch forest, cherry hills, marsh |
-| Warm | Savanna, jungle, swamp, palm beaches |
-| Hot | Desert, badlands, ashlands |
+| Cold | Snowy plains, snowy pines, snowy grove, glacier, snowy peaks, frozen sea and rivers, snowy beach |
+| Cool | Pine forest, redwoods, maple forest, lavender highlands, moorland, windswept hills, alpine meadow, stony peaks and shores |
+| Mild | Plains, flower fields, oak forest, birch forest, walnut wood, cherry grove, rivers and beaches |
+| Warm | Savanna, scrubland, jungle, swamp, palm beach, warm sea |
+| Hot | Desert, oasis, badlands, wooded mesa, ashlands |
 
 **Underground.** Large chambers, winding tunnels, flooded caves and ravines. Below y 48 stone gives way to deepslate, and the lowest levels hold lava lakes. Ores: coal, copper, iron, gold, azurite, diamond, and the original **Emberite**, which forms beside deep lava and makes tools that smelt what they mine.
 
@@ -88,7 +88,7 @@ A world is fully determined by its seed and settings, so every player builds the
 - **Numbers follow the familiar block-survival conventions**: 20 health, 20 hunger with saturation, matching mining times by tool type and tier, 10-second smelting, tool durability and armour reduction.
 - **Crafting:** 2×2 by hand, 3×3 at a crafting table, furnace smelting, and a searchable recipe book that fills the grid.
 - **Tools and gear:** wood, stone, copper, iron, gold, diamond and Emberite tiers for pickaxe, axe, shovel, hoe and sword; bow and arrows; shield; four armour slots; shears, buckets, fishing rod, flint and steel.
-- **Living:** farming, bone meal, animal breeding, cooking, fishing, beds that skip the night and set your spawn, chests and barrels, repair by combining, and **rafts**.
+- **Living:** farming, bone meal, animal breeding, cooking, fishing, beds that skip the night and set your spawn, chests and barrels, repair by combining, and **rafts** and cloth gliders to get around.
 - **World settings and commands:** health, hunger, difficulty (Peaceful to Hard), keep inventory, player combat, mob spawning, day length, flowing fluids, combat style (modern cooldown or classic).
 - **Progress is saved with the world, per player**: position, health, hunger, inventory, armour, spawn point, waypoints and explored map.
 
@@ -107,7 +107,7 @@ They path around cliffs, water and lava, flee when hurt, call for help, seek sha
 
 - The editor works live with others in the room or alone, and every operation can be undone.
 - **New tools:** replace several blocks with several others, paths and roads that follow the ground, curved lines and arches, biome brushes, gradient fills, and air as a material for carving.
-- **Asset library:** about eighty built-in models at 1:1 scale: trees, plants, rocks and mountains, houses, shops, roads, towers, street furniture and vehicles. They can be rotated, mirrored, recoloured by replacing blocks, and scattered with random rotation and variation.
+- **Asset library:** more than a hundred built-in models at 1:1 scale: trees, plants, rocks and mountains, houses, shops, roads, towers, street furniture and vehicles. They can be rotated, mirrored, recoloured by replacing blocks, and scattered with random rotation and variation.
 - **Scale conversion:** owners can turn a 2:1 game into a 1:1 copy, either shrunk to keep its size in metres or kept block for block. The original is not touched.
 
 ---
@@ -120,7 +120,7 @@ A full-screen map and an optional minimap show the ground you have personally ex
 
 ## 8. Interface
 
-- **Five styles**, each in dark and light, applied to the site and the in-game interface alike: Classic (default), Pixel, Glass, Blueprint and Toybox.
+- **Five styles**, each in dark and light, applied to the site and the in-game interface alike: Standard (default), Pixelated, Glass, Blueprint and Toybox.
 - The inventory follows the familiar layout: icon tabs in one row, items above, hotbar below, delete slot at the bottom right, and a survival view with armour, avatar and crafting.
 - The interface scales to the window, so nothing is cut off outside full screen.
 - **Players page:** everyone who has joined, with search, avatar and join date. Games, players and profiles have their own pages.
@@ -147,12 +147,12 @@ An admin can open any game as two players at once, side by side or stacked. The 
 
 ---
 
-## 12. Milestones
+## 12. Quality
 
-1. **Site and data:** pages, settings tabs, reviews, styles, database changes.
-2. **World engine:** streaming, scales, light, culling, fluids, rendering fixes, faster edits and inventory.
-3. **Generation:** terrain, biomes, vegetation, caves, ores, structures, creation controls with preview.
-4. **Survival:** items, crafting, smelting, farming, health and hunger, tools, armour, combat.
-5. **Creatures:** models, behaviour, spawning, drops, breeding.
-6. **Building:** asset library, new editor tools, map, waypoints, scale conversion, test mode.
-7. **Quality:** automated tests for rules, database and two-player play; performance passes; release.
+- **Unit tests** cover the rules, engine, physics, light, generation, recipes, inventory, editor, save format and scale conversion, and run the real SQL in an in-process Postgres.
+- **Browser tests** play in several real browsers at once: joining, host handover, relay, saving, permissions, controls, survival with two players, creatures, and the site.
+- Every push is type checked, tested and built; only `main` is published.
+
+## 13. Where it could go next
+
+An original upgrade system in place of experience levels, horses you can ride, more creatures and structures, and other dimensions.
