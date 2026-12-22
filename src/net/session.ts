@@ -500,7 +500,7 @@ export class Session {
         if (!r.conn.relayed || n % 5 === 0) r.conn.send(d, false)
         if (now - r.conn.heard > 15000) r.conn.close()
       }
-      if ((this.dirty || this.soft) && RANK[this.role] >= 1 && !this.saving && ((this.dirty && now - this.dirty > 120000) || (this.soft && now - this.soft > 60000) || (this.dirty && (now - this.lastEdit > 6000 && now - this.lastSave > 25000))) void this.save().catch(() => {})
+      if ((this.dirty || this.soft) && RANK[this.role] >= 1 && !this.saving && ((this.dirty && now - this.dirty > 120000) || (this.soft && now - this.soft > 60000) || (this.dirty && now - this.lastEdit > 6000 && now - this.lastSave > 25000))) void this.save().catch(() => {})
       this.hiddenFor = document.hidden && [...this.remotes.values()].some((r) => !r.hidden && !r.guest && RANK[r.player!.role] >= Math.min(1, RANK[this.role])) ? this.hiddenFor + 1 : 0
       if (this.hiddenFor > 75) { this.hiddenFor = 0; void this.handover() }
     } else if (this.conn) {
