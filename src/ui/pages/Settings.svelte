@@ -9,7 +9,7 @@
   const save = (p: object, msg: string) => attempt(async () => { app.me = await rpc<Me>('bb_save_profile', { p }) }, msg)
   const pass = (e: SubmitEvent) => { e.preventDefault(); void attempt(async () => { if (a.length < 8) throw new Error('Use at least 8 characters'); if (a !== b) throw new Error('The passwords do not match'); await api.setPassword(a); a = b = '' }, 'Password changed') }
 </script>
-<div class="stack" style="gap:16px;max-width:800px">
+<div class="stack" style="gap:16px;max-width:860px">
   <h1>Settings</h1>
   <div class="tabs" role="tablist">{#each TABS as t}<button role="tab" aria-selected={tab === t} class:on={tab === t} onclick={() => go('/settings/' + t.toLowerCase())}>{t}</button>{/each}</div>
   <section class="card pad">

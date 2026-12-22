@@ -1,5 +1,5 @@
 import '@fontsource-variable/rubik'
-import '@fontsource-variable/pixelify-sans'
+import '@fontsource/tiny5'
 import '@fontsource-variable/fredoka'
 import '@fontsource-variable/red-hat-mono'
 import { mount } from 'svelte'

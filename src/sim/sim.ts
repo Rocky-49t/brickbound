@@ -65,7 +65,7 @@ export class Sim {
   private get players() { return [...this.s.players.values()] }
   /** Unsupported things fall and break. */
   get physics() { return (this.rules.physics ?? this.rules.mode === 'survival') && this.s.world.scale === 1 }
-  get creatures() { return this.rules.mobs !== false && this.s.world.scale === 1 && this.s.world.def.type === 'standard' }
+  get creatures() { return this.rules.mobs !== false && this.s.world.scale === 1 && (this.s.world.def.type === 'standard' || this.rules.mode === 'survival') }
 
   // ------------------------------------------------------------ saving
   load(mobs: MobSave[], pop: string[]) {

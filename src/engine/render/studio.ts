@@ -49,16 +49,17 @@ export class Turntable {
 // Head-and-shoulders portraits, drawn once each by a shared off-screen renderer.
 let shot: { gl: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera; fig: Figure } | null = null
 const shots = new Map<string, string>()
-export function portrait(a: Avatar): string {
-  const k = JSON.stringify(a)
+export function portrait(a: Avatar, full = false): string {
+  const k = (full ? 'f' : '') + JSON.stringify(a)
   let u = shots.get(k)
   if (u) return u
   if (!shot) {
     const gl = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); gl.setSize(144, 144, false)
-    const cam = new THREE.PerspectiveCamera(24, 1, 0.1, 50); cam.position.set(1.7, 3.45, 5.2); cam.lookAt(0, 2.92, 0)
+    const cam = new THREE.PerspectiveCamera(24, 1, 0.1, 50)
     shot = { gl, scene: new THREE.Scene(), cam, fig: new Figure(material(), a) }
     shot.scene.add(shot.fig.root)
   }
+  if (full) { shot.cam.position.set(2.3, 2.9, 10.4); shot.cam.lookAt(0, 1.86, 0) } else { shot.cam.position.set(1.7, 3.45, 5.2); shot.cam.lookAt(0, 2.92, 0) }
   shot.fig.dress(a); shot.fig.update(0, { speed: 0 }); shot.gl.render(shot.scene, shot.cam)
   u = shot.gl.domElement.toDataURL('image/png')
   shots.set(k, u)

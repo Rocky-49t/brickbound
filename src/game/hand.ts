@@ -27,7 +27,7 @@ export class Hand {
     const arm = this.sleeve.limbs().arm; arm.position.set(0, 0, 0); arm.rotation.set(0, 0, 0)
     this.base.add(arm); this.right.add(this.base)
     // The forearm comes in from the lower right, knuckles towards the middle of the view.
-    this.base.position.set(0.66, -0.56, -0.62); this.base.rotation.set(1.28, 0.1, 0.52, 'YXZ'); this.base.scale.setScalar(0.62)
+    this.base.position.set(0.78, -0.78, -0.62); this.base.rotation.set(1.92, 0.32, 0.28, 'YXZ'); this.base.scale.set(0.4, 0.52, 0.4)
   }
   dress(a: Avatar) { this.sleeve.dress(a) }
   swing() { if (this.swingT > 0.35) this.swingT = 0 }
@@ -61,7 +61,7 @@ export class Hand {
     const i = itemInfo(id)!, s = left ? -1 : 1
     if (i.tool) { m.scale.setScalar(0.5); m.position.set(0.5 * s, -0.42, -0.86); m.rotation.set(-0.35, 0.3 * s, -0.12 * s) }
     else if (i.kind === 'shield') { m.scale.setScalar(0.62); m.position.set(0.62 * s, -0.42, -0.85); m.rotation.set(0.05, -0.25 * s, 0) }
-    else if (i.kind && HANDLE.has(i.kind)) { m.scale.setScalar(0.66); m.position.set(0.56 * s, -0.3, -0.82); m.rotation.set(0.1, (left ? 0.55 : -1.25), 0.35, 'YXZ') }
+    else if (i.kind && HANDLE.has(i.kind)) { m.scale.setScalar(0.6); m.position.set(0.72 * s, -0.36, -1.02); m.rotation.set(0.12, (left ? 0.55 : -1.15), 0.42, 'YXZ') }
     else if (hasArt(id)) { m.scale.setScalar(0.4); m.position.set(0.52 * s, -0.36, -0.85); m.rotation.set(0, left ? 0.5 : -0.5, 0.05) }
     else { m.scale.setScalar(m.userData.flat ? 0.42 : 0.19); m.position.set(0.72 * s, -0.5, -0.95); m.rotation.set(0, m.userData.flat ? -0.5 : 0.72 * s, 0) }
   }

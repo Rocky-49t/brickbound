@@ -5,8 +5,8 @@
   import Icon from '../Icon.svelte'
   type P = Person & { created: string; admin: boolean; me: boolean; friend: boolean }
   let q = $state(''), sort = $state('active'), list = $state<P[] | null>(null), total = $state(0), wait = 0, run = 0
-  async function load(more = false) { const n = ++run, r = await attempt(() => rpc<{ total: number; players: P[] }>('bb_players', { p_q: q.trim(), p_sort: sort, p_offset: more ? list!.length : 0 })); if (!r || n !== run) { list ??= []; return } total = r.total; list = more ? [...list!, ...r.players] : r.players }
-  $effect(() => { void q; void sort; clearTimeout(wait); wait = window.setTimeout(load, list ? 220 : 0) })
+  async function load(more = false) { const n = ++run, ask = () => rpc<{ total: number; players: P[] }>('bb_players', { p_q: q.trim(), p_sort: sort, p_offset: more ? list!.length : 0 }), r = app.outdated ? await ask().catch(() => null) : await attempt(ask); if (!r || n !== run) { list ??= []; return } total = r.total; list = more ? [...list!, ...r.players] : r.players }
+  $effect(() => { void q; void sort; if (app.outdated === null) return; clearTimeout(wait); wait = window.setTimeout(load, list ? 220 : 0) })
 </script>
 <div class="stack" style="gap:18px"><div class="spread"><h1>Players</h1><span class="dim num">{list ? `${total} ${total === 1 ? 'player' : 'players'}` : ''}</span></div>
   <div class="row bar"><span class="find"><Icon name="search" size={18} /><input bind:value={q} placeholder="Search by username" aria-label="Search players" /></span><div class="seg">{#each [['active', 'Last online'], ['new', 'Newest'], ['name', 'Name']] as [k, l]}<button class:on={sort === k} aria-pressed={sort === k} onclick={() => (sort = k)}>{l}</button>{/each}</div></div>

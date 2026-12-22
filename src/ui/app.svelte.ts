@@ -6,7 +6,7 @@ import { sound } from '../game/audio'
 export const app = $state({
   ready: false, me: null as Me | null, path: '/' as string, q: '' as string,
   settings: mergeSettings(JSON.parse(localStorage.getItem('bb-settings') ?? 'null')) as Settings,
-  requests: 0, unread: 0, lobby: 0, error: '', outdated: false,
+  requests: 0, unread: 0, lobby: 0, error: '', outdated: null as boolean | null,
   toasts: [] as { id: number; text: string; bad: boolean }[],
   ask: null as null | { title: string; text: string; yes: string; danger?: boolean; done: (ok: boolean) => void },
 })

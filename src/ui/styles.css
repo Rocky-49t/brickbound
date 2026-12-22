@@ -2,7 +2,7 @@
 
 /* ------------------------------------------------ Pixelated: square, flat and simple */
 :root[data-style='pixel'] {
-  --font: 'Pixelify Sans Variable', monospace; --r: 0px; --r-s: 0px;
+  --font: 'Tiny5', monospace; font-size: 19px; font-synthesis: none; --r: 0px; --r-s: 0px;
   --brand: #4fae3c; --brand-2: #69c655; --brand-deep: #2c6b20; --on-brand: #fff;
   --bg: #1f1f23; --bg-2: #2b2b30; --card: #37373d; --card-2: #4a4a52; --line: #5e5e68; --edge: #101012;
   --text: #f6f6f4; --soft: #c9c9cf; --dim: #9d9da8; --hud: rgba(20, 20, 23, 0.72);
@@ -14,8 +14,8 @@
   --good: #1f7a2d; --bad: #b02a1c; --gold: #8a5a00; --info: #1f58a0; --hi: rgba(255, 255, 255, 0.75); --lo: rgba(0, 0, 0, 0.26); --ink: #1c1c1c; --slot: #9c9c9c; --slot-sh: inset 3px 3px 0 #474747, inset -3px -3px 0 #fff;
 }
 [data-style='pixel'] *, [data-style='pixel'] *::before, [data-style='pixel'] *::after { border-radius: 0 !important; }
-[data-style='pixel'] body { font-size: 16px; line-height: 1.4; -webkit-font-smoothing: none; font-weight: 450; word-spacing: 0.06em; }
-[data-style='pixel'] :is(h1, h2, h3) { letter-spacing: 0; font-weight: 650; }
+[data-style='pixel'] body { font-size: 20px; line-height: 1.25; font-variant-ligatures: none; }
+[data-style='pixel'] :is(h1, h2, h3) { letter-spacing: 0; }
 [data-style='pixel'] .num { font-variant-numeric: normal; }
 [data-style='pixel'] svg { shape-rendering: crispEdges; }
 [data-style='pixel'] :is(.btn, .seg .on, .tag.on) { box-shadow: 0 -3px 0 var(--ink), 0 3px 0 var(--ink), 3px 0 0 var(--ink), -3px 0 0 var(--ink), inset 3px 3px 0 var(--hi), inset -3px -3px 0 var(--lo); margin: 3px; transition: none; font-weight: 550; }
