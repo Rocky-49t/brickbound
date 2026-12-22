@@ -6,7 +6,7 @@ import { batchSize, chunkKey, chunkPos, colKey, colPos, CS, CY, isShared, unpack
 // Keeps its own copy of the loaded world and its light, and turns columns and edits into meshes.
 export type ToWorker =
   | { t: 'init'; def: WorldDef; mods: Batch }
-  | { t: 'edit'; batch: Batch }
+  | { t: 'edit'; batch: Batch; n: number }
   | { t: 'cam'; x: number; y: number; z: number; r: number }
   | { t: 'col'; cx: number; cz: number; chunks: Packed[] | null }
   | { t: 'drop'; list: number[] }
@@ -14,6 +14,7 @@ export interface MeshMsg { k: number; passes: Uint32Array[]; vis: number; sky: b
 export type FromWorker =
   | { t: 'mesh'; list: MeshMsg[] }
   | { t: 'light'; list: { k: number; data: Uint8Array | number }[] }
+  | { t: 'done'; n: number } // an edit is on screen
   | { t: 'near'; done: number; all: number }
 
 const world = new World()
@@ -144,6 +145,7 @@ onmessage = (e: MessageEvent<ToWorker>) => {
       for (const k of urgent) { const [cx, cy, cz] = chunkPos(k); if (ready(cx, cz) && far(cx, cz) < cam.r + 40) list.push(mesh(cx, cy, cz)) }
       flush(list)
     }
+    postMessage({ t: 'done', n: m.n })
     kick()
   }
 }

@@ -27,11 +27,15 @@ export class Streamer {
   ready = 0
   onColumn: (cx: number, cz: number, spawns: Spawn[]) => void = () => {}
   onDrop: (cx: number, cz: number) => void = () => {}
+  /** Called when the meshes for an edit have arrived. */
+  onDone: (n: number) => void = () => {}
+  private edits = 0
 
   constructor(public world: World, private worker: Worker, private r: Renderer | null) {
     worker.addEventListener('message', (e: MessageEvent<FromWorker>) => {
       const m = e.data
       if (m.t === 'light') { for (const l of m.list) this.light.set(l.k, l.data) }
+      else if (m.t === 'done') this.onDone(m.n)
       else if (m.t === 'near') this.ready = m.done / m.all
       else for (const c of m.list) if (this.drawn.has(this.colOf(c.k))) this.r?.setChunk(c)
     })
@@ -115,7 +119,7 @@ export class Streamer {
     this.r?.setTint(cx, cz, this.raw.get(k)?.tint ?? null)
   }
   /** Tells the worker about a change already made to the world. */
-  edit(b: Batch) { this.post({ t: 'edit', batch: b }) }
+  edit(b: Batch) { this.post({ t: 'edit', batch: b, n: ++this.edits }); return this.edits }
   /** Sky and lamp light, 0–15 each, packed the way chunks store them. */
   lightAt(x: number, y: number, z: number) {
     if (y >= CY * CS) return 0xf0

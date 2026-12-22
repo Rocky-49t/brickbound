@@ -136,11 +136,13 @@ void main() {
   vWorld = w.xyz;
   #if !defined(ITEM) && !defined(BLEND)
   // Joined faces meet along edges without sharing corners, which leaves single bright pixels between them.
-  // Growing each face by a quarter of a pixel closes those gaps.
+  // Growing each face by a quarter of a pixel closes those gaps, and by more along the view on ground seen at a flat angle.
   if (n < 6u && (vFlag & 3u) == 0u) {
     int k = gl_VertexID & 3, s = int(data.y >> 31), i = ((n == 0u || n == 2u || n == 5u) ? s + 4 - k : s + k) & 3;
-    vec2 c = vec2(i == 1 || i == 2 ? 1.0 : -1.0, i > 1 ? 1.0 : -1.0) * distance(w.xyz, uCam) * 0.0003;
-    w.xyz += n < 2u ? vec3(0.0, c.y, c.x) : n < 4u ? vec3(c.x, 0.0, c.y) : vec3(c.x, c.y, 0.0);
+    vec3 e = w.xyz - uCam; float far = max(length(e), 0.1);
+    vec2 c = vec2(i == 1 || i == 2 ? 1.0 : -1.0, i > 1 ? 1.0 : -1.0);
+    vec3 a = far * 0.0003 + min(abs(e) * 0.00012 * far / max(abs(dot(e, NRM[n])), 0.05), vec3(0.25));
+    w.xyz += a * (n < 2u ? vec3(0.0, c.y, c.x) : n < 4u ? vec3(c.x, 0.0, c.y) : vec3(c.x, c.y, 0.0));
   }
   #endif
   gl_Position = projectionMatrix * viewMatrix * w;

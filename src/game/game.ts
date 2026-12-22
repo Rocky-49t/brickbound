@@ -126,6 +126,7 @@ export class Game {
     this.session.spawnsAt = (x, z) => this.stream.spawnsAt(x, z)
     this.stream.onColumn = (x, z, s) => { this.session.sim?.column(x, z, s); this.map.column(x, z) }
     this.stream.onDrop = (x, z) => this.session.sim?.dropped(x, z)
+    this.stream.onDone = (n) => this.cast.shown(n)
     this.inv.changed = () => this.invChanged()
     this.inv.boxed = () => { if (this.box) { this.box.m.items = this.inv.boxItems(); this.box.dirty = true } }
     this.inv.crafted = () => sound.ui('pop')
@@ -637,7 +638,8 @@ export class Game {
   // ------------------------------------------------------------ world changes
   private edited(b: Batch, by: number, before: Batch | null) {
     if (!this.stream) return
-    this.stream.edit(this.cast.mask(b)); this.map.edited(b)
+    const shown = this.cast.mask(b)
+    this.cast.preview(shown, this.stream.edit(shown)); this.map.edited(b)
     if (by >= 0) hud.saved = ''
     this.outlineKey = ''
     if (!before || by < 0) return

@@ -6,7 +6,7 @@ import { fluidAt } from '../engine/physics'
 import { Creature } from '../engine/render/creature'
 import { Figure } from '../engine/render/figure'
 import { quadGeometry } from '../engine/render/renderer'
-import { BatchBuilder, forBatch, posKey, type Batch } from '../engine/world'
+import { batchSize, BatchBuilder, forBatch, posKey, type Batch } from '../engine/world'
 import { F, type Player } from '../net/session'
 import { GRAV } from '../sim/sim'
 import { unpackMobs, type Seen } from '../sim/creatures'
@@ -247,6 +247,21 @@ export class Cast {
     if (!hit) return b
     const q = new BatchBuilder(); forBatch(b, (x, y, z, s) => q.set(x, y, z, s && this.held.has(posKey(x, y, z)) ? AIR : s)); return q.build()
   }
+  /** Shows new blocks at once, for the few frames until the chunk around them has been rebuilt. */
+  private fresh: { n: number; m: THREE.Mesh }[] = []
+  private freshMat: THREE.RawShaderMaterial | null = null
+  preview(b: Batch, n: number) {
+    if (batchSize(b) > 4) return
+    forBatch(b, (x, y, z, s) => {
+      const d = defOf(s), e = this.g.p.body
+      if (!s || d.tint || !['cube', 'log', 'slab', 'stairs', 'slope'].includes(d.shape) || Math.hypot(x - e.x, y - e.y, z - e.z) > 12 * this.g.scale) return
+      const mat = (this.freshMat ??= this.g.r.itemMaterial()), m = new THREE.Mesh(quadGeometry(blockMesh(s)), mat), L = [0, 0]
+      for (const [i, j, k] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) { const l = this.g.lightAt(x + i + 0.5, y + j + 0.5, z + k + 0.5); L[0] = Math.max(L[0], l[0]); L[1] = Math.max(L[1], l[1]) }
+      ;(mat.uniforms.uHeldLight.value as THREE.Vector2).set(L[0], L[1])
+      m.frustumCulled = false; m.position.set(x, y, z); this.g.r.models.add(m); this.fresh.push({ n, m })
+    })
+  }
+  shown(n: number) { if (this.fresh.length) this.fresh = this.fresh.filter((f) => { if (f.n > n) return true; freeMesh(f.m); return false }) }
   private falling(dt: number) {
     if (!this.falls.length) return
     const done = new BatchBuilder(), g = this.g
@@ -258,7 +273,7 @@ export class Cast {
       if (n < 4) { const d = defOf(f.states[0]); sound.block(d.sound, 'place', { x: f.x, y: f.to, z: f.z }) }
       return false
     })
-    if (n) g.stream.edit(done.build())
+    if (n) { const b = done.build(); this.preview(b, g.stream.edit(b)) }
     const f = this.falls[0]; if (f) { const L = g.lightAt(f.x, f.y + 1, f.z); (this.shotFall.uniforms.uHeldLight.value as THREE.Vector2).set(L[0], L[1]) }
   }
 

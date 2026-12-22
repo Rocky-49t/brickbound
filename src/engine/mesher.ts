@@ -163,32 +163,42 @@ export function meshChunk(world: Map<number, Uint16Array>, light: Map<number, Ui
           if (d.emit > 14) { lt[c] |= 31 << 5; ao[c] = 3 }
           if (c && (lt[c] !== lt[0] || ao[c] !== ao[0])) same = false
         }
+        let strip = 0
+        // Corner shading cannot be made out in complete darkness, and caves are mostly that.
+        if (!same && !(lt[0] | lt[1] | lt[2] | lt[3])) { same = true; ao[0] = ao[1] = ao[2] = ao[3] = 2 }
+        else if (same && !lt[0] && ao[0] === 3) ao[0] = 2
         if (!same) {
-          o[na] = (n + (sgn > 0 ? 1 : 0)) * 16; o[ua] = u * 16; o[va] = v * 16
-          quad(bufs[d.pass], dir, o[0], o[1], o[2], 16, 16, ao, lt, hiBits(dir, t, 0, d, turn, dir === 3 && d.tint === 1 ? 0 : d.tint))
-          continue
+          // Shade that changes only one way can still be merged the other way.
+          if (lt[0] === lt[1] && lt[3] === lt[2] && ao[0] === ao[1] && ao[3] === ao[2]) strip = 1
+          else if (lt[0] === lt[3] && lt[1] === lt[2] && ao[0] === ao[3] && ao[1] === ao[2]) strip = 2
+          else {
+            o[na] = (n + (sgn > 0 ? 1 : 0)) * 16; o[ua] = u * 16; o[va] = v * 16
+            quad(bufs[d.pass], dir, o[0], o[1], o[2], 16, 16, ao, lt, hiBits(dir, t, 0, d, turn, dir === 3 && d.tint === 1 ? 0 : d.tint))
+            continue
+          }
         }
         // same id, tile, turn → same everything else
-        keyT[m] = ((s >> 6) << 11) | (t << 1) | turn
-        keyL[m] = lt[0] | (ao[0] << 10); pass[m] = d.pass
+        keyT[m] = (strip << 21) | ((s >> 6) << 11) | (t << 1) | turn
+        keyL[m] = lt[0] | (ao[0] << 10) | (strip ? (lt[2] << 12) | (ao[2] << 22) : 0); pass[m] = d.pass
         count++
       }
       if (!count) continue
       for (let v = 0; v < CS; v++) for (let u = 0; u < CS;) {
         const m = v * CS + u, k = keyT[m]
         if (k === -1) { u++; continue }
-        const l = keyL[m]
+        const l = keyL[m], strip = k >> 21
         let w = 1
-        while (u + w < CS && keyT[m + w] === k && keyL[m + w] === l) w++
+        if (strip !== 2) while (u + w < CS && keyT[m + w] === k && keyL[m + w] === l) w++
         let h = 1
-        grow: while (v + h < CS) {
+        grow: while (strip !== 1 && v + h < CS) {
           for (let q = 0, j = m + h * CS; q < w; q++, j++) if (keyT[j] !== k || keyL[j] !== l) break grow
           h++
         }
         for (let y = 0; y < h; y++) keyT.fill(-1, m + y * CS, m + y * CS + w)
         o[na] = (n + (sgn > 0 ? 1 : 0)) * 16; o[ua] = u * 16; o[va] = v * 16
-        const d = blocks[k >>> 11], q = l & 1023, a = l >> 10
-        lt[0] = lt[1] = lt[2] = lt[3] = q; ao[0] = ao[1] = ao[2] = ao[3] = a
+        const d = blocks[(k >> 11) & 1023]
+        lt[0] = lt[1] = lt[2] = lt[3] = l & 1023; ao[0] = ao[1] = ao[2] = ao[3] = (l >> 10) & 3
+        if (strip) { const q = (l >> 12) & 1023, a = l >> 22, i = strip === 1 ? 3 : 1; lt[2] = lt[i] = q; ao[2] = ao[i] = a }
         quad(bufs[pass[m]], dir, o[0], o[1], o[2], w * 16, h * 16, ao, lt, hiBits(dir, (k >> 1) & 1023, 0, d, k & 1, dir === 3 && d.tint === 1 ? 0 : d.tint))
         u += w
       }
