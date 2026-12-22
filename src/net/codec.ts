@@ -13,7 +13,7 @@ export interface Waypoint { id: number; name: string; x: number; y: number; z: n
 export interface Person { name: string; mode?: 'creative' | 'survival'; inv?: Slots; armor?: Slots; off?: Stack | null; hp?: number; food?: number; sat?: number; pos?: [number, number, number, number]; spawn?: [number, number, number]; ways?: Waypoint[]; seen?: string }
 export interface MobSave { k: string; x: number; y: number; z: number; h?: number; d?: Record<string, unknown> }
 /** Everything in a save apart from the blocks. */
-export interface Extras { meta: MetaMap; people: Record<string, Person>; mobs: MobSave[]; pop: number[]; time?: number }
+export interface Extras { meta: MetaMap; people: Record<string, Person>; mobs: MobSave[]; pop: string[]; time?: number }
 export const noExtras = (): Extras => ({ meta: new Map(), people: {}, mobs: [], pop: [] })
 
 class Out {

@@ -162,7 +162,7 @@ void main() {
     #if defined(CUT) || defined(BLEND)
     t.rgb *= k;
     #else
-    t.rgb *= mix(vec3(1.0), k, clamp((1.0 - t.a) * 2.0, 0.0, 1.0)); // alpha marks the tinted pixels
+    t.rgb *= mix(vec3(1.0), k, clamp((1.0 - t.a) * 2.5, 0.0, 1.0)); // alpha marks the tinted pixels
     #endif
   }
   vec3 light = vLight;
@@ -229,25 +229,52 @@ export const MODEL_VS = /* glsl */ `
 ${COMMON}
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
 in vec3 position; in vec3 normal; in vec3 color;
-out vec3 vC; out vec3 vN; out vec3 vWorld;
+#ifdef BONES
+in float part; uniform mat4 uBones[BONES];
+#endif
+out vec3 vC; out vec3 vN; out vec3 vWorld; out vec3 vLocal;
 void main() {
-  vC = color; vN = normalize(mat3(modelMatrix) * normal);
-  vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz;
+  vC = color; vLocal = position - normal * 0.02;
+  vec4 p = vec4(position, 1.0); vec3 nn = normal;
+  #ifdef BONES
+  mat4 bone = uBones[int(part + 0.5)]; p = bone * p; nn = mat3(bone) * nn; vLocal += part * 3.1;
+  #endif
+  vN = normalize(mat3(modelMatrix) * nn);
+  vec4 w = modelMatrix * p; vWorld = w.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
   #ifdef HELD
   gl_Position.z = gl_Position.z * 0.01 - gl_Position.w * 0.985;
   #endif
 }`
+/** Creatures seen by the sun. */
+export const BONE_DEPTH_VS = /* glsl */ `
+precision highp float;
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix, uBones[BONES];
+in vec3 position; in float part;
+void main() { gl_Position = projectionMatrix * viewMatrix * modelMatrix * uBones[int(part + 0.5)] * vec4(position, 1.0); }`
+export const BONE_DEPTH_FS = /* glsl */ `precision highp float; out vec4 o; void main() { o = vec4(1.0); }`
 export const MODEL_FS = /* glsl */ `
 ${COMMON}
-uniform vec2 uLight; uniform float uFlash;
+uniform vec2 uLight; uniform float uFlash, uGrain;
 ${SKYFN}${LIGHTFN}
-in vec3 vC; in vec3 vN; in vec3 vWorld; out vec4 outColor;
+in vec3 vC; in vec3 vN; in vec3 vWorld; in vec3 vLocal; out vec4 outColor;
 void main() {
-  vec3 n = normalize(vN);
-  vec3 c = vC.r > 1.5 ? (vC - 2.0) * 2.2 : lit(vC, n, vWorld, uLight, 1.0);
-  outColor = vec4(applyFog(c + uFlash, vWorld), 1.0);
+  vec3 n = normalize(vN), base = vC;
+  if (uGrain > 0.0) { vec3 g = floor(vLocal * 8.8889 + 0.01); float h = fract(sin(dot(g, vec3(12.989, 78.233, 37.719))) * 43758.5453); base *= 1.0 + (floor(h * 4.0) / 3.0 - 0.5) * uGrain; }
+  vec3 c = vC.r > 1.5 ? (vC - 2.0) * 2.2 : lit(base, n, vWorld, uLight, 1.0);
+  c = mix(c, vec3(c.r * 0.6 + 0.55, c.g * 0.3, c.b * 0.3), uFlash);
+  outColor = vec4(applyFog(c, vWorld), 1.0);
 }`
+/** Name tags and speech bubbles: drawn after everything else, so light and fog leave them alone. */
+export const LABEL_VS = /* glsl */ `
+precision highp float;
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+in vec3 position; in vec2 uv; out vec2 vUv;
+void main() { vUv = uv; vec4 v = viewMatrix * modelMatrix * vec4(0.0, 0.0, 0.0, 1.0); v.xy += position.xy * vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz)); gl_Position = projectionMatrix * v; }`
+export const LABEL_FS = /* glsl */ `
+precision highp float;
+uniform sampler2D uMap, uSceneDepth; uniform vec2 uRes; uniform float uOpacity; in vec2 vUv; out vec4 o;
+void main() { if (gl_FragCoord.z > textureLod(uSceneDepth, gl_FragCoord.xy / uRes, 0.0).r + 0.00002) discard; o = texture(uMap, vUv) * uOpacity; }`
 /** The edge of a limited world: rising bands of light that show up close. */
 export const BORDER_VS = /* glsl */ `
 ${COMMON}
@@ -453,9 +480,9 @@ void main() {
 }`
 export const POINT_VS = /* glsl */ `
 ${COMMON}
-uniform mat4 viewMatrix, projectionMatrix; uniform float uScale;
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform float uScale;
 in vec3 position; in vec4 color; out vec4 vC; out vec3 vWorld;
-void main() { vC = color; vWorld = position; vec4 v = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = color.a * uScale / max(-v.z, 0.1); }`
+void main() { vC = color; vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; vec4 v = viewMatrix * w; gl_Position = projectionMatrix * v; gl_PointSize = color.a * uScale / max(-v.z, 0.1); }`
 export const POINT_FS = /* glsl */ `
 ${COMMON}
 ${SKYFN}

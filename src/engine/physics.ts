@@ -1,14 +1,15 @@
-import { boxesOf, connectMask, defOf, SOLID, CUBE } from '../content/blocks'
-import { GROUND, WX, WY, WZ, type World } from './world'
+import { B, boxesOf, connectMask, defOf, SOLID, CUBE, FLUID, fluidTop, variantOf } from '../content/blocks'
+import { WY, type World } from './world'
 
 export interface Body { x: number; y: number; z: number; vx: number; vy: number; vz: number; w: number; h: number; ground: boolean }
 export type AABB = [number, number, number, number, number, number]
 
 /** World-space collision boxes touching a region. */
 export function solidsIn(w: World, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): AABB[] {
-  const out: AABB[] = []
+  const out: AABB[] = [], q = w.bounds
   for (let y = Math.floor(y0); y <= Math.floor(y1); y++) for (let z = Math.floor(z0); z <= Math.floor(z1); z++) for (let x = Math.floor(x0); x <= Math.floor(x1); x++) {
-    if (y < 0 || ((x < 0 || z < 0 || x >= WX || z >= WZ) && y < GROUND)) { out.push([x, y, z, x + 1, y + 1, z + 1]); continue }
+    // Land that has not arrived yet holds things up, so nobody falls through it.
+    if (y < 0 || x < q.x0 || z < q.z0 || x >= q.x1 || z >= q.z1 || (y < WY && !w.has(x, z))) { out.push([x, y, z, x + 1, y + 1, z + 1]); continue }
     const s = w.get(x, y, z)
     if (!SOLID[s]) continue
     if (CUBE[s]) { out.push([x, y, z, x + 1, y + 1, z + 1]); continue }
@@ -62,7 +63,8 @@ export function moveBody(w: World, b: Body, dt: number, step: number, sneak = fa
     const m = sweep(b, near(step).concat(solidsIn(w, b.x - r, b.y - 0.7, b.z - r, b.x + r, b.y, b.z + r)), 1, -0.62)
     if (m > -0.62 + E) { b.y += m; b.ground = true; b.vy = 0 }
   }
-  b.x = Math.max(r, Math.min(WX - r, b.x)); b.z = Math.max(r, Math.min(WZ - r, b.z)); b.y = Math.max(1, Math.min(WY + 60, b.y))
+  const q = w.bounds
+  b.x = Math.max(q.x0 + r, Math.min(q.x1 - r, b.x)); b.z = Math.max(q.z0 + r, Math.min(q.z1 - r, b.z)); b.y = Math.max(0, Math.min(WY + 200, b.y))
 }
 
 export interface Hit { x: number; y: number; z: number; dir: number; state: number; dist: number; px: number; py: number; pz: number }
@@ -97,4 +99,34 @@ export function raycast(w: World, ox: number, oy: number, oz: number, dx: number
   }
   return null
 }
-export const isFluid = (s: number) => defOf(s).key === 'water'
+export const isFluid = (s: number) => !!FLUID[s]
+
+/** Which fluid a point is in: 0 none, 1 water, 2 lava. */
+export function fluidAt(w: World, x: number, y: number, z: number): 0 | 1 | 2 {
+  const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z), s = w.get(X, Y, Z), f = FLUID[s]
+  if (!f) return 0
+  const same = FLUID[w.get(X, Y + 1, Z)] === f
+  return same || !(s >> 6 === B.water >> 6 || s >> 6 === B.lava >> 6) || y - Y < fluidTop(s) ? (f as 1 | 2) : 0
+}
+/** Direction a flowing fluid pushes, as [x, z] of length 0–1. */
+export function flowAt(w: World, x: number, y: number, z: number): [number, number] {
+  const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z), s = w.get(X, Y, Z), f = FLUID[s]
+  if (!f || (s >> 6 !== B.water >> 6 && s >> 6 !== B.lava >> 6)) return [0, 0]
+  const lvl = (q: number) => (variantOf(q) >= 8 ? 0 : variantOf(q)), me = lvl(s)
+  let dx = 0, dz = 0
+  for (const [i, k] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const q = w.get(X + i, Y, Z + k)
+    let d = 0
+    if (FLUID[q] === f) d = lvl(q) - me
+    else if (!SOLID[q]) { const u = w.get(X + i, Y - 1, Z + k); if (FLUID[u] === f) d = lvl(u) + 8 - me }
+    dx += i * d; dz += k * d
+  }
+  const l = Math.hypot(dx, dz)
+  return l ? [dx / l, dz / l] : [0, 0]
+}
+/** Ladders and vines a body is touching. */
+export function climbing(w: World, b: Body) {
+  const X = Math.floor(b.x), Z = Math.floor(b.z)
+  for (let y = Math.floor(b.y); y <= Math.floor(b.y + b.h * 0.6); y++) if (defOf(w.get(X, y, Z)).shape === 'ladder') return true
+  return false
+}

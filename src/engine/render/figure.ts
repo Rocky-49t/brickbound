@@ -80,6 +80,8 @@ export class Figure {
     this.hand.position.set(0, -5.4 * PX, 1 * PX); this.arms[0][1].add(this.hand)
     this.dress(avatar)
   }
+  /** Loose copies of the parts, for the first-person view. */
+  limbs() { return { arm: this.arms[0][0] } }
   dress(raw: Avatar) {
     const a = cleanAvatar(raw), k = JSON.stringify(a)
     if (k === this.key) return

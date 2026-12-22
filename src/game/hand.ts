@@ -1,0 +1,69 @@
+import * as THREE from 'three'
+import type { Avatar } from '../content/avatar'
+import { Figure } from '../engine/render/figure'
+import type { Renderer } from '../engine/render/renderer'
+import { freeMesh, itemMesh } from './fx'
+import { hasArt, itemInfo } from './items'
+
+export type Use = '' | 'eat' | 'bow' | 'guard' | 'spy'
+const HANDLE = new Set(['pick', 'axe', 'shovel', 'hoe', 'sword', 'rod', 'bow'])
+
+/** What the player sees of themselves in first person: an arm, or the thing it holds. */
+export class Hand {
+  group = new THREE.Group()
+  private mat: THREE.RawShaderMaterial
+  private item: THREE.RawShaderMaterial
+  private right = new THREE.Group(); private left = new THREE.Group()
+  private base = new THREE.Group(); private sleeve: Figure
+  private obj: [THREE.Object3D | null, THREE.Object3D | null] = [null, null]
+  private ids = ['-', '-']
+  private raise = [1, 1]
+  private swingT = 1
+  private useT = 0
+  constructor(private r: Renderer, avatar: Avatar) {
+    this.mat = r.modelMaterial(true); this.item = r.itemMaterial(true)
+    r.camera.add(this.group); this.group.add(this.right, this.left); this.group.renderOrder = 25
+    this.sleeve = new Figure(this.mat, avatar)
+    const arm = this.sleeve.limbs().arm; arm.position.set(0, 0, 0); arm.rotation.set(0, 0, 0)
+    this.base.add(arm); this.right.add(this.base)
+    // The forearm comes in from the lower right, knuckles towards the middle of the view.
+    this.base.position.set(0.66, -0.56, -0.62); this.base.rotation.set(1.28, 0.1, 0.52, 'YXZ'); this.base.scale.setScalar(0.62)
+  }
+  dress(a: Avatar) { this.sleeve.dress(a) }
+  swing() { if (this.swingT > 0.35) this.swingT = 0 }
+  get swinging() { return this.swingT < 1 }
+  /** `cool` is how ready the next blow is, 0–1. */
+  update(dt: number, o: { ids: [string, string]; bob: number; amp: number; light: [number, number]; use: Use; pull: number; cool: number; show: boolean }) {
+    this.group.visible = o.show
+    this.swingT = Math.min(1, this.swingT + dt * 3.9)
+    this.useT += ((o.use ? 1 : 0) - this.useT) * Math.min(1, dt * 12)
+    for (const h of [0, 1] as const) {
+      const id = o.ids[h]
+      if (id !== this.ids[h]) {
+        freeMesh(this.obj[h]); this.ids[h] = id; this.raise[h] = 0
+        const m = (this.obj[h] = itemMesh(id, this.item, this.mat)), g = h ? this.left : this.right
+        if (!h) this.base.visible = !m
+        if (m) { this.pose(m, id, h === 1); g.add(m) }
+      }
+      this.raise[h] = Math.min(1, this.raise[h] + dt * 6)
+    }
+    const q = Math.sin(this.swingT * Math.PI), sw = Math.sin(Math.sqrt(this.swingT) * Math.PI), a = o.amp, bx = Math.sin(o.bob * 0.74) * 0.022 * a, by = -Math.abs(Math.cos(o.bob * 0.74)) * 0.024 * a, t = performance.now() / 1000
+    const low = (1 - this.raise[0]) * 0.5 + (1 - o.cool) * 0.16
+    this.right.position.set(-sw * 0.3 + bx, by + sw * 0.1 - low + Math.sin(t * 1.4) * 0.004, -q * 0.24); this.right.rotation.set(-sw * 0.55, sw * 0.26, -sw * 0.08)
+    this.left.position.set(bx, by - (1 - this.raise[1]) * 0.5, 0); this.left.rotation.set(0, 0, 0)
+    const k = this.useT
+    if (o.use === 'eat' || o.use === 'spy') { const chew = o.use === 'eat' ? Math.abs(Math.sin(t * 13)) * 0.045 : 0; this.right.position.lerp(new THREE.Vector3(-0.42, 0.02 + chew, 0.12), k); this.right.rotation.set(-0.15 * k, 0.5 * k, 0.12 * k) }
+    else if (o.use === 'bow') { this.right.position.lerp(new THREE.Vector3(-0.34, 0.1, 0.02 + o.pull * 0.05), k); this.right.position.x += o.pull >= 1 ? Math.sin(t * 55) * 0.004 : 0; this.right.rotation.set(0.02 * k, 0.3 * k, -0.7 * k) }
+    else if (o.use === 'guard') { const g = itemInfo(o.ids[0])?.kind === 'shield' ? this.right : this.left; g.position.lerp(new THREE.Vector3(g === this.right ? -0.3 : 0.3, 0.2, 0.05), k); g.rotation.set(0, (g === this.right ? -0.35 : 0.35) * k, 0) }
+    ;(this.mat.uniforms.uLight.value as THREE.Vector2).set(...o.light); (this.item.uniforms.uHeldLight.value as THREE.Vector2).set(...o.light)
+  }
+  private pose(m: THREE.Object3D, id: string, left: boolean) {
+    const i = itemInfo(id)!, s = left ? -1 : 1
+    if (i.tool) { m.scale.setScalar(0.5); m.position.set(0.5 * s, -0.42, -0.86); m.rotation.set(-0.35, 0.3 * s, -0.12 * s) }
+    else if (i.kind === 'shield') { m.scale.setScalar(0.62); m.position.set(0.62 * s, -0.42, -0.85); m.rotation.set(0.05, -0.25 * s, 0) }
+    else if (i.kind && HANDLE.has(i.kind)) { m.scale.setScalar(0.66); m.position.set(0.56 * s, -0.3, -0.82); m.rotation.set(0.1, (left ? 0.55 : -1.25), 0.35, 'YXZ') }
+    else if (hasArt(id)) { m.scale.setScalar(0.4); m.position.set(0.52 * s, -0.36, -0.85); m.rotation.set(0, left ? 0.5 : -0.5, 0.05) }
+    else { m.scale.setScalar(m.userData.flat ? 0.42 : 0.19); m.position.set(0.6 * s, -0.4, -0.95); m.rotation.set(0, m.userData.flat ? -0.5 : 0.72 * s, 0) }
+  }
+  dispose() { this.sleeve.dispose(); freeMesh(this.obj[0]); freeMesh(this.obj[1]) }
+}

@@ -49,6 +49,9 @@ export class Renderer {
   private from = -1
   private chunkRoot = new THREE.Group()
   models = new THREE.Group() // things that cast shadows
+  /** Name tags and bubbles, drawn over the finished picture. */
+  overlay = new THREE.Group()
+  private over = new THREE.Scene()
   weather: Weather = 'clear'
   private wet = 0
   /** Colour and thickness of the fluid around the camera, or null. */
@@ -68,7 +71,7 @@ export class Renderer {
     uFog: { value: new THREE.Vector2(100, 256) }, uTiles: { value: null as THREE.Texture | null },
     uShadow: { value: null as THREE.Texture | null }, uShadowMat: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) }, uCascade: { value: new THREE.Vector4() },
     uCascades: { value: 0 }, uShadowTexel: { value: 1 / 2048 }, uBright: { value: 0.03 }, uAlpha: { value: 1 }, uHeldLight: { value: new THREE.Vector2(1, 0) },
-    uTint: { value: null as THREE.Texture | null }, uOrigin: { value: v3() }, uMedium: { value: new THREE.Vector4() }, uDeep: { value: 0 }, uPhase: { value: 0 }, uCloudH: { value: 230 }, uInvVP: { value: new THREE.Matrix4() }, uClouds: { value: 1 }, uScale: { value: 500 }, uSnow: { value: 0 },
+    uTint: { value: null as THREE.Texture | null }, uOrigin: { value: v3() }, uMedium: { value: new THREE.Vector4() }, uDeep: { value: 0 }, uPhase: { value: 0 }, uCloudH: { value: 230 }, uInvVP: { value: new THREE.Matrix4() }, uClouds: { value: 1 }, uScale: { value: 500 }, uSnow: { value: 0 }, uSceneDepth: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2(1, 1) },
   }
   mat!: { solid: THREE.RawShaderMaterial; cut: THREE.RawShaderMaterial; blend: THREE.RawShaderMaterial; dSolid: THREE.RawShaderMaterial; dCut: THREE.RawShaderMaterial }
   private sky: THREE.Mesh
@@ -115,7 +118,7 @@ export class Renderer {
     this.sky = new THREE.Mesh(tri, this.raw(S.FULL_VS, S.SKY_FS, { depthWrite: false, depthFunc: THREE.LessEqualDepth }))
     this.sky.frustumCulled = false; this.sky.renderOrder = 5
     this.chunkRoot.updateMatrixWorld = () => {} // chunk matrices are set by hand
-    this.scene.add(this.sky, this.root); this.root.add(this.chunkRoot, this.models)
+    this.scene.add(this.sky, this.root); this.root.add(this.chunkRoot, this.models); this.over.add(this.overlay)
 
     const N = 2600, rp = new Float32Array(N * 8)
     for (let i = 0; i < N; i++) { const a = [Math.random(), Math.random(), Math.random()]; rp.set([...a, 0, ...a, 1], i * 8) }
@@ -137,8 +140,9 @@ export class Renderer {
     return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...this.u, ...extra }, ...o })
   }
   modelMaterial(held = false) {
-    return this.raw(S.MODEL_VS, S.MODEL_FS, { defines: held ? { HELD: 1 } : {}, side: THREE.DoubleSide }, { uLight: { value: new THREE.Vector2(1, 0) }, uFlash: { value: 0 } })
+    return this.raw(S.MODEL_VS, S.MODEL_FS, { defines: held ? { HELD: 1 } : {}, side: THREE.DoubleSide }, { uLight: { value: new THREE.Vector2(1, 0) }, uFlash: { value: 0 }, uGrain: { value: 0 } })
   }
+  boneDepth(bones: THREE.Matrix4[], n: number) { return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: S.BONE_DEPTH_VS, fragmentShader: S.BONE_DEPTH_FS, defines: { BONES: n }, uniforms: { uBones: { value: bones } }, side: THREE.DoubleSide }) }
   /** Loose blocks: in a hand, dropped, or as a ghost. */
   itemMaterial(held = false, ghost = false) {
     return this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { ITEM: 1, ...(held ? { HELD: 1 } : {}), ...(ghost ? {} : { CUT: 1 }) } as Record<string, unknown>, transparent: ghost }, { uHeldLight: { value: new THREE.Vector2(1, 0) }, uAlpha: { value: ghost ? 0.6 : 1 } })
@@ -246,7 +250,7 @@ export class Renderer {
     const p = this.camera.position, o = this.origin
     if (Math.abs(p.x - o.x) < 1100 && Math.abs(p.z - o.z) < 1100) return
     o.x = Math.round(p.x / 1024) * 1024; o.z = Math.round(p.z / 1024) * 1024
-    this.root.position.set(-o.x, 0, -o.z); this.u.uOrigin.value.set(o.x, 0, o.z); this.frame = 0
+    this.root.position.set(-o.x, 0, -o.z); this.overlay.position.copy(this.root.position); this.u.uOrigin.value.set(o.x, 0, o.z); this.frame = 0
     for (const c of this.chunks.values()) for (const m of c.parts) m?.matrixWorld.makeTranslation(c.x - o.x, c.y, c.z - o.z)
   }
   /**
@@ -325,7 +329,7 @@ export class Renderer {
     const armVis = cam.children.map((c) => c.visible); for (const c of cam.children) c.visible = false
     const eye = v3(cam.position.x - this.origin.x, cam.position.y, cam.position.z - this.origin.z)
     const swap: [THREE.Mesh, THREE.Material | THREE.Material[]][] = []
-    this.models.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { swap.push([m, m.material]); m.material = m.userData.noShadow ? m.material : this.isData(m) ? this.mat.dCut : this.modelDepth; if (m.userData.noShadow) { m.layers.disable(0); m.layers.enable(3) } } })
+    this.models.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { swap.push([m, m.material]); m.material = m.userData.noShadow ? m.material : m.userData.depth ? m.userData.depth : this.isData(m) ? this.mat.dCut : this.modelDepth; if (m.userData.noShadow) { m.layers.disable(0); m.layers.enable(3) } } })
     for (let i = 0; i < n; i++) {
       const r = splits[i] * 1.08, c = eye.clone().applyMatrix4(inv), step = (2 * r) / ts
       c.x = Math.round(c.x / step) * step; c.y = Math.round(c.y / step) * step; c.applyMatrix4(look)
@@ -418,6 +422,11 @@ export class Renderer {
       P.fxaa.uniforms.uTex.value = this.ldr.texture; P.fxaa.uniforms.uPx.value.set(1 / W, 1 / H)
       this.drawPass(P.fxaa, null)
     } else this.drawPass(P.final, null)
+    if (!this.shooting && this.overlay.children.length) { U.uSceneDepth.value = this.rt.depthTexture; U.uRes.value.set(W, H); gl.setRenderTarget(null); gl.render(this.over, cam) }
+  }
+  private shooting = false
+  labelMaterial(map: THREE.Texture) {
+    return this.raw(S.LABEL_VS, S.LABEL_FS, { transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }, { uMap: { value: map }, uOpacity: { value: 1 } })
   }
 
   private flat(vp: THREE.Matrix4) { const c = new THREE.Camera(); c.projectionMatrix.copy(vp); return c }
@@ -430,7 +439,7 @@ export class Renderer {
     this.q.scale = 1 / Math.min(window.devicePixelRatio || 1, 2)
     this.camera.fov = 70
     this.resize(w, h, true)
-    this.render(time)
+    this.shooting = true; this.render(time); this.shooting = false
     const c = document.createElement('canvas'); c.width = w; c.height = h
     c.getContext('2d')!.drawImage(this.canvas, 0, 0, w, h)
     this.q.scale = scale; this.camera.fov = fov

@@ -1,0 +1,155 @@
+import * as THREE from 'three'
+import { B, defOf, SOLID } from '../content/blocks'
+import { climbing, flowAt, fluidAt, isFluid, moveBody, overlaps, type Body } from '../engine/physics'
+import type { World } from '../engine/world'
+import { F } from '../net/session'
+
+export interface Input { x: number; z: number; jump: boolean; sneak: boolean; hold: boolean }
+export interface Ride { id: number; seat: number; x: number; y: number; z: number; yaw: number }
+
+/** The local player's body: walking, swimming, climbing, gliding, flying and riding. Sizes are in metres × `S`. */
+export class Player {
+  body: Body = { x: 0, y: 64, z: 0, vx: 0, vy: 0, vz: 0, w: 0.6, h: 1.8, ground: true }
+  yaw = 0; pitch = 0
+  flying = false; sprint = false; crouch = false; swim = false; glide = false; climb = false
+  /** 0 dry, 1 feet, 2 body, 3 eyes under. */
+  wet = 0; lava = 0
+  eyeY = 1.62; smoothY = 0; bob = 0
+  /** Highest point since leaving the ground. */
+  peak = 0
+  ride: Ride | null = null
+  /** Walking speed multiplier from what is being done. */
+  slow = 1
+  private stepDist = 0
+  private strokes = 0
+  /** Set by the game: what the rules allow. */
+  rule = { speed: 1, jump: 1, gravity: 1, sprint: true, autoJump: false, glider: false }
+  on: { land: (metres: number) => void; step: () => void; splash: (v: number) => void; stroke: () => void; jumped: () => void } = { land() {}, step() {}, splash() {}, stroke() {}, jumped() {} }
+
+  constructor(public world: World) {}
+  get S() { return this.world.scale }
+  fit() { const S = this.S; this.body.w = 0.6 * S; this.body.h = 1.8 * S; this.eyeY = 1.62 * S }
+  get eye() { return this.smoothY + this.eyeY }
+  get speed() { return Math.hypot(this.body.vx, this.body.vz) }
+  flags() { const b = this.body; return (this.crouch ? F.crouch : 0) | (this.flying ? F.fly : 0) | (b.ground ? F.ground : 0) | (this.sprint ? F.sprint : 0) | (this.swim ? F.swim : 0) | (this.glide ? F.glide : 0) | (this.ride ? F.raft : 0) }
+  forward() { const c = Math.cos(this.pitch); return new THREE.Vector3(-Math.sin(this.yaw) * c, Math.sin(this.pitch), -Math.cos(this.yaw) * c) }
+  put(x: number, y: number, z: number) { Object.assign(this.body, { x, y, z, vx: 0, vy: 0, vz: 0 }); this.smoothY = y; this.peak = y }
+  /** Moves up until nothing is in the way. */
+  free() { const b = this.body, w = this.world; let n = 0; while (w.has(Math.floor(b.x), Math.floor(b.z)) && overlaps(w, b.x, b.y, b.z, b.w / 2, b.h) && b.y < 500 && n++ < 1200) b.y += 0.5; this.smoothY = this.peak = b.y }
+
+  /** Free flight through everything, for the editor. */
+  ghost(dt: number, i: Input, up: number, v: number) {
+    const b = this.body, f = this.forward(), s = Math.sin(this.yaw), c = Math.cos(this.yaw), k = Math.min(1, dt * 12), q = this.world.bounds
+    b.vx += ((f.x * i.z + c * i.x) * v - b.vx) * k; b.vy += ((f.y * i.z + up) * v - b.vy) * k; b.vz += ((f.z * i.z - s * i.x) * v - b.vz) * k
+    b.x = Math.max(q.x0 - 60, Math.min(q.x1 + 60, b.x + b.vx * dt)); b.y = Math.max(1, Math.min(560, b.y + b.vy * dt)); b.z = Math.max(q.z0 - 60, Math.min(q.z1 + 60, b.z + b.vz * dt))
+    this.smoothY = this.peak = b.y; this.crouch = this.swim = this.glide = false; this.eyeY = 1.62 * this.S
+  }
+
+  move(dt: number, i: Input) {
+    const b = this.body, w = this.world, S = this.S, R = this.rule
+    if (!w.has(Math.floor(b.x), Math.floor(b.z)) && w.inside(Math.floor(b.x), 1, Math.floor(b.z))) { b.vx = b.vy = b.vz = 0; return } // wait for the land to arrive
+    const l = Math.hypot(i.x, i.z) || 1, s = Math.sin(this.yaw), c = Math.cos(this.yaw), dx = (i.x * c - i.z * s) / l, dz = (-i.x * s - i.z * c) / l, moving = i.x || i.z ? 1 : 0
+    if (this.ride) { this.riding(dt, i, dx * moving, dz * moving); return }
+    const at = (h: number) => fluidAt(w, b.x, b.y + h * S, b.z), feet = at(0.2), waist = at(0.75), head = fluidAt(w, b.x, b.y + this.eyeY - 0.05 * S, b.z), was = this.wet
+    this.wet = head === 1 ? 3 : waist === 1 ? 2 : feet === 1 ? 1 : 0
+    this.lava = feet === 2 || waist === 2 ? 1 : 0
+    if (!was && this.wet && b.vy < -3 * S) this.on.splash(-b.vy / S)
+    const deep = this.wet >= 2 || (this.lava && waist === 2), fluid = this.wet > 0 || this.lava > 0
+    this.climb = !this.flying && climbing(w, b)
+    if (!i.z || i.z < 0 || !R.sprint || this.slow < 0.9) this.sprint = false
+    // ---- height: standing, crouching, or stretched out
+    this.swim = !this.flying && this.wet >= 2 && this.sprint && !b.ground && (this.wet === 3 || this.swim)
+    const roomy = (h: number) => !overlaps(w, b.x, b.y, b.z, b.w / 2, h), TALL = 1.8 * S, LOW = 1.5 * S, FLAT = 0.6 * S
+    this.crouch = i.sneak && !this.flying && !deep && !this.glide
+    let want = this.swim ? FLAT : this.crouch ? LOW : TALL
+    if (want > b.h + 0.01 && !roomy(want)) want = want === TALL && b.h >= LOW - 0.01 ? LOW : want === TALL && roomy(LOW) ? LOW : b.h
+    b.h = want
+    const low = b.h < LOW - 0.01, bent = b.h < TALL - 0.01
+    if (low && !this.swim) this.swim = true // crawling
+    // ---- gliding
+    if (this.glide && (b.ground || fluid || this.flying || this.climb || !R.glider)) this.glide = false
+    const web = w.get(Math.floor(b.x), Math.floor(b.y + 0.4 * S), Math.floor(b.z)) >> 6 === B.web >> 6
+    const M = Math.max(0.3, Math.min(4, R.speed)) * S, g = 32 * S * Math.max(0.1, Math.min(3, R.gravity)), up0 = b.vy
+    const blockedSide = this.blocked
+    if (this.flying) {
+      const v = (this.sprint ? 22 : 11) * M, k = Math.min(1, dt * 7), up = +i.jump - +i.sneak
+      b.vx += (dx * v * moving - b.vx) * k; b.vz += (dz * v * moving - b.vz) * k; b.vy += (up * (this.sprint ? 17 : 9) * S - b.vy) * Math.min(1, dt * 9)
+    } else if (this.glide) {
+      const f = this.forward(), v = Math.min(20, Math.max(7, 9.5 - this.pitch * 11)) * S, k = Math.min(1, dt * 1.6), sink = (-1.7 - Math.max(0, -this.pitch) * 7 + Math.max(0, this.pitch) * 0.9) * S, h = Math.hypot(f.x, f.z) || 1
+      b.vx += ((f.x / h) * v - b.vx) * k; b.vz += ((f.z / h) * v - b.vz) * k; b.vy += (sink - b.vy) * Math.min(1, dt * 3)
+      this.peak = b.y
+    } else if (deep) {
+      const lavaSlow = this.lava ? 0.5 : 1, cruise = (this.swim ? 5.4 : this.sprint ? 3.2 : 2.3) * M * lavaSlow * this.slow, k = Math.min(1, dt * (this.lava ? 3 : 4.2)), [fx, fz] = flowAt(w, b.x, b.y + 0.4 * S, b.z)
+      let ty = i.jump ? 2.9 * S * lavaSlow : i.sneak ? -3 * S : -0.9 * S, tx = dx * cruise * moving, tz = dz * cruise * moving
+      if (this.swim && moving && !low) { const f = this.forward(); tx = f.x * cruise; tz = f.z * cruise; ty = f.y * cruise + (i.jump ? 2 * S : 0) }
+      b.vx += (tx + fx * 1.5 * S - b.vx) * k; b.vz += (tz + fz * 1.5 * S - b.vz) * k; b.vy += (ty - b.vy) * Math.min(1, dt * 5)
+      // Pushing against a bank while swimming up lifts you out.
+      if (i.jump && blockedSide && this.wet < 3) b.vy = 5.6 * S
+      this.peak = b.y
+      if (moving || i.jump) { this.strokes += dt; if (this.strokes > 0.75) { this.strokes = 0; this.on.stroke() } }
+    } else {
+      const [fx, fz] = this.wet || this.lava ? flowAt(w, b.x, b.y + 0.2 * S, b.z) : [0, 0]
+      const v = (bent ? (low ? 1.3 : 1.31) : this.sprint ? 5.75 : 4.32) * M * this.slow * (this.wet ? 0.7 : 1) * (this.lava ? 0.4 : 1) * (web ? 0.2 : 1), slip = b.ground && defOf(w.get(Math.floor(b.x), Math.floor(b.y - 0.1), Math.floor(b.z))).key.includes('ice') && this.world.def.type !== 'flat'
+      const k = Math.min(1, dt * (b.ground ? (slip ? 2.2 : 15) : 3.2))
+      b.vx += (dx * v * moving + fx * 1.3 * S - b.vx) * k; b.vz += (dz * v * moving + fz * 1.3 * S - b.vz) * k
+      if (this.climb) {
+        this.peak = b.y
+        const lim = 3 * S; b.vx = Math.max(-lim, Math.min(lim, b.vx)); b.vz = Math.max(-lim, Math.min(lim, b.vz))
+        if (i.jump || (blockedSide && moving)) b.vy = 2.6 * S
+        else b.vy = i.sneak ? 0 : Math.max(b.vy - g * dt, -3 * S)
+      } else {
+        const auto = R.autoJump && b.ground && moving && blockedSide && !this.crouch && this.canHop(dx, dz)
+        if ((i.jump || auto) && b.ground) { b.vy = 8.95 * S * Math.sqrt(Math.max(0.25, Math.min(4, R.jump))); b.ground = false; if (this.sprint) { b.vx += dx * 1.6 * S; b.vz += dz * 1.6 * S } this.on.jumped() }
+        else if (i.jump && fluid && !b.ground) b.vy = Math.min(3 * S, b.vy + 26 * S * dt)
+        b.vy = Math.max((fluid ? -3 : web ? -1 : -56) * S, b.vy - g * (fluid ? 0.35 : 1) * dt)
+        if (web) this.peak = b.y
+        if (this.lava) this.peak = b.y
+      }
+    }
+    // ---- motion, in slices so that nothing tunnels
+    const y0 = b.y, stood = b.ground, px = b.x, pz = b.z, wx = b.vx * dt, wz = b.vz * dt
+    const n = Math.max(1, Math.ceil((dt * Math.max(Math.abs(b.vx), Math.abs(b.vy), Math.abs(b.vz))) / 0.45)), step = this.flying || this.glide ? 0 : S === 2 ? 1.05 : 0.6
+    let bx = false
+    for (let j = 0; j < n; j++) { const ax = b.vx, az = b.vz; moveBody(w, b, dt / n, step, this.crouch); if ((ax && !b.vx) || (az && !b.vz)) bx = true }
+    this.blocked = bx || (Math.hypot(b.x - px, b.z - pz) < Math.hypot(wx, wz) * 0.35 && Math.hypot(wx, wz) > 0.004)
+    if (this.flying && b.ground && up0 < -1.5 * S) this.flying = false
+    if (!stood && b.ground) { const fell = (this.peak - b.y) / S; if (fell > 0.9) { this.on.step(); this.smoothY -= Math.min(0.3 * S, fell * 0.09 * S) } if (fell > 0 && !this.wet) this.on.land(fell) }
+    if (b.ground || this.flying) this.peak = b.y; else this.peak = Math.max(this.peak, b.y)
+    // ---- what the camera sees
+    this.smoothY = b.ground && ((stood && Math.abs(b.y - y0) > 0.02) || Math.abs(this.smoothY - b.y) > 0.01) ? this.smoothY + (b.y - this.smoothY) * Math.min(1, dt * 16) : b.y
+    if (Math.abs(this.smoothY - b.y) > 0.8 * S) this.smoothY = b.y
+    const v = Math.hypot(b.vx, b.vz)
+    if ((b.ground || (this.climb && Math.abs(b.vy) > 1)) && (v > 0.5 * S || this.climb)) { this.stepDist += (this.climb ? Math.abs(b.vy) : v) * dt; this.bob += v * dt; if (this.stepDist > (this.climb ? 1.1 : 2.1) * S) { this.stepDist = 0; if (!this.crouch) this.on.step() } }
+    this.eyeY += ((low ? 0.42 : bent ? 1.32 : 1.62) * S - this.eyeY) * Math.min(1, dt * 14)
+  }
+  private blocked = false
+  private canHop(dx: number, dz: number) { const b = this.body, x = b.x + dx * 0.5, z = b.z + dz * 0.5; return overlaps(this.world, x, b.y, z, b.w / 2, 0.9) && !overlaps(this.world, x, b.y + 1.02, z, b.w / 2, b.h) && !overlaps(this.world, b.x, b.y + 0.2, b.z, b.w / 2, b.h + 0.85) }
+
+  /** On a raft: the person at the front steers, the others come along. */
+  private riding(dt: number, i: Input, dx: number, dz: number) {
+    const r = this.ride!, b = this.body, w = this.world
+    this.crouch = this.swim = this.glide = this.flying = false; this.eyeY += (1.25 - this.eyeY) * Math.min(1, dt * 10)
+    b.h = 1.4
+    if (r.seat === 0) {
+      const surf = surface(w, r.x, r.y, r.z), afloat = surf !== null
+      const v = afloat ? 7.4 * (i.hold ? 0.35 : 1) : 1.1, k = Math.min(1, dt * (dx || dz ? 1.5 : 0.8)), [fx, fz] = afloat ? flowAt(w, r.x, surf! - 0.3, r.z) : [0, 0]
+      b.vx += (dx * v + fx * 1.6 - b.vx) * k; b.vz += (dz * v + fz * 1.6 - b.vz) * k
+      const q: Body = { x: r.x, y: r.y, z: r.z, vx: b.vx, vy: afloat ? Math.max(-3, Math.min(3, (surf! - 0.12 - r.y) * 8)) : (this.fallV = Math.max(-30, this.fallV - 24 * dt)), vz: b.vz, w: 1.5, h: 0.5, ground: false }
+      if (afloat) this.fallV = 0
+      moveBody(w, q, dt, 0)
+      b.vx = q.vx; b.vz = q.vz; if (q.ground) this.fallV = 0
+      r.x = q.x; r.y = q.y; r.z = q.z
+      if (Math.hypot(b.vx, b.vz) > 0.6) { const to = Math.atan2(-b.vx, -b.vz); r.yaw += Math.atan2(Math.sin(to - r.yaw), Math.cos(to - r.yaw)) * Math.min(1, dt * 2.6) }
+    }
+    const off = r.seat === 0 ? -0.35 : 0.55
+    b.x = r.x + Math.sin(r.yaw) * off; b.z = r.z + Math.cos(r.yaw) * off; b.y = r.y + 0.35; b.ground = true
+    this.smoothY = this.peak = b.y; this.wet = this.lava = 0
+  }
+  private fallV = 0
+}
+/** Height of the water a floating thing sits on, or null when there is none. */
+export function surface(w: World, x: number, y: number, z: number): number | null {
+  const X = Math.floor(x), Z = Math.floor(z)
+  for (let Y = Math.floor(y) + 1; Y >= Math.floor(y) - 1; Y--) { const s = w.get(X, Y, Z); if (isFluid(s) && !isFluid(w.get(X, Y + 1, Z))) return Y + 0.875; if (SOLID[s]) return null }
+  return null
+}

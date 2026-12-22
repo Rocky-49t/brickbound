@@ -2,18 +2,20 @@ import { strFromU8, strToU8 } from 'fflate'
 import { api, rpc, type Game, type Role } from '../backend'
 import { cleanAvatar, type Avatar } from '../content/avatar'
 import { defOf } from '../content/blocks'
-import { batchSize, forBatch, inWorld, posKey, World, type Batch } from '../engine/world'
-import { b64, decodeBatch, decodeWorld, diffWorld, encodeBatch, encodeWorld, unb64, type Meta, type MetaMap } from './codec'
+import { batchSize, forBatch, LEGACY, Mod, posKey, World, type Batch, type WorldDef } from '../engine/world'
+import { Sim } from '../sim/sim'
+import { b64, decodeBatch, decodeWorld, diffWorld, encodeBatch, encodeWorld, unb64, type Extras, type Meta, type MetaMap, type MobSave, type Person } from './codec'
 import { Link, type Conn } from './transport'
 import { useBlock } from './use'
 
-export const PROTOCOL = 1
+export const PROTOCOL = 2
 export const RANK: Record<Role, number> = { visitor: 0, builder: 1, coowner: 2, owner: 3 }
-export const F = { crouch: 1, fly: 2, ground: 4, sprint: 8, editor: 16, hidden: 32 }
-export interface Pose { x: number; y: number; z: number; yaw: number; pitch: number; flags: number }
-export interface Player extends Pose { pid: number; id: string; name: string; role: Role; admin: boolean; avatar: Avatar; held: string; buf: { t: number; p: Pose }[]; ping: number; relayed: boolean }
-export interface Env { off: number; fixed: number | null; weather: 'clear' | 'rain' | 'snow'; locked: boolean }
-export interface Drop { d: number; id: string; n: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; by: number; at: number }
+export const F = { crouch: 1, fly: 2, ground: 4, sprint: 8, editor: 16, hidden: 32, swim: 64, sleep: 128, guard: 256, using: 512, raft: 1024, dead: 2048, glide: 4096, survival: 8192, fire: 16384 }
+/** `hp` is 0–40, twice the half-hearts shown, so that it fits a byte. */
+export interface Pose { x: number; y: number; z: number; yaw: number; pitch: number; flags: number; hp: number }
+export interface Player extends Pose { pid: number; id: string; name: string; role: Role; admin: boolean; avatar: Avatar; held: string; gear: string[]; buf: { t: number; p: Pose }[]; ping: number; relayed: boolean }
+export interface Env { off: number; fixed: number | null; weather: 'clear' | 'rain' | 'snow'; locked: boolean; speed: number }
+export interface Drop { d: number; id: string; n: number; w?: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; by: number; at: number }
 export type State = 'connecting' | 'live' | 'moving' | 'ended'
 
 export interface Hooks {
@@ -26,14 +28,20 @@ export interface Hooks {
   env(): void
   act(m: { t: string; [k: string]: any }): void // emote, swing, tp, give, drops
   saved(ok: boolean, msg?: string): void
+  /** The saved changes are in `world.mods`; the land can be loaded now. */
+  world(def: WorldDef): void
 }
 interface Remote { conn: Conn; player: Player | null; ticket: string; chatAt: number[]; hidden: boolean }
 
 const json = (m: unknown) => { const s = strToU8(JSON.stringify(m)), d = new Uint8Array(s.length + 1); d.set(s, 1); return d }
 const bin = (type: number, head: number[], d: Uint8Array) => { const r = new Uint8Array(1 + head.length * 4 + d.length), v = new DataView(r.buffer); r[0] = type; head.forEach((h, i) => v.setUint32(1 + i * 4, h)); r.set(d, 1 + head.length * 4); return r }
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
-function putPose(v: DataView, o: number, p: Pose) { v.setUint16(o, Math.max(0, Math.min(65535, p.x * 64))); v.setUint16(o + 2, Math.max(0, Math.min(65535, p.y * 64))); v.setUint16(o + 4, Math.max(0, Math.min(65535, p.z * 64))); v.setInt16(o + 6, wrap(p.yaw) * 10000); v.setInt16(o + 8, p.pitch * 10000); v.setUint8(o + 10, p.flags) }
-const getPose = (v: DataView, o: number): Pose => ({ x: v.getUint16(o) / 64, y: v.getUint16(o + 2) / 64, z: v.getUint16(o + 4) / 64, yaw: v.getInt16(o + 6) / 10000, pitch: v.getInt16(o + 8) / 10000, flags: v.getUint8(o + 10) })
+const PB = 19 // bytes per pose
+function putPose(v: DataView, o: number, p: Pose) { v.setFloat32(o, p.x); v.setFloat32(o + 4, p.y); v.setFloat32(o + 8, p.z); v.setInt16(o + 12, wrap(p.yaw) * 10000); v.setInt16(o + 14, p.pitch * 10000); v.setUint16(o + 16, p.flags); v.setUint8(o + 18, Math.max(0, Math.min(255, p.hp))) }
+const getPose = (v: DataView, o: number): Pose => { const p = { x: v.getFloat32(o), y: v.getFloat32(o + 4), z: v.getFloat32(o + 8), yaw: v.getInt16(o + 12) / 10000, pitch: v.getInt16(o + 14) / 10000, flags: v.getUint16(o + 16), hp: v.getUint8(o + 18) }; if (!Number.isFinite(p.x + p.y + p.z)) throw new Error('Bad position'); return p }
+/** The world a game's settings describe. Games from the first version have none. */
+export const worldOf = (rules: any): WorldDef => (rules?.world?.type ? { ...rules.world, scale: rules.world.scale === 2 ? 2 : 1, size: rules.world.size || 0, seed: rules.world.seed | 0 } : LEGACY)
+export const spawnOf = (g: Game): [number, number, number, number] => g.rules.spawn ?? (g.rules.world?.type ? [0.5, g.rules.world.type === 'flat' ? 64 : 300, 0.5, 0] : [256.5, 64, 256.5, 0])
 
 /**
  * A live game. Whoever holds the room's lease runs it in their browser; everyone keeps the whole
@@ -42,16 +50,24 @@ const getPose = (v: DataView, o: number): Pose => ({ x: v.getUint16(o) / 64, y: 
 export class Session {
   world = new World()
   meta: MetaMap = new Map()
+  /** What the world remembers about everyone who has played here, by account id. */
+  people: Record<string, Person> = {}
+  mobs: MobSave[] = []
+  pop: string[] = []
+  def: WorldDef = LEGACY
+  /** Creatures, fluids, growth and furnaces. Only the host has one. */
+  sim: Sim | null = null
   players = new Map<number, Player>()
   drops = new Map<number, Drop>()
-  env: Env = { off: 0, fixed: null, weather: 'clear', locked: false }
+  env: Env = { off: 0, fixed: null, weather: 'clear', locked: false, speed: 1 }
   game!: Game
   role: Role = 'visitor'
   pid = 0
   hosting = false
   state: State = 'connecting'
-  pose: Pose = { x: 256, y: 64, z: 256, yaw: 0, pitch: 0, flags: 0 }
+  pose: Pose = { x: 0, y: 64, z: 0, yaw: 0, pitch: 0, flags: 0, hp: 40 }
   held = ''
+  gear: string[] = []
   relayed = false
   private link!: Link
   private ticket = ''
@@ -83,11 +99,13 @@ export class Session {
   async start() {
     const e = await rpc('bb_enter', { p_game: this.gid })
     this.ticket = e.ticket; this.role = e.role; this.game = e.game
+    this.def = worldOf(this.game.rules)
+    const sp = spawnOf(this.game); this.pose = { ...this.pose, x: sp[0], y: sp[1], z: sp[2] }
     this.applyRules()
     this.link = await Link.open(this.gid)
     await this.seek()
   }
-  private applyRules() { const r = this.game.rules; this.env = { ...this.env, fixed: r.time ?? null, weather: r.weather ?? 'clear', locked: !!r.locked } }
+  private applyRules() { const r = this.game.rules; this.env = { ...this.env, fixed: r.time ?? null, weather: r.weather ?? 'clear', locked: !!r.locked, speed: speedOf(r) } }
   private set(s: State, d?: string) { this.state = s; this.on.state(s, d) }
 
   /** Take the room if it is free, otherwise join whoever runs it. */
@@ -118,8 +136,9 @@ export class Session {
     this.token = token
     if (!this.loaded) {
       const d = await rpc<string | null>('bb_load_world', { p_game: this.gid })
-      if (d) this.adopt(unb64(d))
-      this.env.off = 9 - ((Date.now() / 50000) % 24) // a fresh room opens in the morning
+      const time = this.adopt(d ? unb64(d) : null)
+      // A fresh room opens in the morning; survival worlds go on from where they stopped.
+      this.env.off = (this.game.rules.mode === 'survival' ? time ?? 7.5 : 9) - ((Date.now() / 50000) * this.env.speed) % 24
       this.loaded = true
       this.lastSave = performance.now()
     } else this.touchDirty()
@@ -128,10 +147,11 @@ export class Session {
     this.players.clear(); this.remotes.clear(); this.nextPid = 1
     this.pid = this.nextPid++
     this.players.set(this.pid, this.mk({ pid: this.pid, id: this.me.id, name: this.me.name, role: this.role, admin: this.me.admin, avatar: this.me.avatar }))
+    this.sim = new Sim(this); this.sim.load(this.mobs, this.pop)
     this.link.onconn = (c) => this.accept(c)
     this.set('live'); this.on.players(); this.on.env()
   }
-  private mk(p: Pick<Player, 'pid' | 'id' | 'name' | 'role' | 'admin' | 'avatar'> & Partial<Player>): Player { return { x: 256, y: 64, z: 256, yaw: 0, pitch: 0, flags: 0, held: '', ping: 0, relayed: false, ...p, buf: [] } }
+  private mk(p: Pick<Player, 'pid' | 'id' | 'name' | 'role' | 'admin' | 'avatar'> & Partial<Player>): Player { return { x: this.pose.x, y: this.pose.y, z: this.pose.z, yaw: 0, pitch: 0, flags: 0, hp: 40, held: '', gear: [], ping: 0, relayed: false, ...p, buf: [] } }
   private accept(conn: Conn) {
     const r: Remote = { conn, player: null, ticket: '', chatAt: [], hidden: false }
     conn.onmsg = (d) => { try { this.fromClient(r, d) } catch (e) { console.warn('bad message', e) } }
@@ -140,13 +160,13 @@ export class Session {
   private drop(r: Remote) {
     const p = r.player
     if (!p || !this.remotes.has(p.pid)) return
-    this.remotes.delete(p.pid); this.players.delete(p.pid)
-    this.cast({ t: 'left', pid: p.pid }); this.on.players()
+    this.remotes.delete(p.pid); this.players.delete(p.pid); this.sim?.left(p)
+    this.cast({ t: 'left', pid: p.pid, id: p.id, rec: this.people[p.id] }); this.on.players()
     this.info(`${p.name} left`)
   }
   private cast(m: unknown, except = 0) { const d = json(m); for (const [pid, r] of this.remotes) if (pid !== except) r.conn.send(d) }
   private info(text: string) { this.cast({ t: 'chat', kind: 'info', from: '', text }); this.on.chat({ from: '', text, kind: 'info' }) }
-  private pub = (p: Player) => ({ pid: p.pid, id: p.id, name: p.name, role: p.role, admin: p.admin, avatar: p.avatar, held: p.held, x: p.x, y: p.y, z: p.z, yaw: p.yaw })
+  private pub = (p: Player) => ({ pid: p.pid, id: p.id, name: p.name, role: p.role, admin: p.admin, avatar: p.avatar, held: p.held, gear: p.gear, hp: p.hp, x: p.x, y: p.y, z: p.z, yaw: p.yaw })
 
   private async hello(r: Remote, m: any) {
     const bye = (why: string) => { r.conn.send(json({ t: 'kicked', why })); setTimeout(() => r.conn.close(), 300) }
@@ -156,10 +176,11 @@ export class Session {
     for (const o of [...this.remotes.values()]) if (o.player!.id === who.id) { o.conn.send(json({ t: 'kicked', why: 'You joined from another window' })); this.drop(o); setTimeout(() => o.conn.close(), 300) }
     if (this.nextPid > 250) this.nextPid = 2
     while (this.players.has(this.nextPid)) this.nextPid++
-    const p = this.mk({ pid: this.nextPid++, id: who.id, name: who.username, role: who.role, admin: who.admin, avatar: cleanAvatar(who.avatar), held: String(m.held ?? ''), relayed: r.conn.relayed, ...m.pose })
+    const p = this.mk({ pid: this.nextPid++, id: who.id, name: who.username, role: who.role, admin: who.admin, avatar: cleanAvatar(who.avatar), held: String(m.held ?? ''), gear: Array.isArray(m.gear) ? m.gear.slice(0, 5).map(String) : [], relayed: r.conn.relayed, ...cleanPose(m.pose) })
     r.player = p; r.ticket = m.ticket
+    if (m.rec) this.people[p.id] = cleanPerson(m.rec, p.name)
     r.conn.send(json({ t: 'welcome', pid: p.pid, role: p.role, env: this.env, game: this.game, players: [...this.players.values()].map(this.pub), drops: [...this.drops.values()] }))
-    r.conn.send(bin(4, [], encodeWorld(this.world, this.meta)))
+    r.conn.send(bin(4, [], encodeWorld(this.world, this.extras())))
     this.players.set(p.pid, p); this.remotes.set(p.pid, r)
     this.cast({ t: 'joined', p: this.pub(p) }, p.pid); this.on.players()
     if (!m.again) this.info(`${p.name} joined`)
@@ -173,7 +194,7 @@ export class Session {
       const m = JSON.parse(strFromU8(d.subarray(1)))
       if (m.t === 'hello') { void this.hello(r, m).catch(() => r.conn.close()); return }
       if (r.player) this.request(r.player, m, r)
-    } else if (d[0] === 2 && r.player) { Object.assign(r.player, getPose(v, 1)); this.sample(r.player) }
+    } else if (d[0] === 2 && r.player) { Object.assign(r.player, getPose(v, 1)); r.player.hp = Math.min(r.player.hp, 40); this.sample(r.player) }
     else if (d[0] === 1 && r.player) {
       const seq = v.getUint32(1), b = decodeBatch(d.subarray(5)), p = r.player
       if (RANK[p.role] < 1 || (this.env.locked && RANK[p.role] < 2) || batchSize(b) > 2_100_000) {
@@ -188,15 +209,26 @@ export class Session {
     this.applyBatch(b, by)
     const d = bin(1, [by], encodeBatch(b))
     for (const [pid, r] of this.remotes) if (pid !== by) r.conn.send(d)
+    this.sim?.edited(b)
     this.touchDirty()
   }
+  /** Host only: a change made by the world itself. */
+  worldEdit(b: Batch) { if (b.size) this.commit(b, 0) }
+  worldMeta(list: [number, Meta | null][]) { this.setMeta(list); this.cast({ t: 'meta', list }); this.touchDirty() }
+  /** Host only: something that is saved but is not a building change. */
+  touchSave() { if (!this.dirty) this.dirty = performance.now() }
+  extras(): Extras { const s = this.sim; return { meta: this.meta, people: this.people, mobs: s ? s.saveMobs() : this.mobs, pop: s ? s.savePop() : this.pop, time: hourOf(this.env) } }
+  /** Host only: to one player, or to everyone (including the host's own game). */
+  tell(p: Player, x: any) { if (p.pid === this.pid) this.handle(x); else this.remotes.get(p.pid)?.conn.send(json(x)) }
+  all(x: any, except = 0) { this.cast(x, except); if (except !== this.pid) this.handle(x) }
+  raw(p: Player, d: Uint8Array, reliable = false) { const r = this.remotes.get(p.pid); if (r && (reliable || !r.conn.relayed || this.tick % 5 === 0)) r.conn.send(d, reliable) }
   private touchDirty() { this.lastEdit = performance.now(); if (!this.dirty) this.dirty = this.lastEdit }
 
   /** Host only: a player's request, already identified. */
   private request(p: Player, m: any, r?: Remote) {
     const rank = p.admin ? 3 : RANK[p.role], find = (n: string) => [...this.players.values()].find((q) => q.name.toLowerCase() === String(n).toLowerCase())
-    const tell = (q: Player, x: any) => { if (q.pid === this.pid) this.handle(x); else this.remotes.get(q.pid)?.conn.send(json(x)) }
-    const all = (x: any) => { this.cast(x); this.handle(x) }
+    const tell = (q: Player, x: any) => this.tell(q, x)
+    const all = (x: any) => this.all(x)
     const sys = (text: string) => tell(p, { t: 'chat', kind: 'info', from: '', text })
     switch (m.t) {
       case 'chat': {
@@ -208,6 +240,8 @@ export class Session {
         return all({ t: 'chat', kind: m.kind === 'announce' ? 'announce' : 'chat', from: p.name, role: p.role, pid: p.pid, text })
       }
       case 'held': p.held = String(m.id ?? '').slice(0, 40); return all({ t: 'held', pid: p.pid, id: p.held })
+      case 'gear': p.gear = Array.isArray(m.gear) ? m.gear.slice(0, 5).map((g: unknown) => String(g).slice(0, 40)) : []; return all({ t: 'gear', pid: p.pid, gear: p.gear })
+      case 'me': this.people[p.id] = cleanPerson(m.rec, p.name); this.touchSave(); return
       case 'avatar': p.avatar = cleanAvatar(m.avatar); return all({ t: 'avatar', pid: p.pid, avatar: p.avatar })
       case 'emote': case 'swing': return all({ t: m.t, pid: p.pid, e: String(m.e ?? '').slice(0, 20) })
       case 'vis': if (r) r.hidden = !!m.hidden; return
@@ -217,7 +251,7 @@ export class Session {
       }
       case 'use': {
         const [x, y, z] = [m.x | 0, m.y | 0, m.z | 0]
-        if (!inWorld(x, y, z)) return
+        if (!this.world.inside(x, y, z)) return
         const s = this.world.get(x, y, z), b = useBlock(this.world, this.meta, x, y, z)?.build(this.world)
         if (!b?.size) return
         this.commit(b, 0)
@@ -236,22 +270,34 @@ export class Session {
       case 'tp': { const q = find(m.who); if (!q || rank < 2) return sys('You cannot move that player'); return tell(q, { t: 'tp', x: +m.x, y: +m.y, z: +m.z }) }
       case 'give': { const q = find(m.who); if (!q || rank < 1) return sys('You cannot give items to that player'); return tell(q, { t: 'give', id: m.id, n: m.n, from: p.name }) }
       case 'drop': {
-        if (this.drops.size > 150) this.drops.delete(this.drops.keys().next().value!)
-        const d: Drop = { d: this.nextDrop++, id: String(m.id), n: Math.min(64, m.n | 0), x: +m.x, y: +m.y, z: +m.z, vx: +m.vx, vy: +m.vy, vz: +m.vz, by: p.pid, at: Date.now() }
-        return all({ t: 'drop', drop: d })
+        for (const q of Array.isArray(m.list) ? m.list.slice(0, 60) : [m]) this.spill(String(q.id), q.n | 0, +q.x, +q.y, +q.z, +q.vx || 0, +q.vy || 0, +q.vz || 0, m.list ? 0 : p.pid, q.w | 0)
+        return
       }
       case 'take': { const d = this.drops.get(m.d); if (!d) return; return all({ t: 'taken', d: m.d, pid: p.pid }) }
       case 'refresh': if (rank >= 2) void this.refresh(); return
       case 'reload': if (rank >= 2) void this.reload(p.name); return
       case 'save': if (rank >= 2) void this.save(String(m.note || 'Saved by ' + p.name)).then(() => sys('World saved')).catch((e) => sys(e.message)); return
+      case 'day': if (rank < 2) return sys('Only owners can do that'); this.env.off += (((+m.hour - hourOf(this.env)) % 24) + 24) % 24; return all({ t: 'env', env: this.env })
       case 'ping': r?.conn.send(json({ t: 'pong', at: m.at })); if (m.rtt) p.ping = m.rtt; return
+      default: this.sim?.request(p, m, rank)
     }
+  }
+  /** Host only: puts an item into the world. */
+  spill(id: string, n: number, x: number, y: number, z: number, vx = 0, vy = 0, vz = 0, by = 0, w = 0) {
+    if (n < 1 || !Number.isFinite(x + y + z + vx + vy + vz)) return
+    // Top up a pile of the same kind lying close by.
+    if (!by && !w) for (const o of this.drops.values()) if (o.id === id && !o.w && !o.by && Date.now() - o.at < 60000 && o.n + n <= 64 && Math.abs(o.x - x) + Math.abs(o.y - y) + Math.abs(o.z - z) < 1.6) { o.n += n; return this.all({ t: 'pile', d: o.d, n: o.n }) }
+    if (this.drops.size > 400) { const k = this.drops.keys().next().value!; this.drops.delete(k); this.all({ t: 'taken', d: k, pid: 0 }) }
+    const drop: Drop = { d: this.nextDrop++, id, n: Math.min(64, n), x, y, z, vx, vy, vz, by, at: Date.now() }
+    if (w) drop.w = w
+    this.all({ t: 'drop', drop })
   }
   /** Settings or roles changed in the database. */
   private async refresh() {
     this.game = await rpc('bb_game', { p_game: this.gid }); this.role = this.game.role
     const rules = this.game.rules
     this.env = { ...this.env, fixed: rules.time ?? null, weather: rules.weather ?? this.env.weather, locked: !!rules.locked }
+    this.setSpeed(speedOf(rules))
     this.players.get(this.pid)!.role = this.role
     for (const r of [...this.remotes.values()]) {
       const w = await rpc('bb_ticket', { p_game: this.gid, p_token: this.token, p_ticket: r.ticket }).catch(() => undefined)
@@ -261,9 +307,12 @@ export class Session {
     const x = { t: 'game', game: this.game, env: this.env, roles: [...this.players.values()].map((p) => [p.pid, p.role]) }
     this.cast(x); this.handle(x)
   }
+  /** Changes how fast days pass without the clock jumping. */
+  private setSpeed(v: number) { const h = hourOf(this.env); this.env.speed = v; this.env.off += h - hourOf({ ...this.env, fixed: null }) }
   private async reload(by: string) {
-    const d = await rpc<string>('bb_load_world', { p_game: this.gid }), w = decodeWorld(unb64(d)), b = diffWorld(this.world, w.chunks)
+    const d = await rpc<string>('bb_load_world', { p_game: this.gid }), w = decodeWorld(unb64(d)), b = diffWorld(this.world, w.mods)
     this.commit(b, 0); this.meta = w.meta; this.cast({ t: 'metaall', list: [...w.meta] }); this.on.meta()
+    this.sim?.load(w.mobs, w.pop)
     this.info(`${by} rolled the world back`)
   }
 
@@ -272,7 +321,7 @@ export class Session {
     if (this.saving) return this.saving.then(() => (note ? this.save(note) : undefined))
     this.dirty = 0
     this.lastSave = performance.now()
-    this.saving = rpc('bb_save_world', { p_game: this.gid, p_token: this.token, p_data: b64(encodeWorld(this.world, this.meta)), p_note: note })
+    this.saving = rpc('bb_save_world', { p_game: this.gid, p_token: this.token, p_data: b64(encodeWorld(this.world, this.extras())), p_note: note })
       .then(() => this.on.saved(true), (e) => { this.touchDirty(); this.on.saved(false, e.message); throw e }).finally(() => (this.saving = null))
     return this.saving
   }
@@ -286,6 +335,7 @@ export class Session {
     if (this.dirty) await this.save().catch(() => {})
     if (!this.hosting) return
     this.hosting = false; this.link.onconn = null
+    const x = this.extras(); this.cast({ t: 'backup', people: x.people, mobs: x.mobs, pop: x.pop }); this.stopSim(x)
     await rpc('bb_release', { p_game: this.gid, p_token: this.token }).catch(() => {})
     this.cast({ t: 'moved', to: next?.player!.pid ?? 0 })
     const conns = [...this.remotes.values()]
@@ -293,6 +343,8 @@ export class Session {
     this.remotes.clear()
     if (!leaving) { this.set('moving'); await wait(1200); void this.seek(false) }
   }
+
+  private stopSim(x = this.extras()) { if (!this.sim) return; this.mobs = x.mobs; this.pop = x.pop; this.sim = null }
 
   // ------------------------------------------------------------ joining
   private async join(peer: string) {
@@ -307,7 +359,7 @@ export class Session {
         else if (d[0] === 4 && welcome) {
           clearTimeout(t)
           this.hosting = false; this.conn = c; this.relayed = c.relayed; this.pending.clear()
-          this.pid = welcome.pid; this.role = welcome.role; this.env = welcome.env; this.game = { ...welcome.game, role: welcome.role }
+          this.pid = welcome.pid; this.role = welcome.role; this.env = welcome.env; this.game = { ...welcome.game, role: welcome.role }; this.def = worldOf(this.game.rules)
           this.players.clear(); for (const p of welcome.players) this.players.set(p.pid, this.mk(p))
           this.players.set(this.pid, this.mk({ pid: this.pid, id: this.me.id, name: this.me.name, role: this.role, admin: this.me.admin, avatar: this.me.avatar }))
           this.drops = new Map(welcome.drops.map((x: Drop) => [x.d, x]))
@@ -317,14 +369,22 @@ export class Session {
           this.set('live'); this.on.players(); this.on.env(); ok()
         }
       }
-      c.send(json({ t: 'hello', v: PROTOCOL, ticket: this.ticket, pose: this.pose, held: this.held, again: this.loaded }))
+      c.send(json({ t: 'hello', v: PROTOCOL, ticket: this.ticket, pose: this.pose, held: this.held, gear: this.gear, again: this.loaded, rec: this.loaded ? this.people[this.me.id] : undefined }))
     })
   }
-  private adopt(d: Uint8Array) {
-    const w = decodeWorld(d), b = diffWorld(this.world, w.chunks)
-    this.meta = w.meta
-    if (b.size) { this.world.apply(b); this.on.edited(b, -1, null) }
+  /** Takes in a save. Returns the hour it was made at. */
+  private adopt(d: Uint8Array | null): number | undefined {
+    const mine = this.people[this.me.id], w = d ? decodeWorld(d) : null
+    if (this.loaded) { const b = diffWorld(this.world, w?.mods ?? new Map()); if (b.size) { this.world.apply(b); this.on.edited(b, -1, null) } }
+    else {
+      this.world.mods.clear()
+      if (w) for (const [k, c] of w.mods) { const m = new Mod(); for (let i = 0; i < c.idx.length; i++) m.set(c.idx[i], c.val[i]); this.world.mods.set(k, m) }
+      this.on.world(this.def)
+    }
+    this.meta = w?.meta ?? new Map(); this.people = w?.people ?? {}; this.mobs = w?.mobs ?? []; this.pop = w?.pop ?? []
+    if (this.loaded && mine) this.people[this.me.id] = mine // what I carry is known best by me
     this.on.meta()
+    return w?.time
   }
   private lost(to?: number) {
     if (!this.conn || this.ended) return
@@ -337,7 +397,8 @@ export class Session {
   private fromHost(d: Uint8Array) {
     const v = new DataView(d.buffer, d.byteOffset, d.byteLength)
     if (d[0] === 0) { const m = JSON.parse(strFromU8(d.subarray(1))); if (m.t === 'moved') this.lost(m.to); else this.handle(m) }
-    else if (d[0] === 3) for (let i = 0; i < d[1]; i++) { const o = 2 + i * 12, p = this.players.get(d[o]); if (p && p.pid !== this.pid) { Object.assign(p, getPose(v, o + 1)); this.sample(p) } }
+    else if (d[0] === 3) for (let i = 0; i < d[1]; i++) { const o = 2 + i * (PB + 1), p = this.players.get(d[o]); if (p && p.pid !== this.pid) { Object.assign(p, getPose(v, o + 1)); this.sample(p) } }
+    else if (d[0] === 5) this.on.act({ t: 'mobs', d })
     else if (d[0] === 1) {
       const by = v.getUint32(1), b = decodeBatch(d.subarray(5))
       // My own unconfirmed edits come later in the host's order, so they win here.
@@ -350,13 +411,16 @@ export class Session {
       this.applyBatch(b, by)
     }
   }
-  private sample(p: Player) { p.buf.push({ t: performance.now(), p: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, flags: p.flags } }); if (p.buf.length > 20) p.buf.shift() }
+  private sample(p: Player) { p.buf.push({ t: performance.now(), p: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, flags: p.flags, hp: p.hp } }); if (p.buf.length > 20) p.buf.shift() }
 
   /** Effects shared by host and clients. */
   private handle(m: any) {
     switch (m.t) {
       case 'joined': this.players.set(m.p.pid, this.mk(m.p)); return this.on.players()
-      case 'left': this.players.delete(m.pid); return this.on.players()
+      case 'left': this.players.delete(m.pid); if (m.rec && m.id !== this.me.id) this.people[m.id] = m.rec; return this.on.players()
+      case 'backup': { const mine = this.people[this.me.id]; this.people = m.people; if (mine) this.people[this.me.id] = mine; this.mobs = m.mobs; this.pop = m.pop; return }
+      case 'gear': { const p = this.players.get(m.pid); if (p) { p.gear = m.gear; this.on.act(m) } return }
+      case 'pile': { const q = this.drops.get(m.d); if (q) q.n = m.n; return }
       case 'chat': return this.on.chat(m)
       case 'held': { const p = this.players.get(m.pid); if (p) p.held = m.id; return }
       case 'avatar': { const p = this.players.get(m.pid); if (p) { p.avatar = m.avatar; this.on.act(m) } return }
@@ -365,7 +429,7 @@ export class Session {
       case 'metaall': this.meta = new Map(m.list); return this.on.meta()
       case 'game': this.game = { ...m.game, role: this.role }; this.env = m.env; for (const [pid, r] of m.roles) { const p = this.players.get(pid); if (p) p.role = r; if (pid === this.pid) { this.role = r; this.game.role = r } } this.on.env(); return this.on.players()
       case 'drop': this.drops.set(m.drop.d, m.drop); return
-      case 'taken': { const d = this.drops.get(m.d); this.drops.delete(m.d); if (d && m.pid === this.pid) this.on.act({ t: 'got', id: d.id, n: d.n }); return }
+      case 'taken': { const d = this.drops.get(m.d); this.drops.delete(m.d); if (d && m.pid === this.pid) this.on.act({ t: 'got', id: d.id, n: d.n, w: d.w }); else if (d) this.on.act({ t: 'grabbed', drop: d, pid: m.pid }); return }
       case 'ack': this.pending.delete(m.seq); if (m.no) this.on.act({ t: 'denied' }); return
       case 'pong': { const p = this.players.get(this.pid); if (p) p.ping = Math.round(performance.now() - m.at); return }
       case 'kicked': return this.end(m.why)
@@ -394,6 +458,9 @@ export class Session {
     return true
   }
   editMeta(list: [number, Meta | null][]) { if (!this.can || !list.length) return; if (!this.hosting) this.setMeta(list); this.send({ t: 'meta', list }) }
+  /** Host only effects aside, this is how the game stores what this player owns and knows. */
+  saveMe(rec: Person) { this.people[this.me.id] = rec; this.send({ t: 'me', rec }) }
+  setGear(gear: string[]) { if (gear.join() !== this.gear.join()) { this.gear = gear; this.send({ t: 'gear', gear }) } }
   send(m: { t: string; [k: string]: any }) {
     if (this.hosting) this.request(this.players.get(this.pid)!, m)
     else this.conn?.send(json(m))
@@ -402,6 +469,7 @@ export class Session {
   metaAt(x: number, y: number, z: number) { return this.meta.get(posKey(x, y, z)) }
 
   private hiddenFor = 0
+  private simAt = 0
   private stepAt = 0
   private step() {
     const n = this.tick++, now = performance.now(), me = this.players.get(this.pid)
@@ -409,11 +477,14 @@ export class Session {
     if (now - this.stepAt > 1500) { if (this.conn) this.conn.heard = now; for (const r of this.remotes.values()) r.conn.heard = now }
     this.stepAt = now
     if (me) Object.assign(me, this.pose)
+    if (this.hosting && this.sim) this.sim.step(Math.min(0.25, (now - this.simAt) / 1000 || 0.066))
+    this.simAt = now
     if (this.hosting) {
-      if (n % 45 === 0) void rpc('bb_renew', { p_game: this.gid, p_token: this.token }).then((ok) => { if (!ok && this.hosting) { this.hosting = false; this.link.onconn = null; for (const r of this.remotes.values()) r.conn.close(); this.remotes.clear(); this.set('moving'); void this.seek(false) } }).catch(() => {})
-      const ps = [...this.players.values()], d = new Uint8Array(2 + ps.length * 12), v = new DataView(d.buffer)
+      if (n % 450 === 449) { const best = [...this.remotes.values()].sort((a, b) => RANK[b.player!.role] - RANK[a.player!.role])[0]; if (best) { const x = this.extras(); best.conn.send(json({ t: 'backup', people: x.people, mobs: x.mobs, pop: x.pop })) } }
+      if (n % 45 === 0) void rpc('bb_renew', { p_game: this.gid, p_token: this.token }).then((ok) => { if (!ok && this.hosting) { this.stopSim(); this.hosting = false; this.link.onconn = null; for (const r of this.remotes.values()) r.conn.close(); this.remotes.clear(); this.set('moving'); void this.seek(false) } }).catch(() => {})
+      const ps = [...this.players.values()], d = new Uint8Array(2 + ps.length * (PB + 1)), v = new DataView(d.buffer)
       d[0] = 3; d[1] = ps.length
-      ps.forEach((p, i) => { d[2 + i * 12] = p.pid; putPose(v, 3 + i * 12, p) })
+      ps.forEach((p, i) => { d[2 + i * (PB + 1)] = p.pid; putPose(v, 3 + i * (PB + 1), p) })
       for (const r of [...this.remotes.values()]) {
         if (!r.conn.relayed || n % 5 === 0) r.conn.send(d, false)
         if (now - r.conn.heard > 15000) r.conn.close()
@@ -422,7 +493,7 @@ export class Session {
       this.hiddenFor = document.hidden && [...this.remotes.values()].some((r) => !r.hidden && RANK[r.player!.role] >= Math.min(1, RANK[this.role])) ? this.hiddenFor + 1 : 0
       if (this.hiddenFor > 75) { this.hiddenFor = 0; void this.handover() }
     } else if (this.conn) {
-      if (!this.conn.relayed || n % 5 === 0) { const d = new Uint8Array(12); d[0] = 2; putPose(new DataView(d.buffer), 1, this.pose); this.conn.send(d, false) }
+      if (!this.conn.relayed || n % 5 === 0) { const d = new Uint8Array(PB + 1); d[0] = 2; putPose(new DataView(d.buffer), 1, this.pose); this.conn.send(d, false) }
       if (n % 45 === 0) this.conn.send(json({ t: 'ping', at: now, rtt: me?.ping }))
       if (now - this.conn.heard > 5500) this.lost()
     }
@@ -431,7 +502,7 @@ export class Session {
   closing() {
     if (!this.hosting) return
     this.cast({ t: 'moved', to: 0 })
-    const d = this.unsaved ? b64(encodeWorld(this.world, this.meta)) : ''
+    const d = this.unsaved ? b64(encodeWorld(this.world, this.extras())) : ''
     if (d && d.length < 58000) api.beacon('bb_save_world', { p_game: this.gid, p_token: this.token, p_data: d, p_note: '', p_release: true })
     else api.beacon('bb_release', { p_game: this.gid, p_token: this.token })
     this.hosting = false; this.link.onconn = null
@@ -446,5 +517,10 @@ export class Session {
     this.state = 'ended'; this.dispose()
   }
 }
+/** Settings use minutes per day; the clock runs at 20 minutes unless told otherwise. */
+const speedOf = (r: any) => Math.max(0.02, Math.min(40, +(r?.daySpeed ?? 1) || 1))
+export const hourOf = (e: Env) => e.fixed ?? (((((Date.now() / 50000) * e.speed + e.off) % 24) + 24) % 24)
+const cleanPose = (p: any): Partial<Pose> => { const o: any = {}; for (const k of ['x', 'y', 'z', 'yaw', 'pitch', 'flags', 'hp']) if (Number.isFinite(p?.[k])) o[k] = p[k]; return o }
+const cleanPerson = (r: any, name: string): Person => (r && typeof r === 'object' && JSON.stringify(r).length < 60000 ? { ...r, name } : { name })
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const pickEnv = (e: any): Partial<Env> => { const o: Partial<Env> = {}; if (typeof e?.off === 'number') o.off = e.off; if (e && 'fixed' in e) o.fixed = e.fixed === null ? null : +e.fixed; if (['clear', 'rain', 'snow'].includes(e?.weather)) o.weather = e.weather; if (typeof e?.locked === 'boolean') o.locked = e.locked; return o }
+const pickEnv = (e: any): Partial<Env> => { const o: Partial<Env> = {}; if (typeof e?.off === 'number') o.off = e.off; if (e && 'fixed' in e) o.fixed = e.fixed === null ? null : +e.fixed; if (['clear', 'rain', 'snow'].includes(e?.weather)) o.weather = e.weather; if (typeof e?.locked === 'boolean') o.locked = e.locked; if (+e?.speed > 0) o.speed = +e.speed; return o }
