@@ -20,7 +20,7 @@ export interface Settings {
 }
 export const DEFAULTS: Settings = {
   v: 2,
-  preset: 'medium', quality: { clouds: 1, shadows: 1, sway: true, bloom: true, ssao: false, shafts: false, aa: 'fxaa', viewDistance: 192, scale: 1, brightness: 0.5, saturation: 1.12 }, dynamic: true, fpsLimit: 0, showFps: false, fov: 75,
+  preset: 'medium', quality: { clouds: 1, shadows: 1, sway: true, bloom: true, ssao: false, shafts: false, aa: 'fxaa', viewDistance: 192, scale: 1, brightness: 0.5, saturation: 1.1 }, dynamic: true, fpsLimit: 0, showFps: false, fov: 75,
   sensitivity: 1, invert: false, toggleSprint: true, toggleCrouch: false, autoJump: false, keys: Object.fromEntries(Object.entries(ACTIONS).map(([k, v]) => [k, v[1]])) as Record<Action, string>,
   master: 0.8, effects: 0.8, ambience: 0.5, music: 0.35, uiVolume: 0.6,
   theme: 'dark', style: 'standard', uiScale: 1, chatSize: 1, chatOpacity: 0.45, crosshair: 'cross', filter: false,

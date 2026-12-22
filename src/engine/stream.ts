@@ -21,6 +21,7 @@ export class Streamer {
   private last = ''
   private raw = new Map<number, GenColumn>()
   private inbox: GenColumn[] = []
+  private eye = [0, 0]
   private local: Generator | null = null
   /** Share of the nearest surroundings that is lit and built, 0–1. */
   ready = 0
@@ -63,6 +64,8 @@ export class Streamer {
 
   /** `eye` is what the player looks from; `others` need land around them without it being drawn here. */
   update(eye: { x: number; y: number; z: number }, view: number, others: { x: number; z: number }[] = []) {
+    if (Math.hypot(eye.x - this.eye[0], eye.z - this.eye[1]) > 64) this.ready = 0 // jumped somewhere else
+    this.eye = [eye.x, eye.z]
     this.post({ t: 'cam', x: eye.x, y: eye.y, z: eye.z, r: view })
     const until = performance.now() + 3
     while (this.inbox.length && performance.now() < until) { const c = this.inbox.shift()!; this.asked.delete(colKey(c.cx, c.cz)); this.install(c) }

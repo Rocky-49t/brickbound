@@ -159,7 +159,7 @@ export class Renderer {
     }
     if (old) { for (const c of this.chunks.values()) this.paint(c); for (const m of Object.values(old)) m.dispose() }
   }
-  private paint(c: ChunkView) { const M = [this.mat.solid, this.mat.cut, this.mat.blend]; c.parts.forEach((p, i) => { if (p) p.material = M[i] }) }
+  private paint(c: ChunkView) { const M = [this.mat.solid, this.mat.cut, this.mat.blend, this.mat.cut]; c.parts.forEach((p, i) => { if (p) p.material = M[i] }) }
 
   setQuality(q: Quality) {
     const sway = q.sway !== this.q.sway || q.shadows > 1 !== this.q.shadows > 1
@@ -217,7 +217,7 @@ export class Renderer {
       const g = quadGeometry(d)
       if (old) { old.geometry = g; return }
       const n = (c.parts[i] = new THREE.Mesh(g)) as Part
-      n.frustumCulled = false; n.matrixAutoUpdate = n.matrixWorldAutoUpdate = false; n.renderOrder = i === 2 ? 10 : i
+      n.frustumCulled = false; n.matrixAutoUpdate = n.matrixWorldAutoUpdate = false; n.renderOrder = i === 2 ? 10 : Math.min(1, i)
       n.matrixWorld.makeTranslation(c.x - this.origin.x, c.y, c.z - this.origin.z)
     })
     this.paint(c)
@@ -258,7 +258,7 @@ export class Renderer {
    * Caves nobody can look into are never drawn.
    */
   private findOpen() {
-    const p = this.camera.position, cx = Math.floor(p.x) >> 5, cz = Math.floor(p.z) >> 5, cy = Math.max(0, Math.min(CY - 1, Math.floor(p.y) >> 5)), here = chunkKey(cx, cy, cz)
+    const p = this.at, cx = Math.floor(p.x) >> 5, cz = Math.floor(p.z) >> 5, cy = Math.max(0, Math.min(CY - 1, Math.floor(p.y) >> 5)), here = chunkKey(cx, cy, cz)
     if (here === this.from && !this.visStale) return
     this.from = here; this.visStale = false
     const R = Math.ceil(this.q.viewDistance / CS) + 1, W = R * 2 + 1, seen = new Uint8Array(W * W * CY), q: number[] = []
@@ -296,13 +296,13 @@ export class Renderer {
     if (Math.abs(U.uSunDir.value.y) < 0.05) U.uSunDir.value.y = 0.05
     U.uSunDir.value.normalize()
     U.uPhase.value = ((this.day % 8) + 8) % 8 / 8
-    const strength = moon ? THREE.MathUtils.smoothstep(-y, 0.05, 0.25) * (0.09 + 0.11 * (0.5 + 0.5 * Math.cos(U.uPhase.value * 6.2832))) : THREE.MathUtils.smoothstep(y, -0.02, 0.2) * 2.35
+    const strength = moon ? THREE.MathUtils.smoothstep(-y, 0.05, 0.25) * (0.09 + 0.11 * (0.5 + 0.5 * Math.cos(U.uPhase.value * 6.2832))) : THREE.MathUtils.smoothstep(y, -0.02, 0.2) * 1.42
     U.uSunCol.value.copy(moon ? v3(0.55, 0.7, 1) : v3(1, 0.92, 0.77).lerp(v3(1, 0.5, 0.22), dusk * 0.85)).multiplyScalar(strength * (1 - R * 0.86))
     const gray = v3(0.34, 0.38, 0.43).multiplyScalar(0.12 + day * 0.9)
-    U.uZenith.value.copy(col(0x04060f)).lerp(col(0x1f6ad6), day).lerp(col(0x3b4a86), dusk * 0.45).lerp(gray, R * 0.9)
-    U.uHorizon.value.copy(col(0x0e1626)).lerp(col(0xa3d2f7), day).lerp(col(0xe7a283), dusk * 0.5 * day).lerp(gray, R * 0.9)
+    U.uZenith.value.copy(col(0x04060f)).lerp(col(0x3f88ea).multiplyScalar(1.12), day).lerp(col(0x3b4a86), dusk * 0.45).lerp(gray, R * 0.9)
+    U.uHorizon.value.copy(col(0x0e1626)).lerp(col(0xb7dcfa).multiplyScalar(1.12), day).lerp(col(0xe7a283), dusk * 0.5 * day).lerp(gray, R * 0.9)
     U.uGlow.value.copy(col(0xff7a35)).multiplyScalar(dusk * 0.95 * (1 - R))
-    U.uAmb.value.copy(v3(0.085, 0.11, 0.2)).lerp(v3(0.66, 0.82, 1.06), day).lerp(v3(0.72, 0.56, 0.6), dusk * 0.4 * day).multiplyScalar(1 - R * 0.25)
+    U.uAmb.value.copy(v3(0.085, 0.11, 0.2)).lerp(v3(0.45, 0.53, 0.66), day).lerp(v3(0.5, 0.4, 0.43), dusk * 0.4 * day).multiplyScalar(1 - R * 0.25)
     U.uNight.value = 1 - THREE.MathUtils.smoothstep(y, -0.2, 0.02)
     U.uRain.value = R
     this.rain.visible = R > 0.05
@@ -327,7 +327,7 @@ export class Renderer {
     const vis: THREE.Object3D[] = []
     for (const o of [...this.scene.children, ...this.root.children]) if (o !== this.models && o !== this.root && o !== this.chunkRoot && o.visible && o !== (this.camera as THREE.Object3D)) { vis.push(o); o.visible = false }
     const armVis = cam.children.map((c) => c.visible); for (const c of cam.children) c.visible = false
-    const eye = v3(cam.position.x - this.origin.x, cam.position.y, cam.position.z - this.origin.z)
+    const eye = v3().copy(cam.position)
     const swap: [THREE.Mesh, THREE.Material | THREE.Material[]][] = []
     this.models.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { swap.push([m, m.material]); m.material = m.userData.noShadow ? m.material : m.userData.depth ? m.userData.depth : this.isData(m) ? this.mat.dCut : this.modelDepth; if (m.userData.noShadow) { m.layers.disable(0); m.layers.enable(3) } } })
     for (let i = 0; i < n; i++) {
@@ -347,9 +347,10 @@ export class Renderer {
         if (!ch.sky) continue
         s.center.set(ch.x + 16 - this.origin.x, ch.y + 16, ch.z + 16 - this.origin.z)
         if (!this.frustum.intersectsSphere(s)) continue
-        const [a, b] = ch.parts
+        const [a, b, , g] = ch.parts
         if (a) { a.material = this.mat.dSolid; list.push(a) }
         if (b && (i < 2 || n === 1)) { b.material = this.mat.dCut; list.push(b) }
+        if (g && i === 0 && n > 1) { g.material = this.mat.dCut; list.push(g) }
       }
       this.chunkRoot.children = list
       this.gl.setRenderTarget(this.shadow)
@@ -364,12 +365,20 @@ export class Renderer {
   private isData = (m: THREE.Mesh) => !!m.geometry.getAttribute('data')
 
   render(time: number) {
+    // Everything is drawn relative to a nearby origin, the camera too, then the camera goes back to where it is.
+    this.recenter()
+    const p = this.camera.position, x = p.x, z = p.z
+    this.at.copy(p); p.x -= this.origin.x; p.z -= this.origin.z; this.camera.updateMatrixWorld()
+    this.draw(time)
+    p.x = x; p.z = z; this.camera.updateMatrixWorld()
+  }
+  private at = v3()
+  private draw(time: number) {
     const { gl, camera: cam, u: U, q } = this
     gl.info.reset()
     U.uTime.value = time
-    this.recenter()
     this.root.updateMatrixWorld()
-    const eye = U.uCam.value.set(cam.position.x - this.origin.x, cam.position.y, cam.position.z - this.origin.z)
+    const eye = U.uCam.value.copy(cam.position)
     if (this.medium) U.uMedium.value.fromArray(this.medium); else U.uMedium.value.set(0, 0, 0, 0)
     U.uDeep.value = this.deep
     U.uFog.value.set(q.viewDistance * 0.62, q.viewDistance * 0.98)
@@ -383,14 +392,16 @@ export class Renderer {
     const s = new THREE.Sphere(), list: THREE.Object3D[] = [], far = this.medium ? Math.min(q.viewDistance, 4 / this.medium[3]) : q.viewDistance
     s.radius = 28
     let seen = 0
+    const herbs = Math.max(56, q.viewDistance * 0.5)
     for (const c of this.open) {
       s.center.set(c.x + 16 - this.origin.x, c.y + 16, c.z + 16 - this.origin.z)
       const d = Math.hypot(s.center.x - eye.x, s.center.z - eye.z)
       if (d > far + 24 || !this.frustum.intersectsSphere(s)) continue
       seen++
-      const [a, b, w] = c.parts
+      const [a, b, w, g] = c.parts
       if (a) { a.renderOrder = d / 4000; list.push(a) } // front to back
       if (b) { b.renderOrder = 1 + d / 4000; list.push(b) }
+      if (g && d < herbs) { g.renderOrder = 1.5 + d / 4000; list.push(g) }
       if (w) { w.renderOrder = 10 + (1 - Math.min(1, s.center.distanceTo(eye) / 1000)); list.push(w) }
     }
     this.chunkRoot.children = list
@@ -416,7 +427,7 @@ export class Renderer {
     if (shaft > 0) { const h = P.shaft.uniforms; h.uDepth.value = this.rt.depthTexture; h.uSun.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5); this.drawPass(P.shaft, this.shaft); f.uShaft.value = this.shaft.texture } else f.uShaft.value = this.black
     f.uSat.value = q.saturation
     f.uTex.value = this.rt.texture; f.uBloom.value = q.bloom ? this.bloom[0].texture : this.black; f.uBloomK.value = 0.16; f.uAoOn.value = q.ssao ? 1 : 0; f.uAo.value = q.ssao ? this.ao2.texture : this.black
-    f.uExposure.value = 0.68 + U.uNight.value * 0.5; 
+    f.uExposure.value = 0.74 + U.uNight.value * 0.45
     if (q.aa === 'fxaa') {
       this.drawPass(P.final, this.ldr)
       P.fxaa.uniforms.uTex.value = this.ldr.texture; P.fxaa.uniforms.uPx.value.set(1 / W, 1 / H)

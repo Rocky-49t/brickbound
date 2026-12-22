@@ -79,7 +79,7 @@ vec3 lit(vec3 albedo, vec3 n, vec3 w, vec2 light, float ao) {
   float sh = nl > 0.0 && s > 0.05 ? shadowAt(w, n, open) * smoothstep(0.0, 0.12, s) : 0.0;
   vec3 hemi = uAmb * (0.72 + 0.28 * n.y + 0.06 * abs(n.x));
   float lamp = pow(light.y, 1.9);
-  vec3 warm = mix(vec3(1.0, 0.52, 0.22), vec3(1.0, 0.82, 0.58), lamp) * lamp * 1.55;
+  vec3 warm = mix(vec3(1.0, 0.52, 0.22), vec3(1.0, 0.82, 0.58), lamp) * lamp * 1.25;
   vec3 l = hemi * sky + uSunCol * nl * sh + warm * (0.86 + 0.14 * n.y) + uBright * vec3(0.8, 0.9, 1.0);
   return albedo * l * mix(1.0, ao, 0.85);
 }
@@ -357,7 +357,7 @@ void main() {
   if (uClouds > 0 && d.y > 0.02) {
     vec2 wind = vec2(uTime * 2.2, uTime * 0.7) + uOrigin.xz;
     float base = max(uCloudH - (uCam.y + uOrigin.y) * 0.75, 70.0);
-    vec3 lightC = (uSunCol * 0.42 + uAmb * 0.75) * (1.0 - uNight * 0.55), darkC = uAmb * 0.62 * (1.0 - uNight * 0.5);
+    vec3 lightC = (uSunCol * 0.62 + uAmb * 1.2) * (1.0 - uNight * 0.55), darkC = uAmb * 1.05 * (1.0 - uNight * 0.5);
     float fade = smoothstep(0.02, 0.16, d.y) * (0.9 - uRain * 0.1);
     if (uClouds == 1) { vec2 p = uCam.xz + d.xz / d.y * base + wind; if (cloud(p) > 0.0) c = mix(c, lightC, fade * 0.82); }
     else if (uClouds == 2) {
@@ -444,11 +444,11 @@ void main() {
 export const FINAL_FS = /* glsl */ `
 precision highp float;
 uniform sampler2D uTex, uBloom, uAo, uShaft; uniform float uBloomK, uAoOn, uExposure, uSat; uniform vec3 uShaftCol; in vec2 vUv; out vec4 o;
-vec3 tone(vec3 x) { // filmic curve that keeps colour in the brights
-  x *= 0.86; vec3 a = x * (2.51 * x + 0.03), b = x * (2.43 * x + 0.59) + 0.14;
-  vec3 f = clamp(a / b, 0.0, 1.0); float l = dot(f, vec3(0.2126, 0.7152, 0.0722));
-  float vivid = 1.0 - (max(f.r, max(f.g, f.b)) - min(f.r, min(f.g, f.b))); // lift muted colours more than strong ones
-  return clamp(mix(vec3(l), f, 1.0 + (uSat - 1.0) * (0.55 + 0.45 * vivid)), 0.0, 1.0);
+vec3 tone(vec3 c) { // true to the block colours up to bright, then a soft shoulder that fades to white
+  float pk = max(c.r, max(c.g, c.b));
+  if (pk > 0.72) { float d = 0.28, np = 1.0 - d * d / (pk + d - 0.72); c *= np / pk; c = mix(c, vec3(np), 1.0 - 1.0 / (0.16 * (pk - np) + 1.0)); }
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722)), vivid = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+  return clamp(mix(vec3(l), c, 1.0 + (uSat - 1.0) * (1.0 - 0.6 * vivid)), 0.0, 1.0); // lifts muted colours more than strong ones
 }
 void main() {
   vec3 c = textureLod(uTex, vUv, 0.0).rgb;

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
   import type { Game as Info } from '../backend'
+  import { biomes } from '../engine/gen/biomes'
   import { Game } from '../game/game'
   import { ed, hud } from '../game/hud.svelte'
   import { keyName, type Settings } from '../game/settings'
@@ -22,7 +23,7 @@
     game?.dispose(); game = null; round++; await tick(); if (n !== attemptNo) return; fail = ''; hud.ended = ''; hud.loading = 'Loading…'
     try {
       const g = new Game(canvas!, id, app.me!, myAvatar(), $state.snapshot(app.settings) as Settings, () => { go('/game/' + id); void beat() })
-      game = g; (window as any).__game = import.meta.env.MODE === 'offline' ? g : undefined
+      game = g; if (import.meta.env.MODE === 'offline') { (window as any).__game = g; (window as any).__biomes = biomes.map((b) => b.key) }
       await g.start(); if (n === attemptNo) info = g.session.game as Info
     } catch (e) { if (n === attemptNo) { fail = (e as Error).message; console.error(e) } }
   }

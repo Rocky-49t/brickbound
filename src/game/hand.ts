@@ -63,7 +63,7 @@ export class Hand {
     else if (i.kind === 'shield') { m.scale.setScalar(0.62); m.position.set(0.62 * s, -0.42, -0.85); m.rotation.set(0.05, -0.25 * s, 0) }
     else if (i.kind && HANDLE.has(i.kind)) { m.scale.setScalar(0.66); m.position.set(0.56 * s, -0.3, -0.82); m.rotation.set(0.1, (left ? 0.55 : -1.25), 0.35, 'YXZ') }
     else if (hasArt(id)) { m.scale.setScalar(0.4); m.position.set(0.52 * s, -0.36, -0.85); m.rotation.set(0, left ? 0.5 : -0.5, 0.05) }
-    else { m.scale.setScalar(m.userData.flat ? 0.42 : 0.19); m.position.set(0.6 * s, -0.4, -0.95); m.rotation.set(0, m.userData.flat ? -0.5 : 0.72 * s, 0) }
+    else { m.scale.setScalar(m.userData.flat ? 0.42 : 0.19); m.position.set(0.72 * s, -0.5, -0.95); m.rotation.set(0, m.userData.flat ? -0.5 : 0.72 * s, 0) }
   }
   dispose() { this.sleeve.dispose(); freeMesh(this.obj[0]); freeMesh(this.obj[1]) }
 }

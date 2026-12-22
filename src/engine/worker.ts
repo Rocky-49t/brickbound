@@ -115,7 +115,7 @@ function near() {
 
 onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data
-  if (m.t === 'cam') { cam.x = Math.floor(m.x); cam.y = Math.floor(m.y); cam.z = Math.floor(m.z); cam.r = m.r; if (dirty.size || queue.size) kick() }
+  if (m.t === 'cam') { if (Math.hypot(m.x - cam.x, m.z - cam.z) > 64) told = -1; cam.x = Math.floor(m.x); cam.y = Math.floor(m.y); cam.z = Math.floor(m.z); cam.r = m.r; if (dirty.size || queue.size || told < 0) kick() }
   else if (m.t === 'init') { world.setup(m.def); light.step = m.def.scale === 2 ? 1 : 2; world.mods.clear(); world.apply(m.mods) }
   else if (m.t === 'col') { queue.set(colKey(m.cx, m.cz), m.chunks); kick() }
   else if (m.t === 'drop') for (const k of m.list) { const [cx, cz] = colPos(k); queue.delete(k); dirty.delete(k); if (world.cols.has(k)) { world.unload(cx, cz); light.unload(cx, cz) } }

@@ -20,7 +20,7 @@ export class VertexBuf {
   done() { return this.a.slice(0, this.n) }
 }
 /** `vis` holds, for each pair of chunk sides, whether open space connects them. */
-export interface ChunkMesh { passes: [Uint32Array, Uint32Array, Uint32Array]; vis: number }
+export interface ChunkMesh { /** Solid, cut-out, see-through, and small plants that need not be drawn far away. */ passes: Uint32Array[]; vis: number }
 export const ALL_VIS = 0x7fff
 /** Bit for a pair of sides in `vis`. */
 export const PAIR = Array.from({ length: 6 }, (_, a) => Array.from({ length: 6 }, (_, b) => { if (a === b) return 0; const [i, j] = a < b ? [a, b] : [b, a]; return 1 << ((i * (11 - i)) / 2 + j - i - 1) }))
@@ -119,11 +119,11 @@ function visibility(): number {
 
 const EMPTY = new Uint32Array(0)
 const keyT = new Int32Array(CS * CS), keyL = new Int32Array(CS * CS), pass = new Uint8Array(CS * CS)
-const bufs = [new VertexBuf(), new VertexBuf(), new VertexBuf()]
+const bufs = [new VertexBuf(), new VertexBuf(), new VertexBuf(), new VertexBuf()]
 
 export function meshChunk(world: Map<number, Uint16Array>, light: Map<number, Uint16Array>, cx: number, cy: number, cz: number): ChunkMesh {
   const self = world.get(chunkKey(cx, cy, cz))
-  const none = (vis: number): ChunkMesh => ({ passes: [EMPTY, EMPTY, EMPTY], vis })
+  const none = (vis: number): ChunkMesh => ({ passes: [EMPTY, EMPTY, EMPTY, EMPTY], vis })
   if (!self || self === uniform(0)) return none(ALL_VIS)
   pad(world, cx, cy, cz, st, 0, 64 * 2)
   let allOpaque = true
@@ -204,13 +204,13 @@ export function meshChunk(world: Map<number, Uint16Array>, light: Map<number, Ui
     const d = blocks[s >> 6]
     if (FLUID[s]) { fluid = true; if (d.shape === 'fluid') { if (variantOf(s) || !calm(i)) flowMesh(i, s, d, x, y, z); continue } }
     // Only the rim cells of the padding are missing neighbours of their own; corner stairs need none beyond it.
-    shapeMesh(bufs[d.pass], s, x * 16, y * 16, z * 16, connectMask(g, x, y, z, s), li[i], (dir) => {
+    shapeMesh(bufs[d.shape === 'cross' && d.emit < 5 || d.shape === 'crop' || d.shape === 'tall' ? 3 : d.pass], s, x * 16, y * 16, z * 16, connectMask(g, x, y, z, s), li[i], (dir) => {
       const n = st[i + STEP[dir >> 1] * (dir & 1 ? -1 : 1)]
       return (HIDE[n] & (1 << (dir ^ 1))) !== 0 || (d.shape === 'pane' && n >> 6 === s >> 6 && dir >> 1 !== 1) || (d.pass === 2 && n === s) || (d.shape === 'layer' && dir >> 1 !== 1 && n === s)
     }, (dir) => li[i + STEP[dir >> 1] * (dir & 1 ? -1 : 1)])
   }
   if (fluid) seaMesh()
-  return { passes: [bufs[0].done(), bufs[1].done(), bufs[2].done()], vis: visibility() }
+  return { passes: [bufs[0].done(), bufs[1].done(), bufs[2].done(), bufs[3].done()], vis: visibility() }
 }
 
 // ------------------------------------------------------------ fluids
