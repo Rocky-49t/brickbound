@@ -12,7 +12,7 @@
     {#if game.visibility !== 'public'}<span class="vis"><Icon name={game.visibility === 'friends' ? 'friends' : 'lock'} size={14} />{game.visibility === 'friends' ? 'Friends' : 'Private'}</span>{/if}
   </div>
   <div class="b">
-    <h3 class="cut" title={game.name}>{game.name}</h3>
+    <h3 class="cut">{game.name}</h3>
     <p class="cut dim by">{game.remix ? `Remix of ${game.remix.name}` : `by ${game.owner}`}</p>
     <div class="spread foot">
       <span class="stat num">{#if game.reviews}<span class="gold"><Icon name="star" size={14} /></span>{game.stars?.toFixed(1)}{:else}<span class="dim">Unrated</span>{/if}<span class="dim plays">{short(game.plays)} play{game.plays === 1 ? '' : 's'}</span></span>

@@ -67,7 +67,10 @@ describe('database rules', () => {
   })
   it('reviews, reactions, remixes and lists', async () => {
     const dan = await d.signUp('Dan')
-    await no(d.call(dan, 'bb_review', { p_game: game, p_stars: 5 }), /Play the game/); await no(d.call(bob, 'bb_review', { p_game: game, p_stars: 5 }), /own game/)
+    await no(d.call(dan, 'bb_review', { p_game: game, p_stars: 5 }), /Play the game/)
+    // Creators may review their own game, but it never counts towards the score.
+    const own = await d.call(bob, 'bb_review', { p_game: game, p_stars: 5, p_body: 'Mine' }); expect(own).toMatchObject({ stars: null, reviews: 0, breakdown: [0, 0, 0, 0, 0], myreview: { stars: 5 } })
+    expect(await d.call(dan, 'bb_reviews', { p_game: game })).toMatchObject([{ username: 'Bob', creator: true }]); await d.call(bob, 'bb_review', { p_game: game, p_stars: null })
     await d.call(cat, 'bb_review', { p_game: game, p_stars: 4, p_body: 'nice' }); const g = await d.call(cat, 'bb_review', { p_game: game, p_stars: 2, p_body: 'hm' })
     expect(g.reviews).toBe(1); expect(g.breakdown).toEqual([0, 1, 0, 0, 0]); expect((await d.call(ann, 'bb_reviews', { p_game: game }))[0].edited).toBeTruthy()
     expect((await d.call(cat, 'bb_react', { p_game: game, p_kind: 'like', p_on: true })).liked).toBe(true)
@@ -98,5 +101,25 @@ describe('database rules', () => {
     await d.call(ann, 'bb_admin_act', { p_action: 'ban', p: { user: 'cat' } }); await no(d.call(cat, 'bb_me'), /banned/)
     await d.call(ann, 'bb_admin_act', { p_action: 'signups', p: { on: false } }); await no(d.signUp('Eve'), /closed/); await d.call(ann, 'bb_admin_act', { p_action: 'signups', p: { on: true } })
     await d.call(ann, 'bb_admin_act', { p_action: 'delete_user', p: { user: 'cat' } }); expect((await d.call(ann, 'bb_admin_overview')).users).toBe(3)
+  })
+  it('lists players, keeps the first picture and the kind of world', async () => {
+    const eve = await d.signUp('Eve_1'), all = await d.call(eve, 'bb_players', { p_sort: 'new' }); expect(all.players[0]).toMatchObject({ username: 'Eve_1', me: true }); expect(all.players[0].created).toBeTruthy()
+    expect((await d.call(eve, 'bb_players', { p_q: 'e_' })).players.map((p: any) => p.username)).toEqual(['Eve_1'])
+    await d.call(ann, 'bb_admin_act', { p_action: 'ban', p: { user: 'Eve_1' } }); const left = await d.call(ann, 'bb_players', {}); expect(left.total).toBe(all.total - 1); expect(left.players.some((p: any) => p.username === 'Eve_1')).toBe(false)
+    const g = (await d.call(ann, 'bb_create_game', { p: { name: 'Pictures', build: 'everyone', rules: { mode: 'survival', world: { type: 'standard', seed: 4 } } } })).id, pic = (c: string) => 'data:image/png;base64,' + c.repeat(8)
+    const set = (c: string, p_auto: boolean) => d.call(ann, 'bb_set_thumb', { p_game: g, p_data: pic(c), p_auto }), now = () => d.call(ann, 'bb_thumb', { p_game: g })
+    await set('A', true); await set('B', true); expect(await now()).toBe(pic('A')); await set('C', false); expect(await now()).toBe(pic('C')); await set('D', true); expect(await now()).toBe(pic('C'))
+    const r = (await d.call(ann, 'bb_update_game', { p_game: g, p: { rules: { diff: 3, world: { type: 'flat' } } } })).rules; expect(r).toMatchObject({ diff: 3, mode: 'survival', world: { type: 'standard', seed: 4 } })
+    const c = await d.call(ann, 'bb_copy_world', { p_game: g, p_name: 'Pictures, resized', p_world: { world: { type: 'flat', scale: 1 }, spawn: [1, 2, 3, 0] }, p_data: 'BBBB' })
+    expect(c).toMatchObject({ name: 'Pictures, resized', build: 'everyone', rules: { diff: 3, spawn: [1, 2, 3, 0], world: { type: 'flat', scale: 1 } } }); expect(await d.call(ann, 'bb_load_world', { p_game: c.id })).toBe('BBBB')
+    await no(d.call(bob, 'bb_copy_world', { p_game: g, p_name: 'Not mine', p_world: {}, p_data: 'BBBB' }), /permission/)
+  })
+  it('lets only the admin bring a test player', async () => {
+    const g = (await d.call(bob, 'bb_create_game', { p: { name: 'Test ground' } })).id
+    await no(d.call(bob, 'bb_enter', { p_game: g, p_guest: 'builder' }), /./)
+    const a = await d.call(ann, 'bb_enter', { p_game: g }), t = await d.call(ann, 'bb_enter', { p_game: g, p_guest: 'builder' }), look = await d.call(ann, 'bb_claim', { p_game: g, p_peer: '' }); expect(look.host).toBe(false); expect(look.peer).toBe(null)
+    const h = await d.call(ann, 'bb_claim', { p_game: g, p_peer: 'one' }); expect(await d.call(ann, 'bb_claim', { p_game: g, p_peer: '' })).toMatchObject({ host: false, peer: 'one' })
+    const who = await d.call(ann, 'bb_ticket', { p_game: g, p_token: h.token, p_ticket: t.ticket }); expect(who).toMatchObject({ id: t.id, username: 'TestPlayer', role: 'builder', admin: false, guest: true })
+    expect((await d.call(ann, 'bb_ticket', { p_game: g, p_token: h.token, p_ticket: a.ticket })).username).toBe('Ann'); expect((await d.call(ann, 'bb_game', { p_game: g })).plays).toBe(1); expect(await d.call(ann, 'bb_version')).toBe(2)
   })
 })

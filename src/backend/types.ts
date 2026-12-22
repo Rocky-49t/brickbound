@@ -15,7 +15,7 @@ export interface Rules {
 }
 export interface Game extends Card { description: string; rules: Rules; remixable: boolean; breakdown: number[]; myreview: { stars: number; body: string } | null; played: boolean; remixes: number; players: string[]; members: { username: string; role: string }[] }
 export interface Person { username: string; avatar: Avatar | null; online: boolean; last_seen: string; playing: { id: string; name: string } | null; unread?: number; last?: string; at?: string }
-export interface Review { username: string; avatar: Avatar | null; stars: number; body: string; created: string; edited: string | null }
+export interface Review { username: string; avatar: Avatar | null; stars: number; body: string; created: string; edited: string | null; creator?: boolean }
 export interface Msg { id: number; from: string; avatar: Avatar | null; admin: boolean; body: string; at: string; game: { id: string; name: string } | null }
 export interface Prefab { id: string; name: string; owner: string; mine: boolean; visibility: string; size: [number, number, number]; thumb: string }
 

@@ -67,6 +67,8 @@ create table if not exists bb.tickets (
   token uuid primary key default gen_random_uuid(), game uuid not null references bb.games on delete cascade,
   who uuid not null references bb.profiles on delete cascade, created timestamptz not null default now()
 );
+-- The admin can bring a pretend second player into a game to test it: the role that player has.
+alter table bb.tickets add column if not exists guest text check (guest in ('coowner','builder','visitor'));
 create table if not exists bb.plays (
   id bigint generated always as identity primary key, game uuid not null references bb.games on delete cascade,
   who uuid not null references bb.profiles on delete cascade, at timestamptz not null default now()
@@ -177,7 +179,7 @@ $$ select count(*)::int from bb.profiles where playing = p and last_seen > now()
 create or replace function bb.card(g bb.games, u uuid) returns jsonb language sql stable set search_path = '' as $$
   select jsonb_build_object('id', g.id, 'name', g.name, 'owner', o.username, 'tags', g.tags, 'visibility', g.visibility, 'build', g.build,
     'featured', g.featured, 'thumb_rev', g.thumb_rev, 'plays', g.plays, 'online', bb.online(g.id), 'created', g.created, 'updated', g.updated,
-    'stars', (select round(avg(stars), 2) from bb.reviews where game = g.id), 'reviews', (select count(*) from bb.reviews where game = g.id),
+    'stars', (select round(avg(stars), 2) from bb.reviews where game = g.id and who <> g.owner), 'reviews', (select count(*) from bb.reviews where game = g.id and who <> g.owner),
     'likes', (select count(*) from bb.reactions where game = g.id and kind = 'like'),
     'favorites', (select count(*) from bb.reactions where game = g.id and kind = 'favorite'),
     'liked', exists (select 1 from bb.reactions where game = g.id and kind = 'like' and who = u),
@@ -290,7 +292,7 @@ declare u uuid := bb.me(); w text := '%' || replace(replace(lower(trim(p_q)), '%
 begin
   return (select coalesce(jsonb_agg(bb.card(g, u) order by rn), '[]') from (
     select g, row_number() over (order by
-      case p_sort when 'top' then (select (coalesce(sum(stars), 0) + 3.5 * 4) / (count(*) + 4) from bb.reviews where game = g.id)
+      case p_sort when 'top' then (select (coalesce(sum(stars), 0) + 3.5 * 4) / (count(*) + 4) from bb.reviews where game = g.id and who <> g.owner)
         when 'online' then bb.online(g.id) when 'plays' then g.plays
         when 'recent' then (select extract(epoch from max(at)) from bb.plays where game = g.id and who = u)
         when 'new' then extract(epoch from g.created) when 'updated' then extract(epoch from g.updated)
@@ -317,7 +319,7 @@ declare u uuid := bb.me(); g bb.games := bb.game(p_game); r text := bb.role(g, u
 begin
   if r is null then perform bb.fail('This game is private'); end if;
   return bb.card(g, u) || jsonb_build_object('description', g.description, 'rules', g.rules, 'remixable', g.remixable,
-    'breakdown', (select jsonb_agg((select count(*) from bb.reviews where game = g.id and stars = s) order by s) from generate_series(1, 5) s),
+    'breakdown', (select jsonb_agg((select count(*) from bb.reviews where game = g.id and stars = s and who <> g.owner) order by s) from generate_series(1, 5) s),
     'myreview', (select jsonb_build_object('stars', stars, 'body', body) from bb.reviews where game = g.id and who = u),
     'played', exists (select 1 from bb.plays where game = g.id and who = u),
     'remixes', (select count(*) from bb.games where remixed_from = g.id),
@@ -328,6 +330,7 @@ create or replace function public.bb_create_game(p jsonb) returns jsonb language
 declare u uuid := bb.me(); n uuid;
 begin
   if (select count(*) from bb.games where owner = u) >= 50 then perform bb.fail('You have reached the limit of 50 games'); end if;
+  if length((p->'rules')::text) > 8000 then perform bb.fail('Too much data'); end if;
   if length(trim(coalesce(p->>'name', ''))) not between 3 and 50 then perform bb.fail('Names need 3 to 50 characters'); end if;
   insert into bb.games (owner, name, description, tags, visibility, build, remixable, rules) values (u, trim(p->>'name'), left(coalesce(p->>'description', ''), 2000),
     bb.clean_tags(array(select jsonb_array_elements_text(coalesce(p->'tags', '[]')))), coalesce(p->>'visibility', 'public'), coalesce(p->>'build', 'invited'), coalesce((p->>'remixable')::boolean, true), coalesce(p->'rules', '{}')) returning id into n;
@@ -342,7 +345,8 @@ begin
   update bb.games set name = coalesce(trim(p->>'name'), name), description = coalesce(left(p->>'description', 2000), description),
     tags = case when p ? 'tags' then bb.clean_tags(array(select jsonb_array_elements_text(p->'tags'))) else tags end,
     visibility = coalesce(p->>'visibility', visibility), build = coalesce(p->>'build', build), remixable = coalesce((p->>'remixable')::boolean, remixable),
-    rules = rules || coalesce(p->'rules', '{}'), updated = now() where id = p_game;
+    -- The kind of world is settled when it is created: changing it later would scramble what was built.
+    rules = rules || (coalesce(p->'rules', '{}') - 'world'), updated = now() where id = p_game;
   return public.bb_game(p_game);
 end $$;
 create or replace function public.bb_delete_game(p_game uuid) returns void language plpgsql security definer set search_path = '' as $$
@@ -356,6 +360,17 @@ begin
   insert into bb.versions (game, author, note, auto, data) select n, u, 'Remixed from ' || g.name, false, data from bb.versions where game = g.id order by id desc limit 1;
   return public.bb_game(n);
 end $$;
+/** A new game made from an owner's world after it was changed in the browser, such as to another scale. */
+create or replace function public.bb_copy_world(p_game uuid, p_name text, p_world jsonb, p_data text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u uuid := bb.me(); g bb.games := bb.need(p_game, u, '{owner}'); n uuid; d bytea := decode(p_data, 'base64');
+begin
+  if length(d) > 12000000 then perform bb.fail('This world is too large to save'); end if;
+  n := (public.bb_create_game(jsonb_build_object('name', p_name, 'description', g.description, 'tags', to_jsonb(g.tags), 'visibility', g.visibility, 'build', g.build, 'remixable', g.remixable,
+    'rules', (g.rules - 'spawn' - 'waypoints') || p_world))->>'id')::uuid;
+  update bb.games set thumb = g.thumb, thumb_rev = case when g.thumb is null then 0 else 1 end where id = n;
+  insert into bb.versions (game, author, note, auto, data) values (n, u, left('Converted from ' || g.name, 80), false, d);
+  return public.bb_game(n);
+end $$;
 create or replace function public.bb_thumb(p_game uuid) returns text language plpgsql stable security definer set search_path = '' as $$
 declare u uuid := bb.me(); g bb.games := bb.game(p_game);
 begin if bb.role(g, u) is null then return null; end if; return g.thumb; end $$;
@@ -363,7 +378,8 @@ create or replace function public.bb_set_thumb(p_game uuid, p_data text, p_auto 
 declare g bb.games := bb.need(p_game, bb.me(), case when p_auto then '{owner,coowner,builder}'::text[] else '{owner,coowner}'::text[] end);
 begin
   if p_data !~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$' or length(p_data) > 400000 then perform bb.fail('That image cannot be used'); end if;
-  if p_auto and not g.thumb_auto then return; end if;
+  -- An automatic picture is only ever the first one.
+  if p_auto and (g.thumb is not null or not g.thumb_auto) then return; end if;
   update bb.games set thumb = p_data, thumb_rev = thumb_rev + 1, thumb_auto = p_auto where id = p_game;
 end $$;
 create or replace function public.bb_react(p_game uuid, p_kind text, p_on boolean) returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -376,7 +392,6 @@ end $$;
 create or replace function public.bb_review(p_game uuid, p_stars int, p_body text default '') returns jsonb language plpgsql security definer set search_path = '' as $$
 declare u uuid := bb.me(); g bb.games := bb.need(p_game, u, '{owner,coowner,builder,visitor}');
 begin
-  if g.owner = u then perform bb.fail('You cannot review your own game'); end if;
   if p_stars is null then delete from bb.reviews where game = p_game and who = u;
   else
     if not exists (select 1 from bb.plays where game = p_game and who = u) then perform bb.fail('Play the game before reviewing it'); end if;
@@ -386,10 +401,9 @@ begin
   return public.bb_game(p_game);
 end $$;
 create or replace function public.bb_reviews(p_game uuid, p_offset int default 0) returns jsonb language plpgsql stable security definer set search_path = '' as $$
-declare u uuid := bb.me();
+declare u uuid := bb.me(); g bb.games := bb.need(p_game, u, '{owner,coowner,builder,visitor}');
 begin
-  perform bb.need(p_game, u, '{owner,coowner,builder,visitor}');
-  return (select coalesce(jsonb_agg(x), '[]') from (select jsonb_build_object('username', p.username, 'avatar', p.avatar, 'stars', r.stars, 'body', r.body, 'created', r.created, 'edited', r.edited) x
+  return (select coalesce(jsonb_agg(x), '[]') from (select jsonb_build_object('username', p.username, 'avatar', p.avatar, 'stars', r.stars, 'body', r.body, 'created', r.created, 'edited', r.edited, 'creator', r.who = g.owner) x
     from bb.reviews r join bb.profiles p on p.id = r.who where r.game = p_game order by (r.who = u) desc, coalesce(r.edited, r.created) desc limit 20 offset p_offset) q);
 end $$;
 create or replace function public.bb_set_member(p_game uuid, p_user text, p_role text default null) returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -404,27 +418,35 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ rooms and saves
-create or replace function public.bb_enter(p_game uuid) returns jsonb language plpgsql security definer set search_path = '' as $$
+drop function if exists public.bb_enter(uuid);
+/** `p_guest` is the role of a pretend second player. Only the admin can bring one. */
+create or replace function public.bb_enter(p_game uuid, p_guest text default null) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare u uuid := bb.me(); g bb.games := bb.game(p_game); r text := bb.role(g, u); t uuid;
 begin
   if r is null then perform bb.fail(case when exists (select 1 from bb.members where game = p_game and member = u and role = 'banned') then 'You are banned from this game' else 'This game is private' end); end if;
+  if p_guest is not null then
+    perform bb.admin();
+    delete from bb.tickets where who = u and game = p_game and guest is not null;
+    insert into bb.tickets (game, who, guest) values (p_game, u, p_guest) returning token into t;
+    return jsonb_build_object('ticket', t, 'role', p_guest, 'game', public.bb_game(p_game), 'id', md5(u::text || 'guest')::uuid);
+  end if;
   if not exists (select 1 from bb.plays where game = p_game and who = u and at > now() - interval '30 minutes') then
     insert into bb.plays (game, who) values (p_game, u);
     update bb.games set plays = plays + 1 where id = p_game;
   end if;
   update bb.profiles set playing = p_game, last_seen = now(), coin_at = case when playing is distinct from p_game then now() else coin_at end where id = u;
-  delete from bb.tickets where created < now() - interval '1 day' or (who = u and game = p_game);
+  delete from bb.tickets where created < now() - interval '1 day' or (who = u and game = p_game and guest is null);
   insert into bb.tickets (game, who) values (p_game, u) returning token into t;
   return jsonb_build_object('ticket', t, 'role', r, 'game', public.bb_game(p_game));
 end $$;
-/** One atomic step: take a free room, or learn who runs it. */
+/** One atomic step: take a free room, or learn who runs it. An empty name only looks. */
 create or replace function public.bb_claim(p_game uuid, p_peer text) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare u uuid := bb.me(); m bb.rooms; t uuid := gen_random_uuid();
 begin
   perform bb.need(p_game, u, '{owner,coowner,builder,visitor}');
   insert into bb.rooms (game) values (p_game) on conflict do nothing;
   update bb.rooms set host = u, peer = left(p_peer, 64), token = t, expires = now() + interval '9 seconds', epoch = epoch + 1
-    where game = p_game and (token is null or expires < now()) returning * into m;
+    where game = p_game and p_peer <> '' and (token is null or expires < now()) returning * into m;
   if m.token is not null then return jsonb_build_object('host', true, 'token', t, 'epoch', m.epoch); end if;
   select * into m from bb.rooms where game = p_game;
   return jsonb_build_object('host', false, 'peer', m.peer, 'epoch', m.epoch);
@@ -434,11 +456,12 @@ begin update bb.rooms set expires = now() + interval '9 seconds' where game = p_
 create or replace function public.bb_release(p_game uuid, p_token uuid) returns void language plpgsql security definer set search_path = '' as $$
 begin update bb.rooms set token = null, peer = null where game = p_game and token = p_token and host = bb.me(); end $$;
 create or replace function public.bb_ticket(p_game uuid, p_token uuid, p_ticket uuid) returns jsonb language plpgsql stable security definer set search_path = '' as $$
-declare u uuid := bb.me(); w uuid; g bb.games := bb.game(p_game);
+declare u uuid := bb.me(); w uuid; gu text; g bb.games := bb.game(p_game);
 begin
   if not exists (select 1 from bb.rooms where game = p_game and token = p_token and host = u) then perform bb.fail('Not the host'); end if;
-  select who into w from bb.tickets where token = p_ticket and game = p_game;
+  select who, guest into w, gu from bb.tickets where token = p_ticket and game = p_game;
   if w is null or bb.role(g, w) is null then return null; end if;
+  if gu is not null then return jsonb_build_object('id', md5(w::text || 'guest')::uuid, 'username', 'TestPlayer', 'avatar', null, 'admin', false, 'role', gu, 'guest', true); end if;
   return (select jsonb_build_object('id', p.id, 'username', p.username, 'avatar', p.avatar, 'admin', p.admin, 'role', bb.role(g, w)) from bb.profiles p where p.id = w and not p.banned);
 end $$;
 create or replace function public.bb_save_world(p_game uuid, p_token uuid, p_data text, p_note text default '', p_release boolean default false) returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -525,6 +548,16 @@ end $$;
 create or replace function public.bb_people(p_q text) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare u uuid := bb.me();
 begin return (select coalesce(jsonb_agg(bb.person(p, u)), '[]') from (select * from bb.profiles where username ilike '%' || replace(replace(p_q, '%', ''), '_', '\_') || '%' and not banned order by last_seen desc limit 20) p); end $$;
+/** Everyone who has signed up, except banned accounts. */
+create or replace function public.bb_players(p_q text default '', p_sort text default 'active', p_limit int default 48, p_offset int default 0) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare u uuid := bb.me(); w text := '%' || replace(replace(lower(trim(p_q)), '%', ''), '_', '\_') || '%';
+begin
+  return jsonb_build_object('total', (select count(*) from bb.profiles where not banned and lower(username) like w),
+    'players', (select coalesce(jsonb_agg(x order by rn), '[]') from (
+      select bb.person(p, u) || jsonb_build_object('created', p.created, 'admin', p.admin, 'me', p.id = u, 'friend', bb.is_friend(p.id, u)) x,
+        row_number() over (order by case p_sort when 'active' then p.last_seen when 'new' then p.created end desc nulls last, lower(p.username)) rn
+      from bb.profiles p where not p.banned and lower(p.username) like w order by rn limit least(p_limit, 100) offset p_offset) q));
+end $$;
 create or replace function public.bb_send(p_user text, p_body text, p_game uuid default null) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare u uuid := bb.me(); t uuid; pr text; m bb.messages;
 begin
@@ -614,6 +647,9 @@ begin
   else perform bb.fail('Unknown action'); end if;
   return '{"ok":true}';
 end $$;
+
+/** Lets the site notice when this file needs to be run again. */
+create or replace function public.bb_version() returns int language sql immutable set search_path = '' as $$ select 2 $$;
 
 -- Only signed-in players may call the API; the name check is the one exception.
 do $$ declare f record; begin

@@ -6,7 +6,7 @@ import { sound } from '../game/audio'
 export const app = $state({
   ready: false, me: null as Me | null, path: '/' as string, q: '' as string,
   settings: mergeSettings(JSON.parse(localStorage.getItem('bb-settings') ?? 'null')) as Settings,
-  requests: 0, unread: 0, lobby: 0, error: '',
+  requests: 0, unread: 0, lobby: 0, error: '', outdated: false,
   toasts: [] as { id: number; text: string; bad: boolean }[],
   ask: null as null | { title: string; text: string; yes: string; danger?: boolean; done: (ok: boolean) => void },
 })
@@ -25,6 +25,7 @@ export const parts = () => app.path.split('/').filter(Boolean).map(decodeURIComp
 export function paint() {
   const s = app.settings, d = document.documentElement
   d.dataset.theme = s.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : s.theme
+  d.dataset.style = s.style
   d.toggleAttribute('data-calm', s.reducedMotion); d.toggleAttribute('data-readable', s.readable)
 }
 let timer = 0
@@ -50,6 +51,8 @@ export async function loadMe() {
   paint(); sound.volumes($state.snapshot(app.settings) as Settings)
   api.channel('site', (x) => { if (x.to === m.id || x.k === 'lobby') { if (x.k === 'lobby' && parts()[0] !== 'lobby') app.lobby++; if (x.k !== 'lobby') void beat(); if (x.k === 'dm') sound.ui('chat'); heard.forEach((f) => f(x)) } }).then((c) => (site = c)).catch(() => {})
   void beat()
+  // The site and its database are updated separately, so notice when the database is behind.
+  rpc<number>('bb_version').then((v) => (app.outdated = v < 2)).catch((e) => (app.outdated = /find the function|does not exist|schema cache/i.test((e as Error).message)))
 }
 export async function beat() { if (!app.me || parts()[0] === 'play') return; const r = await rpc('bb_pulse').catch(() => null); if (r && app.me) { app.me.coins = r.coins; app.requests = r.requests; app.unread = r.unread } }
 setInterval(() => { if (!document.hidden) void beat() }, 60000)
