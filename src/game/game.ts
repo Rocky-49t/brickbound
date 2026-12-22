@@ -145,7 +145,7 @@ export class Game {
   }
   /** The saved changes are in; the land can be made. */
   private arrive(def: WorldDef) {
-    this.p.fit(); this.stream.start(def)
+    this.stream.start(def); this.p.fit() // the size of a player depends on the world's scale
     this.r.u.uCloudH.value = def.type === 'standard' ? 236 : 150 * def.scale
     const [x, y, z, yaw] = this.home()
     this.p.put(x, y, z); this.p.yaw = yaw ?? 0
@@ -170,7 +170,7 @@ export class Game {
     if (!hud.icons) void iconSheet().then((s) => { hud.icons = s; document.documentElement.style.setProperty('--icons', `url(${s.url})`) })
     const t0 = performance.now(), b = this.p.body
     while (!this.dead && performance.now() - t0 < 45000) {
-      const here = this.session.world.has(Math.floor(b.x), Math.floor(b.z))
+      const here = this.p.landed()
       hud.progress = here ? Math.max(0.1, this.stream.ready) : 0.06
       if (here && !this.settling && (this.stream.ready > 0.92 || (performance.now() - t0 > 9000 && this.stream.ready > 0.35))) break
       await new Promise((r) => setTimeout(r, 50))
@@ -674,7 +674,7 @@ export class Game {
     const P = this.p, b = P.body, w = this.session.world, eye = this.r.camera.position
     this.r.resize(this.canvas.clientWidth, this.canvas.clientHeight)
     this.move(dt)
-    if (this.settling && w.has(Math.floor(b.x), Math.floor(b.z))) { this.settling = false; if (!ed.on) { this.land(); P.free() } }
+    if (this.settling && P.landed()) { this.settling = false; if (!ed.on) { this.land(); P.free() } }
     this.session.pose = { x: b.x, y: b.y, z: b.z, yaw: P.yaw, pitch: P.pitch, flags: P.flags() | this.survive.flags() | (ed.on ? F.editor : 0), hp: Math.round(this.survive.hp * 2) }
     this.camera(dt)
     this.stream.update(eye, this.r.q.viewDistance, this.session.hosting ? [...this.session.players.values()].filter((p) => p.pid !== this.session.pid) : [])

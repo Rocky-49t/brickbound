@@ -24,10 +24,12 @@ vec3 skyBase(vec3 d) {
   float h = max(d.y, 0.0);
   vec3 c = mix(uHorizon, uZenith, 1.0 - pow(1.0 - h, 3.0));
   float s = max(dot(normalize(vec3(d.x, max(d.y, 0.0) * 0.6, d.z)), normalize(vec3(uRealSun.x, max(uRealSun.y, 0.0) * 0.6, uRealSun.z))), 0.0);
-  float low = exp(-h * 5.0);
+  float low = exp(-h * 5.0 + min(d.y, 0.0) * 2.2);
   c += uGlow * (pow(s, 6.0) * 0.7 + pow(s, 48.0) * 0.8 + 0.1) * low;
   return c;
 }
+/** Hides the coarse steps of the small colour format. */
+vec3 grain(vec3 c) { float r = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5; return c * (1.0 + r * vec3(0.016, 0.016, 0.032)); }
 vec3 applyFog(vec3 c, vec3 world) {
   vec3 v = world - uCam;
   if (uMedium.a > 0.0) return mix(c * mix(vec3(1.0), uMedium.rgb * 1.6 + 0.35, 0.6), uMedium.rgb, 1.0 - exp(-length(v) * uMedium.a));
@@ -35,7 +37,7 @@ vec3 applyFog(vec3 c, vec3 world) {
   float f = max(smoothstep(uFog.x, uFog.y, d), 1.0 - exp(-pow(d / uFog.y, 2.0) * (0.2 + uRain * 1.6)));
   if (f < 0.004) return c;
   vec3 dir = normalize(v);
-  return mix(c, skyBase(normalize(vec3(dir.x, max(dir.y * 0.35, 0.0), dir.z))) * (1.0 - uDeep * 0.96), f);
+  return grain(mix(c, skyBase(normalize(vec3(dir.x, dir.y < 0.0 ? dir.y : dir.y * 0.35, dir.z))) * (1.0 - uDeep * 0.96), f));
 }
 `
 export const LIGHTFN = /* glsl */ `
@@ -78,8 +80,8 @@ vec3 lit(vec3 albedo, vec3 n, vec3 w, vec2 light, float ao) {
   float nl = max(dot(n, uSunDir), 0.0);
   float sh = nl > 0.0 && s > 0.05 ? shadowAt(w, n, open) * smoothstep(0.0, 0.12, s) : 0.0;
   vec3 hemi = uAmb * (0.72 + 0.28 * n.y + 0.06 * abs(n.x));
-  float lamp = pow(light.y, 1.9);
-  vec3 warm = mix(vec3(1.0, 0.52, 0.22), vec3(1.0, 0.82, 0.58), lamp) * lamp * 1.25;
+  float lamp = pow(light.y, 1.6);
+  vec3 warm = mix(vec3(1.0, 0.67, 0.43), vec3(1.0, 0.85, 0.65), lamp) * lamp * 1.25;
   vec3 l = hemi * sky + uSunCol * nl * sh + warm * (0.86 + 0.14 * n.y) + uBright * vec3(0.8, 0.9, 1.0);
   return albedo * l * mix(1.0, ao, 0.85);
 }
@@ -174,6 +176,13 @@ void main() {
     t.rgb *= mix(vec3(1.0), k, clamp((1.0 - t.a) * 2.5, 0.0, 1.0)); // alpha marks the tinted pixels
     #endif
   }
+  #if defined(BLEND) && !defined(ITEM)
+  if (kind == 2u && vN.y > 0.5) { // from afar, broad swells instead of a repeating tile
+    vec2 g = vWorld.xz + uOrigin.xz;
+    float s = sin(g.x * 0.11 + uTime * 0.25 + sin(g.y * 0.07) * 2.0) * sin(g.y * 0.13 - uTime * 0.2 + sin(g.x * 0.05) * 2.0);
+    t.rgb = mix(t.rgb, textureLod(uTiles, vUv, 4.0).rgb * (0.97 + 0.1 * s), smoothstep(10.0, 60.0, distance(vWorld, uCam)) * 0.9);
+  }
+  #endif
   vec3 light = vLight;
   #ifdef ITEM
   light = vec3(uHeldLight, 1.0);
@@ -191,7 +200,11 @@ void main() {
   if (kind == 2u) {
     vec3 n = vN;
     vec2 q = floor((vWorld.xz + uOrigin.xz) * 8.0) / 8.0;
-    if (vN.y > 0.5) n = normalize(vec3(sin(q.x * 1.9 + uTime * 1.4) * 0.05 + sin(q.y * 3.1 - uTime) * 0.03, 1.0, cos(q.y * 2.1 + uTime * 1.2) * 0.05));
+    if (vN.y > 0.5) {
+      float near = 1.0 - smoothstep(8.0, 48.0, distance(vWorld, uCam)); // small ripples would line up into a grid far away
+      float w1 = sin(q.x * 0.31 + q.y * 0.17 + uTime * 0.7 + sin(q.y * 0.09) * 3.0), w2 = sin(q.y * 0.27 - q.x * 0.13 - uTime * 0.6 + sin(q.x * 0.11) * 3.0);
+      n = normalize(vec3((sin(q.x * 1.9 + uTime * 1.4) * 0.05 + sin(q.y * 3.1 - uTime) * 0.03) * near + w1 * 0.022, 1.0, cos(q.y * 2.1 + uTime * 1.2) * 0.05 * near + w2 * 0.022));
+    }
     vec3 r = reflect(v, n);
     float fr = 0.04 + 0.96 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
     if (uMedium.a > 0.0) fr *= 0.3;
@@ -366,7 +379,7 @@ void main() {
   if (uClouds > 0 && d.y > 0.02) {
     vec2 wind = vec2(uTime * 2.2, uTime * 0.7) + uOrigin.xz;
     float base = max(uCloudH - (uCam.y + uOrigin.y) * 0.75, 70.0);
-    vec3 lightC = (uSunCol * 0.62 + uAmb * 1.2) * (1.0 - uNight * 0.55), darkC = uAmb * 1.05 * (1.0 - uNight * 0.5);
+    vec3 lightC = (uSunCol * 0.62 + uAmb * 1.2) * (1.0 - uNight * 0.78), darkC = uAmb * 1.05 * (1.0 - uNight * 0.72);
     float fade = smoothstep(0.02, 0.16, d.y) * (0.9 - uRain * 0.1);
     if (uClouds == 1) { vec2 p = uCam.xz + d.xz / d.y * base + wind; if (cloud(p) > 0.0) c = mix(c, lightC, fade * 0.82); }
     else if (uClouds == 2) {
@@ -401,7 +414,7 @@ void main() {
       c = mix(c, sum + c * T, fade);
     }
   }
-  outColor = vec4(c, 1.0);
+  outColor = vec4(grain(c), 1.0);
 }`
 export const SSAO_FS = /* glsl */ `
 precision highp float;
@@ -467,6 +480,7 @@ void main() {
   c = tone(max(c, 0.0) * uExposure);
   vec2 q = vUv - 0.5; c *= 1.0 - dot(q, q) * 0.28;
   c = mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+  c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
   o = vec4(c, 1.0);
 }`
 export const FXAA_FS = /* glsl */ `

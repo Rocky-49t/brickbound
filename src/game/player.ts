@@ -34,8 +34,10 @@ export class Player {
   flags() { const b = this.body; return (this.crouch ? F.crouch : 0) | (this.flying ? F.fly : 0) | (b.ground ? F.ground : 0) | (this.sprint ? F.sprint : 0) | (this.swim ? F.swim : 0) | (this.glide ? F.glide : 0) | (this.ride ? F.raft : 0) }
   forward() { const c = Math.cos(this.pitch); return new THREE.Vector3(-Math.sin(this.yaw) * c, Math.sin(this.pitch), -Math.cos(this.yaw) * c) }
   put(x: number, y: number, z: number) { Object.assign(this.body, { x, y, z, vx: 0, vy: 0, vz: 0 }); this.smoothY = y; this.peak = y }
+  /** Whether the land all around the body is there. Missing land counts as solid. */
+  landed() { const b = this.body, r = b.w / 2 + 0.1; return [-r, r].every((i) => [-r, r].every((k) => this.world.has(Math.floor(b.x + i), Math.floor(b.z + k)))) }
   /** Moves up until nothing is in the way. */
-  free() { const b = this.body, w = this.world; let n = 0; while (w.has(Math.floor(b.x), Math.floor(b.z)) && overlaps(w, b.x, b.y, b.z, b.w / 2, b.h) && b.y < 500 && n++ < 1200) b.y += 0.5; this.smoothY = this.peak = b.y }
+  free() { const b = this.body, w = this.world; let n = 0; while (this.landed() && overlaps(w, b.x, b.y, b.z, b.w / 2, b.h) && b.y < 500 && n++ < 1200) b.y += 0.5; this.smoothY = this.peak = b.y }
 
   /** Free flight through everything, for the editor. */
   ghost(dt: number, i: Input, up: number, v: number) {

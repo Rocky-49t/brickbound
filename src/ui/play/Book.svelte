@@ -6,7 +6,7 @@
   import { canMake, needs, options, RECIPES, TAG_NAME, type Recipe } from '../../game/recipes'
   import Item from './Item.svelte'
   let { game, hover }: { game: Game; hover: (id: string) => void } = $props()
-  let q = $state(''), group = $state('All'), only = $state(localStorage.getItem('bb-canmake') === '1'), top = $state(0), seen = $state<Recipe | null>(null)
+  let q = $state(''), group = $state('All'), only = $state(localStorage.getItem('bb-canmake') === '1'), top = $state(0), seen = $state.raw<Recipe | null>(null)
   const C = 6, S = 42
   const inv = $derived(game.inv), counts = $derived.by(() => { void hud.slots; return inv.counts() })
   // One entry for each thing that can be made, showing a way that works now if there is one.
