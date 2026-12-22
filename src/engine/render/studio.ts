@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import type { Avatar } from '../../content/avatar'
 import { blocks, defOf } from '../../content/blocks'
 import { paintTiles } from '../../content/textures'
-import { ALL_ITEMS } from '../../game/items'
+import { paintSprite } from '../../content/sprites'
+import { ALL_ITEMS, flatTile, hasArt, type ItemInfo } from '../../game/items'
 import { blockMesh } from '../mesher'
 import { Figure } from './figure'
 import { quadGeometry } from './renderer'
@@ -63,13 +64,24 @@ export function portrait(a: Avatar): string {
   return u
 }
 
-export const ICON = 64, ICON_COLS = 24
-/** One sheet with an isometric icon for every placeable item. */
-export function iconSheet(): { url: string; index: Map<string, number>; rows: number } {
+export const ICON = 48, ICON_COLS = 28
+/**
+ * One sheet with a picture for every item: small isometric models for blocks, plain pixel art for the rest.
+ * It lives behind a short blob address: hundreds of slots repeating a megabyte-long data address once froze the page.
+ */
+export async function iconSheet(): Promise<{ url: string; index: Map<string, number>; rows: number }> {
   const items = ALL_ITEMS.filter((i) => !i.tool), rows = Math.ceil(items.length / ICON_COLS), W = ICON * ICON_COLS, H = ICON * rows
-  const gl = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true })
-  gl.setSize(W, H, false); gl.autoClear = false; gl.setClearColor(0, 0); gl.clear()
-  const px = paintTiles(), data = new Uint8Array(px.length * 1024)
+  const out = document.createElement('canvas'), g2 = out.getContext('2d')!; out.width = W; out.height = H; g2.imageSmoothingEnabled = false
+  const small = document.createElement('canvas'), s2 = small.getContext('2d')!; small.width = small.height = 16
+  const index = new Map<string, number>(), px = paintTiles(), models: [ItemInfo, number, number][] = []
+  items.forEach((it, i) => {
+    const x = (i % ICON_COLS) * ICON, y = Math.floor(i / ICON_COLS) * ICON, ft = flatTile(it); index.set(it.id, i)
+    if (!hasArt(it.id) && ft < 0) { models.push([it, x, y]); return }
+    const d = s2.createImageData(16, 16); d.data.set(hasArt(it.id) ? paintSprite(it.id) : px[ft]); s2.putImageData(d, 0, 0); g2.drawImage(small, x + 1, y + 1, ICON - 2, ICON - 2)
+  })
+  const gl = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }), R = Math.ceil(models.length / ICON_COLS)
+  gl.setSize(W, ICON * R, false); gl.autoClear = false; gl.setClearColor(0, 0); gl.clear()
+  const data = new Uint8Array(px.length * 1024)
   px.forEach((d, i) => { for (let y = 0; y < 16; y++) data.set(d.subarray((15 - y) * 64, (16 - y) * 64), i * 1024 + y * 64) })
   const t = new THREE.DataArrayTexture(data, 16, 16, px.length); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true
   const mat = new THREE.RawShaderMaterial({
@@ -81,25 +93,28 @@ export function iconSheet(): { url: string; index: Map<string, number>; rows: nu
     fragmentShader: `precision highp float; precision highp sampler2DArray; uniform sampler2DArray t; in vec3 uv; flat in float s; out vec4 o; void main() { vec4 c = texture(t, uv); if (c.a < 0.1) discard; o = vec4(c.rgb * s, max(c.a, 0.75)); }`,
   })
   const cam = new THREE.OrthographicCamera(-0.86, 0.86, 0.86, -0.86, 0.1, 10); cam.position.set(-2.5, 2.35, -2.5); cam.lookAt(0, 0, 0)
-  const scene = new THREE.Scene(), index = new Map<string, number>()
+  const scene = new THREE.Scene(), at: [number, number][] = []
   gl.setScissorTest(true)
-  items.forEach((it, i) => {
+  models.forEach(([it], i) => {
     const d = defOf(it.state), g = new THREE.Group()
-    index.set(it.id, i)
     const put = (s: number, x: number, y: number, z: number) => { const m = new THREE.Mesh(quadGeometry(blockMesh(s)), mat); m.position.set(x, y, z); m.frustumCulled = false; g.add(m) }
     let k = 1
     if (d.shape === 'door') { for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) put(it.state | (c << 3) | (r << 4), c - 1, r - 2, 0); k = 0.36 }
+    else if (d.shape === 'door1') { put(it.state, -0.5, -1, -0.5); put(it.state | 16, -0.5, 0, -0.5); k = 0.66 }
     else if (d.shape === 'trapdoor') { for (let c = 0; c < 2; c++) for (let r = 0; r < 2; r++) put(it.state | (c << 3) | (r << 4), c - 1, -1, r - 1); k = 0.5 }
+    else if (d.shape === 'bed') { put(it.state | 1, 0, -0.35, -0.5); put(it.state | 5, -1, -0.35, -0.5); k = 0.62 }
     else if (d.shape === 'button' || d.shape === 'lever') { put(it.state | 2, -0.5, -0.4, -0.5); k = 1.5 }
     else if (d.shape === 'text') { put((blocks.find((b) => b.key === 'enamel_yellow')!.id) << 6, -0.5, -0.5, -0.5); k = 0.4 }
-    else if (d.shape === 'cross') { put(it.state, -0.5, -0.5, -0.5); k = 1.15 }
-    else put(d.shape === 'log' ? it.state : it.state, -0.5, -0.5, -0.5)
+    // Things with a front look at the viewer.
+    else put(['chest', 'front', 'stairs', 'slope', 'campfire'].includes(d.shape) ? it.state | 0 : d.shape === 'gate' ? it.state | 1 : it.state, -0.5, -0.5, -0.5)
+    if (d.shape === 'smalllamp' || d.shape === 'torch') k = 1.35
     g.scale.setScalar(k); scene.add(g)
-    const x = (i % ICON_COLS) * ICON, y = Math.floor(i / ICON_COLS) * ICON
-    gl.setViewport(x, H - y - ICON, ICON, ICON); gl.setScissor(x, H - y - ICON, ICON, ICON); gl.render(scene, cam)
+    const x = (i % ICON_COLS) * ICON, y = Math.floor(i / ICON_COLS) * ICON; at.push([x, y])
+    gl.setViewport(x, ICON * R - y - ICON, ICON, ICON); gl.setScissor(x, ICON * R - y - ICON, ICON, ICON); gl.render(scene, cam)
     scene.remove(g); g.children.forEach((m) => (m as THREE.Mesh).geometry.dispose())
   })
-  const url = gl.domElement.toDataURL('image/png')
+  models.forEach(([, x, y], i) => g2.drawImage(gl.domElement, at[i][0], at[i][1], ICON, ICON, x, y, ICON, ICON))
   t.dispose(); gl.dispose(); gl.forceContextLoss()
-  return { url, index, rows }
+  const blob = await new Promise<Blob | null>((r) => out.toBlob(r)); out.width = small.width = 0
+  return { url: blob ? URL.createObjectURL(blob) : '', index, rows }
 }

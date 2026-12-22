@@ -105,6 +105,8 @@ export class Particles {
     }
     this.live = 1.2
   }
+  /** A lick of fire. */
+  flame(x: number, y: number, z: number, r: number) { const k = Math.random(); this.emit(x, y, z, k < 0.4 ? [255, 210, 80] : k < 0.8 ? [255, 130, 40] : [90, 80, 80], 1, r, 2.4, 0.15, k < 0.8 ? 2.2 : 0.7) }
   /** Bits flying off the face being dug into. */
   chip(x: number, y: number, z: number, dir: number, s: number, light: number) { const n = DIR6[dir], c = this.colors(s); const p = [x + 0.5 + n[0] * 0.55, y + 0.5 + n[1] * 0.55, z + 0.5 + n[2] * 0.55]; this.emit(p[0], p[1], p[2], c, 2, 0.32, 1.4, 0.07, light) }
   private colors(s: number) { return tileColor(defOf(s).side) }

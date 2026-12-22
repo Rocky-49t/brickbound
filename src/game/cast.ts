@@ -1,0 +1,288 @@
+import * as THREE from 'three'
+import { AIR, defOf } from '../content/blocks'
+import { M, MOB } from '../content/mobs'
+import { blockMesh } from '../engine/mesher'
+import { fluidAt } from '../engine/physics'
+import { Creature } from '../engine/render/creature'
+import { Figure } from '../engine/render/figure'
+import { quadGeometry } from '../engine/render/renderer'
+import { BatchBuilder, forBatch, posKey, type Batch } from '../engine/world'
+import { F, type Player } from '../net/session'
+import { GRAV } from '../sim/sim'
+import { unpackMobs, type Seen } from '../sim/creatures'
+import { sound } from './audio'
+import { bubble, freeMesh, freeSprite, itemMesh, nameTag, type Label } from './fx'
+import type { Game } from './game'
+import { hud } from './hud.svelte'
+import { hasArt, itemInfo } from './items'
+
+/** Something that can be hit or touched. */
+export interface Target { kind: 'mob' | 'player'; id: number; x: number; y: number; z: number; dist: number; name: string }
+interface Other { fig: Figure; tag: Label; bubble: Label | null; bubbleT: number; held: string; heldObj: THREE.Object3D | null; off: string; offObj: THREE.Object3D | null; mat: THREE.RawShaderMaterial; item: THREE.RawShaderMaterial; x: number; y: number; z: number; speed: number; step: number; dead: number; look: string; cork: { m: THREE.Mesh; l: THREE.Line } | null; bob: [number, number, number] | null; red: number }
+interface Actor { c: Creature; buf: { t: number; s: Seen }[]; seen: number; x: number; y: number; z: number; yaw: number; flags: number; voice: number; bubble: Label | null; bubbleT: number; gone: number; pop: number }
+interface Shot { k: string; o: THREE.Object3D; x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; stuck: number }
+interface Fall { m: THREE.Mesh; x: number; z: number; y: number; to: number; v: number; states: number[] }
+
+const HANDLE = new Set(['pick', 'axe', 'shovel', 'hoe', 'sword', 'rod', 'bow'])
+const turn = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k
+
+/** Everyone and everything that moves, apart from the player's own body: others, creatures, rafts, arrows and falling sand. */
+export class Cast {
+  others = new Map<number, Other>()
+  mobs = new Map<number, Actor>()
+  private shots = new Map<number, Shot>()
+  private falls: Fall[] = []
+  /** Cells drawn as empty until the block falling into them has landed. */
+  private held = new Map<number, [number, number, number]>()
+  private dust = 0
+  private shotMat: THREE.RawShaderMaterial; private shotItem: THREE.RawShaderMaterial; private shotFall: THREE.RawShaderMaterial
+  constructor(private g: Game) { this.shotMat = g.r.modelMaterial(); this.shotItem = g.r.itemMaterial(); this.shotFall = g.r.itemMaterial() }
+  private get w() { return this.g.session.world }
+  private get S() { return this.w.scale }
+
+  // ------------------------------------------------------------ players
+  sync() {
+    const ps = this.g.session.players, S = this.S
+    for (const [pid, o] of this.others) if (!ps.has(pid)) { this.free(o); this.others.delete(pid) }
+    for (const p of ps.values()) if (!this.others.has(p.pid)) {
+      const mat = this.g.r.modelMaterial(), item = this.g.r.itemMaterial(), fig = new Figure(mat, p.avatar), tag = nameTag(this.g.r, p.name, 0.0048 * S, p.admin ? '#ffc56b' : '#fff')
+      fig.root.scale.setScalar(S / 2); this.g.r.models.add(fig.root); tag.visible = false; fig.root.visible = false
+      this.others.set(p.pid, { fig, tag, bubble: null, bubbleT: 0, held: '-', heldObj: null, off: '-', offObj: null, mat, item, x: p.x, y: p.y, z: p.z, speed: 0, step: 0, dead: 0, look: '', cork: null, bob: null, red: 0 })
+    }
+  }
+  private free(o: Other) { o.fig.dispose(); o.fig.root.removeFromParent(); freeMesh(o.heldObj); freeMesh(o.offObj); freeSprite(o.tag); freeSprite(o.bubble); this.uncork(o) }
+  private uncork(o: Other) { if (o.cork) { for (const q of [o.cork.m, o.cork.l]) { q.removeFromParent(); q.geometry.dispose() } o.cork = null } }
+  say(pid: number, text: string) { const o = this.others.get(pid); if (o) { freeSprite(o.bubble); o.bubble = bubble(this.g.r, text, 0.0052 * this.S); o.bubbleT = Math.min(10, 4 + text.length * 0.06) } }
+  dress(pid: number) { const o = this.others.get(pid); if (o) o.look = '' }
+  private pose(p: Player, now: number) {
+    const b = p.buf, t = now - (this.g.session.relayed || p.relayed ? 480 : 140)
+    if (b.length < 2) return p
+    let i = b.length - 1; while (i > 0 && b[i - 1].t > t) i--
+    const c = b[i], a = b[Math.max(0, i - 1)]
+    if (a === c || t >= c.t) return c.p
+    const k = Math.max(0, (t - a.t) / Math.max(1, c.t - a.t)), l = (u: number, v: number) => u + (v - u) * k
+    if (Math.hypot(a.p.x - c.p.x, a.p.y - c.p.y, a.p.z - c.p.z) > 6 * this.S) return c.p
+    return { x: l(a.p.x, c.p.x), y: l(a.p.y, c.p.y), z: l(a.p.z, c.p.z), yaw: turn(a.p.yaw, c.p.yaw, k), pitch: l(a.p.pitch, c.p.pitch), flags: c.p.flags, hp: c.p.hp }
+  }
+  private hold(o: Other, id: string, left: boolean) {
+    const m = itemMesh(id, o.item, o.mat), i = itemInfo(id)
+    if (!m || !i) return null
+    if (i.tool) { m.scale.setScalar(1); m.position.set(0, -0.12, 0.22); m.rotation.x = 1.3 }
+    else if (i.kind === 'shield') { m.scale.setScalar(1.5); m.position.set(left ? 0.24 : -0.24, 0.12, 0.12); m.rotation.set(0, left ? Math.PI / 2 : -Math.PI / 2, 0) }
+    else if (i.kind && HANDLE.has(i.kind)) { const u = i.kind === 'bow' ? 0.05 : 0.42; m.scale.setScalar(1.35); m.rotation.set(0, -Math.PI / 2, i.kind === 'bow' ? 0 : 0.5, 'YXZ'); m.position.set(0, u * 0.55, u * 1.05) }
+    else if (hasArt(id) || m.userData.flat) { m.scale.setScalar(0.8); m.rotation.set(0.3, -Math.PI / 2, 0); m.position.set(0, 0, 0.26) }
+    else { m.scale.setScalar(0.5); m.position.set(0, -0.12, 0.24); m.rotation.y = 0.75 }
+    ;(left ? o.fig.hand2 : o.fig.hand).add(m)
+    return m
+  }
+  private players(dt: number, now: number) {
+    const g = this.g, cam = g.r.camera.position, S = this.S, tall = 1.8 * S
+    for (const [pid, o] of this.others) {
+      const p = g.session.players.get(pid)!, mine = pid === g.session.pid, me = g.p
+      const q = mine ? { x: me.body.x, y: me.smoothY, z: me.body.z, yaw: me.yaw, pitch: me.pitch, flags: g.flags() } : this.pose(p, now), fl = q.flags
+      const sp = Math.hypot(q.x - o.x, q.z - o.z) / Math.max(dt, 0.001) / S; o.speed += (Math.min(sp, 16) - o.speed) * Math.min(1, dt * 14)
+      o.x = q.x; o.y = q.y; o.z = q.z
+      o.dead = fl & F.dead ? o.dead + dt : 0
+      const away = Math.hypot(q.x - cam.x, q.y + tall / 2 - cam.y, q.z - cam.z), low = !!(fl & (F.swim | F.sleep))
+      const show = !(fl & F.hidden) && o.dead < 1.1 && (mine ? g.view !== 0 && !g.editing : away > (low ? 0.6 : 1.05) * S && away < g.r.q.viewDistance * 1.1) // never look out from inside someone
+      if (o.dead >= 1.1 && o.dead - dt < 1.1 && !mine) g.parts.emit(q.x, q.y + 0.4 * S, q.z, [235, 235, 240], 16, 0.4 * S, 1.6, 0.14)
+      o.fig.root.visible = show; o.tag.visible = !mine && show && !hud.hidden && !(fl & F.dead)
+      if (!show) { if (o.bubble) o.bubble.visible = false; if (o.cork) o.cork.m.visible = o.cork.l.visible = false; continue }
+      const look = p.gear.slice(0, 4).join() + '|' + JSON.stringify(p.avatar)
+      if (look !== o.look) { o.look = look; o.fig.dress(p.avatar, p.gear) }
+      if (p.held !== o.held) { freeMesh(o.heldObj); o.held = p.held; o.heldObj = this.hold(o, p.held, false) }
+      const off = p.gear[4] ?? ''; if (off !== o.off) { freeMesh(o.offObj); o.off = off; o.offObj = this.hold(o, off, true) }
+      const root = o.fig.root
+      root.position.set(q.x, q.y, q.z); root.rotation.y = turn(root.rotation.y, q.yaw + Math.PI, Math.min(1, dt * 16))
+      const L = g.lightAt(q.x, q.y + tall / 2, q.z); (o.mat.uniforms.uLight.value as THREE.Vector2).set(L[0], L[1]); (o.item.uniforms.uHeldLight.value as THREE.Vector2).set(L[0], L[1])
+      o.red = Math.max(0, o.red - dt * 3); o.mat.uniforms.uFlash.value = o.red
+      const kind = itemInfo(p.held)?.kind, guard = fl & F.guard ? (kind === 'shield' ? 2 : 1) : 0, use = fl & F.using ? (kind === 'bow' ? 2 : 1) : 0
+      o.fig.update(dt, { speed: o.speed, pitch: q.pitch, crouch: !!(fl & F.crouch), fly: !!(fl & (F.fly | F.editor)), ground: !!(fl & F.ground), holding: !!p.held, swim: !!(fl & F.swim), lie: !!(fl & F.sleep), sit: !!(fl & F.raft), glide: !!(fl & F.glide), guard: guard as 0 | 1 | 2, use: use as 0 | 1 | 2, dead: !!(fl & F.dead) })
+      if (!mine && fl & F.ground && !(fl & (F.fly | F.crouch | F.raft))) { o.step += sp * dt; if (o.step > 2.1) { o.step = 0; g.footstep(q.x, q.y, q.z) } }
+      if (fl & F.fire && this.dust <= 0) g.parts.flame(q.x, q.y + Math.random() * tall * 0.8, q.z, 0.3 * S)
+      const top = q.y + (low ? 0.8 : fl & F.crouch ? 1.55 : fl & F.raft ? 1.35 : 1.8) * S + 0.32 * S, d = cam.distanceTo(root.position), k = Math.max(1, d / (12 * S))
+      o.tag.size(0.0048 * S * k); o.tag.position.set(q.x, top + (k - 1) * 0.1 * S, q.z); if (d > 80 * S || (fl & F.crouch && d > 12 * S)) o.tag.visible = false
+      if (o.bubble) {
+        o.bubbleT -= dt
+        if (o.bubbleT <= 0) { freeSprite(o.bubble); o.bubble = null }
+        else { const kb = Math.max(1, d / (9 * S)); o.bubble.visible = !hud.hidden && d < 70 * S; o.bubble.size(0.0052 * S * kb); const tagTop = o.tag.visible ? o.tag.position.y + o.tag.scale.y * 0.5 + 0.02 * S : top - 0.16 * S; o.bubble.position.set(q.x, tagTop + o.bubble.scale.y / 2, q.z); o.bubble.opacity = Math.min(1, o.bubbleT * 2) }
+      }
+      this.fishing(o, q.yaw)
+    }
+  }
+  private fishing(o: Other, yaw: number) {
+    if (!o.bob || o.held !== 'fishing_rod') return this.uncork(o)
+    if (!o.cork) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), new THREE.MeshBasicMaterial({ color: 0xd8453c })), l = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(27), 3)), new THREE.LineBasicMaterial({ color: 0x20242c })); l.frustumCulled = false; this.g.r.root.add(m, l); o.cork = { m, l } }
+    const [x, y, z] = o.bob, a = o.cork.l.geometry.attributes.position as THREE.BufferAttribute, f = [o.x - Math.sin(yaw) * 1.1 + Math.cos(yaw) * 0.35, o.y + 1.9, o.z - Math.cos(yaw) * 1.1 - Math.sin(yaw) * 0.35]
+    o.cork.m.position.set(x, y + 0.04 + Math.sin(this.g.time * 3) * 0.03, z); o.cork.m.visible = o.cork.l.visible = true
+    for (let i = 0; i <= 8; i++) { const k = i / 8; a.setXYZ(i, f[0] + (x - f[0]) * k, f[1] + (y + 0.1 - f[1]) * k - Math.sin(k * Math.PI) * 0.4, f[2] + (z - f[2]) * k) }
+    a.needsUpdate = true
+  }
+
+  // ------------------------------------------------------------ creatures
+  take(d: Uint8Array) {
+    const now = performance.now()
+    for (const s of unpackMobs(d)) {
+      let a = this.mobs.get(s.id)
+      if (a && a.c.kind !== s.kind) { this.drop(s.id); a = undefined }
+      if (!a) {
+        const c = new Creature(this.g.r, s.kind, s.v, !!(s.flags & M.bare)); this.g.r.models.add(c.mesh)
+        this.mobs.set(s.id, (a = { c, buf: [], seen: now, x: s.x, y: s.y, z: s.z, yaw: s.yaw, flags: s.flags, voice: 2 + Math.random() * c.def.voice.every, bubble: null, bubbleT: 0, gone: -1, pop: 0 }))
+      }
+      if (a.gone >= 0) continue
+      a.seen = now; a.buf.push({ t: now, s }); if (a.buf.length > 10) a.buf.shift()
+    }
+  }
+  private drop(id: number) { const a = this.mobs.get(id); if (a) { a.c.dispose(); freeSprite(a.bubble); this.mobs.delete(id) } }
+  /** News about one creature. */
+  event(m: any) {
+    const a = this.mobs.get(m.id), g = this.g
+    if (!a) return
+    const v = a.c.def.voice, at = { x: a.x, y: a.y + a.c.def.h / 2, z: a.z }, baby = !!(a.flags & M.baby), h = a.c.def.h
+    switch (m.e) {
+      case 'hurt': a.c.hit(); sound.mob(v, 'hurt', at, baby); break
+      case 'die': if (a.c.kind === 'raft') { this.drop(m.id); sound.block('wood', 'break', at); g.parts.emit(at.x, at.y, at.z, [150, 110, 70], 16, 0.6, 3, 0.12); break } a.gone = 0; a.c.dying = 0; sound.mob(v, 'die', at, baby); break
+      case 'call': sound.mob(v, 'call', at, baby); break
+      case 'spot': sound.mob(v, 'idle', at, baby); break
+      case 'scream': sound.mob({ ...v, f: v.f * 2.2 }, 'call', at); if (Math.hypot(at.x - g.p.body.x, at.z - g.p.body.z) < 30) g.shake = Math.max(g.shake, 0.25); break
+      case 'swing': a.c.swing = 0; sound.fx('swing', at, 0.7); break
+      case 'shoot': a.c.swing = 0; sound.fx(a.c.kind === 'rattler' ? 'twang' : 'puff', at); break
+      case 'fuse': sound.fx('fuse', at); break
+      case 'pop': this.drop(m.id); break
+      case 'blink': sound.fx('blink', at); for (const q of [[m.x, m.y, m.z], m.to]) if (q) g.parts.emit(q[0], q[1] + 1.2, q[2], [120, 90, 210], 18, 0.5, 0.6, 0.09, 1.6); a.buf = []; break
+      case 'love': case 'born': g.parts.emit(at.x, a.y + h + 0.2, at.z, [240, 90, 120], 7, 0.35, 1.8, 0.1, 1.6); if (m.e === 'born') sound.mob(v, 'idle', at, true); break
+      case 'shear': sound.fx('shear', at); g.parts.emit(at.x, at.y, at.z, [240, 240, 235], 12, 0.4, 2, 0.1); break
+      case 'wool': sound.block('cloth', 'place', at); break
+      case 'lay': sound.fx('tap', at); sound.mob(v, 'idle', at); break
+    }
+  }
+  /** A villager talks to you. */
+  speak(id: number, text: string) { const a = this.mobs.get(id); if (!a) return; freeSprite(a.bubble); a.bubble = bubble(this.g.r, text, 0.0046); a.bubbleT = 4 + text.length * 0.06; sound.mob(a.c.def.voice, 'idle', a) }
+  private creatures(dt: number, now: number) {
+    const g = this.g, cam = g.r.camera.position, f = g.r.camera.getWorldDirection(new THREE.Vector3()), far = Math.min(g.r.q.viewDistance, 128), lag = g.session.hosting ? 75 : g.session.relayed ? 480 : 140, me = g.p.ride
+    for (const [id, a] of this.mobs) {
+      if (a.gone >= 0) { a.gone += dt; if (a.gone > 0.95) { g.parts.emit(a.x, a.y + 0.3, a.z, [232, 232, 238], 14, a.c.def.w * 0.5, 1.8, 0.13, Math.max(0.3, g.lightAt(a.x, a.y + 0.5, a.z)[0])); this.drop(id); continue } }
+      else if (now - a.seen > (g.session.relayed ? 2600 : 900)) { this.drop(id); continue }
+      const b = a.buf, t = now - lag
+      if (!b.length) continue
+      let i = b.length - 1; while (i > 0 && b[i - 1].t > t) i--
+      const c = b[i].s, p = b[Math.max(0, i - 1)], k = p.s === c ? 1 : Math.max(0, Math.min(1, (t - p.t) / Math.max(1, b[i].t - p.t))), far2 = Math.hypot(p.s.x - c.x, p.s.z - c.z) > 5, l = (u: number, v: number) => (far2 ? v : u + (v - u) * k)
+      a.x = l(p.s.x, c.x); a.y = l(p.s.y, c.y); a.z = l(p.s.z, c.z); a.yaw = turn(p.s.yaw, c.yaw, k); a.flags = c.flags
+      let yaw = a.yaw, sp = c.speed
+      if (me && me.id === id) { if (me.seat === 0) { a.x = me.x; a.y = me.y; a.z = me.z; yaw = me.yaw; sp = g.p.speed } else { me.x = a.x; me.y = a.y; me.z = a.z; me.yaw = yaw } }
+      const m = a.c.mesh, dx = a.x - cam.x, dy = a.y - cam.y, dz = a.z - cam.z, d = Math.hypot(dx, dy, dz)
+      a.voice -= dt; if (a.voice < 0) { a.voice = a.c.def.voice.every * (0.6 + Math.random()); if (d < 26 && a.gone < 0 && !(c.flags & M.sleep)) sound.mob(a.c.def.voice, 'idle', { x: a.x, y: a.y + a.c.def.h, z: a.z }, !!(c.flags & M.baby)) }
+      m.visible = d < far && (d < 9 || dx * f.x + dy * f.y + dz * f.z > d * 0.3)
+      if (a.bubble) { a.bubbleT -= dt; if (a.bubbleT <= 0) { freeSprite(a.bubble); a.bubble = null } else { a.bubble.visible = m.visible && !hud.hidden && d < 24; a.bubble.size(0.0046 * Math.max(1, d / 8)); a.bubble.position.set(a.x, a.y + a.c.def.h + 0.25 + a.bubble.scale.y / 2, a.z); a.bubble.opacity = Math.min(1, a.bubbleT * 2) } }
+      if (!m.visible) continue
+      a.c.shape(c.v, !!(c.flags & M.bare))
+      m.position.set(a.x, a.y, a.z); m.rotation.y = yaw + Math.PI
+      const L = g.lightAt(a.x, a.y + a.c.def.h * 0.6, a.z); a.c.light.set(L[0], L[1])
+      a.c.update(dt, { speed: sp, flags: c.flags, head: p.s.head + (c.head - p.s.head) * k, pitch: c.pitch, v: c.v })
+      if (this.dust <= 0 && d < 40) {
+        if (c.flags & M.fire) g.parts.flame(a.x, a.y + Math.random() * a.c.def.h, a.z, a.c.def.w * 0.4)
+        if (c.flags & M.love && Math.random() < 0.12) g.parts.emit(a.x, a.y + a.c.def.h + 0.2, a.z, [240, 90, 120], 1, 0.3, 1.4, 0.1, 1.6)
+        if (a.c.kind === 'hollow' && Math.random() < 0.35) g.parts.emit(a.x, a.y + Math.random() * 2.4, a.z, [110, 80, 190], 1, 0.4, 0.2, 0.07, 1.4)
+        if (a.c.kind === 'raft' && sp > 2) g.parts.emit(a.x, a.y + 0.15, a.z, [200, 226, 250], 2, 0.7, 1, 0.07)
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ things that fly and fall
+  shot(m: any) {
+    const g = this.g, o = new THREE.Group()
+    if (m.k === 'arrow') { const a = itemMesh('arrow', this.shotItem, this.shotMat)!; a.scale.setScalar(0.75); a.rotation.set(0, -Math.PI / 2, Math.PI / 4, 'YXZ'); a.position.z = 0.2; o.add(a) }
+    else if (m.k === 'ember') { const e = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.32), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.25, 0.3) })); o.add(e) }
+    else { const a = itemMesh(m.k, this.shotItem, this.shotMat); if (a) { a.scale.setScalar(0.5); o.add(a) } }
+    g.r.models.add(o)
+    this.shots.set(m.id, { k: m.k, o, x: m.x, y: m.y, z: m.z, vx: m.vx, vy: m.vy, vz: m.vz, t: 0, stuck: 0 })
+    if (m.pid !== g.session.pid) sound.fx(m.k === 'arrow' ? 'twang' : 'throw', m)
+  }
+  land(m: any) {
+    const s = this.shots.get(m.id), g = this.g
+    if (!s) return
+    if (m.x === undefined) { this.lose(m.id); return }
+    s.x = m.x; s.y = m.y; s.z = m.z
+    const P = { x: m.x, y: m.y, z: m.z }
+    if (s.k === 'arrow') { sound.fx(m.on === 'block' ? 'arrow' : 'smack', P); if (m.on === 'block') { s.stuck = 0.01; return } }
+    else if (s.k === 'egg' || s.k === 'snowball') { sound.block(s.k === 'egg' ? 'ceramic' : 'snow', 'dig', P); g.parts.emit(m.x, m.y, m.z, s.k === 'egg' ? [245, 230, 180] : [245, 250, 255], 9, 0.12, 1.8, 0.08) }
+    else if (s.k === 'blink_shard') { sound.fx('blink', P); g.parts.emit(m.x, m.y + 0.6, m.z, [90, 220, 240], 26, 0.5, 1, 0.09, 1.7) }
+    else if (s.k === 'ember') { sound.fx('hiss', P, 0.6); g.parts.emit(m.x, m.y, m.z, [255, 150, 50], 12, 0.2, 2, 0.09, 2) }
+    this.lose(m.id)
+  }
+  private lose(id: number) { const s = this.shots.get(id); if (s) { freeMesh(s.o); this.shots.delete(id) } }
+  private flying(dt: number) {
+    const g = this.g
+    for (const [id, s] of this.shots) {
+      s.t += dt
+      if (s.stuck) { s.stuck += dt; if (s.stuck > 12) { this.lose(id); continue } }
+      else {
+        const drag = Math.pow(fluidAt(this.w, s.x, s.y, s.z) ? 0.55 : 0.99, dt * 20)
+        s.vy -= (GRAV[s.k] ?? 12) * dt; s.vx *= drag; s.vy *= drag; s.vz *= drag; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt
+        if (s.t > 32) { this.lose(id); continue }
+        if (s.k === 'ember' && Math.random() < 0.6) g.parts.emit(s.x, s.y, s.z, [255, 140, 40], 1, 0.08, 0.6, 0.08, 2)
+        if (s.k === 'charge' && Math.random() < 0.7) g.parts.emit(s.x, s.y + 0.15, s.z, [255, 210, 120], 1, 0.03, 1, 0.05, 2)
+        if (s.k === 'blink_shard' && Math.random() < 0.5) g.parts.emit(s.x, s.y, s.z, [90, 220, 240], 1, 0.05, 0.4, 0.06, 1.6)
+      }
+      s.o.position.set(s.x, s.y, s.z)
+      if (s.k === 'arrow') { s.o.rotation.set(-Math.atan2(s.vy, Math.hypot(s.vx, s.vz)), Math.atan2(s.vx, s.vz), 0, 'YXZ') } else { s.o.rotation.x += dt * 7; s.o.rotation.y += dt * 5 }
+      const L = g.lightAt(s.x, s.y, s.z)
+      ;(this.shotMat.uniforms.uLight.value as THREE.Vector2).set(L[0], L[1]); (this.shotItem.uniforms.uHeldLight.value as THREE.Vector2).set(L[0], L[1])
+    }
+  }
+  /** Sand and gravel start to fall: `[x, from, to, z, state…]`. The world already holds them at the bottom. */
+  fall(list: number[][]) {
+    for (const [x, y0, y1, z, ...states] of list.slice(0, 160)) {
+      if (!states.length || Math.hypot(x - this.g.p.body.x, z - this.g.p.body.z) > 64) continue
+      states.forEach((s, i) => {
+        const m = new THREE.Mesh(quadGeometry(blockMesh(s)), this.shotFall); m.frustumCulled = false; this.g.r.models.add(m)
+        this.falls.push({ m, x, z, y: y0 + i, to: y1 + i, v: 0, states: [s] }); this.held.set(posKey(x, y1 + i, z), [x, y1 + i, z])
+      })
+    }
+  }
+  /** The change as it should be drawn right now, with blocks still in the air left out. */
+  mask(b: Batch): Batch {
+    if (!this.held.size) return b
+    let hit = false; forBatch(b, (x, y, z, s) => { if (s && this.held.has(posKey(x, y, z))) hit = true })
+    if (!hit) return b
+    const q = new BatchBuilder(); forBatch(b, (x, y, z, s) => q.set(x, y, z, s && this.held.has(posKey(x, y, z)) ? AIR : s)); return q.build()
+  }
+  private falling(dt: number) {
+    if (!this.falls.length) return
+    const done = new BatchBuilder(), g = this.g
+    let n = 0
+    this.falls = this.falls.filter((f) => {
+      f.v = Math.min(40, f.v + 28 * dt); f.y -= f.v * dt
+      if (f.y > f.to) { f.m.position.set(f.x, f.y, f.z); return true }
+      freeMesh(f.m); this.held.delete(posKey(f.x, f.to, f.z)); done.set(f.x, f.to, f.z, this.w.get(f.x, f.to, f.z)); n++
+      if (n < 4) { const d = defOf(f.states[0]); sound.block(d.sound, 'place', { x: f.x, y: f.to, z: f.z }) }
+      return false
+    })
+    if (n) g.stream.edit(done.build())
+    const f = this.falls[0]; if (f) { const L = g.lightAt(f.x, f.y + 1, f.z); (this.shotFall.uniforms.uHeldLight.value as THREE.Vector2).set(L[0], L[1]) }
+  }
+
+  // ------------------------------------------------------------ every frame
+  update(dt: number, now: number) {
+    this.players(dt, now); this.creatures(dt, now); this.flying(dt); this.falling(dt)
+    this.dust = this.dust <= 0 ? 0.05 : this.dust - dt
+  }
+  /** The creature or player under the crosshair, no further than `max` blocks. */
+  target(max: number): Target | null {
+    const g = this.g, f = g.p.forward(), o = [g.p.body.x, g.p.eye, g.p.body.z], d = [f.x, f.y, f.z], S = this.S
+    let best: Target | null = null
+    const test = (x: number, y: number, z: number, r: number, h: number, make: () => Omit<Target, 'dist' | 'x' | 'y' | 'z'>) => {
+      let a = 0, b = best?.dist ?? max
+      for (const [i, lo, hi] of [[0, x - r, x + r], [1, y, y + h], [2, z - r, z + r]]) { if (Math.abs(d[i]) < 1e-6) { if (o[i] < lo || o[i] > hi) return; continue } let t0 = (lo - o[i]) / d[i], t1 = (hi - o[i]) / d[i]; if (t0 > t1) [t0, t1] = [t1, t0]; a = Math.max(a, t0); b = Math.min(b, t1); if (a > b) return }
+      best = { ...make(), x: o[0] + d[0] * a, y: o[1] + d[1] * a, z: o[2] + d[2] * a, dist: a }
+    }
+    for (const [id, a] of this.mobs) if (a.gone < 0 && id !== g.p.ride?.id) { const k = a.flags & M.baby ? 0.55 : 1, D = a.c.def; test(a.x, a.y, a.z, (D.w / 2) * k + 0.08, D.h * k + 0.08, () => ({ kind: 'mob', id, name: a.c.kind })) }
+    for (const [pid, q] of this.others) if (pid !== g.session.pid && q.fig.root.visible && !q.dead) test(q.x, q.y, q.z, 0.34 * S, 1.8 * S, () => ({ kind: 'player', id: pid, name: g.session.players.get(pid)?.name ?? '' }))
+    return best
+  }
+  /** Is something hostile this close? */
+  danger(r: number) { const b = this.g.p.body; for (const a of this.mobs.values()) if (a.gone < 0 && (MOB.get(a.c.kind)?.mood === 'hostile' || a.flags & M.angry) && Math.hypot(a.x - b.x, a.z - b.z) < r && Math.abs(a.y - b.y) < 6) return true; return false }
+  /** Leaves rafts and creatures alone but forgets everything in the air, for a new world. */
+  clear() { for (const id of [...this.mobs.keys()]) this.drop(id); for (const id of [...this.shots.keys()]) this.lose(id); for (const f of this.falls) freeMesh(f.m); this.falls = []; this.held.clear() }
+  dispose() { this.clear(); for (const o of this.others.values()) this.free(o); this.others.clear() }
+}
