@@ -18,11 +18,14 @@ export class Terrain {
   sea: number
   private n: Record<'warp' | 'cont' | 'ero' | 'ridge' | 'temp' | 'hum' | 'vary' | 'hill' | 'peak' | 'rough' | 'cheese' | 'sa' | 'sb' | 'strata' | 'bits' | 'dune', Noise>
   private bands: Uint16Array
+  /** How far inland the sea reaches: moves with the sea level. */
+  private coast = -0.17
   o: GenOpts
   pads: (x0: number, z0: number, x1: number, z1: number) => Pad[] = () => []
   constructor(public def: WorldDef) {
     this.o = def.gen!
     this.sea = SEA + Math.round(this.o.sea)
+    if (this.o.sea) { let c = -1.1; while (c < 1.2 && LAND_H(c) < this.o.sea - 4) c += 0.01; this.coast = c }
     const keys = ['warp', 'cont', 'ero', 'ridge', 'temp', 'hum', 'vary', 'hill', 'peak', 'rough', 'cheese', 'sa', 'sb', 'strata', 'bits', 'dune'] as const
     this.n = Object.fromEntries(keys.map((k, i) => [k, new Noise(hash(def.seed | 0, i * 7919 + 13))])) as typeof this.n
     // Coloured rock layers of the badlands
@@ -52,7 +55,7 @@ export class Terrain {
 
     let b: Biome
     const ti = t < -0.5 ? 0 : t < -0.17 ? 1 : t < 0.2 ? 2 : t < 0.5 ? 3 : 4
-    if (c < -0.17) b = c < -0.5 ? BY.deep_ocean : ti === 0 ? BY.frozen_ocean : ti > 2 ? BY.warm_ocean : BY.ocean
+    if (c < Math.min(-0.17, this.coast)) b = c < -0.5 ? BY.deep_ocean : ti === 0 ? BY.frozen_ocean : ti > 2 ? BY.warm_ocean : BY.ocean
     else {
       const hi = hum < -0.2 ? 0 : hum < 0.24 ? 1 : 2
       const v0 = n.vary.fbm(X / (400 * bs), Z / (400 * bs), 2) * 1.5, v = clamp(0.5 + v0 * 0.62, 0, 0.9999)
@@ -89,8 +92,9 @@ export class Terrain {
       const s = n.dune.fbm(x / 150 + 9, z / 150, 3), g = h + Math.max(0, s + 0.12) * 78, st = 17, k = Math.floor(g / st), f = g / st - k
       h = Math.max(h, (k + smooth(0.35, 0.62, f)) * st * 0.86 + 2)
     }
-    if (out.river > 0) { const f = smooth(0.12, 1, out.river); h = lerp(h, Math.min(h, -4 - 3 * out.river), Math.pow(f, 0.7)) }
-    out.h = this.sea + h
+    if (out.river > 0) { const f = smooth(0.12, 1, out.river); h = lerp(h, Math.min(h, this.sea - SEA - 4 - 3 * out.river), Math.pow(f, 0.7)) }
+    if (this.o.sea > 0 && b.id > 5 && b.key !== 'river' && h < this.o.sea - 5) { b = h < this.o.sea - 38 ? BY.deep_ocean : ti === 0 ? BY.frozen_ocean : ti > 2 ? BY.warm_ocean : BY.ocean; out.biome = b.id }
+    out.h = SEA + h // the land stays where it is: a higher sea drowns more of it
     out.amp = (b.rough * 7 + m * 13 + (b.key === 'windswept' ? 16 : 0)) * o.drama * land * (1 - out.river)
     if (b.key === 'ashlands') { const v = this.volcano(x, z); if (v > 0) { out.h = Math.max(out.h, v); out.amp *= 0.25 } }
   }
@@ -100,7 +104,7 @@ export class Terrain {
     const d = Math.hypot(x - vx, z - vz) + this.n.bits.n2(x / 22, z / 22) * 7, R = 95 + hash01(gx, gz, s + 2) * 40, H = 78 + hash01(gx, gz, s + 3) * 46, rim = 17
     if (d > R) return 0
     const k = 1 - d / R
-    return this.sea + 6 + Math.pow(k, 1.7) * H - (d < rim ? (rim - d) * 2.4 : 0)
+    return SEA + 6 + Math.pow(k, 1.7) * H - (d < rim ? (rim - d) * 2.4 : 0)
   }
 
   private grid = new Map<number, Place>()
@@ -142,7 +146,7 @@ export class Terrain {
     return this.shore(biomes[p.biome], p, x, z)
   }
   private shore(b: Biome, p: Place, x: number, z: number): Biome {
-    if (b.id < 6 || p.cont > 0.02 || b.key === 'swamp') return b
+    if (b.id < 6 || p.cont > this.coast + 0.19 || b.key === 'swamp') return b
     const h = this.height(x, z) - this.sea
     if (h > 3.4 + this.n.bits.n2(x / 19, z / 19) * 1.6 || h < -14) return b
     return p.mount > 0.35 || p.amp > 9 ? BY.stony_shore : p.t < -0.5 ? BY.snowy_beach : p.t > 0.3 ? BY.tropical_beach : BY.beach

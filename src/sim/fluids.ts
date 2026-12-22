@@ -60,11 +60,12 @@ export class Fluids {
     }
     if (v) {
       let want = 99, sources = 0
-      if (kind(up) === f) want = 8
-      for (const [i, k] of SIDES) { const q = g.get(x + i, y, z + k); if (kind(q) !== f) continue; const l = variantOf(q); if (l === 0) sources++; if (want !== 8) want = Math.min(want, (l >= 8 ? 0 : l) + drop) }
+      const falls = kind(up) === f
+      for (const [i, k] of SIDES) { const q = g.get(x + i, y, z + k); if (kind(q) !== f) continue; const l = variantOf(q); if (l === 0) sources++; want = Math.min(want, (l >= 8 ? 0 : l) + drop) }
       const under = g.get(x, y - 1, z)
       if (f === 1 && sources >= 2 && (SOLID[under] || under === B.water)) want = 0
-      if (want !== 0 && want !== 8 && want > 7) { this.put(x, y, z, 0); return }
+      else if (falls) want = 8
+      else if (want > 7) { this.put(x, y, z, 0); return }
       if (want !== v) { this.put(x, y, z, id | want); v = want }
     }
     // Down first

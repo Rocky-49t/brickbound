@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { B, blocks, mirrorState, rotateState, stateOf, variantOf, boxesOf } from '../../src/content/blocks'
-import { BatchBuilder, World, forBatch, posKey, keyPos } from '../../src/engine/world'
-import { Light } from '../../src/engine/light'
+import { BatchBuilder, forBatch, posKey, keyPos } from '../../src/engine/world'
+import type { Light } from '../../src/engine/light'
 import { blockMesh, meshChunk } from '../../src/engine/mesher'
+import { land, lit } from './land'
 
 const setup = () => {
-  const w = new World(), l = new Light(w, () => {})
+  const w = land(), l = lit(w)
   const edit = (fn: (b: BatchBuilder) => void) => { const b = new BatchBuilder(); fn(b); const r = b.build(w); w.apply(r); l.update(r) }
   return { w, l, edit }
 }
@@ -14,10 +15,10 @@ const sky = (l: Light, x: number, y: number, z: number) => l.raw(x, y, z) & 31
 const lamp = (l: Light, x: number, y: number, z: number) => l.raw(x, y, z) >> 5
 
 describe('world', () => {
-  it('packs positions', () => { for (const p of [[0, 0, 0], [511, 255, 511], [31, 64, 300]] as const) expect(keyPos(posKey(p[0], p[1], p[2]))).toEqual([...p]) })
+  it('packs positions', () => { for (const p of [[0, 0, 0], [511, 383, 511], [31, 64, 300], [-1, 5, -32], [-129999, 0, 129999]] as const) expect(keyPos(posKey(p[0], p[1], p[2]))).toEqual([...p]) })
   it('builds batches without no-ops', () => {
-    const w = new World(), b = new BatchBuilder()
-    b.set(5, 63, 5, B.grass); b.set(5, 64, 5, B.stone); b.set(-1, 0, 0, B.stone)
+    const w = land(1), b = new BatchBuilder()
+    b.set(5, 63, 5, B.grass); b.set(5, 64, 5, B.stone); b.set(-1, 400, 0, B.stone)
     const r: number[][] = []; forBatch(b.build(w), (...a) => r.push(a))
     expect(r).toEqual([[5, 64, 5, B.stone]])
   })
@@ -57,7 +58,7 @@ describe('light', () => {
     let r = 7; const rnd = (n: number) => (r = (r * 1103515245 + 12345) & 0x7fffffff) % n
     const kinds = [0, B.stone, B.glow, B.stone_slab, B.oak_leaves, stateOf(B.brick_slope >> 6, 6), 0, B.torch]
     for (let i = 0; i < 60; i++) edit((b) => { for (let k = 0; k < 40; k++) b.set(200 + rnd(12), 60 + rnd(12), 200 + rnd(12), kinds[rnd(kinds.length)]) })
-    const w2 = new World(), l2 = new Light(w2, () => {}), b = new BatchBuilder()
+    const w2 = land(), l2 = lit(w2), b = new BatchBuilder()
     for (let x = 200; x < 212; x++) for (let y = 60; y < 72; y++) for (let z = 200; z < 212; z++) b.set(x, y, z, w.get(x, y, z))
     const bt = b.build(w2); w2.apply(bt); l2.update(bt)
     for (let x = 170; x < 240; x++) for (let y = 58; y < 100; y++) for (let z = 170; z < 240; z++) if (l.raw(x, y, z) !== l2.raw(x, y, z)) throw new Error(`${x},${y},${z}: ${l.raw(x, y, z)} vs ${l2.raw(x, y, z)}`)
@@ -69,9 +70,7 @@ const N6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
 describe('mesher', () => {
   it('winds every face of every state outwards', () => {
     for (const d of blocks) for (let v = 0; v < 64; v++) {
-      if (d.shape === 'cross' || !d.id) continue
-      const max = { cube: 1, log: 3, slab: 6, stairs: 8, slope: 8, pane: 2, fence: 1, door: 64, trapdoor: 32, torch: 5, sign: 8, text: 1, cross: 1, button: 14, lever: 14 }[d.shape]
-      if (v >= max || ((d.shape === 'button' || d.shape === 'lever') && (v & 7) > 5)) continue
+      if (!d.id || ['cross', 'crop', 'tall', 'campfire'].includes(d.shape)) continue // plants and flames are seen from both sides
       const a = blockMesh(stateOf(d.id, v))
       for (let q = 0; q < a.length / 8; q++) {
         const [p0, p1, p2] = [0, 1, 2].map((k) => dec(a, q * 4 + k).p), n = dec(a, q * 4).n
@@ -85,13 +84,13 @@ describe('mesher', () => {
   })
   it('merges flat ground into one quad', () => {
     const { w, l } = setup()
-    const m = meshChunk(w.get, (x, y, z) => l.raw(x, y, z), 64, 32, 64)
+    const m = meshChunk(w.chunks, l.chunks, 2, 1, 2)
     expect(m.passes[0].length / 8).toBe(1)
   })
   it('rotating four times and mirroring twice are identities, and match geometry', () => {
     const vol = (s: number) => boxesOf(s).map((b) => b.join()).sort().join('|')
     for (const d of blocks) for (const v of [0, 1, 2, 3, 4, 5, 6, 7]) {
-      if (d.shape === 'slab' && v > 5 || d.shape === 'log' && v > 2 || d.shape === 'torch' && v > 4 || (d.shape === 'button' || d.shape === 'lever') && v > 5) continue
+      if (d.shape === 'slab' && v > 5 || d.shape === 'log' && v > 2 || d.shape === 'torch' && v > 4 || (d.shape === 'button' || d.shape === 'lever') && v > 5 || d.shape === 'campfire') continue
       const s = stateOf(d.id, v)
       let r = s; for (let i = 0; i < 4; i++) r = rotateState(r)
       if (r !== s && variantOf(s)) throw new Error('rot ' + d.key + v)

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { B, stateOf } from '../../src/content/blocks'
 import { moveBody, raycast, type Body } from '../../src/engine/physics'
-import { BatchBuilder, World } from '../../src/engine/world'
-const mk = (fn: (b: BatchBuilder) => void) => { const w = new World(), b = new BatchBuilder(); fn(b); w.apply(b.build(w)); return w }
+import { BatchBuilder, type World } from '../../src/engine/world'
+import { land } from './land'
+const mk = (fn: (b: BatchBuilder) => void) => { const w = land(), b = new BatchBuilder(); fn(b); w.apply(b.build(w)); return w }
 const body = (x: number, y: number, z: number): Body => ({ x, y, z, vx: 0, vy: 0, vz: 0, w: 1.2, h: 3.6, ground: false })
 const run = (w: World, b: Body, vx: number, n: number, sneak = false) => { for (let i = 0; i < n; i++) { b.vx = vx; b.vy -= 64 / 60; moveBody(w, b, 1 / 60, 1.05, sneak) } }
 describe('physics', () => {
