@@ -10,7 +10,9 @@ const PORT = 5180, URL = process.env.E2E_URL || `http://localhost:${PORT}/brickb
 const server = process.env.E2E_URL ? null : spawn('npx', ['vite', '--mode', 'offline', '--port', String(PORT), '--strictPort'], { stdio: 'ignore', detached: true })
 const stop = () => { try { if (server) process.kill(-server.pid) } catch { /* already gone */ } }
 process.on('exit', stop)
-for (let i = 0; i < 60; i++) { if (await fetch(URL).then((r) => r.ok).catch(() => false)) break; await new Promise((r) => setTimeout(r, 250)) }
+let up = false
+for (let i = 0; i < 80 && !up; i++) { up = await fetch(URL).then((r) => r.ok).catch(() => false); if (!up) await new Promise((r) => setTimeout(r, 250)) }
+if (!up) { console.log(`Nothing answers at ${URL}. If a dev server is already running for this project, stop it or name it with E2E_URL.`); process.exit(1) }
 
 const args = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-features=WebRtcHideLocalIpsWithMdns']
 let bad = 0, n = 0

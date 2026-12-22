@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 
+/** Set BB_SQL to another setup script to try the site against an older database. */
 export async function makeDb(dir?: string) {
   const db = await PGlite.create({ dataDir: dir, extensions: { pgcrypto } })
   await db.exec(`
@@ -11,7 +12,7 @@ export async function makeDb(dir?: string) {
     create table if not exists auth.users (id uuid primary key default gen_random_uuid(), email text unique, encrypted_password text, raw_user_meta_data jsonb);
     create or replace function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.uid', true), '')::uuid $$;
     grant usage on schema auth, public to anon, authenticated;`)
-  await db.exec(readFileSync(new URL('../supabase/setup.sql', import.meta.url), 'utf8'))
+  await db.exec(readFileSync(process.env.BB_SQL || new URL('../supabase/setup.sql', import.meta.url), 'utf8'))
   let chain: Promise<unknown> = Promise.resolve()
   const call = (uid: string | null, fn: string, args: Record<string, unknown> = {}): Promise<any> => {
     const run = async () => {
