@@ -137,7 +137,7 @@ void main() {
   #if !defined(ITEM) && !defined(BLEND)
   // Joined faces meet along edges without sharing corners, which leaves single bright pixels between them.
   // Growing each face by a quarter of a pixel closes those gaps, and by more along the view on ground seen at a flat angle.
-  if (n < 6u && (vFlag & 3u) == 0u) {
+  if (n < 6u && (vFlag & 1u) == 0u) {
     int k = gl_VertexID & 3, s = int(data.y >> 31), i = ((n == 0u || n == 2u || n == 5u) ? s + 4 - k : s + k) & 3;
     vec3 e = w.xyz - uCam; float far = max(length(e), 0.1);
     vec2 c = vec2(i == 1 || i == 2 ? 1.0 : -1.0, i > 1 ? 1.0 : -1.0);
@@ -159,8 +159,19 @@ ${SKYFN}${LIGHTFN}
 in vec3 vUv; in vec3 vWorld; in vec3 vLight; flat in vec3 vN; flat in uint vFlag;
 out vec4 outColor;
 void main() {
-  vec4 t = texture(uTiles, vUv);
   uint kind = vFlag & 3u, tint = (vFlag >> 3) & 3u;
+  #if defined(CUT) || defined(BLEND) || defined(ITEM)
+  vec4 t = texture(uTiles, vUv);
+  #else
+  vec4 t;
+  if (kind == 2u) { // ground: turned or mirrored differently on every block
+    vec2 b = floor(vUv.xy), f = vUv.xy - b - 0.5;
+    uint h = (uint(int(b.x)) * 374761393u + uint(int(b.y)) * 668265263u) ^ (uint(int(floor(dot(vWorld + uOrigin, abs(vN))+ 0.5)) & 255) * 2246822519u); h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16;
+    if ((h & 1u) != 0u) f = f.yx;
+    f *= vec2((h & 2u) != 0u ? -1.0 : 1.0, (h & 4u) != 0u ? -1.0 : 1.0);
+    t = textureGrad(uTiles, vec3(f + 0.5, vUv.z), dFdx(vUv.xy), dFdy(vUv.xy));
+  } else t = texture(uTiles, vUv);
+  #endif
   #ifdef CUT
   float cutAt = mix(0.5, 0.22, smoothstep(30.0, 160.0, distance(vWorld, uCam)));
   if (t.a < cutAt) discard;

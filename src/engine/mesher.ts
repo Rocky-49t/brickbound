@@ -4,7 +4,7 @@ import { chunkKey, CS, uniform, VOL } from './world'
 /**
  * Vertex layout, two uint32 per vertex:
  *  a: x10 y10 z10 (1/16 block) ao2
- *  b: normal4 tile10 sky5 lamp5 turn1 kind2 glow1 tint2 flow1 -1
+ *  b: normal4 tile10 sky5 lamp5 turn1 kind2 (0 still, 1 sways, 2 water or turned ground, 3 lava) glow1 tint2 flow1 -1
  * Normals 0-5 are the axes, 6-9 floor slopes and 10-13 ceiling slopes by rotation.
  * Kind: 1 sways, 2 water, 3 lava. On moving fluid the ao bits and the turn bit hold one of 8 directions.
  * Texture coordinates are derived from position in the shader.
@@ -30,8 +30,12 @@ const st = new Uint16Array(P * P2)
 const li = new Uint16Array(P * P2)
 const at = (x: number, y: number, z: number) => ((y + 1) * P + (z + 1)) * P + (x + 1)
 
+// Ground without a direction: the shader turns each block's picture its own way, so that wide areas do not look tiled.
+const LOOSE = new Uint8Array(1024)
+for (const k of ['grass_top', 'dirt', 'coarse', 'podzol_top', 'moss', 'mud', 'clay', 'sand', 'redsand', 'gravel', 'snow', 'ash', 'stone', 'granite', 'andesite', 'bedrock']) LOOSE[tile(k)] = 2
+
 const hiBits = (n: number, t: number, light: number, d: BlockDef, turn = 0, tint: number = d.tint) =>
-  n | (t << 4) | ((light & 31) << 14) | ((light >> 5) << 19) | (turn << 24) | (d.sway << 25) | ((d.emit > 14 && d.shape !== 'front' && d.shape !== 'campfire' && d.key !== 'emberite_block' ? 1 : 0) << 27) | (tint << 28)
+  n | (t << 4) | ((light & 31) << 14) | ((light >> 5) << 19) | (turn << 24) | ((d.pass === 0 ? d.sway || LOOSE[t] : d.sway) << 25) | ((d.emit > 14 && d.shape !== 'front' && d.shape !== 'campfire' && d.key !== 'emberite_block' ? 1 : 0) << 27) | (tint << 28)
 
 const T = { planks: tile('oak_planks'), pillow: tile('enamel_white'), cobble: tile('cobble'), latch: tile('gold'), ash: tile('ember') }
 /** Tile and quarter-turn flag for one face of a block. */
