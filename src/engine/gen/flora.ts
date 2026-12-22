@@ -11,8 +11,10 @@ for (const b of blocks) { if (b.id === 0 || b.shape === 'cross' || b.shape === '
 export const isSoft = (s: number) => SOFT[s >> 6] === 1
 export const isLeaf = (s: number) => LEAF[s >> 6] === 1
 
+/** What trees are drawn with. */
+export interface Brushy { get(x: number, y: number, z: number): number; set(x: number, y: number, z: number, s: number): void; wood(x: number, y: number, z: number, s: number): void; leaf(x: number, y: number, z: number, s: number): void }
 /** Writes into one column and quietly ignores everything outside it. */
-export class Pen {
+export class Pen implements Brushy {
   X = 0; Z = 0
   b: Uint16Array = new Uint16Array(0)
   aim(cx: number, cz: number, b: Uint16Array) { this.X = cx * CS; this.Z = cz * CS; this.b = b }
@@ -26,7 +28,7 @@ export class Pen {
 
 const X_LOG = 1, Z_LOG = 2
 /** Leaf cloud with a ragged edge. */
-function blob(p: Pen, x: number, y: number, z: number, rx: number, ry: number, leaf: number, seed: number, rag = 0.35) {
+function blob(p: Brushy, x: number, y: number, z: number, rx: number, ry: number, leaf: number, seed: number, rag = 0.35) {
   const R = Math.ceil(rx), H = Math.ceil(ry)
   for (let dy = -H; dy <= H; dy++) for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
     const d = (dx * dx + dz * dz) / (rx * rx) + (dy * dy) / (ry * ry)
@@ -34,15 +36,15 @@ function blob(p: Pen, x: number, y: number, z: number, rx: number, ry: number, l
   }
 }
 /** A limb from one point to another, logs turned along the way it runs. */
-function limb(p: Pen, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, log: number) {
+function limb(p: Brushy, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, log: number) {
   const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0), 1), dx = Math.abs(x1 - x0), dz = Math.abs(z1 - z0), a = Math.abs(y1 - y0) >= Math.max(dx, dz) ? 0 : dx >= dz ? X_LOG : Z_LOG
   for (let i = 0; i <= n; i++) p.wood(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), Math.round(z0 + (z1 - z0) * i / n), log | a)
 }
-const trunk = (p: Pen, x: number, y: number, z: number, h: number, log: number, wide = false) => { for (let i = 0; i < h; i++) { p.wood(x, y + i, z, log); if (wide) { p.wood(x + 1, y + i, z, log); p.wood(x, y + i, z + 1, log); p.wood(x + 1, y + i, z + 1, log) } } }
-const roots = (p: Pen, x: number, y: number, z: number, log: number, r: Rng, n: number, wide = 1) => { for (const [dx, dz] of [[-1, 0], [wide + 1, 0], [0, -1], [0, wide + 1], [-1, wide], [wide + 1, wide], [wide, -1], [wide, wide + 1]]) if (r.chance(n)) { const h = r.range(1, 2); for (let i = -2; i < h; i++) p.wood(x + dx, y + i, z + dz, log) } }
+const trunk = (p: Brushy, x: number, y: number, z: number, h: number, log: number, wide = false) => { for (let i = 0; i < h; i++) { p.wood(x, y + i, z, log); if (wide) { p.wood(x + 1, y + i, z, log); p.wood(x, y + i, z + 1, log); p.wood(x + 1, y + i, z + 1, log) } } }
+const roots = (p: Brushy, x: number, y: number, z: number, log: number, r: Rng, n: number, wide = 1) => { for (const [dx, dz] of [[-1, 0], [wide + 1, 0], [0, -1], [0, wide + 1], [-1, wide], [wide + 1, wide], [wide, -1], [wide, wide + 1]]) if (r.chance(n)) { const h = r.range(1, 2); for (let i = -2; i < h; i++) p.wood(x + dx, y + i, z + dz, log) } }
 
 /** Draws one tree or rock. `y` is the first air block above the ground. */
-export function grow(p: Pen, t: Plant) {
+export function grow(p: Brushy, t: Plant) {
   const r = new Rng(t.seed), { x, y, z } = t, s = t.seed
   switch (t.kind) {
     case 'oak': {

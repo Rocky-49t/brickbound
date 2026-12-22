@@ -1,4 +1,7 @@
-import { AIR, defOf, mirrorState, OPAQUE, rotateState } from '../../content/blocks'
+import { AIR, B, byKey, defOf, mirrorState, OPAQUE, rotateState, S, stateOf, variantOf } from '../../content/blocks'
+import { BY } from '../../engine/gen/biomes'
+import { grow, isLeaf, isSoft } from '../../engine/gen/flora'
+import { Noise } from '../../engine/gen/noise'
 import { BatchBuilder, posKey, keyPos, type Batch, type World, batchSize } from '../../engine/world'
 import type { Meta, MetaMap } from '../../net/codec'
 
@@ -33,6 +36,55 @@ export function lineCells(a: V3, b: V3, emit: Emit) {
   const n = Math.max(...a.map((v, i) => Math.abs(b[i] - v)))
   for (let i = 0; i <= n; i++) { const t = n ? i / n : 0; emit(Math.round(a[0] + (b[0] - a[0]) * t), Math.round(a[1] + (b[1] - a[1]) * t), Math.round(a[2] + (b[2] - a[2]) * t)) }
 }
+/** A smooth line through every point, or straight pieces between them. */
+export function through(p: V3[], smooth: boolean): V3[] {
+  if (p.length < 2) return p
+  const out: V3[] = [], q = (i: number) => p[Math.max(0, Math.min(p.length - 1, i))]
+  for (let i = 0; i < p.length - 1; i++) {
+    const [a, b, c, d] = [q(i - 1), q(i), q(i + 1), q(i + 2)], n = Math.max(1, Math.ceil(Math.hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]) * 2))
+    for (let k = 0; k < n; k++) { const t = k / n; out.push([0, 1, 2].map((j) => (smooth ? 0.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t * t * t) : b[j] + (c[j] - b[j]) * t)) as V3) }
+  }
+  out.push(p[p.length - 1])
+  return out
+}
+/** A round rope of blocks along a line. */
+export function tube(line: V3[], thick: number, emit: Emit) {
+  const seen = new Set<number>(), r = thick / 2, lo = -Math.floor((thick - 1) / 2), hi = Math.floor(thick / 2), off = thick % 2 ? 0 : 0.5
+  for (const p of line) { const [x, y, z] = p.map(Math.round); for (let a = lo; a <= hi; a++) for (let b = lo; b <= hi; b++) for (let c = lo; c <= hi; c++) { if (thick > 2 && Math.hypot(a - off, b - off, c - off) > r + 0.1) continue; const k = posKey(x + a, y + b, z + c); if (!seen.has(k)) { seen.add(k); emit(x + a, y + b, z + c) } } }
+}
+/** An arch between two feet. `rise` is how far the crown stands above them. */
+export function archLine(a: V3, b: V3, rise: number, kind: 'round' | 'pointed' | 'flat'): V3[] {
+  const n = Math.max(8, Math.ceil((Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) + Math.abs(rise) * 2) * 2)), out: V3[] = []
+  for (let i = 0; i <= n; i++) {
+    let t = i / n, h: number
+    if (kind === 'round') { const w = t * Math.PI; t = (1 - Math.cos(w)) / 2; h = Math.sin(w) }
+    else if (kind === 'pointed') { const u = Math.min(t, 1 - t) * 2, w = u * Math.PI / 2; h = Math.sin(w); const k = (1 - Math.cos(w)) / 2; t = t <= 0.5 ? k : 1 - k; h = h * 0.86 + u * 0.14 }
+    else h = 4 * t * (1 - t)
+    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + h * rise, a[2] + (b[2] - a[2]) * t])
+  }
+  return out
+}
+/** Top of the natural ground near a height: plants, wood and leaves do not count. */
+export function groundAt(w: World, x: number, y: number, z: number, up = 24, down = 48): number {
+  const solid = (s: number) => OPAQUE[s] && !isLeaf(s) && !isSoft(s) && defOf(s).shape !== 'log'
+  for (let q = Math.min(383, y + up); q > Math.max(0, y - down); q--) if (solid(w.get(x, q, z)) && !solid(w.get(x, q + 1, z))) { if (q > y + 3 && w.get(x, y, z) === AIR) continue; return q }
+  return -1
+}
+/** A road over the ground: follows it, or with `bank` cuts through bumps and fills hollows for a gentle ride. */
+export function pathCells(w: World, line: V3[], width: number, bank: boolean, edge: number, mix: (x: number, y: number, z: number) => number, put: (x: number, y: number, z: number, s: number) => void) {
+  const r = width / 2, R = Math.ceil(r + (edge ? 1 : 0)), best = new Map<number, [number, number]>() // column → distance, height
+  const h = line.map(([x, y, z]) => { const g = groundAt(w, Math.round(x), Math.round(y), Math.round(z)); return g < 0 ? Math.round(y) : g })
+  if (bank) for (let k = 0; k < 3; k++) { const c = [...h]; for (let i = 0; i < h.length; i++) { let n = 0, s = 0; for (let j = Math.max(0, i - 8); j <= Math.min(h.length - 1, i + 8); j++) { s += c[j]; n++ } h[i] = s / n } }
+  line.forEach(([x, , z], i) => { const X = Math.round(x), Z = Math.round(z); for (let a = -R - 1; a <= R + 1; a++) for (let c = -R - 1; c <= R + 1; c++) { const d = Math.hypot(X + a - x, Z + c - z), k = posKey(X + a, 0, Z + c), o = best.get(k); if (d <= R + 0.05 && (!o || d < o[0])) best.set(k, [d, h[i]]) } })
+  for (const [k, [d, y]] of best) {
+    const [x, , z] = keyPos(k), g = groundAt(w, x, Math.round(y), z), Y = bank ? Math.round(y) : g; if (Y < 1) continue
+    const rim = d > r + 0.05
+    if (rim && !edge) continue
+    if (bank && g >= 0 && g < Y) for (let q = g + 1; q < Y; q++) put(x, q, z, B.dirt)
+    if (rim) { for (let q = Y + 2; q < Y + 5; q++) if (w.get(x, q, z)) put(x, q, z, AIR); const e = defOf(edge).shape; put(x, e === 'cube' || e === 'log' ? Y : Y + 1, z, edge); if (e !== 'cube' && e !== 'log' && bank) put(x, Y, z, B.dirt); continue }
+    put(x, Y, z, mix(x, Y, z)); for (let q = Y + 1; q < Y + 5; q++) if (w.get(x, q, z)) put(x, q, z, AIR)
+  }
+}
 /** Every cell of a shape. */
 export function shapeCells(kind: ShapeKind, r: Region, o: ShapeOpts, emit: Emit) {
   if ((kind === 'line' || kind === 'wall') && o.from && o.to) {
@@ -55,6 +107,28 @@ const hash = (x: number, y: number, z: number, s: number) => { let h = Math.imul
 export function mixer(p: Ingredient[], seed: number) {
   const total = p.reduce((n, i) => n + i.weight, 0) || 1
   return (x: number, y: number, z: number) => { let v = hash(x, y, z, seed) * total; for (const i of p) { v -= i.weight; if (v < 0) return i.state } return p[p.length - 1]?.state ?? AIR }
+}
+/** Blends the parts one after another along a direction, with a grainy edge between them. */
+export function gradient(p: Ingredient[], how: '' | 'up' | 'x' | 'z' | 'out', r: Region, seed: number) {
+  if (!how || p.length < 2) return mixer(p, seed)
+  const total = p.reduce((n, i) => n + i.weight, 0) || 1, s = sizeOf(r), c = r.min.map((v, i) => v + (s[i] - 1) / 2), far = Math.max(0.5, Math.hypot(...s.map((v) => (v - 1) / 2)) * 0.8)
+  const at = (x: number, y: number, z: number) => (how === 'up' ? (y - r.min[1] + 0.5) / s[1] : how === 'x' ? (x - r.min[0] + 0.5) / s[0] : how === 'z' ? (z - r.min[2] + 0.5) / s[2] : Math.hypot(x - c[0], y - c[1], z - c[2]) / far)
+  const grain = Math.min(0.5, 0.75 / p.length)
+  return (x: number, y: number, z: number) => { let v = Math.max(0, Math.min(0.9999, at(x, y, z) + (hash(x, y, z, seed) - 0.5) * grain)) * total; for (const i of p) { v -= i.weight; if (v < 0) return i.state } return p[p.length - 1].state }
+}
+const SHAPED = /_(slab|stairs|slope|pane|fence|door1?|trapdoor1?|gate|log|leaves|planks)$/
+const base = (k: string) => k.replace(/_(slab|stairs|slope|pane|fence)$/, '')
+/** Swaps blocks of one set for blocks of another. Stairs and slabs follow their full blocks when `shapes` is on. */
+export function swapper(from: number[], to: Ingredient[], shapes: boolean, seed: number) {
+  const ids = new Set(from.map((s) => s >> 6)), keys = new Set(from.map((s) => defOf(s).key)), pick = mixer(to.length ? to : [{ state: AIR, weight: 1 }], seed)
+  return (x: number, y: number, z: number, s: number): number => {
+    const d = defOf(s), k = d.key
+    if (ids.has(d.id)) { const t = pick(x, y, z); return defOf(t).shape === d.shape && t ? stateOf(t >> 6, variantOf(s)) : t }
+    if (!shapes || !s || !SHAPED.test(k) || base(k) === k || !keys.has(base(k))) return -1
+    const t = pick(x, y, z); if (!t) return AIR
+    const m = byKey.get(base(defOf(t).key) + k.slice(base(k).length))
+    return m ? stateOf(m.id, variantOf(s)) : -1
+  }
 }
 export type Mask = 'all' | 'air' | 'solid'
 export interface Symmetry { x: boolean; z: boolean; rot: boolean; sx: number; sz: number } // sx, sz: sum of a cell and its mirror
@@ -82,7 +156,7 @@ export class Painter {
 
 // ---------------------------------------------------------------- clips
 export const SKIP = 0xffff
-export interface Clip { size: V3; data: Uint16Array; meta: [number, Meta][] } // meta keys index into data
+export interface Clip { size: V3; data: Uint16Array; meta: [number, Meta][]; sink?: number; base?: boolean } // meta keys index into data
 const ci = (c: { size: V3 }, x: number, y: number, z: number) => (y * c.size[2] + z) * c.size[0] + x
 export function copyRegion(w: World, meta: MetaMap, r: Region): Clip {
   const size = sizeOf(r), c: Clip = { size, data: new Uint16Array(size[0] * size[1] * size[2]), meta: [] }
@@ -98,7 +172,7 @@ export function copyRegion(w: World, meta: MetaMap, r: Region): Clip {
 const packRel = (x: number, y: number, z: number) => ((y + 256) * 1024 + (z + 512)) * 1024 + (x + 512)
 const unpackRel = (k: number): V3 => [(k % 1024) - 512, Math.floor(k / 1048576) - 256, (Math.floor(k / 1024) % 1024) - 512]
 function remap(c: Clip, size: V3, to: (x: number, y: number, z: number) => V3, state: (s: number) => number, rel: (v: V3) => V3): Clip {
-  const o: Clip = { size, data: new Uint16Array(c.data.length).fill(SKIP), meta: [] }, m = new Map(c.meta)
+  const o: Clip = { size, data: new Uint16Array(c.data.length).fill(SKIP), meta: [], sink: c.sink, base: c.base }, m = new Map(c.meta)
   let i = 0
   for (let y = 0; y < c.size[1]; y++) for (let z = 0; z < c.size[2]; z++) for (let x = 0; x < c.size[0]; x++, i++) {
     const s = c.data[i], j = ci(o, ...to(x, y, z)), e = m.get(i)
@@ -122,6 +196,10 @@ export function pasteClip(p: Painter, c: Clip, at: V3): [number, Meta][] {
   }
   return out
 }
+/** Carries a building's footing down to the ground it stands on. */
+export function footing(p: Painter, c: Clip, at: V3) {
+  for (let z = 0; z < c.size[2]; z++) for (let x = 0; x < c.size[0]; x++) { const s = c.data[z * c.size[0] + x]; if (s === SKIP || !OPAQUE[s]) continue; for (let y = at[1] - 1; y > at[1] - 28; y--) { const o = p.w.get(at[0] + x, y, at[2] + z); if (OPAQUE[o]) break; p.put(at[0] + x, y, at[2] + z, s) } }
+}
 /** Drops empty margins so a prefab hugs its contents. */
 export function trimClip(c: Clip): Clip | null {
   const lo: V3 = [...c.size], hi: V3 = [-1, -1, -1]
@@ -135,15 +213,16 @@ export function trimClip(c: Clip): Clip | null {
 
 // ---------------------------------------------------------------- brushes and fills
 const N6: V3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
-export type Brush = 'paint' | 'raise' | 'lower' | 'smooth' | 'scatter' | 'erase'
-export function brush(kind: Brush, w: World, p: Painter, c: V3, radius: number, cube: boolean, strength: number, mix: (x: number, y: number, z: number) => number, seed: number) {
+export type Brush = 'paint' | 'raise' | 'lower' | 'smooth' | 'scatter' | 'erase' | 'swap'
+export function brush(kind: Brush, w: World, p: Painter, c: V3, radius: number, cube: boolean, strength: number, mix: (x: number, y: number, z: number) => number, seed: number, swap?: (x: number, y: number, z: number, s: number) => number) {
   const r = radius - 0.5
   for (let y = -radius; y <= radius; y++) for (let z = -radius; z <= radius; z++) for (let x = -radius; x <= radius; x++) {
     if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) > r + 0.5 || (!cube && Math.hypot(x, y, z) > r + 0.3)) continue
     const a = c[0] + x, b = c[1] + y, d = c[2] + z, s = w.get(a, b, d)
     if (!w.inside(a, b, d)) continue
     const near = (f: (n: number) => boolean) => N6.some(([i, j, k]) => f(w.get(a + i, b + j, d + k)))
-    if (kind === 'paint') { if (OPAQUE[s] && near((n) => !OPAQUE[n]) && hash(a, b, d, seed) < strength) p.put(a, b, d, mix(a, b, d)) }
+    if (kind === 'swap') { const t = swap!(a, b, d, s); if (t >= 0 && t !== s && hash(a, b, d, seed) < strength) p.put(a, b, d, t) }
+    else if (kind === 'paint') { if (OPAQUE[s] && near((n) => !OPAQUE[n]) && hash(a, b, d, seed) < strength) p.put(a, b, d, mix(a, b, d)) }
     else if (kind === 'erase') { if (s) p.put(a, b, d, AIR) }
     else if (kind === 'raise') { if (!OPAQUE[s] && near((n) => !!OPAQUE[n]) && hash(a, b, d, seed) < strength) p.put(a, b, d, mix(a, b, d)) }
     else if (kind === 'lower') { if (s && near((n) => !OPAQUE[n]) && hash(a, b, d, seed) < strength) p.put(a, b, d, AIR) }
@@ -157,6 +236,51 @@ export function brush(kind: Brush, w: World, p: Painter, c: V3, radius: number, 
     }
   }
 }
+const LANDY = new Set(['grass', 'dirt', 'snowy_grass', 'podzol', 'coarse', 'moss', 'mud', 'sand', 'redsand', 'gravel', 'clay', 'snow', 'ash', 'stone', 'terra', 'basalt', 'packed_ice', 'path', 'sandstone', 'terra_orange', 'terra_red', 'terra_white', 'terra_yellow', 'terra_brown'])
+/** Levels the ground to one height. */
+export function flatten(w: World, p: Painter, c: V3, radius: number, cube: boolean, level: number, done: Set<number>) {
+  for (let z = -radius; z <= radius; z++) for (let x = -radius; x <= radius; x++) {
+    if (!cube && Math.hypot(x, z) > radius - 0.2) continue
+    const X = c[0] + x, Z = c[2] + z, k = posKey(X, 0, Z); if (done.has(k) || !w.inside(X, level, Z)) continue
+    done.add(k)
+    const g = groundAt(w, X, level, Z, 40, 40), top = g < 0 ? B.grass : w.get(X, g, Z), under = g < 1 ? B.dirt : OPAQUE[w.get(X, g - 1, Z)] ? w.get(X, g - 1, Z) : B.dirt
+    for (let y = level + 1; y < level + 60 && w.inside(X, y, Z); y++) if (w.get(X, y, Z)) p.put(X, y, Z, AIR)
+    for (let y = Math.max(1, g < 0 ? level - 30 : g); y < level; y++) if (!OPAQUE[w.get(X, y, Z)] || y === g) p.put(X, y, Z, under)
+    if (level !== g) p.put(X, level, Z, top)
+  }
+}
+const lumps = new Noise(77)
+/** Gives the ground the look of a biome: its soil, plants, flowers, snow and, if wanted, its trees. */
+export function dressAs(key: string, w: World, p: Painter, c: V3, radius: number, cube: boolean, trees: boolean, seed: number, done: Set<number>, stood: V3[]) {
+  const m = BY[key]; if (!m) return
+  const fresh = new Map<number, number>(), put = (x: number, y: number, z: number, s: number) => { fresh.set(posKey(x, y, z), s); p.put(x, y, z, s) }, get = (x: number, y: number, z: number) => fresh.get(posKey(x, y, z)) ?? w.get(x, y, z), cols: V3[] = []
+  for (let z = -radius; z <= radius; z++) for (let x = -radius; x <= radius; x++) {
+    if (!cube && Math.hypot(x, z) > radius - 0.2) continue
+    const X = c[0] + x, Z = c[2] + z, k = posKey(X, 0, Z); if (done.has(k) || !w.inside(X, c[1], Z)) continue
+    const g = groundAt(w, X, c[1], Z); if (g < 1 || !LANDY.has(defOf(w.get(X, g, Z)).key)) continue
+    done.add(k)
+    const wet = w.get(X, g + 1, Z) === B.water
+    put(X, g, Z, wet ? m.under : m.snow && m.top === B.grass ? B.snowy_grass : m.top)
+    for (let q = 1; q < 4; q++) if (OPAQUE[w.get(X, g - q, Z)] && LANDY.has(defOf(w.get(X, g - q, Z)).key)) put(X, g - q, Z, wet ? m.under : m.fill)
+    for (let q = 1; q < 3; q++) if (isSoft(w.get(X, g + q, Z)) && w.get(X, g + q, Z)) put(X, g + q, Z, AIR)
+    if (wet) continue
+    cols.push([X, g, Z])
+    let v = hash(X, 1, Z, seed)
+    const near = lumps.n2(X * 0.13, Z * 0.13)
+    if (m.flowers.length && near > 0.42 - m.bloom * 0.16 && hash(X, 2, Z, seed) < 0.35) { put(X, g + 1, Z, m.flowers[Math.abs(Math.floor(lumps.n2(X * 0.05 + 50, Z * 0.05) * 9)) % m.flowers.length]); continue }
+    let laid = false
+    for (const [s, q] of m.plants) { v -= q; if (v > 0) continue; if (defOf(s).shape === 'fluid' || defOf(s).key === 'seagrass') break; put(X, g + 1, Z, s); if (defOf(s).shape === 'tall') put(X, g + 2, Z, stateOf(s >> 6, 1)); laid = true; break }
+    if (m.snow && !laid) put(X, g + 1, Z, S('snow_layer', hash(X, 3, Z, seed) < 0.3 ? 1 : 0))
+  }
+  if (!trees || !m.trees.length) return
+  for (const [x, y, z] of cols) {
+    if (hash(x, 5, z, seed) > m.density * 0.022 || stood.some((t) => Math.hypot(t[0] - x, t[2] - z) < (m.density > 1 ? 4 : 6))) continue
+    let v = hash(x, 6, z, seed) * m.trees.reduce((n, t) => n + t[1], 0), kind = m.trees[0][0]
+    for (const t of m.trees) { v -= t[1]; if (v <= 0) { kind = t[0]; break } }
+    stood.push([x, y, z])
+    grow({ get, set: put, wood: (a, b, d, s) => { const o = get(a, b, d); if (isSoft(o) || isLeaf(o) || o === B.grass || o === B.dirt) put(a, b, d, s) }, leaf: (a, b, d, s) => { if (isSoft(get(a, b, d))) put(a, b, d, s) } }, { x, y: y + 1, z, kind, seed: Math.floor(hash(x, 7, z, seed) * 1e9) })
+  }
+}
 /** Connected cells of the same block. */
 export function flood(w: World, at: V3, max = 100_000): V3[] {
   const s = w.get(...at), seen = new Set<number>([posKey(...at)]), out: V3[] = [at]
@@ -168,7 +292,6 @@ export function flood(w: World, at: V3, max = 100_000): V3[] {
   }
   return out
 }
-export const sameBlock = (a: number, b: number) => defOf(a).id === defOf(b).id
 
 // ---------------------------------------------------------------- undo
 interface Entry { before: Batch; after: Batch; metaBefore: [number, Meta | null][]; metaAfter: [number, Meta | null][]; size: number; label: string }

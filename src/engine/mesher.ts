@@ -71,7 +71,7 @@ function quad(out: VertexBuf, dir: number, ox: number, oy: number, oz: number, d
     const i = (FLIP[dir] ? start + 4 - k : start + k) & 3
     pt[0] = ox; pt[1] = oy; pt[2] = oz
     pt[ua] += CU[i] * du; pt[va] += CV[i] * dv
-    out.v(pt[0], pt[1], pt[2], ao[i], hi | ((lt[i] & 31) << 14) | ((lt[i] >> 5) << 19))
+    out.v(pt[0], pt[1], pt[2], ao[i], hi | (start << 31) | ((lt[i] & 31) << 14) | ((lt[i] >> 5) << 19))
   }
 }
 

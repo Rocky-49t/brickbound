@@ -133,7 +133,7 @@ export class Structures {
   }
 
   // ---------------------------------------------------------------- landmarks
-  private ruin(s: Site, r: Rng, biome: string) {
+  ruin(s: Site, r: Rng, biome: string) {
     const sand = biome === 'desert' || biome === 'badlands' || biome.includes('beach'), W = sand ? [B.sandstone, B.sandstone, B.limestone] : [B.stone_brick, B.cracked_brick, B.mossy_brick, B.mossy_cobble], w = r.range(3, 5), d = r.range(3, 5), kind = r.int(3)
     const mat = () => r.pick(W)
     if (kind === 2) { // ring of columns
@@ -153,7 +153,7 @@ export class Structures {
     for (let i = 0; i < 5; i++) s.put(r.range(1 - w, w - 2), 0, r.range(1 - d, d - 2), r.chance(0.4) ? B.web : S(sand ? 'sandstone_slab' : 'cobble_slab'), Op.Soft)
     if (kind === 1) s.put(1 - w, 0, 1 - d, B.cage | r.int(3))
   }
-  private tower(s: Site, r: Rng, st: Structure) {
+  tower(s: Site, r: Rng, st: Structure) {
     const h = r.range(11, 16), M = [B.stone_brick, B.stone_brick, B.cracked_brick, B.mossy_brick, B.cobble]
     s.base(-3, -3, 3, 3, B.cobble); s.air(-4, 0, -4, 4, h + 7, 4)
     for (let y = 0; y < h; y++) for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) { const e = Math.max(Math.abs(x), Math.abs(z)), c = Math.abs(x) === 3 && Math.abs(z) === 3; if (e === 3 && !c) s.put(x, y, z, (x === 0 || z === 0) && y % 5 === 3 ? 0 : r.pick(M)) }
@@ -165,7 +165,7 @@ export class Structures {
     s.door(0, 0, -3, 'oak'); s.chest(2, h + 1, 2, 2, TOWER); s.put(2, 0, 2, S('barrel', TOWER << 2)); s.put(1, 5, 2, B.crate); s.put(-2, 2, -2, S('torch', 4)); s.put(2, h + 1, -2, B.campfire)
     const [x, z] = s.world(0, 0); for (let i = 0; i < 2; i++) st.spawns.push({ kind: 'rattler', x: x + i, y: s.Y + h + 1, z })
   }
-  private pyramid(s: Site, r: Rng) {
+  pyramid(s: Site, r: Rng) {
     const R = 10
     s.base(-R, -R, R, R, B.sandstone)
     for (let y = 0; y <= R; y++) { const q = R - y; s.box(-q, y, -q, q, y, q, (x, _, z) => (Math.max(Math.abs(x), Math.abs(z)) === q ? (hash01(x, z, y) < 0.12 ? B.limestone : B.sandstone) : 0)) }
@@ -177,7 +177,7 @@ export class Structures {
     s.walls(-2, -12, -2, 2, -2, 2, B.sandstone); s.box(-1, -12, -1, 1, -2, 1, 0); s.box(-2, -13, -2, 2, -13, 2, B.sandstone); s.put(0, -12, 0, B.cage | 0); s.chest(-1, -12, 0, 3, TEMPLE); s.chest(1, -12, 0, 1, TEMPLE); s.chest(0, -12, 1, 2, TEMPLE); s.chest(0, -12, -1, 0, TEMPLE)
     for (const x of [-6, 6]) { s.put(x, 0, 6, B.lantern); s.put(x, 0, -4, S('barrel', RUIN << 2)) } void r
   }
-  private jungleTemple(s: Site, r: Rng) {
+  jungleTemple(s: Site, r: Rng) {
     const M = () => (r.chance(0.55) ? B.mossy_cobble : r.chance(0.3) ? B.mossy_brick : B.cobble)
     s.base(-6, -7, 6, 7, B.cobble); s.air(-7, 0, -8, 7, 12, 8)
     s.box(-6, 0, -7, 6, 0, 7, M); s.walls(-5, 1, -6, 5, 5, 6, (x, y) => (y === 3 && x % 3 === 0 ? 0 : M())); s.box(-6, 6, -7, 6, 6, 7, M); s.walls(-3, 7, -4, 3, 9, 4, (x, y) => (y === 8 && x === 0 ? 0 : M())); s.box(-4, 10, -5, 4, 10, 5, M); s.box(-2, 11, -3, 2, 11, 3, M)
@@ -186,13 +186,13 @@ export class Structures {
     s.chest(2, -3, 5, 2, TEMPLE); s.chest(0, -3, 5, 2, TEMPLE); s.put(1, -3, 3, B.cage | 2); s.put(4, 1, 5, B.lantern); s.put(-4, 1, 5, S('barrel', TEMPLE << 2))
     for (let i = 0; i < 34; i++) { const x = r.pick([-6, 6]), z = r.range(-6, 6), y = r.range(2, 5); s.put(x, y, z, S('vine', x < 0 ? 3 : 1), Op.Soft) }
   }
-  private shrine(s: Site, r: Rng) {
+  shrine(s: Site, r: Rng) {
     s.base(-6, -6, 6, 6, B.stone_brick); s.air(-7, 0, -7, 7, 12, 7); s.box(-6, 0, -6, 6, 0, 6, (x, _, z) => (Math.max(Math.abs(x), Math.abs(z)) === 6 ? S('stone_brick_stairs', z === -6 ? 0 : z === 6 ? 2 : x < 0 ? 3 : 1) : B.marble))
     for (const x of [-4, 0, 4]) for (const z of [-4, 0, 4]) if (x || z) { s.put(x, 1, z, B.chiseled); s.box(x, 2, z, x, 4, z, B.marble); s.put(x, 5, z, B.chiseled) }
     s.box(-5, 6, -5, 5, 6, 5, (x, _, z) => (Math.abs(x) < 3 && Math.abs(z) < 3 ? 0 : B.slate_brick)); for (let i = 0; i < 3; i++) s.walls(-5 + i, 7 + i, -5 + i, 5 - i, 7 + i, 5 - i, (x, _, z) => S('slate_brick_stairs', z === -5 + i ? 0 : z === 5 - i ? 2 : x < 0 ? 3 : 1)); s.box(-2, 10, -2, 2, 10, 2, B.frosted)
     s.box(-1, 1, -1, 1, 1, 1, S('stone_brick_slab')); s.put(0, 1, 0, B.gold); s.put(0, 2, 0, B.hand_lantern); s.chest(0, 1, 3, 2, TEMPLE); void r
   }
-  private camp(s: Site, r: Rng, st: Structure) {
+  camp(s: Site, r: Rng, st: Structure) {
     const c = r.pick(['red', 'green', 'tan', 'navy', 'rust']), W = B[`enamel_${c}`], tents = r.range(1, 3)
     s.box(-6, -1, -6, 6, -1, 6, (x, _, z) => (Math.hypot(x, z) < 3.2 + hash01(x, z, 4) * 1.4 ? B.coarse : -1), Op.Set)
     s.put(0, 0, 0, B.campfire); for (const [x, z, a] of [[-2, 0, 2], [2, 0, 2], [0, -2, 1]]) s.put(x, 0, z, B.oak_log | a)
@@ -204,7 +204,7 @@ export class Structures {
     s.put(3, 0, -3, B.hay); s.put(-3, 0, -4, B.craft); s.box(4, 0, -4, 4, 1, -4, B.oak_planks_fence); s.put(4, 2, -4, B.lantern)
     if (r.chance(0.5)) { const [x, z] = s.world(1, -1); st.spawns.push({ kind: 'villager', x, y: s.Y, z }) }
   }
-  private ship(s: Site, r: Rng) {
+  ship(s: Site, r: Rng) {
     const L = 9, P = r.pick([B.oak_planks, B.walnut_planks, B.pine_planks]), hole = () => r.chance(0.13)
     for (let z = -L; z <= L; z++) {
       const k = Math.abs(z) / L, w = Math.round(3.4 * Math.sqrt(1 - k * k * 0.9)), low = z > L - 3 ? 1 : 0

@@ -121,6 +121,7 @@ const stall: Draw = (s, st, r) => {
 export const BUILDINGS: [Draw, number, number, number][] = [[cottage, 7, 7, 6], [longhouse, 7, 10, 3], [tall, 7, 7, 3], [library, 9, 7, 1], [smithy, 10, 7, 1.3], [chapel, 7, 11, 1], [barn, 9, 9, 1.3], [farm, 9, 9, 4], [pen, 9, 7, 1.6], [stall, 5, 4, 1.5]]
 export const ONCE = new Set<Draw>([library, smithy, chapel, barn])
 export const [HOUSE_A, HOUSE_B] = [cottage, tall]
+export const DRAW = { cottage, longhouse, tall, library, smithy, chapel, barn, farm, pen, stall }
 
 export function well(s: Site, st: Style) {
   s.base(-3, -3, 3, 3, st.path); s.air(-3, 0, -3, 3, 6, 3); s.box(-3, -1, -3, 3, -1, 3, (x, _, z) => (Math.abs(x) === 3 && Math.abs(z) === 3 ? -1 : st.path))

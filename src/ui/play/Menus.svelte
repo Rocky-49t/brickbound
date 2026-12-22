@@ -1,17 +1,17 @@
 <script lang="ts">
-  import { rpc, type Game as Info, type Person, type Prefab, type Role } from '../../backend'
+  import { rpc, type Game as Info, type Person, type Role } from '../../backend'
   import { EMOTES_LIST } from '../../content/emotes'
   import { runCommand } from '../../game/commands'
-  import { drawClip, packClip, unpackClip } from '../../game/editor/prefab'
   import type { Game } from '../../game/game'
-  import { ed, hud } from '../../game/hud.svelte'
+  import { hud } from '../../game/hud.svelte'
   import type { Settings } from '../../game/settings'
   import { RANK } from '../../net/session'
-  import { app, attempt, confirmAsk, linkTo, notify, ping } from '../app.svelte'
+  import { app, attempt, linkTo, notify, ping } from '../app.svelte'
   import Face from '../Face.svelte'
   import Icon from '../Icon.svelte'
   import Options from '../Options.svelte'
   import WorldRules, { readRules, writeRules, type RuleForm } from '../WorldRules.svelte'
+  import Library from './Library.svelte'
   let { game, info }: { game: Game; info: Info } = $props()
   const S = $derived(hud.screen), rank = $derived(app.me!.admin ? 3 : RANK[hud.role])
   const run = (c: string) => void runCommand(game, c)
@@ -27,12 +27,6 @@
   // sign
   let text = $state(''), color = $state('#1b1e25'), size = $state(1)
   $effect(() => { if (S === 'sign' && hud.sign) { const m = hud.sign.meta; text = m.text ?? ''; color = m.color ?? (hud.sign.floating ? '#ffffff' : '#1b1e25'); size = m.size ?? 1 } })
-  // prefabs
-  let scope = $state('mine'), prefabs = $state<Prefab[] | null>(null), pname = $state(''), pvis = $state('private'), busy = $state(false)
-  $effect(() => { if (S === 'prefabs') { const s = scope; prefabs = null; void attempt(() => rpc<Prefab[]>('bb_prefabs', { p_scope: s })).then((r) => (prefabs = r ?? [])) } })
-  const savePrefab = (e: SubmitEvent) => { e.preventDefault(); const c = game.editor.clip!; busy = true; void attempt(async () => { await rpc('bb_save_prefab', { p_name: pname, p_vis: pvis, p_size: [...c.size], p_thumb: drawClip(c), p_data: packClip(c) }); pname = ''; prefabs = await rpc<Prefab[]>('bb_prefabs', { p_scope: (scope = 'mine') }) }, 'Prefab saved').finally(() => (busy = false)) }
-  const place = (p: Prefab) => attempt(async () => { const d = await rpc<string>('bb_prefab', { p_id: p.id }); if (!d) throw new Error('This prefab is gone'); hud.screen = 'none'; game.editor.setClip(unpackClip(d)) })
-  const delPrefab = async (p: Prefab) => { if (await confirmAsk(`Delete ${p.name}?`, 'Copies already placed in worlds stay where they are.', 'Delete prefab')) { await attempt(() => rpc('bb_delete_prefab', { p_id: p.id })); prefabs = prefabs!.filter((x) => x !== p) } }
   // world rules: changes apply as they are made
   let R = $state<RuleForm | null>(null), last = '', timer = 0
   $effect(() => { if (S === 'game' && !R) { R = readRules(game.rules); last = JSON.stringify(R) } else if (S !== 'game') R = null })
@@ -54,12 +48,9 @@
       {#if rank >= 2 && RANK[p.role] < rank}<span class="row acts"><select aria-label="Role of {p.name}" value={p.role} onchange={(e) => run(`/role ${p.name} ${e.currentTarget.value}`)}>{#each ['visitor', 'builder', ...(rank > 2 ? ['coowner'] : [])] as r}<option value={r}>{ROLE[r as Role]}</option>{/each}</select><select aria-label="Game mode of {p.name}" onchange={(e) => { if (e.currentTarget.value) run(`/gamemode ${e.currentTarget.value} ${p.name}`) }}><option value="">Game mode</option><option value="survival">Survival</option><option value="creative">Creative</option></select><button class="btn small" onclick={() => run('/kick ' + p.name)}>Kick</button><button class="btn small danger" onclick={() => run('/ban ' + p.name)}>Ban</button></span>{/if}{/if}</div></div>{/each}</div></div>
 {:else if S === 'sign' && hud.sign}<div class="veil v"><form class="card pad stack list" onsubmit={(e) => { e.preventDefault(); game.saveSign({ ...$state.snapshot(hud.sign!.meta), text, color, size }) }}><h2>{hud.sign.floating ? 'Floating text' : 'Sign'}</h2><!-- svelte-ignore a11y_autofocus --><textarea autofocus bind:value={text} maxlength="200" rows="4" aria-label="Text" onkeydown={(e) => { if (e.key === 'Enter' && e.ctrlKey) e.currentTarget.form!.requestSubmit() }}></textarea><div class="row"><label class="check">Color<input type="color" bind:value={color} /></label>{#if hud.sign.floating}<label class="check grow">Size<input type="range" min="0.500" max="8" step="0.250" bind:value={size} /></label>{/if}</div><div class="row" style="justify-content:flex-end"><button type="button" class="btn" onclick={() => game.resume()}>Cancel</button><button class="btn main">Done</button></div></form></div>
 {:else if S === 'emotes'}<div class="veil v light" role="presentation" onmousedown={back}><div class="wheel">{#each EMOTES_LIST as e, i}<button class="card" style="--a:{i * 45}deg" onclick={() => { game.emote(e); game.resume() }}>{e[0].toUpperCase() + e.slice(1)}</button>{/each}<span class="dim">Emotes</span></div></div>
-{:else if S === 'prefabs'}<div class="veil v" role="presentation" onmousedown={back}><div class="card pad stack pre" role="dialog" aria-label="Prefabs"><div class="spread"><h2>Prefabs</h2><div class="seg">{#each [['mine', 'Mine'], ['friends', 'Friends'], ['public', 'Everyone']] as [k, l]}<button class:on={scope === k} onclick={() => (scope = k)}>{l}</button>{/each}</div><button class="btn small" aria-label="Close" onclick={() => game.resume()}><Icon name="close" size={16} /></button></div>
-  {#if ed.clip}<form class="row" onsubmit={savePrefab}><input class="grow" style="width:auto" bind:value={pname} required maxlength="40" placeholder="Name what you copied" aria-label="Prefab name" /><select bind:value={pvis} style="width:auto" aria-label="Who can use it"><option value="private">Only me</option><option value="friends">Friends</option><option value="public">Everyone</option></select><button class="btn main" disabled={busy}>Save prefab</button></form>{:else}<p class="hint">To save a prefab, select something in the editor and copy it first.</p>{/if}
-  <div class="pg">{#each prefabs ?? [] as p (p.id)}<div class="pf"><button onclick={() => place(p)} aria-label="Place {p.name}"><img src={p.thumb} alt="" /><b class="cut">{p.name}</b><small class="dim">{p.size.join(' × ')}{p.mine ? '' : ` by ${p.owner}`}</small></button>{#if p.mine}<button class="btn quiet small rm" aria-label="Delete {p.name}" onclick={() => delPrefab(p)}><Icon name="trash" size={15} /></button>{/if}</div>{:else}{#if prefabs}<p class="dim">Nothing here yet.</p>{/if}{/each}</div></div></div>{/if}
+{:else if S === 'prefabs'}<Library {game} />{/if}
 <style>
   .v { position: absolute; z-index: 20; } .light { background: rgba(8, 10, 15, 0.28); } .two { display: grid; gap: 16px; align-items: start; max-width: 100%; } .two.wide { grid-template-columns: 270px minmax(0, 620px); } .menu { width: 270px; gap: 10px; } .panel { max-height: 78vh; overflow: auto; } .rules { gap: 12px; } .inv { display: grid; gap: 7px; max-height: 180px; overflow: auto; }
   .list { width: min(560px, 100%); max-height: 84vh; overflow: auto; } .pl { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); } .big { font-size: 1.1rem; } .acts { gap: 6px; } .acts select { width: auto; min-height: 30px; padding: 3px 8px; }
   .wheel { position: relative; width: 340px; height: 340px; display: grid; place-items: center; color: #fff; } .wheel button { position: absolute; left: 50%; top: 50%; width: 88px; height: 48px; margin: -24px -44px; font-weight: 650; text-transform: capitalize; color: var(--text); transform: rotate(var(--a)) translateY(-138px) rotate(calc(-1 * var(--a))); } .wheel button:hover { background: var(--brand); color: var(--on-brand); } .wheel .dim { color: #dfe4ee; }
-  .pre { width: min(760px, 100%); } .pg { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; max-height: 50vh; overflow: auto; } .pf { position: relative; background: var(--bg-2); border-radius: 9px; } .pf:hover { background: var(--card-2); } .pf > button:first-child { width: 100%; padding: 9px; display: grid; text-align: left; } img { width: 100%; aspect-ratio: 4/3; object-fit: contain; } .rm { position: absolute; right: 4px; top: 4px; }
 </style>

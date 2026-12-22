@@ -95,6 +95,8 @@ export const CAT_ICON: Record<string, string> = { Natural: 'grass', Wood: 'oak_p
 const FROM: Record<string, string> = { lamp_off: 'lamp', furnace_lit: 'furnace', farmland: 'dirt', wheat: 'wheat_seeds', carrots: 'carrot', potatoes: 'potato', melon_stem: 'melon_seeds', pumpkin_stem: 'pumpkin_seeds' }
 export const itemForState = (s: number) => { const k = blocks[s >> 6].key; return FROM[k] ?? k }
 export const stateForItem = (id: string) => info.get(id)?.state ?? 0
+/** Name for the editor, where empty space is a material too. */
+export const partName = (id: string) => (id === 'air' ? 'Air' : info.get(id)?.name ?? id)
 /** Blocks shown as a flat picture rather than a small model. */
 const FLAT = new Set(['cross', 'tall', 'ladder', 'flat', 'crop'])
 export const flatTile = (i: ItemInfo) => (i.state && !SPRITE[i.id] && FLAT.has(defOf(i.state).shape) ? defOf(i.state).side : -1)

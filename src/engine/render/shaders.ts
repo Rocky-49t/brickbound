@@ -132,6 +132,15 @@ void main() {
   vec4 w = modelMatrix * vec4(p, 1.0);
   w.xyz = swayed(w.xyz, p, vFlag & 3u);
   vWorld = w.xyz;
+  #if !defined(ITEM) && !defined(BLEND)
+  // Joined faces meet along edges without sharing corners, which leaves single bright pixels between them.
+  // Growing each face by a quarter of a pixel closes those gaps.
+  if (n < 6u && (vFlag & 3u) == 0u) {
+    int k = gl_VertexID & 3, s = int(data.y >> 31), i = ((n == 0u || n == 2u || n == 5u) ? s + 4 - k : s + k) & 3;
+    vec2 c = vec2(i == 1 || i == 2 ? 1.0 : -1.0, i > 1 ? 1.0 : -1.0) * distance(w.xyz, uCam) * 0.0003;
+    w.xyz += n < 2u ? vec3(0.0, c.y, c.x) : n < 4u ? vec3(c.x, 0.0, c.y) : vec3(c.x, c.y, 0.0);
+  }
+  #endif
   gl_Position = projectionMatrix * viewMatrix * w;
   #ifdef HELD
   gl_Position.z = gl_Position.z * 0.01 - gl_Position.w * 0.985;

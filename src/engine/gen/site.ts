@@ -37,9 +37,11 @@ export class Record3 {
   }
 }
 
+/** Anything a building can be drawn into. */
+export interface Plot { put(x: number, y: number, z: number, s: number, op: Op): void }
 /** Local drawing space: x to the right, z away from the front, turned as a whole. */
 export class Site {
-  constructor(public out: Record3, public X: number, public Y: number, public Z: number, public rot = 0) {}
+  constructor(public out: Plot, public X: number, public Y: number, public Z: number, public rot = 0) {}
   world(x: number, z: number): [number, number] { for (let i = 0; i < this.rot; i++) [x, z] = [-z, x]; return [this.X + x, this.Z + z] }
   turn(s: number) { for (let i = 0; i < this.rot; i++) s = rotateState(s); return s }
   put(x: number, y: number, z: number, s: number, op: Op = Op.Set) { const [X, Z] = this.world(x, z); this.out.put(X, this.Y + y, Z, this.turn(s), op) }

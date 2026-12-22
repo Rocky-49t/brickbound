@@ -51,10 +51,11 @@ export const ed = $state({
   width: 3, smooth: true, bank: true, edge: '', arch: 'round' as 'round' | 'pointed' | 'flat', points: 0, // paths, curves and arches
   look: 'plains', // biome brush
   assets: [] as string[], spin: true, vary: true, // scattering assets
-  phase: 'idle' as 'idle' | 'drag' | 'height' | 'pending' | 'stamp',
+  phase: 'idle' as 'idle' | 'drag' | 'height' | 'pending' | 'stamp' | 'points',
+  swapShapes: true, trees: true, // replace stairs and slabs along with their blocks; let the biome brush plant trees
   dims: '', region: null as Region | null, clip: false, hint: '', grid: true,
   undo: 0, redo: 0, confirm: null as null | { n: number; go: () => void },
-  library: false,
+  library: false, // the library is open to choose what to scatter
 })
 export type { Clip }
 export function toast(t: string) { hud.toast = t; hud.toastAt = Date.now() }
