@@ -9,6 +9,7 @@ export interface Plant { x: number; y: number; z: number; kind: TreeKind; seed: 
 const SOFT = new Uint8Array(1024), LEAF = new Uint8Array(1024)
 for (const b of blocks) { if (b.id === 0 || b.shape === 'cross' || b.shape === 'tall' || b.shape === 'layer' || b.shape === 'crop' || b.key === 'vine') SOFT[b.id] = 1; if (b.key.includes('leaves')) LEAF[b.id] = 1 }
 export const isSoft = (s: number) => SOFT[s >> 6] === 1
+export const isLeaf = (s: number) => LEAF[s >> 6] === 1
 
 /** Writes into one column and quietly ignores everything outside it. */
 export class Pen {

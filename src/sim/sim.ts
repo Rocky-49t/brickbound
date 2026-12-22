@@ -1,0 +1,452 @@
+import { B, byKey, defOf, FLUID, isWater, OPAQUE, S, SOLID, stateOf, variantOf, WOODS } from '../content/blocks'
+import { dropsOf, FALLS, mineOf } from '../content/survival'
+import { MOB } from '../content/mobs'
+import type { TreeKind } from '../engine/gen/biomes'
+
+import { grow, isLeaf } from '../engine/gen/flora'
+import { CAGED, type Spawn } from '../engine/gen/structures'
+import { raycast } from '../engine/physics'
+import { batchSize, chunkKey, colKey, colPos, CS, CY, forBatch, isShared, keyPos, posKey, type Batch } from '../engine/world'
+import { itemInfo } from '../game/items'
+import type { Meta, MobSave, Slots } from '../net/codec'
+import { F, hourOf, type Player, type Session } from '../net/session'
+import { Creatures, type Mob } from './creatures'
+import { Fluids } from './fluids'
+import { burning, idle, smelt } from './furnace'
+import { Draft, Planter } from './grid'
+import { rollLoot } from './loot'
+
+const R = Math.random, SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+const WALL = [[0, -1], [1, 0], [0, 1], [-1, 0]] // where the block behind a wall torch of each rotation is
+/** Blocks that change by themselves. */
+const LIVELY = new Uint8Array(1024)
+for (const [k, d] of byKey) if (k.endsWith('_sapling') || d.shape === 'crop' || ['grass', 'farmland', 'reeds', 'cactus', 'dirt'].includes(k)) LIVELY[d.id] = 1
+const TREE: Record<string, [TreeKind, number][]> = { oak: [['oak', 5], ['bigoak', 1]], birch: [['birch', 5], ['tallbirch', 1]], walnut: [['walnut', 1]], pine: [['pine', 6], ['bigpine', 1]], redwood: [['redwood', 1]], maple: [['maple', 1]], cherry: [['cherry', 1]], kapok: [['jungle', 5], ['junglebig', 1]], acacia: [['acacia', 1]], palm: [['palm', 1]], willow: [['willow', 1]] }
+const SOIL = new Set(['grass', 'dirt', 'coarse', 'podzol', 'snowy_grass', 'moss', 'mud', 'farmland'])
+const BOXES = new Set(['chest', 'barrel', 'furnace', 'furnace_lit'])
+interface Shot { id: number; k: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; n: number; by: Player | null; m: Mob | null; keep: boolean; t: number }
+export const GRAV: Record<string, number> = { arrow: 20, ember: 3.2, egg: 12, snowball: 12, blink_shard: 12, charge: 14 }
+
+/** The parts of the world that move on their own. Only the host runs one. */
+export class Sim {
+  draft: Draft
+  fluids: Fluids
+  mobs: Creatures
+  private pop = new Map<number, Uint32Array>()
+  private t = 0
+  private soon: { t: number; f: () => void }[] = []
+  private falls = new Set<number>()
+  private fallT = 0
+  private locks = new Map<number, number>()
+  private fires = new Set<number>()
+  private furnaceT = 0
+  private shots = new Map<number, Shot>()
+  private shotId = 1
+  private sleepers = new Map<number, number>()
+  private wx = 0
+  private quiet = false
+  private popped = false
+  private lively = new Map<number, number>()
+
+  constructor(private s: Session) {
+    this.draft = new Draft(s.world)
+    this.fluids = new Fluids(this.draft, {
+      washed: (x, y, z, st) => { if (this.physics) for (const [id, n] of dropsOf(st, {})) this.s.spill(id, n, x + 0.5, y + 0.3, z + 0.5) },
+      hiss: (x, y, z) => this.s.all({ t: 'hiss', x: x + 0.5, y: y + 1, z: z + 0.5 }),
+    })
+    this.mobs = new Creatures({
+      world: s.world, light: (x, y, z) => s.lightAt(x, y, z), biome: (x, z) => s.biomeAt(x, z), hour: () => hourOf(s.env), wet: () => s.env.weather !== 'clear', diff: () => (this.rules.mode === 'survival' || this.rules.diff !== undefined ? this.rules.diff ?? 2 : 2),
+      spawning: () => this.creatures && this.rules.mode === 'survival' || (this.creatures && this.players.some((p) => p.flags & F.survival)),
+      players: () => this.players, all: (m) => s.all(m), tell: (p, m) => s.tell(p, m), spill: (id, n, x, y, z) => s.spill(id, n, x, y, z, (R() - 0.5) * 2, 2.6, (R() - 0.5) * 2),
+      boom: (x, y, z, p, by) => this.explode(x, y, z, p, by, this.rules.grief !== false), shoot: (k, m, x, y, z, vx, vy, vz, n) => this.fire(k, x, y, z, vx, vy, vz, n, null, m), door: (x, y, z, open) => this.door(x, y, z, open),
+    })
+  }
+  get rules() { return this.s.game.rules }
+  private get players() { return [...this.s.players.values()] }
+  /** Unsupported things fall and break. */
+  get physics() { return (this.rules.physics ?? this.rules.mode === 'survival') && this.s.world.scale === 1 }
+  get creatures() { return this.rules.mobs !== false && this.s.world.scale === 1 && this.s.world.def.type === 'standard' }
+
+  // ------------------------------------------------------------ saving
+  load(mobs: MobSave[], pop: string[]) {
+    this.pop.clear(); this.locks.clear(); this.fires.clear(); this.fluids.clear()
+    for (const p of pop) { const [k, d] = p.split(':'), b = Uint8Array.from(atob(d), (c) => c.charCodeAt(0)); this.pop.set(+k, new Uint32Array(b.buffer)) }
+    this.mobs.load(mobs)
+    for (const [k, m] of this.s.meta) if (m.items?.length === 3 && !idle(m)) this.fires.add(k)
+    for (const k of this.s.world.cols) { const [x, z] = colPos(k); this.column(x, z, this.s.spawnsAt(x, z)) }
+  }
+  saveMobs() { return this.mobs.save() }
+  savePop() { return [...this.pop].map(([k, a]) => `${k}:${btoa(String.fromCharCode(...new Uint8Array(a.buffer)))}`) }
+  /** Whether a column's first inhabitants have been placed. Marks it. */
+  private first(cx: number, cz: number) {
+    const k = ((cx >> 5) + 200) * 1000 + ((cz >> 5) + 200), i = ((cz & 31) << 5) | (cx & 31)
+    let a = this.pop.get(k)
+    if (!a) this.pop.set(k, (a = new Uint32Array(32)))
+    if (a[i >> 5] & (1 << (i & 31))) return false
+    a[i >> 5] |= 1 << (i & 31); this.popped = true
+    return true
+  }
+  /** Land arrived around someone. */
+  column(cx: number, cz: number, spawns: Spawn[]) {
+    this.mobs.column(colKey(cx, cz)); this.lively.delete(colKey(cx, cz))
+    if (this.s.world.def.type !== 'standard') return
+    if (this.creatures && spawns.length && this.first(cx, cz)) for (const q of spawns) this.mobs.add(q.kind, q.x + 0.5, q.y, q.z + 0.5, R() < 0.1 && MOB.get(q.kind)?.food.length ? { baby: 1200 } : {})
+    for (let cy = 0; cy < 5; cy++) { const a = this.s.world.chunks.get(chunkKey(cx, cy, cz)); if (!a || isShared(a)) continue; CAGED.forEach((kind, v) => { let i = -1; while ((i = a.indexOf(S('cage', v), i + 1)) >= 0) this.mobs.cage(cx * CS + (i & 31), cy * CS + (i >> 10), cz * CS + ((i >> 5) & 31), kind) }) }
+  }
+  dropped(cx: number, cz: number) { this.mobs.drop(colKey(cx, cz)); this.lively.delete(colKey(cx, cz)) }
+  left(p: Player) { for (const [k, pid] of this.locks) if (pid === p.pid) this.locks.delete(k); this.mobs.off(p); this.sleepers.delete(p.pid) }
+
+  // ------------------------------------------------------------ after a change
+  edited(b: Batch) {
+    if (this.quiet) return
+    const n = batchSize(b), w = this.s.world
+    if (n > 60000) return
+    const flow = this.rules.flow !== false, phys = this.physics
+    forBatch(b, (x, y, z, s) => {
+      if (flow && (n < 4000 || FLUID[s])) this.fluids.touch(x, y, z)
+      if (!phys || n > 4000) return
+      if (FALLS.has(s >> 6)) this.falls.add(posKey(x, y, z))
+      if (FALLS.has(w.get(x, y + 1, z) >> 6)) this.falls.add(posKey(x, y + 1, z))
+      this.after(x, y, z, s)
+    })
+    this.flush()
+  }
+  /** Sends what has piled up in the draft. */
+  private flush() { const b = this.draft.flush(); if (b) { this.s.worldEdit(b) } }
+  private later(t: number, f: () => void) { this.soon.push({ t: this.t + t, f }) }
+  /** Neighbours that may have lost what held them up. */
+  private after(x: number, y: number, z: number, s: number) {
+    if (SOLID[s]) { if (!s) return }
+    for (const [i, j, k] of [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 0, 0]]) { const X = x + i, Y = y + j, Z = z + k, q = this.draft.get(X, Y, Z); if (q && !this.held(q, X, Y, Z)) this.break(X, Y, Z) }
+    if (!s) this.wither(x, y, z)
+  }
+  /** Breaks a block as if by hand. */
+  private break(x: number, y: number, z: number) {
+    const s = this.draft.get(x, y, z)
+    this.draft.set(x, y, z, 0)
+    for (const [id, n] of dropsOf(s, {})) this.s.spill(id, n, x + 0.5, y + 0.3, z + 0.5, (R() - 0.5) * 2, 2, (R() - 0.5) * 2)
+  }
+  /** Does this block still have what it stands on or hangs from? */
+  private held(s: number, x: number, y: number, z: number): boolean {
+    const d = defOf(s), v = variantOf(s), get = this.draft.get, under = get(x, y - 1, z)
+    if (!this.s.world.has(x, z)) return true
+    switch (d.shape) {
+      case 'torch': if (!v) return !!SOLID[under]; { const [i, k] = WALL[(v - 1) & 3]; return !!SOLID[get(x + i, y, z + k)] || !!SOLID[get(x - i, y, z - k)] }
+      case 'cross': if (d.key === 'reeds') return under >> 6 === s >> 6 || ((SOIL.has(defOf(under).key) || defOf(under).sound === 'sand')); if (d.key.startsWith('sea') || d.key === 'kelp') return !!SOLID[under] || under >> 6 === s >> 6; if (d.key.includes('mushroom') || d.key === 'web') return d.key === 'web' || !!SOLID[under]; if (d.key === 'dead_bush') return !!SOLID[under]; return SOIL.has(defOf(under).key) || defOf(under).sound === 'sand' || defOf(under).sound === 'grass' || defOf(under).sound === 'dirt'
+      case 'tall': return v & 1 ? under >> 6 === s >> 6 : !!SOLID[under] && get(x, y + 1, z) >> 6 === s >> 6
+      case 'crop': return d.key === 'berry_bush' ? SOIL.has(defOf(under).key) : defOf(under).key === 'farmland'
+      case 'layer': case 'flat': return d.key === 'lily' ? isWater(under) : !!SOLID[under]
+      case 'cactus': return under >> 6 === s >> 6 || defOf(under).sound === 'sand'
+      case 'door1': return v & 16 ? under >> 6 === s >> 6 && !!(variantOf(under) & 16) === false : !!SOLID[under] && get(x, y + 1, z) >> 6 === s >> 6
+      case 'bed': { const o = [[0, 1], [-1, 0], [0, -1], [1, 0]][v & 3], q = v & 4 ? -1 : 1; return get(x + o[0] * q, y, z + o[1] * q) >> 6 === s >> 6 }
+      case 'ladder': return SIDES.some(([i, k]) => !!SOLID[get(x + i, y, z + k)]) || get(x, y + 1, z) >> 6 === s >> 6
+      default: return true
+    }
+  }
+
+  // ------------------------------------------------------------ falling sand
+  private drop(dt: number) {
+    if ((this.fallT += dt) < 0.12 || !this.falls.size) return
+    this.fallT = 0
+    const list: number[] = [], w = this.s.world, ks = [...this.falls].sort((a, b) => (a % 512) - (b % 512))
+    this.falls.clear()
+    for (const k of ks.slice(0, 400)) {
+      const [x, y, z] = keyPos(k), s = this.draft.get(x, y, z)
+      if (!FALLS.has(s >> 6) || !w.has(x, z)) continue
+      const open = (q: number) => q === 0 || !!FLUID[q] || (!SOLID[q] && defOf(q).shape !== 'slab')
+      let to = y
+      while (to > 0 && open(this.draft.get(x, to - 1, z))) to--
+      if (to === y) continue
+      this.draft.set(x, y, z, 0); this.draft.set(x, to, z, s); list.push(x, y, to, z, s)
+      if (FALLS.has(this.draft.get(x, y + 1, z) >> 6)) this.falls.add(posKey(x, y + 1, z))
+    }
+    for (const k of ks.slice(400)) this.falls.add(k)
+    if (list.length) { if (list.length < 500) this.s.all({ t: 'fall', list }); this.flush() }
+  }
+
+  // ------------------------------------------------------------ leaves without a tree
+  private withering = new Set<number>()
+  private wither(x: number, y: number, z: number) {
+    const k = posKey(x >> 2, y >> 2, z >> 2)
+    if (this.withering.has(k)) return
+    let near = false
+    for (const [i, j, l] of [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1]]) if (isLeaf(this.draft.get(x + i, y + j, z + l))) near = true
+    if (!near) return
+    this.withering.add(k)
+    this.later(1.2, () => { this.withering.delete(k); this.prune(x, y, z) })
+  }
+  private prune(x: number, y: number, z: number) {
+    const w = this.s.world, RAD = 7, W = RAD * 2 + 1, at = (i: number, j: number, k: number) => ((j + RAD) * W + (k + RAD)) * W + i + RAD, dist = new Int8Array(W * W * W).fill(99), q: [number, number, number][] = []
+    for (let j = -RAD; j <= RAD; j++) for (let k = -RAD; k <= RAD; k++) for (let i = -RAD; i <= RAD; i++) if (defOf(w.get(x + i, y + j, z + k)).shape === 'log') { dist[at(i, j, k)] = 0; q.push([i, j, k]) }
+    for (let n = 0; n < q.length; n++) { const [i, j, k] = q[n], d = dist[at(i, j, k)]; if (d >= 6) continue; for (const [a, b, c] of [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) { const I = i + a, J = j + b, K = k + c; if (Math.abs(I) > RAD || Math.abs(J) > RAD || Math.abs(K) > RAD || dist[at(I, J, K)] <= d + 1 || !isLeaf(w.get(x + I, y + J, z + K))) continue; dist[at(I, J, K)] = d + 1; q.push([I, J, K]) } }
+    for (let j = -RAD; j <= RAD; j++) for (let k = -RAD; k <= RAD; k++) for (let i = -RAD; i <= RAD; i++) {
+      const X = x + i, Y = y + j, Z = z + k, s = w.get(X, Y, Z)
+      // Leaves placed by hand carry a mark and stay.
+      if (!isLeaf(s) || variantOf(s) || dist[at(i, j, k)] < 99 || Math.max(Math.abs(i), Math.abs(j), Math.abs(k)) === RAD) continue
+      this.later(0.5 + R() * 9, () => { if (isLeaf(this.draft.get(X, Y, Z))) this.break(X, Y, Z) })
+    }
+  }
+
+  // ------------------------------------------------------------ growth
+  private random(dt: number) {
+    const w = this.s.world, seen = new Set<number>()
+    if (!this.physics) return
+    // 3 looks per 16³ blocks, 20 times a second, as in the game this follows.
+    const per = Math.min(140, Math.round(3 * 8 * 20 * dt * (this.rules.growth ?? 1)))
+    for (const p of this.players) {
+      const px = Math.floor(p.x) >> 5, pz = Math.floor(p.z) >> 5, py = Math.floor(p.y) >> 5
+      for (let cz = pz - 2; cz <= pz + 2; cz++) for (let cx = px - 2; cx <= px + 2; cx++) for (let cy = Math.max(0, py - 2); cy <= Math.min(CY - 1, py + 2); cy++) {
+        const k = chunkKey(cx, cy, cz)
+        if (seen.has(k)) continue
+        seen.add(k)
+        const a = w.chunks.get(k)
+        if (!a || isShared(a)) continue
+        for (let i = 0; i < per; i++) { const j = (R() * 32768) | 0; if (LIVELY[a[j] >> 6]) this.tick(cx * CS + (j & 31), cy * CS + (j >> 10), cz * CS + ((j >> 5) & 31)) }
+      }
+    }
+  }
+  private tick(x: number, y: number, z: number) {
+    const g = this.draft, s = g.get(x, y, z), d = defOf(s), v = variantOf(s), up = g.get(x, y + 1, z), lit = () => { const l = this.s.lightAt(x, y + (SOLID[s] ? 1 : 0), z); return Math.max((l >> 4) - (hourOf(this.s.env) > 19 || hourOf(this.s.env) < 5 ? 11 : 0), l & 15) }
+    if (d.key === 'grass') { if (OPAQUE[up] || (FLUID[up] && !variantOf(up))) g.set(x, y, z, B.dirt); return }
+    if (d.key === 'dirt') { if (up && (OPAQUE[up] || FLUID[up])) return; if (R() < 0.35 && lit() >= 9) for (let i = 0; i < 4; i++) { const X = x + Math.floor(R() * 3) - 1, Z = z + Math.floor(R() * 3) - 1, Y = y + Math.floor(R() * 4) - 2; if (g.get(X, Y, Z) === B.grass) { g.set(x, y, z, B.grass); return } } return }
+    if (d.key === 'farmland') {
+      let wet = this.s.env.weather === 'rain' && this.s.lightAt(x, y + 1, z) >> 4 > 14
+      for (let k = -4; k <= 4 && !wet; k++) for (let i = -4; i <= 4 && !wet; i++) if (isWater(g.get(x + i, y, z + k)) || isWater(g.get(x + i, y + 1, z + k))) wet = true
+      if (wet) { if (!v) g.set(x, y, z, stateOf(d.id, 1)) } else if (v) g.set(x, y, z, stateOf(d.id, 0)); else if (defOf(up).shape !== 'crop') g.set(x, y, z, B.dirt)
+      return
+    }
+    if (d.key === 'reeds' || d.key === 'cactus') { if (up) return; let n = 1; while (g.get(x, y - n, z) >> 6 === s >> 6) n++; if (n < 3 && R() < 0.065) { if (d.key === 'cactus' && SIDES.some(([i, k]) => SOLID[g.get(x + i, y + 1, z + k)])) return; g.set(x, y + 1, z, s) } return }
+    if (d.shape === 'crop') {
+      if (d.key === 'berry_bush') { if (v < 7 && R() < 0.2) g.set(x, y, z, s + 1); return }
+      if (lit() < 9) return
+      const soil = variantOf(g.get(x, y - 1, z)) ? 1 / 4 : 1 / 9
+      if (R() > soil) return
+      if (v < 7) { g.set(x, y, z, s + 1); return }
+      if (d.key === 'melon_stem' || d.key === 'pumpkin_stem') this.fruit(x, y, z, d.key === 'melon_stem' ? S('melon') : S('pumpkin', Math.floor(R() * 4)))
+      return
+    }
+    if (d.key.endsWith('_sapling') && lit() >= 9 && R() < 1 / 9) this.tree(x, y, z)
+  }
+  private fruit(x: number, y: number, z: number, what: number) { for (const [i, k] of SIDES) if (this.draft.get(x + i, y, z + k) >> 6 === what >> 6) return; const [i, k] = SIDES[Math.floor(R() * 4)]; if (!this.draft.get(x + i, y, z + k) && SOIL.has(defOf(this.draft.get(x + i, y - 1, z + k)).key)) this.draft.set(x + i, y, z + k, what) }
+  /** Turns a sapling into a tree if there is room above it. */
+  private tree(x: number, y: number, z: number): boolean {
+    const s = this.draft.get(x, y, z), kinds = TREE[defOf(s).key.replace('_sapling', '')]
+    if (!kinds) return false
+    for (let i = 1; i < 6; i++) { const q = this.draft.get(x, y + i, z); if (q && !isLeaf(q)) return false }
+    let r = R() * kinds.reduce((a, k) => a + k[1], 0)
+    const kind = kinds.find((k) => (r -= k[1]) < 0)![0]
+    this.draft.set(x, y, z, 0)
+    grow(new Planter(this.draft), { x, y, z, kind, seed: Math.floor(R() * 1e9) })
+    return true
+  }
+  private meal(p: Player, x: number, y: number, z: number) {
+    const g = this.draft, s = g.get(x, y, z), d = defOf(s), v = variantOf(s)
+    if (!this.near(p, x, y, z)) return
+    if (d.shape === 'crop' && v < 7) g.set(x, y, z, stateOf(d.id, Math.min(7, v + 2 + Math.floor(R() * 3))))
+    else if (d.key.endsWith('_sapling')) { if (R() < 0.45) this.tree(x, y, z) }
+    else if (d.key === 'grass') { const f = ['tuft', 'tuft', 'tuft', 'tall_grass', 'poppy', 'daisy', 'bluebell', 'tulip', 'fern']; for (let i = 0; i < 34; i++) { const X = x + Math.round((R() + R() - 1) * 4), Z = z + Math.round((R() + R() - 1) * 4); for (let Y = y + 2; Y >= y - 2; Y--) if (g.get(X, Y, Z) === B.grass && !g.get(X, Y + 1, Z)) { const k = f[Math.floor(R() * f.length)], q = byKey.get(k); if (!q) break; if (q.shape === 'tall') { if (!g.get(X, Y + 2, Z)) { g.set(X, Y + 1, Z, q.id << 6); g.set(X, Y + 2, Z, stateOf(q.id, 1)) } } else g.set(X, Y + 1, Z, q.id << 6); break } } }
+    this.flush()
+  }
+
+  // ------------------------------------------------------------ chests and furnaces
+  private near(p: Player, x: number, y: number, z: number, d = 9) { return Math.hypot(p.x - x - 0.5, p.y + 1 - y, p.z - z - 0.5) < d * this.s.world.scale }
+  /** Contents of a container, rolled the first time anyone looks. */
+  private box(x: number, y: number, z: number): Meta | null {
+    const w = this.s.world, s = w.get(x, y, z), d = defOf(s), k = posKey(x, y, z)
+    if (!BOXES.has(d.key)) return null
+    let m = this.s.meta.get(k)
+    if (m?.items) return m
+    const v = variantOf(s), loot = d.key === 'chest' ? v >> 2 : d.key === 'barrel' ? v >> 2 : 0, furnace = d.key.startsWith('furnace')
+    m = { items: loot && !furnace ? rollLoot(loot, w.def.seed, x, y, z) : new Array(furnace ? 3 : 27).fill(null) }
+    if (loot && !furnace) { this.quiet = true; this.draft.set(x, y, z, stateOf(d.id, v & 3)); this.flush(); this.quiet = false }
+    this.s.worldMeta([[k, m]])
+    return m
+  }
+  private open(p: Player, x: number, y: number, z: number) {
+    const k = posKey(x, y, z), who = this.locks.get(k)
+    if (!this.near(p, x, y, z)) return
+    if (who && who !== p.pid && this.s.players.has(who)) return this.s.tell(p, { t: 'busy', by: this.s.players.get(who)!.name })
+    const m = this.box(x, y, z)
+    if (!m) return
+    this.locks.set(k, p.pid)
+    this.s.tell(p, { t: 'box', x, y, z, kind: defOf(this.s.world.get(x, y, z)).key.replace('_lit', ''), items: m.items, fire: m.fire ?? 0, heat: m.heat ?? 0, cook: m.cook ?? 0 })
+    this.s.all({ t: 'lid', x, y, z, on: true })
+  }
+  private put(p: Player, m: any, shut: boolean) {
+    const [x, y, z] = [m.x | 0, m.y | 0, m.z | 0], k = posKey(x, y, z)
+    if (this.locks.get(k) !== p.pid) return
+    const key = defOf(this.s.world.get(x, y, z)).key
+    if (Array.isArray(m.items) && BOXES.has(key)) {
+      const n = key.startsWith('furnace') ? 3 : 27, items: Slots = Array.from({ length: n }, (_, i) => { const e = m.items[i]; return Array.isArray(e) && itemInfo(e[0]) && e[1] > 0 ? (e[2] ? [e[0], Math.min(64, e[1] | 0), e[2] | 0] : [e[0], Math.min(64, e[1] | 0)]) : null }), q: Meta = { items }
+      if (n === 3) { q.fire = +m.fire || 0; q.heat = +m.heat || 0; q.cook = +m.cook || 0; if (!idle(q)) this.fires.add(k); this.glow(x, y, z, burning(q)) }
+      this.s.worldMeta([[k, q]])
+    }
+    if (shut) { this.locks.delete(k); this.s.all({ t: 'lid', x, y, z, on: false }) }
+  }
+  private glow(x: number, y: number, z: number, on: boolean) { const s = this.s.world.get(x, y, z), key = defOf(s).key, want = on ? 'furnace_lit' : 'furnace'; if (key.startsWith('furnace') && key !== want) { this.quiet = true; this.draft.set(x, y, z, S(want, variantOf(s))); this.flush(); this.quiet = false } }
+  private furnaces(dt: number) {
+    if ((this.furnaceT += dt) < 1) return
+    const d = this.furnaceT; this.furnaceT = 0
+    for (const k of [...this.fires]) {
+      if (this.locks.has(k) && this.s.players.has(this.locks.get(k)!)) continue // whoever has it open runs it
+      const m = this.s.meta.get(k), [x, y, z] = keyPos(k)
+      if (!m?.items || !defOf(this.s.world.get(x, y, z)).key.startsWith('furnace')) { if (this.s.world.has(x, z)) this.fires.delete(k); continue }
+      const was = burning(m), moved = smelt(m, d)
+      if (moved) this.s.worldMeta([[k, m]])
+      if (was !== burning(m)) this.glow(x, y, z, burning(m))
+      if (idle(m)) this.fires.delete(k)
+    }
+  }
+  private spillBox(p: Player, x: number, y: number, z: number) {
+    if (!this.near(p, x, y, z)) return
+    const m = this.box(x, y, z), k = posKey(x, y, z), who = this.locks.get(k)
+    if (!m) return
+    if (who && who !== p.pid) { const q = this.s.players.get(who); if (q) this.s.tell(q, { t: 'boxgone' }) }
+    this.locks.delete(k); this.fires.delete(k)
+    for (const e of m.items ?? []) if (e) this.s.spill(e[0], e[1], x + 0.5, y + 0.4, z + 0.5, (R() - 0.5) * 4, 2 + R() * 2, (R() - 0.5) * 4, 0, e[2])
+    this.s.worldMeta([[k, null]])
+  }
+  private door(x: number, y: number, z: number, open: boolean) {
+    const s = this.s.world.get(x, y, z), d = defOf(s)
+    if (d.shape !== 'door1' || !!(s & 4) === open) return
+    const o = variantOf(s) & 16 ? -1 : 1, q = this.s.world.get(x, y + o, z)
+    this.quiet = true
+    this.draft.set(x, y, z, s ^ 4); if (q >> 6 === s >> 6) this.draft.set(x, y + o, z, open ? q | 4 : q & ~4)
+    this.flush(); this.quiet = false
+    this.s.all({ t: 'creak', x: x + 0.5, y: y + 1, z: z + 0.5, open })
+  }
+
+  // ------------------------------------------------------------ things that fly
+  private fire(k: string, x: number, y: number, z: number, vx: number, vy: number, vz: number, n: number, by: Player | null, m: Mob | null, keep = false) {
+    if (!GRAV[k] || ![x, y, z, vx, vy, vz].every(Number.isFinite) || this.shots.size > 120) return
+    const id = this.shotId++
+    this.shots.set(id, { id, k, x, y, z, vx, vy, vz, n, by, m, keep, t: 0 })
+    this.s.all({ t: 'shot', id, k, x, y, z, vx, vy, vz, pid: by?.pid ?? 0 })
+    if (k === 'arrow' && by) this.mobs.noise(x, y, z, 9)
+  }
+  private fly(dt: number) {
+    const w = this.s.world
+    for (const s of [...this.shots.values()]) {
+      s.t += dt
+      const wet = FLUID[w.get(Math.floor(s.x), Math.floor(s.y), Math.floor(s.z))], drag = Math.pow(wet ? 0.55 : 0.99, dt * 20)
+      s.vy -= GRAV[s.k] * dt; s.vx *= drag; s.vy *= drag; s.vz *= drag
+      const l = Math.hypot(s.vx, s.vy, s.vz) * dt, d = [s.vx * dt / l, s.vy * dt / l, s.vz * dt / l]
+      if (s.t > 30 || s.y < -10 || !w.has(Math.floor(s.x), Math.floor(s.z)) || !(l > 0)) { this.shots.delete(s.id); this.s.all({ t: 'land', id: s.id }); continue }
+      const h = raycast(w, s.x, s.y, s.z, d[0], d[1], d[2], l, (q) => !SOLID[q])
+      let best = h ? h.dist : l, who: Player | Mob | null = null
+      const test = (o: { x: number; y: number; z: number }, r: number, tall: number) => { // slab test against an upright box
+        let a = 0, b = best
+        for (const [p, v, lo, hi] of [[s.x, d[0], o.x - r, o.x + r], [s.y, d[1], o.y - 0.1, o.y + tall + 0.1], [s.z, d[2], o.z - r, o.z + r]]) { if (Math.abs(v) < 1e-6) { if (p < lo || p > hi) return false; continue } let t0 = (lo - p) / v, t1 = (hi - p) / v; if (t0 > t1) [t0, t1] = [t1, t0]; a = Math.max(a, t0); b = Math.min(b, t1); if (a > b) return false }
+        best = a; return true
+      }
+      for (const m of this.mobs.list.values()) if (m !== s.m && m.def.gait !== 'none' && Math.abs(m.x - s.x) < l + 2 && Math.abs(m.z - s.z) < l + 2 && test(m, m.w / 2 + 0.15, m.h)) who = m
+      for (const p of this.players) if ((p !== s.by || s.t > 0.4) && !(p.flags & (F.hidden | F.dead | F.editor)) && test(p, 0.42 * w.scale, 1.8 * w.scale)) who = p
+      s.x += d[0] * best; s.y += d[1] * best; s.z += d[2] * best
+      if (who || h) { this.shots.delete(s.id); this.hit(s, who, !!h && !who, h?.dir ?? 0) }
+    }
+  }
+  private hit(s: Shot, who: Player | Mob | null, wall: boolean, dir: number) {
+    const v = Math.hypot(s.vx, s.vz) || 1, kx = s.vx / v, kz = s.vz / v, mob = who && 'def' in who ? who : null, p = who && !mob ? (who as Player) : null
+    this.s.all({ t: 'land', id: s.id, x: s.x, y: s.y, z: s.z, on: who ? (mob ? 'mob' : 'player') : wall ? 'block' : '', dir })
+    const by = s.by ? { p: s.by } : s.m ? { m: s.m } : null, name = s.by?.name ?? (s.m ? `a ${s.m.def.name}` : ''), kb = s.k === 'arrow' ? 0.6 : 0.35
+    if (s.k === 'charge') { this.explode(s.x, s.y, s.z, 3.4, name, true, true); return }
+    if (s.k === 'blink_shard') { if (s.by) this.s.tell(s.by, { t: 'blink', x: s.x - kx * 0.4, y: s.y + 0.1, z: s.z - kz * 0.4 }); return }
+    if (s.k === 'egg' && R() < 0.125) this.mobs.add('chicken', s.x, s.y + 0.1, s.z, { baby: 1200 })
+    if (s.k === 'ember' && wall && s.m) this.s.all({ t: 'puff', x: s.x, y: s.y, z: s.z, k: 'ember' })
+    const n = s.k === 'arrow' ? s.n : s.k === 'ember' ? s.n : 0
+    if (mob) { if (n) this.mobs.strike(mob, n, { by, kx, kz, kb, kind: s.k, fire: s.k === 'ember' ? 4 : 0 }); else if (by) { this.mobs.noise(s.x, s.y, s.z, 5); this.mobs.strike(mob, 0.01, { by, kx, kz, kb, kind: s.k }) } }
+    else if (p && (!s.by || this.pvp)) this.s.tell(p, { t: 'hurt', n: n || 0.01, kind: s.k === 'ember' ? 'ember' : 'arrow', by: name, kx, kz, kb, from: [s.x - s.vx, s.z - s.vz], ...(s.k === 'ember' ? { fire: 4 } : {}) })
+    else if (s.k === 'arrow' && s.keep && wall) this.s.spill('arrow', 1, s.x - kx * 0.15, s.y, s.z - kz * 0.15)
+  }
+  get pvp() { return this.rules.pvp ?? this.rules.mode === 'survival' }
+  /** Rays outwards from the middle, each losing strength to what it passes through. */
+  explode(x: number, y: number, z: number, power: number, by: string, grief: boolean, all = false) {
+    const w = this.s.world, gone = new Map<number, [number, number, number, number]>()
+    if (grief && !FLUID[w.get(Math.floor(x), Math.floor(y), Math.floor(z))]) for (let a = 0; a < 12; a++) for (let b = 0; b < 12; b++) for (let c = 0; c < 12; c++) {
+      if (a && a < 11 && b && b < 11 && c && c < 11) continue
+      let dx = a / 5.5 - 1, dy = b / 5.5 - 1, dz = c / 5.5 - 1, f = power * (0.7 + R() * 0.6)
+      const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l
+      for (let X = x, Y = y, Z = z; f > 0; f -= 0.225, X += dx * 0.3, Y += dy * 0.3, Z += dz * 0.3) {
+        const i = Math.floor(X), j = Math.floor(Y), k = Math.floor(Z), s = w.get(i, j, k)
+        if (!s || !w.inside(i, j, k)) continue
+        const h = mineOf(defOf(s)).hard, res = FLUID[s] ? 100 : h < 0 ? 1e9 : h >= 50 ? 1200 : h >= 1.5 ? 6 : h
+        f -= (res + 0.3) * 0.3
+        if (f > 0 && !FLUID[s]) gone.set(posKey(i, j, k), [i, j, k, s])
+      }
+    }
+    this.s.all({ t: 'boom', x, y, z, p: power })
+    const cover = (o: { x: number; y: number; z: number }, h: number) => { let n = 0; for (const q of [0.1, 0.5, 0.95]) { const d = Math.hypot(o.x - x, o.y + h * q - y, o.z - z); if (!raycast(w, x, y, z, (o.x - x) / d, (o.y + h * q - y) / d, (o.z - z) / d, d, (s) => !SOLID[s])) n++ } return n / 3 }
+    const dmg = (d: number, c: number) => { const i = Math.max(0, 1 - d / (power * 2)) * c; return Math.floor(((i * i + i) / 2) * 7 * power * 2 + (i > 0 ? 1 : 0)) }
+    for (const p of this.players) { const d = Math.hypot(p.x - x, p.y + 0.9 - y, p.z - z); if (d < power * 2) { const n = dmg(d, cover(p, 1.8)), h = Math.hypot(p.x - x, p.z - z) || 1; if (n) this.s.tell(p, { t: 'hurt', n, kind: 'blast', by: by || undefined, kx: (p.x - x) / h, kz: (p.z - z) / h, kb: 1 + (1 - d / (power * 2)), from: [x, z] }) } }
+    for (const m of [...this.mobs.list.values()]) { const d = Math.hypot(m.x - x, m.y + m.h / 2 - y, m.z - z); if (d < power * 2) { const n = dmg(d, cover(m, m.h)), h = Math.hypot(m.x - x, m.z - z) || 1; m.hurtT = 0; if (n) this.mobs.strike(m, n, { kx: (m.x - x) / h, kz: (m.z - z) / h, kb: 1.3, kind: 'blast' }) } }
+    this.mobs.noise(x, y, z, 32, true)
+    let n = 0
+    for (const [i, j, k, s] of gone.values()) { this.draft.set(i, j, k, 0); if (BOXES.has(defOf(s).key)) { const m = this.box(i, j, k); for (const e of m?.items ?? []) if (e) this.s.spill(e[0], e[1], i + 0.5, j + 0.4, k + 0.5, 0, 2, 0, 0, e[2]); this.s.worldMeta([[posKey(i, j, k), null]]) } if ((all || R() < 1 / power) && n++ < 90) for (const [id, c] of dropsOf(s, { kind: mineOf(defOf(s)).tool, tier: 'diamond' })) this.s.spill(id, c, i + 0.5, j + 0.4, k + 0.5, (R() - 0.5) * 3, 2, (R() - 0.5) * 3) }
+    this.flush()
+  }
+
+  // ------------------------------------------------------------ what players ask for
+  request(p: Player, m: any, rank: number) {
+    const [x, y, z] = [+m.x, +m.y, +m.z]
+    switch (m.t) {
+      case 'open': return this.open(p, x | 0, y | 0, z | 0)
+      case 'box': return this.put(p, m, false)
+      case 'shut': return this.put(p, m, true)
+      case 'spillbox': return this.spillBox(p, x | 0, y | 0, z | 0)
+      case 'hit': {
+        const n = Math.max(0, Math.min(40, +m.n || 0)), kx = +m.kx || 0, kz = +m.kz || 0, kb = Math.min(3, +m.kb || 0)
+        if (m.mob) { const q = this.mobs.list.get(m.mob | 0); if (q && Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < 9) this.mobs.strike(q, n, { by: { p }, kx, kz, kb }); return }
+        const q = this.s.players.get(m.pid | 0)
+        if (!q || q === p || !this.pvp || Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) > 8 * this.s.world.scale) return
+        return this.s.tell(q, { t: 'hurt', n, kind: 'sword', by: p.name, kx, kz, kb, from: [p.x, p.z] })
+      }
+      case 'touch': return this.mobs.touch(p, m.id | 0, String(m.item ?? ''))
+      case 'row': return this.mobs.row(p, m.id | 0, x, y, z, +m.yaw || 0)
+      case 'off': return this.mobs.off(p)
+      case 'shoot': { if (Math.hypot(+m.vx, +m.vy, +m.vz) > 90 || !this.near(p, x, y, z, 6)) return; return this.fire(String(m.k), x, y, z, +m.vx, +m.vy, +m.vz, Math.min(12, +m.n || 0), p, null, !!m.keep) }
+      case 'spawn': { const k = String(m.k); if (!MOB.has(k) || !this.near(p, x, y, z, 12) || this.s.world.scale !== 1 || (k !== 'raft' && rank < 1)) return; const q = this.mobs.add(k, x, y, z, { kept: k !== 'raft', yaw: +m.yaw || 0 }); if (q && k === 'raft') q.kept = true; this.s.touchSave(); return }
+      case 'meal': return this.meal(p, x | 0, y | 0, z | 0)
+      case 'sleep': if (m.on) this.sleepers.set(p.pid, this.t); else this.sleepers.delete(p.pid); return
+      case 'died': return this.s.all({ t: 'chat', kind: 'info', from: '', text: String(m.text ?? '').slice(0, 120) })
+      case 'ouch': return this.s.all({ t: 'ouch', pid: p.pid }, p.pid)
+      case 'dug': this.mobs.noise(x, y, z, 8); return
+      case 'bob': return this.s.all({ t: 'bob', pid: p.pid, x: m.x, y: m.y, z: m.z }, p.pid)
+      case 'way': { const q = this.players.find((o) => o.name.toLowerCase() === String(m.to).toLowerCase()); if (q && m.way) this.s.tell(q, { t: 'way', from: p.name, way: { name: String(m.way.name).slice(0, 30), x: +m.way.x, y: +m.way.y, z: +m.way.z, color: String(m.way.color).slice(0, 9) } }); return }
+      case 'mode': { const q = this.players.find((o) => o.name.toLowerCase() === String(m.who).toLowerCase()); if (q && rank >= 2 && ['survival', 'creative'].includes(m.mode)) { this.s.tell(q, { t: 'mode', mode: m.mode }); this.s.tell(p, { t: 'chat', kind: 'info', from: '', text: `${q.name} is now in ${m.mode} mode` }) } return }
+      case 'clearmobs': if (rank >= 2) { let n = 0; for (const q of [...this.mobs.list.values()]) if (m.what === 'all' || q.def.mood === 'hostile') { this.mobs.list.delete(q.id); n++ } this.s.tell(p, { t: 'chat', kind: 'info', from: '', text: `Removed ${n} creatures` }) } return
+    }
+  }
+
+  // ------------------------------------------------------------ time passes
+  step(dt: number) {
+    this.t += dt
+    if (this.soon.length) { const now = this.soon.filter((q) => q.t <= this.t); if (now.length) { this.soon = this.soon.filter((q) => q.t > this.t); for (const q of now) q.f() } }
+    if (this.rules.flow !== false) this.fluids.step(dt)
+    this.random(dt)
+    this.flush()
+    this.drop(dt); this.furnaces(dt); this.fly(dt)
+    this.mobs.step(dt)
+    if (this.mobs.list.size || this.hadMobs) { this.hadMobs = this.mobs.list.size > 0; for (const p of this.players) { const d = this.mobs.pack(p); if (p.pid === this.s.pid) this.s.local(d); else this.s.raw(p, d) } }
+    this.night(); this.sky(dt)
+    if (this.popped) { this.popped = false; this.s.touchSave() }
+  }
+  private hadMobs = false
+  /** Morning comes at once when everybody who can sleep does. */
+  private night() {
+    if (!this.sleepers.size) return
+    const up = this.players.filter((p) => p.flags & F.survival && !(p.flags & F.dead) && !this.sleepers.has(p.pid))
+    if (up.length || [...this.sleepers.values()].some((t) => this.t - t < 2.2)) return
+    this.sleepers.clear()
+    this.s.env.off += (((6.6 - hourOf(this.s.env)) % 24) + 24) % 24
+    if (this.rules.weather === undefined) { this.s.env.weather = 'clear'; this.wx = 900 + R() * 1200 }
+    this.s.all({ t: 'env', env: this.s.env }); this.s.all({ t: 'morning' })
+  }
+  private sky(dt: number) {
+    if (this.s.world.def.type !== 'standard' || this.rules.weather !== undefined) return
+    if (!this.wx) this.wx = 500 + R() * 1500
+    if ((this.wx -= dt) > 0) return
+    const rain = this.s.env.weather === 'clear'
+    this.s.env.weather = rain ? 'rain' : 'clear'; this.wx = rain ? 260 + R() * 480 : 700 + R() * 1800
+    this.s.all({ t: 'env', env: this.s.env })
+  }
+}

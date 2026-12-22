@@ -4,6 +4,7 @@ import { cleanAvatar, type Avatar } from '../content/avatar'
 import { defOf } from '../content/blocks'
 import { batchSize, forBatch, LEGACY, Mod, posKey, World, type Batch, type WorldDef } from '../engine/world'
 import { Sim } from '../sim/sim'
+import type { Spawn } from '../engine/gen/structures'
 import { b64, decodeBatch, decodeWorld, diffWorld, encodeBatch, encodeWorld, unb64, type Extras, type Meta, type MetaMap, type MobSave, type Person } from './codec'
 import { Link, type Conn } from './transport'
 import { useBlock } from './use'
@@ -221,6 +222,12 @@ export class Session {
   /** Host only: to one player, or to everyone (including the host's own game). */
   tell(p: Player, x: any) { if (p.pid === this.pid) this.handle(x); else this.remotes.get(p.pid)?.conn.send(json(x)) }
   all(x: any, except = 0) { this.cast(x, except); if (except !== this.pid) this.handle(x) }
+  /** Host only: hands the host's own game what others get over the network. */
+  local(d: Uint8Array) { this.on.act({ t: 'mobs', d }) }
+  /** Filled in by the game: light and climate at a place, and who lives in a column. */
+  lightAt: (x: number, y: number, z: number) => number = () => 0xf0
+  biomeAt: (x: number, z: number) => number = () => -1
+  spawnsAt: (cx: number, cz: number) => Spawn[] = () => []
   raw(p: Player, d: Uint8Array, reliable = false) { const r = this.remotes.get(p.pid); if (r && (reliable || !r.conn.relayed || this.tick % 5 === 0)) r.conn.send(d, reliable) }
   private touchDirty() { this.lastEdit = performance.now(); if (!this.dirty) this.dirty = this.lastEdit }
 
@@ -438,10 +445,10 @@ export class Session {
   }
   private setMeta(list: [number, Meta | null][]) { for (const [k, v] of list) if (v) this.meta.set(k, v); else this.meta.delete(k); this.on.meta() }
   private applyBatch(b: Batch, by: number) {
-    const before = batchSize(b) <= 64 ? this.world.capture(b) : null
+    const before = batchSize(b) <= 64 && this.world.loaded(b) ? this.world.capture(b) : null
     this.world.apply(b)
     let gone = false
-    if (this.meta.size) forBatch(b, (x, y, z, s) => { const k = posKey(x, y, z); if (this.meta.has(k) && !['sign', 'text', 'button', 'lever'].includes(defOf(s).shape)) { this.meta.delete(k); gone = true } })
+    if (this.meta.size) forBatch(b, (x, y, z, s) => { const k = posKey(x, y, z); if (this.meta.has(k) && !['sign', 'text', 'button', 'lever'].includes(defOf(s).shape) && !(this.meta.get(k)!.items && ['chest', 'barrel', 'furnace', 'furnace_lit'].includes(defOf(s).key))) { this.meta.delete(k); gone = true } })
     this.on.edited(b, by, before)
     if (gone) this.on.meta()
   }

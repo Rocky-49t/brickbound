@@ -131,7 +131,7 @@ export class World {
   private lk = -1
   private lc: Uint16Array | undefined
 
-  setup(d: WorldDef) { this.def = d; this.bounds = boundsOf(d); this.chunks.clear(); this.cols.clear(); this.lk = -1; if (d.type === 'flat') { const c = flatColumn(d.legacy); this.source = () => c } }
+  setup(d: WorldDef) { this.def = d; this.bounds = boundsOf(d); this.chunks.clear(); this.cols.clear(); this.peeked.clear(); this.lk = -1; if (d.type === 'flat') { const c = flatColumn(d.legacy); this.source = () => c } }
   get scale() { return this.def.scale }
   inside = (x: number, y: number, z: number) => y >= 0 && y < WY && x >= this.bounds.x0 && x < this.bounds.x1 && z >= this.bounds.z0 && z < this.bounds.z1
   has(x: number, z: number) { return this.cols.has(colKey(x >> 5, z >> 5)) }
@@ -156,11 +156,18 @@ export class World {
   chunk(k: number): Uint16Array {
     const a = this.chunks.get(k)
     if (a) return a
-    const [cx, cy, cz] = chunkPos(k)
     if (!this.source) return uniform(0)
-    this.install(cx, cz, this.source(cx, cz).slice())
-    return this.chunks.get(k) ?? uniform(cy < 2 ? B.stone : 0)
+    // Not loaded: look at a copy without loading it, so that light and meshes stay in step with the world.
+    const [cx, cy, cz] = chunkPos(k), ck = colKey(cx, cz)
+    let col = this.peeked.get(ck)
+    if (!col) { col = this.source(cx, cz); this.peeked.set(ck, col); if (this.peeked.size > 24) this.peeked.delete(this.peeked.keys().next().value!) }
+    const m = this.mods.get(k)
+    if (!m?.size) return col[cy]
+    const c = col[cy].slice(); m.applyTo(c)
+    return c
   }
+  private peeked = new Map<number, Uint16Array[]>()
+  loaded(b: Batch) { for (const k of b.keys()) if (!this.chunks.has(k)) return false; return true }
   own(k: number) {
     let a = this.chunk(k)
     if (shared.has(a)) { a = a.slice(); this.chunks.set(k, a); this.lk = -1 }

@@ -111,8 +111,8 @@ export class Streamer {
     this.drawn.add(k)
     this.r?.setTint(cx, cz, this.raw.get(k)?.tint ?? null)
   }
-  /** Changes the world here and in the worker. */
-  edit(b: Batch) { this.world.apply(b); this.post({ t: 'edit', batch: b }) }
+  /** Tells the worker about a change already made to the world. */
+  edit(b: Batch) { this.post({ t: 'edit', batch: b }) }
   /** Sky and lamp light, 0–15 each, packed the way chunks store them. */
   lightAt(x: number, y: number, z: number) {
     if (y >= CY * CS) return 0xf0
@@ -120,5 +120,6 @@ export class Streamer {
     const l = this.light.get(chunkKey(x >> 5, y >> 5, z >> 5))
     return l === undefined ? 0xf0 : typeof l === 'number' ? l : l[((y & 31) << 10) | ((z & 31) << 5) | (x & 31)]
   }
+  spawnsAt(cx: number, cz: number) { return this.raw.get(colKey(cx, cz))?.spawns ?? [] }
   biomeAt(x: number, z: number) { return this.biomes.get(colKey(x >> 5, z >> 5))?.[((z & 31) << 5) | (x & 31)] ?? -1 }
 }
