@@ -1,8 +1,18 @@
 import type { Avatar } from '../content/avatar'
+import type { WorldDef } from '../engine/world'
 export type Role = 'owner' | 'coowner' | 'builder' | 'visitor'
 export interface Me { id: string; username: string; bio: string; avatar: Avatar | null; outfits: { name: string; avatar: Avatar }[]; settings: Record<string, any>; privacy: { dm: string; invite: string; join: string }; coins: number; admin: boolean; owned: string[] }
 export interface Card { id: string; name: string; owner: string; tags: string[]; visibility: string; build: string; featured: boolean; thumb_rev: number; plays: number; online: number; created: string; updated: string; stars: number | null; reviews: number; likes: number; favorites: number; liked: boolean; favorited: boolean; role: Role; friends: string[]; remix: { id: string; name: string; owner: string } | null }
-export interface Rules { time?: number | null; weather?: 'clear' | 'rain' | 'snow'; spawn?: [number, number, number, number]; gravity?: number; speed?: number; jump?: number; fly?: boolean; hotbar?: string[]; locked?: boolean; waypoints?: { name: string; pos: [number, number, number] }[] }
+/** World settings. Anything left out has a sensible default. */
+export interface Rules {
+  world?: WorldDef
+  mode?: 'creative' | 'survival'; diff?: 0 | 1 | 2 | 3; hunger?: boolean; keepInv?: boolean; pvp?: boolean; combat?: 'modern' | 'classic'
+  mobs?: boolean; grief?: boolean; falls?: boolean; flow?: boolean; physics?: boolean; growth?: number
+  map?: boolean; mapPlayers?: boolean
+  time?: number | null; daySpeed?: number; weather?: 'clear' | 'rain' | 'snow'; spawn?: [number, number, number, number]
+  gravity?: number; speed?: number; jump?: number; fly?: boolean; hotbar?: string[]; locked?: boolean
+  waypoints?: { name: string; pos: [number, number, number] }[]
+}
 export interface Game extends Card { description: string; rules: Rules; remixable: boolean; breakdown: number[]; myreview: { stars: number; body: string } | null; played: boolean; remixes: number; players: string[]; members: { username: string; role: string }[] }
 export interface Person { username: string; avatar: Avatar | null; online: boolean; last_seen: string; playing: { id: string; name: string } | null; unread?: number; last?: string; at?: string }
 export interface Review { username: string; avatar: Avatar | null; stars: number; body: string; created: string; edited: string | null }

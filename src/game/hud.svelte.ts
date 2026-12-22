@@ -1,14 +1,17 @@
 import type { Role } from '../backend'
+import type { Avatar } from '../content/avatar'
 import type { Stack } from './inventory'
-import type { Clip, Ingredient, Mask, Region } from './editor/ops'
-import type { Meta } from '../net/codec'
+import type { Clip, Mask, Region } from './editor/ops'
+import type { Meta, Waypoint } from '../net/codec'
 
-export type Screen = 'none' | 'pause' | 'inventory' | 'chat' | 'emotes' | 'players' | 'waypoints' | 'sign' | 'options' | 'game' | 'prefabs'
+export type Screen = 'none' | 'pause' | 'inventory' | 'chat' | 'emotes' | 'players' | 'map' | 'sign' | 'options' | 'game' | 'prefabs' | 'dead' | 'sleep'
+export type Bench = '' | 'table' | 'chest' | 'barrel' | 'furnace'
 export interface ChatLine { id: number; from: string; text: string; kind: 'chat' | 'info' | 'announce' | 'whisper'; role?: Role; to?: string; at: number }
-export const hud = $state({
+export interface Seat { pid: number; name: string; role: Role; admin: boolean; ping: number; host: boolean; me: boolean; relayed: boolean; avatar: Avatar }
+const START = {
   screen: 'none' as Screen,
   locked: false, // pointer lock
-  loading: 'Loading…' as string,
+  loading: 'Loading…' as string, progress: 0,
   status: '' as string, // banner while reconnecting
   ended: '' as string,
   hidden: false,
@@ -16,27 +19,42 @@ export const hud = $state({
   fps: 0,
   slots: [] as Stack[], cursor: null as Stack, selected: 0, heldName: '', heldAt: 0,
   chat: [] as ChatLine[], draft: '',
-  pos: [0, 0, 0] as number[], heading: 0, look: '',
-  players: [] as { pid: number; name: string; role: Role; admin: boolean; ping: number; host: boolean; me: boolean; relayed: boolean }[],
+  pos: [0, 0, 0] as number[], heading: 0, look: '', place: '',
+  players: [] as Seat[], roster: false, // the quick list while its key is held
   role: 'visitor' as Role, canBuild: false, saved: '' as '' | 'saving' | 'saved' | 'failed', unsaved: false,
-  prompt: '', toast: '', toastAt: 0, earned: 0, earnedAt: 0,
+  toast: '', toastAt: 0, earned: 0, earnedAt: 0,
   sign: null as null | { x: number; y: number; z: number; meta: Meta; floating: boolean },
   link: null as null | { count: number },
-  points: [] as { name: string; dist: number; angle: number }[],
+  ways: [] as Waypoint[], points: [] as { name: string; color: string; dist: number; angle: number }[],
   icons: null as null | { url: string; index: Map<string, number>; rows: number },
-})
-export type EdTool = 'select' | 'box' | 'sphere' | 'cylinder' | 'cone' | 'pyramid' | 'wall' | 'line' | 'floor' | 'paint' | 'raise' | 'lower' | 'smooth' | 'scatter' | 'erase' | 'flood' | 'stamp'
+  // Survival
+  mode: 'creative' as 'creative' | 'survival', hunger: true, combat: true, map: true,
+  hp: 20, food: 20, sat: 5, air: 15, armor: 0, burning: false, effects: [] as string[], hurt: 0, death: '', sleep: 0, cool: 1, aim: false, using: '',
+  /** What the window with the backpack in it shows above the backpack. */
+  bench: '' as Bench, side: false, cook: { fire: 0, heat: 0, at: 0 },
+}
+export const hud = $state(structuredClone(START))
+/** Back to how things are before a game has loaded. The icon sheet stays. */
+export function resetHud() { const { icons: _, slots: _s, ...rest } = structuredClone(START); Object.assign(hud, rest) }
+export type EdTool = 'select' | 'box' | 'sphere' | 'cylinder' | 'cone' | 'pyramid' | 'wall' | 'line' | 'curve' | 'arch' | 'path' | 'floor' | 'paint' | 'biome' | 'swap' | 'raise' | 'lower' | 'smooth' | 'flatten' | 'scatter' | 'erase' | 'flood' | 'stamp'
+export type Part = { id: string; weight: number }
 export const ed = $state({
   on: false, tool: 'box' as EdTool,
   hollow: false, thickness: 1, caps: true, adjust: false,
   exact: false, w: 20, h: 20, d: 20,
-  mix: [{ id: 'stone_brick', weight: 100 }] as { id: string; weight: number }[],
+  mix: [{ id: 'stone_brick', weight: 100 }] as Part[],
+  gradient: '' as '' | 'up' | 'x' | 'z' | 'out', // blend the mix along a direction instead of at random
   mask: 'all' as Mask, erase: false,
-  symX: false, symZ: false, symRot: false, sym: [511, 511],
+  from: [{ id: 'dirt', weight: 1 }] as Part[], to: [{ id: 'grass', weight: 1 }] as Part[], // for the replace tool
+  symX: false, symZ: false, symRot: false, sym: [0, 0],
   size: 4, cube: false, strength: 100,
+  width: 3, smooth: true, bank: true, edge: '', arch: 'round' as 'round' | 'pointed' | 'flat', points: 0, // paths, curves and arches
+  look: 'plains', // biome brush
+  assets: [] as string[], spin: true, vary: true, // scattering assets
   phase: 'idle' as 'idle' | 'drag' | 'height' | 'pending' | 'stamp',
   dims: '', region: null as Region | null, clip: false, hint: '', grid: true,
   undo: 0, redo: 0, confirm: null as null | { n: number; go: () => void },
+  library: false,
 })
-export type { Clip, Ingredient }
+export type { Clip }
 export function toast(t: string) { hud.toast = t; hud.toastAt = Date.now() }

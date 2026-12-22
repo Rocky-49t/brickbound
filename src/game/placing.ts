@@ -1,13 +1,16 @@
 import { AIR, B, blockId, byKey, connectMask, defOf, DIR6, DIR_ROT, SOLID, stateOf, variantOf, boxesOf } from '../content/blocks'
 import type { Hit } from '../engine/physics'
-import { inWorld, type World } from '../engine/world'
-import { leafCells } from '../net/use'
+import type { World } from '../engine/world'
+import { BED_HEAD, leafCells } from '../net/use'
 
 export type Cell = [number, number, number, number]
 const spin = (x: number, z: number, r: number) => { for (let i = 0; i < r; i++) [x, z] = [-z, x]; return [x, z] }
 /** Rotation (0–3) the camera is looking towards; matches ROT_DIR. */
 export const facing = (yaw: number) => { const fx = -Math.sin(yaw), fz = -Math.cos(yaw); return Math.abs(fx) > Math.abs(fz) ? (fx > 0 ? 3 : 1) : fz > 0 ? 0 : 2 }
-const soft = (s: number) => s === AIR || defOf(s).shape === 'cross' || s === B.water
+const SOFT = new Set(['cross', 'fluid', 'tall', 'crop', 'layer'])
+/** Gives way to whatever is placed there. */
+const soft = (s: number) => s === AIR || (SOFT.has(defOf(s).shape) && defOf(s).key !== 'snow') || defOf(s).key === 'vine'
+const SOIL = new Set(['grass', 'dirt', 'moss', 'podzol', 'coarse', 'snowy_grass', 'mud', 'farmland', 'clay', 'ash'])
 
 /** Which cells to change when placing `state` at a hit, or null when it does not fit. */
 export function placeCells(w: World, state: number, h: Hit, yaw: number, vertical: boolean): Cell[] | null {
@@ -18,13 +21,42 @@ export function placeCells(w: World, state: number, h: Hit, yaw: number, vertica
     const v = variantOf(h.state), open = [2, 3, 5, 0, 4, 1][v]
     if (h.dir === open) return [[h.x, h.y, h.z, stateOf(byKey.get(d.base)!.id)]]
   }
-  const into = soft(h.state) && d.shape !== 'cross'
+  if (d.shape === 'layer' && hd.id === id && variantOf(h.state) < 7) return [[h.x, h.y, h.z, variantOf(h.state) === 6 && d.key === 'snow_layer' ? B.snow : h.state + 1]]
+  const plant = d.shape === 'cross' || d.shape === 'tall' || d.shape === 'crop', into = soft(h.state) && !(plant && hd.shape === d.shape)
   const [x, y, z] = into ? [h.x, h.y, h.z] : [h.x + n[0], h.y + n[1], h.z + n[2]]
-  if (!inWorld(x, y, z) || y < 1 || !soft(w.get(x, y, z))) return null
+  if (!w.inside(x, y, z) || y < 1 || !soft(w.get(x, y, z))) return null
   const hy = h.py - Math.floor(h.py), upper = h.dir === 3 || (h.dir !== 2 && hy > 0.5)
   let v = 0
   switch (d.shape) {
+    case 'cube': if (d.key.includes('leaves')) v = 1; break // placed by hand, so it never withers
     case 'log': v = [1, 0, 2][h.dir >> 1]; break
+    case 'front': case 'chest': v = (f + 2) & 3; break
+    case 'gate': v = f; break
+    case 'smalllamp': v = h.dir === 3 || (h.dir !== 2 && !SOLID[w.get(x, y - 1, z)] && SOLID[w.get(x, y + 1, z)]) ? 1 : 0; break
+    case 'ladder': if (h.dir >> 1 === 1) { // from above or below: carry on the one that is there, or find a wall
+      if (hd.id === id) { v = variantOf(h.state); break }
+      const r = [f, (f + 1) & 3, (f + 3) & 3, (f + 2) & 3].find((q) => { const [i, , k] = DIR6[[4, 1, 5, 0][q]]; return SOLID[w.get(x - i, y, z - k)] })
+      if (r === undefined) return null
+      v = r
+    } else v = DIR_ROT[h.dir]; break
+    case 'cross': case 'crop': if (d.key === 'web') break; if (w.scale === 1 && !holds(w, d.key, x, y, z)) return null; break
+    case 'cactus': if (w.scale === 1) { const u = defOf(w.get(x, y - 1, z)); if (u.key !== 'cactus' && u.sound !== 'sand') return null } break
+    case 'layer': case 'flat': case 'campfire': if (d.key === 'lily' ? defOf(w.get(x, y - 1, z)).key !== 'water' : !SOLID[w.get(x, y - 1, z)]) return null; break
+    case 'tall': if (!SOLID[w.get(x, y - 1, z)] || !w.inside(x, y + 1, z) || !soft(w.get(x, y + 1, z))) return null; return [[x, y, z, stateOf(id, 0)], [x, y + 1, z, stateOf(id, 1)]]
+    case 'bed': {
+      const [i, k] = BED_HEAD[f], a = x + i, c = z + k
+      if (!w.inside(a, y, c) || !soft(w.get(a, y, c)) || !SOLID[w.get(x, y - 1, z)] || !SOLID[w.get(a, y - 1, c)]) return null
+      return [[x, y, z, stateOf(id, f)], [a, y, c, stateOf(id, f | 4)]]
+    }
+    case 'door1': {
+      if (!SOLID[w.get(x, y - 1, z)] || !w.inside(x, y + 1, z) || !soft(w.get(x, y + 1, z))) return null
+      // Hinge on the side with a wall, or away from a door already standing there, so that pairs open like gates.
+      const [lx, lz] = spin(-1, 0, f), L = w.get(x + lx, y, z + lz), R = w.get(x - lx, y, z - lz), twin = (s: number) => defOf(s).shape === 'door1' && (variantOf(s) & 3) === f
+      const across = f === 0 ? h.px - x : f === 1 ? h.pz - z : f === 2 ? 1 - (h.px - x) : 1 - (h.pz - z)
+      const right = twin(L) ? true : twin(R) ? false : SOLID[R] && !SOLID[L] ? true : SOLID[L] && !SOLID[R] ? false : across > 0.5, q = f | (right ? 8 : 0)
+      return [[x, y, z, stateOf(id, q)], [x, y + 1, z, stateOf(id, q | 16)]]
+    }
+    case 'trapdoor1': v = (h.dir >> 1 === 1 ? f : (DIR_ROT[h.dir] + 2) & 3) | (upper ? 8 : 0); break
     case 'slab': v = vertical && h.dir !== 2 && h.dir !== 3 ? [3, 5, 0, 0, 4, 2][h.dir] : upper ? 1 : 0; break
     case 'stairs': case 'slope': v = f | (upper ? 4 : 0); break
     case 'pane': v = f & 1; break
@@ -33,16 +65,25 @@ export function placeCells(w: World, state: number, h: Hit, yaw: number, vertica
     case 'sign': if (h.dir === 3) return null; v = h.dir === 2 ? (f + 2) & 3 : DIR_ROT[h.dir] | 4; break
     case 'door': {
       const out: Cell[] = []
-      for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) { const [dx, dz] = spin(c, 0, f), p = [x + dx, y + r, z + dz] as const; if (!inWorld(...p) || !soft(w.get(...p))) return null; out.push([...p, stateOf(id, f | (c << 3) | (r << 4))]) }
+      for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) { const [dx, dz] = spin(c, 0, f), p = [x + dx, y + r, z + dz] as const; if (!w.inside(...p) || !soft(w.get(...p))) return null; out.push([...p, stateOf(id, f | (c << 3) | (r << 4))]) }
       return out
     }
     case 'trapdoor': {
       const out: Cell[] = []
-      for (let c = 0; c < 2; c++) for (let r = 0; r < 2; r++) { const [dx, dz] = spin(c, r, f), p = [x + dx, y, z + dz] as const; if (!inWorld(...p) || !soft(w.get(...p))) return null; out.push([...p, stateOf(id, f | (c << 3) | (r << 4))]) }
+      for (let c = 0; c < 2; c++) for (let r = 0; r < 2; r++) { const [dx, dz] = spin(c, r, f), p = [x + dx, y, z + dz] as const; if (!w.inside(...p) || !soft(w.get(...p))) return null; out.push([...p, stateOf(id, f | (c << 3) | (r << 4))]) }
       return out
     }
   }
   return [[x, y, z, stateOf(id, v)]]
+}
+/** Can this plant stand here? */
+function holds(w: World, key: string, x: number, y: number, z: number) {
+  const under = w.get(x, y - 1, z), u = defOf(under), here = defOf(w.get(x, y, z)).key
+  if (key === 'reeds') return u.key === 'reeds' || SOIL.has(u.key) || u.sound === 'sand'
+  if (key === 'seagrass') return !!SOLID[under] && here === 'water'
+  if (/^(wheat|carrots|potatoes|melon_stem|pumpkin_stem)$/.test(key)) return u.key === 'farmland'
+  if (key.startsWith('mushroom') || key === 'dead_bush') return !!SOLID[under]
+  return SOIL.has(u.key)
 }
 export const breakCells = (w: World, x: number, y: number, z: number): Cell[] => { const l = leafCells(w, x, y, z); return (l.length ? l : [[x, y, z] as [number, number, number]]).map(([a, b, c]) => [a, b, c, AIR]) }
 /** Would these cells trap a standing player? */

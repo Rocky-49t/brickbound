@@ -1,5 +1,5 @@
 import { AIR, defOf, mirrorState, OPAQUE, rotateState } from '../../content/blocks'
-import { BatchBuilder, inWorld, posKey, keyPos, type Batch, type World, batchSize } from '../../engine/world'
+import { BatchBuilder, posKey, keyPos, type Batch, type World, batchSize } from '../../engine/world'
 import type { Meta, MetaMap } from '../../net/codec'
 
 export type V3 = [number, number, number]
@@ -58,12 +58,12 @@ export function mixer(p: Ingredient[], seed: number) {
 }
 export type Mask = 'all' | 'air' | 'solid'
 export interface Symmetry { x: boolean; z: boolean; rot: boolean; sx: number; sz: number } // sx, sz: sum of a cell and its mirror
-export const NO_SYM: Symmetry = { x: false, z: false, rot: false, sx: 511, sz: 511 }
+export const NO_SYM: Symmetry = { x: false, z: false, rot: false, sx: 0, sz: 0 }
 
 /** Writes cells through the mask and symmetry. */
 export class Painter {
   b = new BatchBuilder()
-  constructor(private w: World, private mask: Mask, private sym: Symmetry) {}
+  constructor(public w: World, private mask: Mask, private sym: Symmetry) {}
   put = (x: number, y: number, z: number, s: number) => {
     this.one(x, y, z, s)
     const { x: mx, z: mz, rot, sx } = this.sym, sz = (sx + this.sym.sz) & 1 ? this.sym.sz + 1 : this.sym.sz
@@ -73,7 +73,7 @@ export class Painter {
     if (mx && mz) this.one(sx - x, y, this.sym.sz - z, mirrorState(mirrorState(s, 0), 2))
   }
   private one(x: number, y: number, z: number, s: number) {
-    if (!inWorld(x, y, z) || y < 1) return
+    if (!this.w.inside(x, y, z) || y < 1) return
     if (this.mask !== 'all') { const c = this.w.get(x, y, z); if (this.mask === 'air' ? c !== AIR : c === AIR) return }
     this.b.set(x, y, z, s)
   }
@@ -118,7 +118,7 @@ export function pasteClip(p: Painter, c: Clip, at: V3): [number, Meta][] {
     const q: V3 = [at[0] + x, at[1] + y, at[2] + z]
     p.put(...q, s)
     const e = m.get(i)
-    if (e && inWorld(...q)) out.push([posKey(...q), e.links ? { ...e, links: e.links.map((k) => { const [a, b, d] = unpackRel(k); return posKey(q[0] + a, q[1] + b, q[2] + d) }) } : e])
+    if (e && p.w.inside(...q)) out.push([posKey(...q), e.links ? { ...e, links: e.links.map((k) => { const [a, b, d] = unpackRel(k); return posKey(q[0] + a, q[1] + b, q[2] + d) }) } : e])
   }
   return out
 }
@@ -141,7 +141,7 @@ export function brush(kind: Brush, w: World, p: Painter, c: V3, radius: number, 
   for (let y = -radius; y <= radius; y++) for (let z = -radius; z <= radius; z++) for (let x = -radius; x <= radius; x++) {
     if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) > r + 0.5 || (!cube && Math.hypot(x, y, z) > r + 0.3)) continue
     const a = c[0] + x, b = c[1] + y, d = c[2] + z, s = w.get(a, b, d)
-    if (!inWorld(a, b, d)) continue
+    if (!w.inside(a, b, d)) continue
     const near = (f: (n: number) => boolean) => N6.some(([i, j, k]) => f(w.get(a + i, b + j, d + k)))
     if (kind === 'paint') { if (OPAQUE[s] && near((n) => !OPAQUE[n]) && hash(a, b, d, seed) < strength) p.put(a, b, d, mix(a, b, d)) }
     else if (kind === 'erase') { if (s) p.put(a, b, d, AIR) }
@@ -162,7 +162,7 @@ export function flood(w: World, at: V3, max = 100_000): V3[] {
   const s = w.get(...at), seen = new Set<number>([posKey(...at)]), out: V3[] = [at]
   for (let i = 0; i < out.length && out.length < max; i++) for (const [a, b, c] of N6) {
     const q: V3 = [out[i][0] + a, out[i][1] + b, out[i][2] + c]
-    if (!inWorld(...q) || w.get(...q) !== s) continue
+    if (!w.inside(...q) || w.get(...q) !== s) continue
     const k = posKey(...q)
     if (!seen.has(k)) { seen.add(k); out.push(q) }
   }
@@ -185,7 +185,7 @@ export class History {
   private flip(w: World, from: Batch, to: Batch): Batch {
     const out: Batch = new Map()
     for (const [c, a] of from) {
-      const b = to.get(c)!, cur = w.chunks[c], idx: number[] = [], val: number[] = []
+      const b = to.get(c)!, cur = w.chunks.get(c), idx: number[] = [], val: number[] = []
       for (let i = 0; i < a.idx.length; i++) if (cur[a.idx[i]] === a.val[i]) { idx.push(a.idx[i]); val.push(b.val[i]) }
       if (idx.length) out.set(c, { idx: Uint16Array.from(idx), val: Uint16Array.from(val) })
     }

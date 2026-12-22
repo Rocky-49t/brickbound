@@ -79,7 +79,7 @@ export class Cast {
     const g = this.g, cam = g.r.camera.position, S = this.S, tall = 1.8 * S
     for (const [pid, o] of this.others) {
       const p = g.session.players.get(pid)!, mine = pid === g.session.pid, me = g.p
-      const q = mine ? { x: me.body.x, y: me.smoothY, z: me.body.z, yaw: me.yaw, pitch: me.pitch, flags: g.flags() } : this.pose(p, now), fl = q.flags
+      const q = mine ? { x: me.body.x, y: me.smoothY, z: me.body.z, yaw: me.yaw, pitch: me.pitch, flags: g.session.pose.flags } : this.pose(p, now), fl = q.flags
       const sp = Math.hypot(q.x - o.x, q.z - o.z) / Math.max(dt, 0.001) / S; o.speed += (Math.min(sp, 16) - o.speed) * Math.min(1, dt * 14)
       o.x = q.x; o.y = q.y; o.z = q.z
       o.dead = fl & F.dead ? o.dead + dt : 0

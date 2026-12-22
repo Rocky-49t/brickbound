@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { AIR, defOf, DIR6 } from '../../content/blocks'
 import { tileColor } from '../../content/textures'
 import { isFluid, raycast, type Hit } from '../../engine/physics'
-import { batchSize, GROUND, inWorld, posKey } from '../../engine/world'
+import { batchSize, GROUND, posKey } from '../../engine/world'
 import type { Meta } from '../../net/codec'
 import { sound } from '../audio'
 import type { Game } from '../game'
@@ -73,7 +73,7 @@ export class Editor {
     for (const c of [AXC[0], AXC[2]]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(512, 60), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.09, side: THREE.DoubleSide, depthWrite: false })); p.renderOrder = 21; this.planes.add(p) }
     this.planes.children[0].rotation.y = Math.PI / 2
     this.root.add(this.frame.g, this.cursor.g, this.ghost, this.planes); this.root.visible = false
-    g.r.scene.add(this.root)
+    g.r.root.add(this.root)
   }
   private get w() { return this.g.session.world }
   helpers(v: boolean) { this.root.visible = v && ed.on }
@@ -130,7 +130,7 @@ export class Editor {
     this.ray.setFromCamera(this.mouse, this.g.r.camera)
     const o = this.ray.ray.origin, d = this.ray.ray.direction
     let h = raycast(this.w, o.x, o.y, o.z, d.x, d.y, d.z, 420, isFluid)
-    if (!h && d.y < 0) { const t = (GROUND - o.y) / d.y, x = Math.floor(o.x + d.x * t), z = Math.floor(o.z + d.z * t); if (t > 0 && inWorld(x, GROUND, z)) h = { x, y: GROUND - 1, z, dir: 2, state: 64, dist: t, px: 0, py: 0, pz: 0 } }
+    if (!h && d.y < 0) { const t = (GROUND - o.y) / d.y, x = Math.floor(o.x + d.x * t), z = Math.floor(o.z + d.z * t); if (t > 0 && this.w.inside(x, GROUND, z)) h = { x, y: GROUND - 1, z, dir: 2, state: 64, dist: t, px: 0, py: 0, pz: 0 } }
     this.hit = h
     if (!h) { this.at = null; return }
     const n = DIR6[h.dir], inside = ed.tool === 'select' || isBrush(ed.tool) || ed.tool === 'flood' || (isShape(ed.tool) && ed.mask === 'solid') || (isShape(ed.tool) && ed.erase)
@@ -262,7 +262,7 @@ export class Editor {
     const g = this.ghost.geometry; g.dispose(); const n = new THREE.BufferGeometry(); n.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); n.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); this.ghost.geometry = n
   }
   private mix() { const m = ed.mix.map((i) => ({ state: stateForItem(i.id), weight: i.weight })); return ed.erase ? () => AIR : mixer(m, 7) }
-  private collect(r: Region) { const out: [number, number, number, number][] = [], m = this.mix(); shapeCells(ed.tool as ShapeKind, r, this.opts(), (x, y, z) => { if (inWorld(x, y, z)) out.push([x, y, z, m(x, y, z)]) }); return out }
+  private collect(r: Region) { const out: [number, number, number, number][] = [], m = this.mix(); shapeCells(ed.tool as ShapeKind, r, this.opts(), (x, y, z) => { if (this.w.inside(x, y, z)) out.push([x, y, z, m(x, y, z)]) }); return out }
   private opts() { return { hollow: ed.hollow, thickness: ed.thickness, caps: ed.caps, ...(this.region && (ed.tool === 'line' || ed.tool === 'wall') ? { from: this.a, to: this.b } : {}) } }
   private clipCells(at: V3) { const out: [number, number, number, number][] = [], c = this.clip!; if (c.data.length > 400_000) return out; let i = 0; for (let y = 0; y < c.size[1]; y++) for (let z = 0; z < c.size[2]; z++) for (let x = 0; x < c.size[0]; x++, i++) if (c.data[i] !== SKIP) out.push([at[0] + x, at[1] + y, at[2] + z, c.data[i]]); return out }
 

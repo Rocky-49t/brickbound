@@ -38,7 +38,7 @@
       {#if !hud.hidden}
         {#if !ed.on && hud.screen !== 'inventory'}
           {#if hud.screen === 'none' && hud.locked}<div class="x {app.settings.crosshair}"></div>{/if}
-          <div class="under">{#if hud.prompt && hud.locked}<span class="pr">{hud.prompt}</span>{/if}{#if hud.link}<span class="pr">Linking {hud.link.count} {hud.link.count === 1 ? 'thing' : 'things'}. Click doors and lamps.</span>{/if}{#if hud.heldName && now - hud.heldAt < 1800}<span class="nm">{hud.heldName}</span>{/if}</div>
+          <div class="under">{#if hud.link}<span class="pr">Linking {hud.link.count} {hud.link.count === 1 ? 'thing' : 'things'}. Click doors and lamps.</span>{/if}{#if hud.heldName && now - hud.heldAt < 1800}<span class="nm">{hud.heldName}</span>{/if}</div>
           <div class="bar" role="group" aria-label="Hotbar">{#each Array(9) as _, i}{@const s = hud.slots[i]}<button class:on={i === hud.selected} onclick={() => game!.select(i)} aria-label={s ? s.id : `Slot ${i + 1}`}>{#if s}<Item id={s.id} n={s.n} size={46} />{/if}</button>{/each}</div>
         {/if}
         <div class="compass" aria-hidden="true">{#each marks as m}<b style="left:{spot(m.d)}%">{m.l}</b>{/each}{#each hud.points.filter((p) => Math.abs(p.angle) < 52) as p}<span style="left:{spot(p.angle)}%"><i></i>{p.name}<small class="num">{Math.round(p.dist)} m</small></span>{/each}</div>

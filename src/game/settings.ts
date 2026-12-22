@@ -1,29 +1,42 @@
 import type { Quality } from '../engine/render/quality'
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'crouch' | 'sprint' | 'inventory' | 'chat' | 'command' | 'drop' | 'editor' | 'emotes' | 'camera' | 'players' | 'waypoint' | 'hud' | 'shot' | 'debug'
+export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'crouch' | 'sprint' | 'inventory' | 'chat' | 'command' | 'drop' | 'swap' | 'editor' | 'emotes' | 'camera' | 'roster' | 'players' | 'map' | 'minimap' | 'hud' | 'shot' | 'debug'
 export const ACTIONS: Record<Action, [string, string]> = {
-  forward: ['Move forward', 'KeyW'], back: ['Move back', 'KeyS'], left: ['Move left', 'KeyA'], right: ['Move right', 'KeyD'], jump: ['Jump / fly up', 'Space'], crouch: ['Crouch / fly down', 'ShiftLeft'], sprint: ['Sprint', 'KeyR'],
-  inventory: ['Inventory', 'KeyE'], drop: ['Drop item', 'KeyQ'], editor: ['Open editor', 'Tab'], chat: ['Chat', 'KeyT'], command: ['Command', 'Slash'], emotes: ['Emote wheel', 'KeyB'], camera: ['Change camera', 'KeyV'],
-  players: ['Player list', 'KeyP'], waypoint: ['Waypoints', 'KeyN'], hud: ['Hide interface', 'F1'], shot: ['Screenshot', 'F2'], debug: ['Debug overlay', 'F3'],
+  forward: ['Move forward', 'KeyW'], back: ['Move back', 'KeyS'], left: ['Move left', 'KeyA'], right: ['Move right', 'KeyD'], jump: ['Jump, swim or fly up', 'Space'], crouch: ['Crouch or fly down', 'ShiftLeft'], sprint: ['Sprint', 'KeyR'],
+  inventory: ['Inventory', 'KeyE'], drop: ['Drop item', 'KeyQ'], swap: ['Swap with other hand', 'KeyF'], editor: ['Open editor', 'KeyX'], chat: ['Chat', 'KeyT'], command: ['Command', 'Slash'], emotes: ['Emote wheel', 'KeyB'], camera: ['Change camera', 'KeyV'],
+  roster: ['Hold to see who is here', 'Tab'], players: ['Player details', 'KeyP'], map: ['Map and waypoints', 'KeyM'], minimap: ['Show or hide minimap', 'KeyN'], hud: ['Hide interface', 'F1'], shot: ['Screenshot', 'F2'], debug: ['Debug overlay', 'F3'],
 }
-export type Preset = 'auto' | 'low' | 'medium' | 'high' | 'ultra' | 'custom'
+export type Preset = 'low' | 'medium' | 'high' | 'ultra' | 'custom'
+export const STYLES = [['standard', 'Standard'], ['pixel', 'Pixelated'], ['glass', 'Glass'], ['blueprint', 'Blueprint'], ['toybox', 'Toybox']] as const
+export type Style = (typeof STYLES)[number][0]
 export interface Settings {
+  v: number
   preset: Preset; quality: Quality; dynamic: boolean; fpsLimit: number; showFps: boolean; fov: number
-  sensitivity: number; invert: boolean; toggleSprint: boolean; toggleCrouch: boolean; keys: Record<Action, string>
+  sensitivity: number; invert: boolean; toggleSprint: boolean; toggleCrouch: boolean; autoJump: boolean; keys: Record<Action, string>
   master: number; effects: number; ambience: number; music: number; uiVolume: number
-  theme: 'dark' | 'light' | 'system'; uiScale: number; chatSize: number; chatOpacity: number; crosshair: 'cross' | 'dot' | 'ring'; filter: boolean
+  theme: 'dark' | 'light' | 'system'; style: Style; uiScale: number; chatSize: number; chatOpacity: number; crosshair: 'cross' | 'dot' | 'ring'; filter: boolean
+  showCoords: boolean; showSaved: boolean; showCompass: boolean; minimap: boolean; minimapSize: number; minimapNorth: boolean
   contrast: boolean; colorblind: boolean; reducedMotion: boolean; viewBob: boolean; readable: boolean
   hotbars: Record<string, (string | null)[]> // saved hotbar layouts, by slot number
 }
 export const DEFAULTS: Settings = {
-  preset: 'auto', quality: { clouds: 1, shadows: 1, sway: true, bloom: true, ssao: false, aa: 'fxaa', viewDistance: 256, scale: 1, brightness: 0.5 }, dynamic: false, fpsLimit: 0, showFps: false, fov: 75,
-  sensitivity: 1, invert: false, toggleSprint: true, toggleCrouch: false, keys: Object.fromEntries(Object.entries(ACTIONS).map(([k, v]) => [k, v[1]])) as Record<Action, string>,
+  v: 2,
+  preset: 'medium', quality: { clouds: 1, shadows: 1, sway: true, bloom: true, ssao: false, shafts: false, aa: 'fxaa', viewDistance: 192, scale: 1, brightness: 0.5, saturation: 1.12 }, dynamic: true, fpsLimit: 0, showFps: false, fov: 75,
+  sensitivity: 1, invert: false, toggleSprint: true, toggleCrouch: false, autoJump: false, keys: Object.fromEntries(Object.entries(ACTIONS).map(([k, v]) => [k, v[1]])) as Record<Action, string>,
   master: 0.8, effects: 0.8, ambience: 0.5, music: 0.35, uiVolume: 0.6,
-  theme: 'dark', uiScale: 1, chatSize: 1, chatOpacity: 0.45, crosshair: 'cross', filter: false,
+  theme: 'dark', style: 'standard', uiScale: 1, chatSize: 1, chatOpacity: 0.45, crosshair: 'cross', filter: false,
+  showCoords: true, showSaved: true, showCompass: false, minimap: false, minimapSize: 1, minimapNorth: true,
   contrast: false, colorblind: false, reducedMotion: false, viewBob: true, readable: false, hotbars: {},
 }
 export function mergeSettings(s: any): Settings {
   const o = structuredClone(DEFAULTS) as any
+  if (s && (s.v ?? 1) < 2) { // before the big update: automatic quality is gone, and Tab, N and F have new jobs
+    s = { ...s, v: 2, dynamic: true, keys: { ...s.keys } }
+    if (!['low', 'medium', 'high', 'ultra', 'custom'].includes(s.preset)) s.preset = 'medium'
+    if (s.keys.editor === 'Tab') s.keys.editor = 'KeyX'
+    if (s.quality) { s.quality = { ...s.quality, saturation: DEFAULTS.quality.saturation }; if (typeof s.quality.clouds !== 'number') delete s.quality.clouds }
+  }
   for (const k of Object.keys(o)) if (s && k in s && typeof s[k] === typeof o[k]) o[k] = typeof o[k] === 'object' ? { ...o[k], ...s[k] } : s[k]
+  for (const k of Object.keys(o.keys)) if (!(k in ACTIONS)) delete o.keys[k]
   return o
 }
 export const keyName = (c: string) => ({ Space: 'Space', ShiftLeft: 'L Shift', ShiftRight: 'R Shift', ControlLeft: 'L Ctrl', ControlRight: 'R Ctrl', AltLeft: 'L Alt', Slash: '/', Backquote: '`', Tab: 'Tab', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' })[c] ?? c.replace(/^Key|^Digit/, '')
