@@ -83,6 +83,7 @@ export class Session {
   private ticker: Worker
   private tick = 0
   private dirty = 0 // time of first unsaved change
+  private soft = 0 // the same for things that change all the time, such as where people stand
   private lastEdit = 0
   private lastSave = 0
   private saving: Promise<void> | null = null
@@ -219,7 +220,7 @@ export class Session {
   worldEdit(b: Batch) { if (b.size) this.commit(b, 0) }
   worldMeta(list: [number, Meta | null][]) { this.setMeta(list); this.cast({ t: 'meta', list }); this.touchDirty() }
   /** Host only: something that is saved but is not a building change. */
-  touchSave() { if (!this.dirty) this.dirty = performance.now() }
+  touchSave() { if (!this.soft) this.soft = performance.now() }
   extras(): Extras { const s = this.sim; return { meta: this.meta, people: this.people, mobs: s ? s.saveMobs() : this.mobs, pop: s ? s.savePop() : this.pop, time: hourOf(this.env) } }
   /** Host only: to one player, or to everyone (including the host's own game). */
   tell(p: Player, x: any) { if (p.pid === this.pid) this.handle(x); else this.remotes.get(p.pid)?.conn.send(json(x)) }
@@ -328,7 +329,7 @@ export class Session {
   save(note = ''): Promise<void> {
     if (!this.hosting || RANK[this.role] < 1) return Promise.resolve()
     if (this.saving) return this.saving.then(() => (note ? this.save(note) : undefined))
-    this.dirty = 0
+    this.dirty = this.soft = 0
     this.lastSave = performance.now()
     this.saving = rpc('bb_save_world', { p_game: this.gid, p_token: this.token, p_data: this.packed(), p_note: note })
       .then(() => this.on.saved(true), (e) => { this.touchDirty(); this.on.saved(false, e.message); throw e }).finally(() => (this.saving = null))
@@ -342,7 +343,7 @@ export class Session {
     if (!this.hosting) return
     const score = (r: Remote) => RANK[r.player!.role] * 2 + (r.hidden ? 0 : 4) - (r.conn.relayed ? 3 : 0)
     const next = [...this.remotes.values()].filter((r) => !r.guest).sort((a, b) => score(b) - score(a))[0]
-    if (this.dirty) await this.save().catch(() => {})
+    if (this.dirty || this.soft) await this.save().catch(() => {})
     if (!this.hosting) return
     this.hosting = false; this.link.onconn = null
     const x = this.extras(); this.cast({ t: 'backup', people: x.people, mobs: x.mobs, pop: x.pop }); this.stopSim(x)
@@ -499,7 +500,7 @@ export class Session {
         if (!r.conn.relayed || n % 5 === 0) r.conn.send(d, false)
         if (now - r.conn.heard > 15000) r.conn.close()
       }
-      if (this.dirty && RANK[this.role] >= 1 && !this.saving && (now - this.dirty > 120000 || (now - this.lastEdit > 6000 && now - this.lastSave > 25000))) void this.save().catch(() => {})
+      if ((this.dirty || this.soft) && RANK[this.role] >= 1 && !this.saving && ((this.dirty && now - this.dirty > 120000) || (this.soft && now - this.soft > 60000) || (this.dirty && (now - this.lastEdit > 6000 && now - this.lastSave > 25000))) void this.save().catch(() => {})
       this.hiddenFor = document.hidden && [...this.remotes.values()].some((r) => !r.hidden && !r.guest && RANK[r.player!.role] >= Math.min(1, RANK[this.role])) ? this.hiddenFor + 1 : 0
       if (this.hiddenFor > 75) { this.hiddenFor = 0; void this.handover() }
     } else if (this.conn) {
@@ -512,12 +513,15 @@ export class Session {
   closing() {
     if (!this.hosting) return
     this.cast({ t: 'moved', to: 0 })
-    const d = this.unsaved ? this.packed() : ''
+    const d = (this.dirty || this.soft) && RANK[this.role] >= 1 ? this.packed() : ''
     if (d && d.length < 58000) api.beacon('bb_save_world', { p_game: this.gid, p_token: this.token, p_data: d, p_note: '', p_release: true })
     else api.beacon('bb_release', { p_game: this.gid, p_token: this.token })
     this.hosting = false; this.link.onconn = null
   }
-  visibility() { if (!this.hosting) this.send({ t: 'vis', hidden: document.hidden }) }
+  visibility() {
+    if (document.hidden && this.hosting && (this.dirty || this.soft) && RANK[this.role] >= 1 && performance.now() - this.lastSave > 5000) void this.save().catch(() => {})
+    if (!this.hosting) this.send({ t: 'vis', hidden: document.hidden })
+  }
   private end(why?: string) { if (this.ended) return; this.hosting = false; this.set('ended', why); this.dispose() }
   private dispose() { this.ticker.terminate(); if (this.conn) { this.conn.onclose = () => {}; this.conn.close(); this.conn = null } setTimeout(() => this.link?.close(), 500) }
   async leave() {

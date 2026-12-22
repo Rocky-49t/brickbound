@@ -28,4 +28,10 @@ describe('turning half-size worlds into full-size ones', () => {
     w.apply(e.build()); const o = open(convert(encodeWorld(w, noExtras()), { spawn: [260, 70, 256, 1] }, 'keep').data); expect(o.w.get(0, 64, -6)).toBe(P); expect(o.w.get(44, 63, 0)).toBe(0); expect(o.w.get(45, 63, 0)).toBe(B.grass)
     expect(convert(null, {}, 'keep').rules.spawn).toEqual([0.5, 64, 0.5, 0])
   })
+  it('knows that newer half-size worlds are centred on zero', () => {
+    const def: WorldDef = { type: 'flat', scale: 2, size: 512, seed: 4 }, w = world(def), e = new BatchBuilder()
+    for (let x = -12; x < 4; x++) for (let z = -4; z < 0; z++) for (let y = 60; y < 68; y++) e.set(x, y, z, P)
+    w.apply(e.build()); const r = convert(encodeWorld(w, noExtras()), { world: def }, 'shrink'), o = open(r.data)
+    expect(r.rules.world).toMatchObject({ scale: 1, size: 256 }); for (const [x, y, z, s] of [[-6, 64, -2, P], [1, 65, -1, P], [-6, 62, -2, P], [2, 64, -1, 0], [-7, 64, -1, 0]]) expect(o.w.get(x, y, z)).toBe(s)
+  })
 })

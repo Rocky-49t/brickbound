@@ -1,7 +1,7 @@
 import { blocks, boxesOf, byKey, defOf, FLUID, stateOf, variantOf } from '../content/blocks'
 import type { Rules } from '../backend'
 import { decodeWorld, encodeWorld, noExtras, type MetaMap } from '../net/codec'
-import { BatchBuilder, chunkKey, chunkPos, CS, flatColumn, keyPos, posKey, World, type WorldDef } from '../engine/world'
+import { BatchBuilder, chunkKey, chunkPos, CS, flatColumn, keyPos, LEGACY, posKey, World, type WorldDef } from '../engine/world'
 
 export type Method = 'shrink' | 'keep'
 const SUBSTANCE = new Set(['cube', 'log', 'slab', 'stairs', 'slope', 'layer'])
@@ -49,9 +49,10 @@ function small(s: number): number {
 
 /** Turns a half-size world into one with one-metre blocks. The original is only read. */
 export function convert(save: Uint8Array | null, rules: Rules, method: Method): { data: Uint8Array; rules: { world: WorldDef } & Rules } {
-  const src = save ? decodeWorld(save) : { ...noExtras(), mods: new Map() }, def: WorldDef = { type: 'flat', scale: 1, size: 0, seed: 0 }, out = new World(), bb = new BatchBuilder(), old = flatColumn(true), now = flatColumn(false)
+  const src = save ? decodeWorld(save) : { ...noExtras(), mods: new Map() }, from = rules.world ?? LEGACY, first = !!from.legacy, k = method === 'shrink' ? 2 : 1, mid = first ? 256 : 0 // the first worlds ran from 0 to 512
+  const def: WorldDef = { type: 'flat', scale: 1, size: first || !from.size ? 0 : Math.max(256, Math.ceil(from.size / k)), seed: from.seed ?? 0 }, out = new World(), bb = new BatchBuilder(), old = flatColumn(first), now = flatColumn(false)
   out.setup(def)
-  const k = method === 'shrink' ? 2 : 1, place = (x: number, y: number, z: number): [number, number, number] => [Math.floor((x - 256) / k), 64 + Math.floor((y - 64) / k), Math.floor((z - 256) / k)]
+  const place = (x: number, y: number, z: number): [number, number, number] => [Math.floor((x - mid) / k), 64 + Math.floor((y - 64) / k), Math.floor((z - mid) / k)]
   const put = (x: number, y: number, z: number, s: number) => { if (y >= 0 && y < 384 && s !== now[y >> 5][((y & 31) << 10) | ((z & 31) << 5) | (x & 31)]) bb.set(x, y, z, s) }
   const tops: [number, number, number, number][] = []
   for (const [ck, b] of src.mods) {
@@ -72,6 +73,6 @@ export function convert(save: Uint8Array | null, rules: Rules, method: Method): 
   out.apply(bb.build())
   const meta: MetaMap = new Map(), at = (x: number, y: number, z: number) => out.chunk(chunkKey(x >> 5, y >> 5, z >> 5))[((y & 31) << 10) | ((z & 31) << 5) | (x & 31)], move = (p: number) => posKey(...place(...keyPos(p)))
   for (const [p, m] of src.meta) { const q = move(p); if (!meta.has(q) && at(...keyPos(q))) meta.set(q, m.links ? { ...m, links: [...new Set(m.links.map(move))] } : m) }
-  const sp = rules.spawn ?? [256.5, 64, 256.5, 0], spawn: [number, number, number, number] = [(sp[0] - 256) / k, 64 + (sp[1] - 64) / k, (sp[2] - 256) / k, sp[3]]
+  const sp = rules.spawn ?? [mid + 0.5, 64, mid + 0.5, 0], spawn: [number, number, number, number] = [(sp[0] - mid) / k, 64 + (sp[1] - 64) / k, (sp[2] - mid) / k, sp[3]]
   return { data: encodeWorld(out, { ...noExtras(), meta }), rules: { world: def, spawn } }
 }

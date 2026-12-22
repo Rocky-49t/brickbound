@@ -15,7 +15,7 @@
 <div class="stack" style="gap:20px"><h1>Admin</h1>
   {#if d}
     <div class="nums">{#each [['People', d.users], ['Online now', d.online], ['Games', d.games], ['Total plays', short(d.plays)], ['Plays this week', d.plays_week], ['Reviews', d.reviews]] as [k, v]}<div class="card pad"><b class="num">{v}</b><span class="dim">{k}</span></div>{/each}</div>
-    <div class="cols"><section class="card pad stack"><h3>Plays per day</h3><div class="chart">{#each d.daily as x}<div title="{x.plays} plays on {day(x.day + 'T12:00')}"><i style="height:{(x.plays / top) * 100}%"></i><span class="dim">{+x.day.slice(8)}</span></div>{/each}</div></section>
+    <div class="cols"><section class="card pad stack"><h3>Plays per day</h3><div class="chart">{#each d.daily as x}<div data-tip="{x.plays} plays on {day(x.day + 'T12:00')}"><i style="height:{(x.plays / top) * 100}%"></i><span class="dim">{+x.day.slice(8)}</span></div>{/each}</div></section>
       <section class="card pad stack"><h3>Storage</h3><p>{bytes(d.db_bytes)} of the 500 MB in the free plan</p><div class="bar"><i style="width:{Math.min(100, d.db_bytes / 5242880)}%"></i></div><p class="hint">Saved worlds use {bytes(d.worlds_bytes)}. Deleting old games frees space.</p><label class="check"><input type="checkbox" checked={d.signups} onchange={(e) => act('signups', { on: e.currentTarget.checked }, e.currentTarget.checked ? 'Sign-ups are open' : 'Sign-ups are closed')} />New people can sign up</label></section></div>
     <div class="spread"><div class="seg">{#each ['People', 'Games', 'Reviews'] as t}<button class:on={tab === t} onclick={() => (tab = t)}>{t}</button>{/each}</div><input style="width:220px" bind:value={q} placeholder="Filter" aria-label="Filter" /></div>
     <div class="card tbl">
