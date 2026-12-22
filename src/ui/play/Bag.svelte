@@ -1,26 +1,35 @@
 <script lang="ts">
-  // Inventory window: the item catalog, the backpack and the hotbar.
+  // The window with the backpack in it. Above the backpack: the catalog, the player, a crafting table or a container.
   import type { Game } from '../../game/game'
   import { hud } from '../../game/hud.svelte'
-  import { CATEGORIES, itemInfo, searchItems } from '../../game/items'
-  import { app, saveSettings } from '../app.svelte'
+  import { ARMOR0, BOX, GRID, OFF, OUT } from '../../game/inventory'
+  import { CAT_ICON, CATEGORIES, itemInfo, searchItems } from '../../game/items'
+  import { keyName } from '../../game/settings'
+  import { app, myAvatar, saveSettings } from '../app.svelte'
   import Icon from '../Icon.svelte'
+  import Book from './Book.svelte'
+  import Doll from './Doll.svelte'
   import Item from './Item.svelte'
-  let { game }: { game: Game } = $props()
-  const inv = $derived(game.inv)
-  let q = $state(''), cat = $state('All'), at = $state([0, 0]), over = $state<{ slot?: number; item?: string } | null>(null), drag = $state<{ b: 0 | 2; list: number[] } | null>(null), box: HTMLElement
+  let { game, zoom }: { game: Game; zoom: number } = $props()
+  const S = 44, inv = $derived(game.inv)
+  let q = $state(''), cat = $state('All'), over = $state<{ slot?: number; item?: string } | null>(null), drag = $state<{ b: 0 | 2; list: number[] } | null>(null)
+  let box: HTMLElement, held = $state<HTMLElement>(), tipEl = $state<HTMLElement>(), at = [0, 0], book = $state(localStorage.getItem('bb-book') === '1'), top = $state(0), W = $state(innerWidth), H = $state(innerHeight), tall = $state(420), wide = $state(480)
   let grabbed = -1, last = { i: -1, t: 0 }, sweep = false
-  const list = $derived(cat === 'Saved' ? [] : searchItems(q, cat))
+  const make = $derived(hud.mode === 'creative'), view = $derived(hud.bench || (make && !hud.side ? 'catalog' : 'self'))
+  const list = $derived(view !== 'catalog' || cat === 'Saved' ? [] : searchItems(q, cat, game.scale)), from = $derived(Math.max(0, Math.floor(top / S) - 1) * 9), shown = $derived(list.slice(from, from + 72))
   const plan = $derived.by(() => { void hud.slots; return drag && drag.list.length > 1 ? inv.spread(drag.list, drag.b, false) : new Map<number, number>() })
+  // Shrinks to fit when the browser window is small.
+  const fit = $derived(Math.min(1, (H / zoom - 12) / (tall + 4), (W / zoom - 12) / (wide + 4)))
+  const EMPTY = ['M5 4h14l1 9H4zM7 13v4M17 13v4', 'M6 4l4 2h4l4-2 3 5-4 2v9H7v-9L3 9z', 'M7 4h10l1 16h-4l-2-9-2 9H6z', 'M6 5h4v11H4v-4zM14 5h4l2 7v4h-6z']
   function down(e: PointerEvent, i: number) {
     e.preventDefault(); (document.activeElement as HTMLElement)?.blur?.()
     const now = performance.now(), twice = last.i === i && now - last.t < 280; last = { i, t: now }
-    if (e.button === 1) return inv.clone(i)
+    if (e.button === 1) { if (make) inv.clone(i); return }
     if (e.shiftKey) { sweep = true; return inv.quickMove(i) }
-    if (inv.cursor) { if (twice && e.button === 0) { last.i = -1; return inv.collect() } drag = { b: e.button === 2 ? 2 : 0, list: [i] } }
-    else { if (e.button === 2) inv.right(i); else inv.left(i); grabbed = i }
+    if (inv.cursor && i !== OUT) { if (twice && e.button === 0) { last.i = -1; return inv.collect() } drag = { b: e.button === 2 ? 2 : 0, list: [i] } }
+    else { if (e.button === 2) inv.right(i); else inv.left(i); grabbed = i === OUT ? -1 : i }
   }
-  function enter(i: number) { over = { slot: i }; if (sweep) inv.quickMove(i); else if (drag && !drag.list.includes(i)) drag.list = [...drag.list, i] }
+  function enter(i: number) { over = { slot: i }; if (sweep && i !== OUT) inv.quickMove(i); else if (drag && !drag.list.includes(i)) drag.list = [...drag.list, i] }
   function up(e: PointerEvent) {
     sweep = false
     if (drag) { const d = drag; drag = null; if (inv.spreadTargets(d.list).length > 1) inv.spread(d.list, d.b); else if (d.b === 2) inv.right(d.list[0]); else inv.left(d.list[0]) }
@@ -28,41 +37,69 @@
     else if (grabbed >= 0 && inv.cursor && over?.slot !== undefined && over.slot !== grabbed) { if (e.button === 2) inv.right(over.slot); else inv.left(over.slot) }
     grabbed = -1
   }
-  function outside(e: PointerEvent) { if (box.contains(e.target as Node)) return; const s = inv.takeCursor(e.button !== 2); if (s) game.throwItem(s.id, s.n); else if (!hud.cursor) game.resume() }
+  function outside(e: PointerEvent) { if (box.contains(e.target as Node)) return; const s = inv.takeCursor(e.button !== 2); if (s) game.throwItem(s.id, s.n, s.w); else if (!hud.cursor) game.resume() }
   function key(e: KeyboardEvent) {
     if ((e.target as HTMLElement).closest('input')) { if (e.key === 'Enter') (e.target as HTMLElement).blur(); return }
-    const d = /^Digit([1-9])$/.exec(e.code)
-    if (d && over) { e.preventDefault(); if (over.slot !== undefined) inv.swapHotbar(over.slot, +d[1] - 1); else if (over.item) inv.catalogToHotbar(over.item, +d[1] - 1) }
-    else if (e.code === app.settings.keys.drop && over?.slot !== undefined) { const s = inv.take(over.slot, e.ctrlKey); if (s) game.throwItem(s.id, s.n) }
-    else if (e.key === 'Delete' && over?.slot !== undefined) { inv.slots[over.slot] = null; inv.changed() }
+    const d = /^Digit([1-9])$/.exec(e.code), K = app.settings.keys, n = d ? +d[1] - 1 : e.code === K.swap ? OFF : -1
+    if (n >= 0 && over) { e.preventDefault(); if (over.slot !== undefined) inv.swapHotbar(over.slot, n); else if (over.item && n < 9) inv.catalogToHotbar(over.item, n) }
+    else if (e.code === K.drop && over?.slot !== undefined) { const s = inv.take(over.slot, e.ctrlKey); if (s) game.throwItem(s.id, s.n, s.w) }
+    else if (e.key === 'Delete' && make && over?.slot !== undefined) { inv.slots[over.slot] = null; inv.changed() }
     else if ((e.ctrlKey && e.code === 'KeyF') || e.key === '/') { e.preventDefault(); box.querySelector('input')?.focus() }
   }
+  // The held item and the label follow the pointer without redrawing the window.
+  function follow(e: PointerEvent) { at = [e.clientX / zoom, e.clientY / zoom]; place() }
+  function place() {
+    if (held) held.style.transform = `translate(${at[0]}px,${at[1]}px) translate(-50%,-50%)`
+    if (tipEl) { const w = tipEl.offsetWidth, h = tipEl.offsetHeight; tipEl.style.transform = `translate(${Math.min(at[0] + 16, W / zoom - w - 6)}px,${Math.min(at[1] + 14, H / zoom - h - 6)}px)` }
+  }
+  $effect(() => { void hud.cursor; void tip; place() })
   const store = (k: number) => { app.settings.hotbars[k] = inv.slots.slice(0, 9).map((s) => s?.id ?? null); saveSettings() }
   const load = (k: number) => { app.settings.hotbars[k]?.forEach((id, i) => { inv.slots[i] = id && itemInfo(id) ? { id, n: itemInfo(id)!.max } : null }); inv.changed() }
-  const tip = $derived(hud.cursor ? '' : over?.item ?? (over?.slot !== undefined ? hud.slots[over.slot]?.id : ''))
-  const info = $derived(itemInfo(tip ?? ''))
+  const bin = () => { if (inv.cursor) { inv.cursor = null; inv.changed() } else inv.clear() }
+  const tip = $derived(hud.cursor ? '' : over?.item ?? (over?.slot !== undefined ? hud.slots[over.slot]?.id : '') ?? ''), info = $derived(itemInfo(tip))
+  const wear = $derived(over?.slot !== undefined ? hud.slots[over.slot]?.w ?? 0 : 0)
+  const facts = $derived.by(() => { const i = info; if (!i) return []; const o: string[] = []; if (i.dmg) o.push(`${i.dmg} attack damage`); if (i.rate && hud.combat) o.push(`${i.rate} attack speed`); if (i.armor) o.push(`${i.armor} armor`); if (i.food) o.push(`Restores ${i.food[0] / 2} hunger`); if (i.dur) o.push(`${i.dur - wear} of ${i.dur} uses left`); return o })
+  const TITLE: Record<string, string> = { self: 'Crafting', table: 'Crafting table', chest: 'Chest', barrel: 'Barrel', furnace: 'Furnace' }
+  const setCat = (c: string) => { cat = c; top = 0; box.querySelector('.list')?.scrollTo(0, 0) }
 </script>
-<svelte:window onkeydown={key} onpointerup={up} onpointermove={(e) => (at = [e.clientX / app.settings.uiScale, e.clientY / app.settings.uiScale])} />
-{#snippet slot(i: number)}{@const s = hud.slots[i]}{@const p = plan.get(i)}
-  <button class="slot" class:sel={i === hud.selected && i < 9} class:plan={p !== undefined} data-slot={i} aria-label={s ? `${itemInfo(s.id)?.name}, ${s.n}` : 'Empty slot'} onpointerdown={(e) => down(e, i)} onpointerenter={() => enter(i)} onpointerleave={() => (over = null)} oncontextmenu={(e) => e.preventDefault()}>{#if p !== undefined && hud.cursor}<Item id={hud.cursor.id} n={p} />{:else if s}<Item id={s.id} n={s.n} />{/if}</button>{/snippet}
+<svelte:window onkeydown={key} onpointerup={up} onpointermove={follow} bind:innerWidth={W} bind:innerHeight={H} />
+{#snippet slot(i: number, kind = '')}{@const s = hud.slots[i]}{@const p = plan.get(i)}
+  <button class="slot {kind}" class:sel={i === hud.selected && i < 9} class:plan={p !== undefined} data-slot={i} aria-label={s ? `${itemInfo(s.id)?.name}, ${s.n}` : 'Empty slot'} onpointerdown={(e) => down(e, i)} onpointerenter={() => enter(i)} onpointerleave={() => (over = null)} oncontextmenu={(e) => e.preventDefault()}>{#if p !== undefined && hud.cursor}<Item id={hud.cursor.id} n={p} w={hud.cursor.w} size={36} />{:else if s}<Item id={s.id} n={s.n} w={s.w} size={36} />{:else if i >= ARMOR0 && i < OFF}<svg viewBox="0 0 24 24"><path d={EMPTY[i - ARMOR0]} /></svg>{:else if i === OFF}<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z" /></svg>{/if}</button>{/snippet}
 <div class="veil bag" role="presentation" onpointerdown={outside} oncontextmenu={(e) => e.preventDefault()}>
-  <div class="card win" bind:this={box} role="dialog" aria-label="Inventory">
-    <div class="head"><span class="find"><Icon name="search" size={17} /><input bind:value={q} placeholder="Search blocks and tools" aria-label="Search items" oninput={() => cat === 'Saved' && (cat = 'All')} /></span><button class="btn small" title="Empty the inventory" onclick={() => inv.clear()}><Icon name="trash" size={16} />Clear</button><button class="btn small" aria-label="Close" onclick={() => game.resume()}><Icon name="close" size={16} /></button></div>
-    <div class="cats">{#each [...CATEGORIES, 'Saved'] as c}<button class="tag" class:on={cat === c} onclick={() => (cat = c)}>{c === 'Saved' ? 'Saved hotbars' : c}</button>{/each}</div>
-    {#if cat === 'Saved'}<div class="list saved">{#each [1, 2, 3, 4, 5, 6, 7, 8, 9] as k}{@const h = app.settings.hotbars[k]}<div class="row" style="flex-wrap:nowrap"><b class="num dim">{k}</b><button class="layout" disabled={!h} onclick={() => load(k)} aria-label="Use saved hotbar {k}">{#each h ?? Array(9).fill(null) as id}<span class="mini">{#if id}<Item {id} size={30} />{/if}</span>{/each}</button><button class="btn small" onclick={() => store(k)}>{h ? 'Replace' : 'Save here'}</button></div>{/each}</div>
-    {:else}<div class="list items">{#each list as i (i.id)}<button class="slot flat" data-item={i.id} aria-label={i.name} onpointerdown={(e) => { e.preventDefault(); inv.catalog(i.id, e.button, e.shiftKey); if (e.button === 0) last.i = -1 }} onpointerenter={() => (over = { item: i.id })} onpointerleave={() => (over = null)} oncontextmenu={(e) => e.preventDefault()}><Item id={i.id} /></button>{:else}<p class="dim none">Nothing is called that.</p>{/each}</div>{/if}
-    <div class="slots">{#each Array(27) as _, i}{@render slot(i + 9)}{/each}</div>
-    <div class="slots hot">{#each Array(9) as _, i}{@render slot(i)}{/each}</div>
-    <p class="hint">Shift-click moves a stack. Drag to spread it. Right-click takes half or places one. Number keys send items to the hotbar.</p>
+  <div class="wrap" style="zoom:{fit}" bind:this={box} bind:offsetHeight={tall} bind:offsetWidth={wide}>
+    {#if book && view !== 'catalog' && view !== 'chest' && view !== 'barrel' && view !== 'furnace'}<Book {game} hover={(id) => (over = id ? { item: id } : null)} />{/if}
+    <div class="card win" role="dialog" aria-label="Inventory">
+      {#if view === 'catalog'}
+        <div class="cats" role="tablist">{#each [...CATEGORIES, 'Saved'] as c}<button role="tab" aria-selected={cat === c} class:on={cat === c} data-tip={c === 'Saved' ? 'Saved hotbars' : c === 'All' ? 'Everything' : c} aria-label={c} onclick={() => setCat(c)}>{#if CAT_ICON[c]}<Item id={CAT_ICON[c]} size={24} />{:else}<Icon name={c === 'All' ? 'search' : 'star'} size={18} />{/if}</button>{/each}</div>
+        <div class="head"><b>{cat === 'Saved' ? 'Saved hotbars' : cat === 'All' ? 'Everything' : cat}</b><input bind:value={q} placeholder="Search" aria-label="Search items" oninput={() => { if (cat !== 'All') setCat('All'); top = 0; box.querySelector('.list')?.scrollTo(0, 0) }} /></div>
+        {#if cat === 'Saved'}<div class="list saved">{#each [1, 2, 3, 4, 5, 6, 7, 8, 9] as k}{@const h = app.settings.hotbars[k]}<div class="keep"><button class="layout" disabled={!h} onclick={() => load(k)} aria-label="Use saved hotbar {k}">{#each h ?? Array(9).fill(null) as id}<span class="mini">{#if id}<Item {id} size={28} />{/if}</span>{/each}</button><button class="btn small" onclick={() => store(k)}>{h ? 'Replace' : 'Save'}</button></div>{/each}</div>
+        {:else}<div class="list" onscroll={(e) => (top = e.currentTarget.scrollTop)}><div style="height:{Math.max(5, Math.ceil(list.length / 9)) * S}px;padding-top:{(from / 9) * S}px" class="items">{#each shown as i (i.id)}<button class="slot flat" data-item={i.id} aria-label={i.name} onpointerdown={(e) => { e.preventDefault(); inv.catalog(i.id, e.button, e.shiftKey); if (e.button === 0) last.i = -1 }} onpointerenter={() => (over = { item: i.id })} onpointerleave={() => (over = null)} oncontextmenu={(e) => e.preventDefault()}><Item id={i.id} size={36} /></button>{:else}<p class="dim none">Nothing is called that.</p>{/each}</div></div>{/if}
+      {:else}
+        <div class="head"><b>{TITLE[view]}</b>{#if view === 'self' || view === 'table'}<button class="btn small bk" class:on={book} data-tip="Recipes" aria-label="Recipes" aria-pressed={book} onclick={() => { book = !book; localStorage.setItem('bb-book', book ? '1' : '') }}><Icon name="book" size={17} /></button>{/if}</div>
+        <div class="up {view}">
+          {#if view === 'self'}<div class="worn">{#each [0, 1, 2, 3] as i}{@render slot(ARMOR0 + i)}{/each}</div><div class="doll"><Doll avatar={myAvatar()} gear={[0, 1, 2, 3].map((i) => hud.slots[ARMOR0 + i]?.id ?? '')} w={122} h={176} /></div><div class="offs">{@render slot(OFF)}</div>
+            <div class="craft g2">{#each [0, 1, 2, 3] as i}{@render slot(GRID + i)}{/each}</div><span class="arrow"></span>{@render slot(OUT, 'out')}
+          {:else if view === 'table'}<div class="craft g3">{#each Array(9) as _, i}{@render slot(GRID + i)}{/each}</div><span class="arrow"></span>{@render slot(OUT, 'out')}
+          {:else if view === 'furnace'}<div class="oven">{@render slot(BOX)}<span class="flame" style="--k:{hud.cook.heat ? hud.cook.fire / hud.cook.heat : 0}"><i></i></span>{@render slot(BOX + 1)}</div><span class="arrow" style="--k:{hud.cook.at}"><i></i></span>{@render slot(BOX + 2, 'out')}
+          {:else}<div class="slots">{#each Array(27) as _, i}{@render slot(BOX + i)}{/each}</div>{/if}
+        </div>
+      {/if}
+      <div class="base"><div><div class="slots">{#each Array(27) as _, i}{@render slot(i + 9)}{/each}</div><div class="slots hot">{#each Array(9) as _, i}{@render slot(i)}{/each}</div></div>
+        {#if make}<div class="col"><button class="slot act x" aria-label="Delete items" data-tip={hud.cursor ? 'Delete this' : 'Empty the inventory'} onclick={bin}><Icon name="close" size={22} /></button><button class="slot act" class:on={view !== 'catalog'} aria-label="Armor and crafting" data-tip={view === 'catalog' ? 'Armor and crafting' : 'All items'} onclick={() => { if (hud.bench) return; hud.side = !hud.side; for (const s of hud.side ? [] : inv.emptyGrid()) game.throwItem(s.id, s.n, s.w); inv.changed() }}><Icon name={view === 'catalog' ? 'avatar' : 'games'} size={22} /></button></div>{/if}</div>
+    </div>
   </div>
 </div>
-{#if hud.cursor}<div class="cur" style="left:{at[0]}px;top:{at[1]}px"><Item id={hud.cursor.id} n={hud.cursor.n - [...plan].reduce((a, [i, n]) => a + n - (hud.slots[i]?.n ?? 0), 0)} size={48} /></div>{/if}
-{#if info}<div class="tip" style="left:{at[0]}px;top:{at[1]}px"><b>{info.name}</b><span>{info.tool ? info.tool.hint : info.cat}</span></div>{/if}
+{#if hud.cursor}<div class="cur" bind:this={held}><Item id={hud.cursor.id} n={hud.cursor.n - [...plan].reduce((a, [i, n]) => a + n - (hud.slots[i]?.n ?? 0), 0)} w={hud.cursor.w} size={40} /></div>{/if}
+{#if info}<div class="tip" bind:this={tipEl}><b>{info.name}</b>{#if info.tool?.hint || info.hint}<span>{info.tool?.hint ?? info.hint}</span>{/if}{#each facts as f}<span class="fact">{f}</span>{/each}</div>{/if}
 <style>
-  .bag { position: absolute; z-index: 20; user-select: none; } .win { padding: 16px; width: 560px; display: grid; gap: 11px; } .head { display: flex; gap: 9px; } .find { flex: 1; position: relative; color: var(--dim); } .find :global(svg) { position: absolute; left: 11px; top: 9px; } .find input { min-height: 34px !important; padding-left: 36px !important; color: var(--text); }
-  .cats { display: flex; flex-wrap: wrap; gap: 5px; } .list { height: 262px; overflow-y: auto; background: var(--bg-2); border-radius: 8px; padding: 8px; align-content: start; } .items { display: grid; grid-template-columns: repeat(auto-fill, 52px); gap: 3px; justify-content: center; } .saved { display: grid; gap: 8px; } .none { grid-column: 1/-1; text-align: center; padding: 30px; }
-  .slot { width: 54px; height: 54px; border-radius: 7px; background: var(--bg-2); display: grid; place-items: center; box-shadow: inset 0 3px 0 rgba(0, 0, 0, 0.22); touch-action: none; } .flat { width: 52px; height: 52px; background: none; box-shadow: none; } .slot:hover { background: var(--line); } .slot.sel { outline: 2px solid var(--brand); outline-offset: -2px; } .slot.plan { background: color-mix(in srgb, var(--brand) 30%, var(--bg-2)); }
-  .slots { display: grid; grid-template-columns: repeat(9, 54px); gap: 4px; justify-content: center; } .hot { padding-top: 9px; border-top: 1px solid var(--line); }
-  .layout { display: flex; gap: 2px; background: var(--card); padding: 3px; border-radius: 7px; } .layout:hover:not(:disabled) { background: var(--line); } .mini { width: 34px; height: 34px; display: grid; place-items: center; }
-  .cur, .tip { position: absolute; z-index: 40; pointer-events: none !important; } .cur { transform: translate(-50%, -50%); } .tip { transform: translate(16px, 14px); display: grid; padding: 7px 11px; background: #0d0f15; color: #fff; border-radius: 7px; max-width: 260px; font-size: 0.9rem; } .tip span { color: #a9b2c5; font-size: 0.82rem; }
+  .bag { position: absolute; z-index: 20; user-select: none; padding: 0; overflow: hidden; } .wrap { display: flex; gap: 8px; align-items: stretch; } .win { padding: 12px; display: grid; gap: 9px; align-content: end; }
+  .cats { display: flex; justify-content: space-between; gap: 1px; } .cats button { width: 29px; height: 32px; display: grid; place-items: center; border-radius: 6px 6px 0 0; background: var(--bg-2); color: var(--soft); border-bottom: 3px solid transparent; flex: 1; } .cats button:hover { background: var(--line); } .cats .on { background: var(--card-2); border-color: var(--brand); color: var(--text); }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 30px; } .head b { font-size: 0.98rem; white-space: nowrap; } .head input { width: 190px; min-height: 30px; padding: 3px 10px; } .bk { padding: 0 9px; }
+  .list { height: 220px; overflow-y: auto; background: var(--bg-2); border-radius: var(--r-s); width: 100%; scrollbar-gutter: stable; } .items { display: grid; grid-template-columns: repeat(9, 44px); grid-auto-rows: 44px; align-content: start; justify-content: center; box-sizing: border-box; } .none { grid-column: 1/-1; text-align: center; padding: 30px; } .saved { padding: 8px; display: grid; gap: 6px; align-content: start; } .keep { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+  .slot { width: 42px; height: 42px; border-radius: var(--slot-r, 6px); background: var(--slot, var(--bg-2)); display: grid; place-items: center; box-shadow: var(--slot-sh, inset 0 2px 0 rgba(0, 0, 0, 0.25)); touch-action: none; } .flat { width: 44px; height: 44px; background: none; box-shadow: none; } .slot:hover { background: var(--line); } .slot.sel { outline: 2px solid var(--brand); outline-offset: -2px; } .slot.plan { background: color-mix(in srgb, var(--brand) 30%, var(--bg-2)); } .slot svg { width: 24px; fill: none; stroke: var(--dim); stroke-width: 2; stroke-linejoin: round; opacity: 0.55; } .out { width: 54px; height: 54px; }
+  .base { display: flex; gap: 9px; align-items: end; } .slots { display: grid; grid-template-columns: repeat(9, 42px); gap: 2px; } .hot { margin-top: 9px; } .col { display: grid; gap: 9px; } .act { color: var(--soft); background: var(--card-2); box-shadow: 0 3px 0 var(--edge); height: 39px; margin-bottom: 3px; } .act:active { transform: translateY(3px); box-shadow: none; } .x { color: var(--bad); } .x:hover { background: var(--bad); color: #fff; } .act.on { background: var(--brand); color: var(--on-brand); }
+  .up { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 178px; width: 394px; } .up.chest, .up.barrel { min-height: 0; } .worn { display: grid; gap: 2px; } .doll { background: var(--bg-2); border-radius: var(--r-s); } .offs { align-self: end; } .craft { display: grid; gap: 2px; } .g2 { grid-template-columns: 42px 42px; } .g3 { grid-template-columns: repeat(3, 42px); } .self { gap: 7px; } .table, .furnace { gap: 26px; }
+  .arrow { width: 30px; height: 22px; flex: none; background: linear-gradient(90deg, var(--good) calc(var(--k, 0) * 100%), var(--line) 0); clip-path: polygon(0 32%, 58% 32%, 58% 0, 100% 50%, 58% 100%, 58% 68%, 0 68%); } .self .arrow { width: 20px; height: 18px; } .oven { display: grid; gap: 6px; justify-items: center; } .flame { width: 22px; height: 26px; background: linear-gradient(0deg, #ff9b2f calc(var(--k) * 100%), var(--line) 0); clip-path: polygon(50% 0, 72% 28%, 100% 62%, 80% 100%, 20% 100%, 0 62%, 24% 40%, 34% 52%); }
+  .layout { display: flex; gap: 2px; background: var(--card); padding: 3px; border-radius: 7px; } .layout:hover:not(:disabled) { background: var(--line); } .mini { width: 30px; height: 30px; display: grid; place-items: center; }
+  .cur, .tip { position: absolute; left: 0; top: 0; z-index: 40; pointer-events: none !important; will-change: transform; } .tip { display: grid; padding: 7px 11px; background: rgba(13, 15, 21, 0.95); color: #fff; border-radius: 7px; max-width: 250px; font-size: 0.9rem; } .tip span { color: #a9b2c5; font-size: 0.82rem; } .tip .fact { color: #8fd6a8; }
 </style>

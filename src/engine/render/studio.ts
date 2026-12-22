@@ -21,6 +21,7 @@ export class Turntable {
   private cam = new THREE.PerspectiveCamera(28, 1, 0.1, 50)
   fig: Figure
   spin = 0.35
+  pitch = 0
   private raf = 0
   private last = performance.now()
   constructor(canvas: HTMLCanvasElement, a: Avatar) {
@@ -37,7 +38,7 @@ export class Turntable {
       if (!w) return
       if (canvas.width !== Math.round(w * d) || canvas.height !== Math.round(h * d)) { this.gl.setPixelRatio(d); this.gl.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix() }
       this.fig.root.rotation.y = this.spin
-      this.fig.update(Math.min(0.05, (now - this.last) / 1000), { speed: 0 }); this.last = now
+      this.fig.update(Math.min(0.05, (now - this.last) / 1000), { speed: 0, pitch: -this.pitch }); this.last = now
       this.gl.render(this.scene, this.cam)
     }
     loop()

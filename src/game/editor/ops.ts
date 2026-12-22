@@ -185,8 +185,8 @@ export class History {
   private flip(w: World, from: Batch, to: Batch): Batch {
     const out: Batch = new Map()
     for (const [c, a] of from) {
-      const b = to.get(c)!, cur = w.chunks.get(c), idx: number[] = [], val: number[] = []
-      for (let i = 0; i < a.idx.length; i++) if (cur[a.idx[i]] === a.val[i]) { idx.push(a.idx[i]); val.push(b.val[i]) }
+      const b = to.get(c)!, cur = w.chunks.get(c), old = w.mods.get(c), idx: number[] = [], val: number[] = []
+      for (let i = 0; i < a.idx.length; i++) if ((cur ? cur[a.idx[i]] : (old?.get(a.idx[i]) ?? -1)) === a.val[i]) { idx.push(a.idx[i]); val.push(b.val[i]) }
       if (idx.length) out.set(c, { idx: Uint16Array.from(idx), val: Uint16Array.from(val) })
     }
     return out

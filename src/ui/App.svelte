@@ -7,6 +7,7 @@
   import Logo from './Logo.svelte'
   import Shell from './Shell.svelte'
   import { sound } from '../game/audio'
+  import Tip from './Tip.svelte'
   async function boot() { app.error = ''; try { if (await api.restore()) await loadMe() } catch (e) { const m = (e as Error).message; if (/sign in|JWT/i.test(m)) await api.signOut(); else app.error = m } app.ready = true }
   onMount(() => { paint(); void boot(); const w = () => sound.wake(); addEventListener('pointerdown', w); return () => removeEventListener('pointerdown', w) })
   const p = $derived(parts())
@@ -16,6 +17,7 @@
 {:else if !app.me}<Login />
 {:else if p[0] === 'play' && p[1]}{#key p[1]}{#await import('./Play.svelte')}<div class="mid"><Logo size={44} /></div>{:then m}<m.default id={p[1]} />{/await}{/key}
 {:else}<Shell />{/if}
+<Tip />
 {#if app.ask}{@const a = app.ask}
   <div class="veil" style="z-index:90" role="presentation" onclick={(e) => e.target === e.currentTarget && a.done(false)}><div class="card pad stack ask" role="alertdialog" aria-labelledby="ask-t"><h2 id="ask-t">{a.title}</h2><p class="soft">{a.text}</p><div class="row" style="justify-content:flex-end"><button class="btn" onclick={() => a.done(false)}>Cancel</button><!-- svelte-ignore a11y_autofocus --><button class="btn {a.danger ? 'danger' : 'main'}" autofocus onclick={() => a.done(true)}>{a.yes}</button></div></div></div>{/if}
 <div class="toasts" aria-live="polite">{#each app.toasts as t (t.id)}<div class="card toast" class:err={t.bad}><Icon name={t.bad ? 'close' : 'check'} size={16} />{t.text}</div>{/each}</div>

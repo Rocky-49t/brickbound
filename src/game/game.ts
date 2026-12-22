@@ -199,7 +199,7 @@ export class Game {
   info(text: string) { this.chatLine({ from: '', text, kind: 'info' }) }
   swing() { if (!this.hand.swinging) { this.hand.swing(); this.session.send({ t: 'swing' }) } }
   /** Changes world settings for good. */
-  async setRules(r: Record<string, unknown>) { await rpc('bb_update_game', { p_game: this.gid, p: { rules: r } }); this.session.send({ t: 'refresh' }) }
+  async setRules(r: Rules) { await rpc('bb_update_game', { p_game: this.gid, p: { rules: r } }); this.session.send({ t: 'refresh' }) }
   setMode(m: 'creative' | 'survival', tell = true) {
     if (this.scale === 2 && m === 'survival') return toast('Survival needs a world with one-metre blocks')
     this.mode = m
@@ -398,6 +398,7 @@ export class Game {
   }
 
   // ------------------------------------------------------------ waypoints
+  get waypoints() { return this.ways }
   private showWays() { hud.ways = [...this.ways]; this.mine = true; this.keep(true) }
   addWay(name: string, x: number, y: number, z: number, color = WAY[this.ways.length % WAY.length], from?: string) {
     if (this.ways.length >= 60) return toast('That is as many waypoints as you can have')
@@ -453,7 +454,7 @@ export class Game {
   }
   private pick() {
     const t = this.target, h = this.hit, make = this.mode === 'creative'
-    if (t && (!h || t.dist < h.dist)) { if (t.kind === 'mob' && itemInfo('egg_' + t.name)) this.inv.pick('egg_' + t.name, make); return }
+    if (t && (!h || t.dist < h.dist)) { if (t.kind === 'mob' && itemInfo('spawn_' + t.name)) this.inv.pick('spawn_' + t.name, make); return }
     if (h) this.inv.pick(itemForState(h.state), make)
   }
   /** Left button: hit, dig or use a builder's tool. `fresh` is false for repeats while it is held. */

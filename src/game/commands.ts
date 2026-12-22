@@ -1,4 +1,5 @@
-import { rpc } from '../backend'
+import { rpc, type Rules } from '../backend'
+import { MOBS } from '../content/mobs'
 import type { Game } from './game'
 import { EMOTES } from '../engine/render/figure'
 import { ALL_ITEMS, itemInfo } from './items'
@@ -7,7 +8,12 @@ interface Cmd { name: string; args: string; help: string; rank: 0 | 1 | 2; hints
 const names = (g: Game) => g.session.names
 const blocks = () => ALL_ITEMS.filter((i) => !i.tool).map((i) => i.id)
 const need = (v: unknown, m: string) => { if (v === undefined || v === '' || Number.isNaN(v)) throw new Error(m) }
-const rules = async (g: Game, r: object) => { await rpc('bb_update_game', { p_game: g.gid, p: { rules: r } }); g.session.send({ t: 'refresh' }) }
+const rules = (g: Game, r: Rules) => g.setRules(r)
+const onOff = (v: string | undefined, now: boolean) => { if (!v) return !now; if (/^(on|yes|true|1)$/i.test(v)) return true; if (/^(off|no|false|0)$/i.test(v)) return false; throw new Error('Use on or off') }
+const SWITCH = () => ['on', 'off']
+/** A world setting that is simply on or off. */
+const toggle = (name: string, key: keyof Rules, what: string, fallback = true): Cmd => ({ name, args: '[on | off]', help: `Turn ${what} on or off`, rank: 2, hints: SWITCH, run: async (g, a) => { const v = onOff(a[0], (g.rules[key] as boolean | undefined) ?? fallback); await rules(g, { [key]: v }); return `${what[0].toUpperCase() + what.slice(1)} ${/s$/.test(what) && !/ss$/.test(what) ? 'are' : 'is'} now ${v ? 'on' : 'off'}` } })
+export const DIFFS = ['Peaceful', 'Easy', 'Normal', 'Hard']
 const coord = (s: string, base: number) => (s?.startsWith('~') ? base + (+s.slice(1) || 0) : +s)
 const member = async (g: Game, who: string, role: string | null) => { await rpc('bb_set_member', { p_game: g.gid, p_user: who, p_role: role }); g.session.send({ t: 'refresh' }) }
 
@@ -17,6 +23,15 @@ export const COMMANDS: Cmd[] = [
   { name: 'msg', args: '<player> <text>', help: 'Whisper to someone here', rank: 0, hints: names, run: (g, a, r) => { need(a[1], 'Usage: /msg player text'); g.session.send({ t: 'chat', to: a[0], text: r.slice(a[0].length).trim() }) } },
   { name: 'emote', args: '<name>', help: 'Play an emote', rank: 0, hints: () => [...EMOTES], run: (g, a) => g.emote(a[0]) },
   { name: 'who', args: '', help: 'See who is here', rank: 0, run: (g) => names(g).join(', ') },
+  { name: 'waypoint', args: '<add name | share name player | remove name | list>', help: 'Mark this place on your map, or share a mark', rank: 0, hints: (g, i) => (i === 0 ? ['add', 'share', 'remove', 'list'] : i === 2 ? names(g) : g.waypoints.map((w) => w.name)), run: (g, a) => {
+    const find = (n: string) => { const w = g.waypoints.find((x) => x.name.toLowerCase() === n.toLowerCase()); if (!w) throw new Error(`You have no waypoint called ${n}`); return w }
+    if (a[0] === 'list') return g.waypoints.map((w) => `${w.name} (${w.x} ${w.y} ${w.z})`).join(', ') || 'You have no waypoints yet'
+    need(a[1], 'Usage: /waypoint add name')
+    if (a[0] === 'add') { const n = a.slice(1).join(' '); g.addWay(n, Math.floor(g.body.x), Math.floor(g.body.y), Math.floor(g.body.z)); return `Marked ${n}` }
+    if (a[0] === 'remove') { const w = find(a.slice(1).join(' ')); g.removeWay(w.id); return `Removed ${w.name}` }
+    if (a[0] === 'share') { const to = a[a.length - 1]; need(a[2], 'Usage: /waypoint share name player'); g.shareWay(find(a.slice(1, -1).join(' ')), to); return }
+    throw new Error('Use add, share, remove or list') } },
+  { name: 'seed', args: '', help: 'Show the number this world grew from', rank: 1, run: (g) => (g.session.def.type === 'standard' ? `Seed: ${g.session.def.seed}` : 'This world is flat, so it has no seed') },
   { name: 'fly', args: '', help: 'Start or stop flying', rank: 0, run: (g) => g.toggleFly() },
   { name: 'tp', args: '<player | x y z> [to player]', help: 'Teleport', rank: 1, hints: names, run: (g, a) => {
     const at = (n: string) => { const p = [...g.session.players.values()].find((q) => q.name.toLowerCase() === n.toLowerCase()); if (!p) throw new Error(`${n} is not here`); return p }
@@ -26,6 +41,7 @@ export const COMMANDS: Cmd[] = [
     const p = at(a[0]); g.teleport(p.x, p.y, p.z) } },
   { name: 'give', args: '<item> [count] [player]', help: 'Get items', rank: 1, hints: (g, i) => (i === 0 ? ALL_ITEMS.map((x) => x.id) : i === 2 ? names(g) : []), run: (g, a) => { const i = itemInfo(a[0]); if (!i) throw new Error(`No item called ${a[0]}`); const n = Math.max(1, Math.min(2304, +a[1] || i.max)); if (a[2]) g.session.send({ t: 'give', who: a[2], id: i.id, n }); else g.inv.give(i.id, n); return `Gave ${n} × ${i.name}` } },
   { name: 'clear', args: '', help: 'Empty your inventory', rank: 1, run: (g) => { g.inv.clear(); return 'Inventory cleared' } },
+  { name: 'heal', args: '', help: 'Restore your health and hunger', rank: 1, run: (g) => { g.survive.hp = 20; g.survive.food = 20; g.survive.sat = 10; g.survive.show(); return 'All better' } },
   { name: 'fill', args: '<block>', help: 'Fill the editor selection', rank: 1, hints: blocks, run: (g, a) => { g.editor.fill(a[0]) } },
   { name: 'replace', args: '<from> <to>', help: 'Swap one block for another in the selection', rank: 1, hints: blocks, run: (g, a) => { need(a[1], 'Usage: /replace from to'); g.editor.replace(a[0], a[1]) } },
   { name: 'undo', args: '[count]', help: 'Undo your last edits', rank: 1, run: (g, a) => { for (let i = 0; i < Math.min(50, +a[0] || 1); i++) g.undo() } },
@@ -37,7 +53,21 @@ export const COMMANDS: Cmd[] = [
     if (!(h >= 0 && h <= 24)) throw new Error('Give an hour from 0 to 24')
     g.session.send({ t: 'env', env: g.session.env.fixed !== null ? { fixed: h } : { off: g.session.env.off + h - g.hour() } }); return `Time set to ${h}` } },
   { name: 'weather', args: '<clear | rain | snow>', help: 'Change the weather', rank: 2, hints: () => ['clear', 'rain', 'snow'], run: (g, a) => { if (!['clear', 'rain', 'snow'].includes(a[0])) throw new Error('Choose clear, rain or snow'); g.session.send({ t: 'env', env: { weather: a[0] } }) } },
-  { name: 'setspawn', args: '', help: 'Make this the spawn point', rank: 2, run: async (g) => { await rules(g, { spawn: [g.body.x, g.body.y, g.body.z, g.yaw].map((v) => Math.round(v * 100) / 100) }); return 'Spawn point set' } },
+  { name: 'gamemode', args: '<survival | creative> [player]', help: 'Change how you or someone else plays', rank: 1, hints: (g, i) => (i ? names(g) : ['survival', 'creative']), run: (g, a) => { const m = ({ s: 'survival', c: 'creative', survival: 'survival', creative: 'creative' } as const)[a[0] as 's']; if (!m) throw new Error('Choose survival or creative'); if (a[1] && a[1].toLowerCase() !== g.me.username.toLowerCase()) { if (g.rank < 2) throw new Error('Only owners can change how others play'); g.session.send({ t: 'mode', who: a[1], mode: m }); return `${a[1]} is now in ${m}` } g.setMode(m) } },
+  { name: 'defaultmode', args: '<survival | creative>', help: 'Set how newcomers start', rank: 2, hints: () => ['survival', 'creative'], run: async (g, a) => { if (a[0] !== 'survival' && a[0] !== 'creative') throw new Error('Choose survival or creative'); await rules(g, { mode: a[0] }); return `Newcomers now start in ${a[0]}` } },
+  { name: 'difficulty', args: '<peaceful | easy | normal | hard>', help: 'How dangerous the world is', rank: 2, hints: () => DIFFS.map((d) => d.toLowerCase()), run: async (g, a) => { const d = DIFFS.findIndex((x) => x.toLowerCase().startsWith((a[0] ?? '?').toLowerCase())); if (d < 0) throw new Error('Choose peaceful, easy, normal or hard'); await rules(g, { diff: d as 0 }); return `Difficulty is now ${DIFFS[d].toLowerCase()}` } },
+  { name: 'combat', args: '<modern | classic>', help: 'Weapons with a cooldown, or as fast as you click', rank: 2, hints: () => ['modern', 'classic'], run: async (g, a) => { if (a[0] !== 'modern' && a[0] !== 'classic') throw new Error('Choose modern or classic'); await rules(g, { combat: a[0] }); return `Combat is now ${a[0]}` } },
+  toggle('hunger', 'hunger', 'hunger'), toggle('keepinventory', 'keepInv', 'keeping items after dying', false),
+  { name: 'pvp', args: '[on | off]', help: 'Let players hurt each other or not', rank: 2, hints: SWITCH, run: async (g, a) => { const v = onOff(a[0], g.rules.pvp ?? g.rules.mode === 'survival'); await rules(g, { pvp: v }); return v ? 'Players can now hurt each other' : 'Players can no longer hurt each other' } },
+  toggle('creatures', 'mobs', 'creatures'), toggle('falldamage', 'falls', 'fall damage'), toggle('blockdamage', 'grief', 'explosions breaking blocks'),
+  { name: 'fluidflow', args: '[on | off]', help: 'Let water and lava spread or stay put', rank: 2, hints: SWITCH, run: async (g, a) => { const v = onOff(a[0], g.rules.flow !== false); await rules(g, { flow: v }); return v ? 'Water and lava now spread' : 'Water and lava now stay where they are put' } },
+  { name: 'physics', args: '[on | off]', help: 'Let sand and gravel fall or stay put', rank: 2, hints: SWITCH, run: async (g, a) => { const v = onOff(a[0], g.rules.physics ?? g.rules.mode === 'survival'); await rules(g, { physics: v }); return v ? 'Sand and gravel now fall' : 'Sand and gravel now stay where they are put' } },
+  { name: 'map', args: '[on | off]', help: 'Allow the map in this world', rank: 2, hints: SWITCH, run: async (g, a) => { const v = onOff(a[0], g.rules.map !== false); await rules(g, { map: v }); return v ? 'The map is now on' : 'The map is now off' } },
+  { name: 'mapplayers', args: '[on | off]', help: 'Show players on the map', rank: 2, hints: SWITCH, run: async (g, a) => { const v = onOff(a[0], g.rules.mapPlayers !== false); await rules(g, { mapPlayers: v }); return v ? 'Players now show on the map' : 'Players no longer show on the map' } },
+  { name: 'dayspeed', args: '<0.1-40>', help: 'How fast days pass (1 is a 20-minute day)', rank: 2, hints: () => ['0.5', '1', '2', '10'], run: async (g, a) => { const v = +a[0]; if (!(v >= 0.1 && v <= 40)) throw new Error('Use 0.1 to 40. To freeze time, use /time stop'); await rules(g, { daySpeed: v }); return `A whole day now takes ${Math.round((20 / v) * 10) / 10} minutes` } },
+  { name: 'summon', args: '<creature> [count]', help: 'Bring a creature here', rank: 1, hints: (_, i) => (i ? [] : MOBS.map((m) => m.key)), run: (g, a) => { const k = MOBS.find((m) => m.key === a[0]); if (!k) throw new Error(`There is no creature called ${a[0] ?? 'that'}`); const f = g.forward(); for (let i = 0; i < Math.max(1, Math.min(20, +a[1] || 1)); i++) g.session.send({ t: 'spawn', k: k.key, x: g.body.x + f.x * 3 + (Math.random() - 0.5) * 2, y: g.body.y + 0.2, z: g.body.z + f.z * 3 + (Math.random() - 0.5) * 2 }); return `Called up ${k.name}` } },
+  { name: 'clearmobs', args: '[all | hostile]', help: 'Remove creatures near players', rank: 2, hints: () => ['all', 'hostile'], run: (g, a) => { g.session.send({ t: 'clearmobs', what: a[0] === 'hostile' ? 'hostile' : 'all' }); return 'Creatures cleared' } },
+  { name: 'setspawn', args: '', help: 'Make this the spawn point', rank: 2, run: async (g) => { await rules(g, { spawn: [g.body.x, g.body.y, g.body.z, g.yaw].map((v) => Math.round(v * 100) / 100) as [number, number, number, number] }); return 'Spawn point set' } },
   { name: 'gravity', args: '<0.1-3>', help: 'Change gravity (1 is normal)', rank: 2, run: async (g, a) => { const v = +a[0]; if (!(v >= 0.1 && v <= 3)) throw new Error('Use 0.1 to 3'); await rules(g, { gravity: v }); return `Gravity is now ${v}` } },
   { name: 'speed', args: '<0.3-4>', help: 'Change walking speed (1 is normal)', rank: 2, run: async (g, a) => { const v = +a[0]; if (!(v >= 0.3 && v <= 4)) throw new Error('Use 0.3 to 4'); await rules(g, { speed: v }); return `Speed is now ${v}` } },
   { name: 'announce', args: '<text>', help: 'Show a message to everyone', rank: 2, run: (g, _, r) => { need(r, 'Say something'); g.session.send({ t: 'chat', kind: 'announce', text: r }) } },

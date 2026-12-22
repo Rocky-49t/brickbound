@@ -4,8 +4,8 @@
   import { biomes } from '../engine/gen/biomes'
   import { Game } from '../game/game'
   import { ed, hud } from '../game/hud.svelte'
-  import { keyName, type Settings } from '../game/settings'
-  import { app, beat, go, myAvatar } from './app.svelte'
+  import type { Settings } from '../game/settings'
+  import { app, beat, go, myAvatar, saveSettings } from './app.svelte'
   import Icon from './Icon.svelte'
   import Logo from './Logo.svelte'
   import Bag from './play/Bag.svelte'
@@ -13,10 +13,13 @@
   import EditorPanel from './play/EditorPanel.svelte'
   import Item from './play/Item.svelte'
   import Menus from './play/Menus.svelte'
+  import MapView from './play/MapView.svelte'
+  import MiniMap from './play/MiniMap.svelte'
+  import { pip, row } from './play/pips'
+  import Face from './Face.svelte'
   let { id }: { id: string } = $props()
   let round = $state(0), canvas = $state<HTMLCanvasElement>(), game = $state.raw<Game | null>(null), info = $state.raw<Info | null>(null), now = $state(Date.now()), fail = $state(''), attemptNo = 0
-  const K = $derived(app.settings.keys)
-  const TIPS = ['Double-tap Space to fly.', 'Middle-click a block to pick it.', 'The Editor Wand opens tools that build whole shapes at once.', 'Crouch while placing to put blocks on doors and buttons.', 'Copy a building in the editor and save it as a prefab.', 'Link a lever to lamps and doors with the Link Tool.', 'Press Tab to switch the editor on and off.', 'Remixing a game keeps a credit to the original.']
+  const TIPS = ['Double-tap Space to fly.', 'Middle-click a block to pick it.', 'The Editor Wand opens tools that build whole shapes at once.', 'Crouch while placing to put blocks on doors and buttons.', 'Copy a building in the editor and save it as a prefab.', 'Link a lever to lamps and doors with the Link Tool.', 'Press X to switch the editor on and off.', 'Hold Tab to see who is here.', 'Press M for the map, and right-click it to mark a place.', 'Emberite hides deep down, beside lava. Its tools smelt what they mine.', 'Plank floors beat cave floors: creatures of the dark only appear where it is dark.', 'Sheep, cows and pigs follow anyone holding their favorite food.', 'A cloth glider turns a mountain into a shortcut.', 'Remixing a game keeps a credit to the original.']
   const tip = TIPS[Math.floor(Math.random() * TIPS.length)]
   async function start() {
     const n = ++attemptNo
@@ -24,36 +27,53 @@
     try {
       const g = new Game(canvas!, id, app.me!, myAvatar(), $state.snapshot(app.settings) as Settings, () => { go('/game/' + id); void beat() })
       game = g; if (import.meta.env.MODE === 'offline') { (window as any).__game = g; (window as any).__biomes = biomes.map((b) => b.key) }
+      g.onMinimap = () => { app.settings.minimap = !app.settings.minimap; saveSettings() }
       await g.start(); if (n === attemptNo) info = g.session.game as Info
     } catch (e) { if (n === attemptNo) { fail = (e as Error).message; console.error(e) } }
   }
-  onMount(() => { void start(); const t = setInterval(() => (now = Date.now()), 500); return () => { attemptNo++; clearInterval(t); game?.dispose() } })
+  onMount(() => { void start(); const t = setInterval(() => (now = Date.now()), 250); return () => { attemptNo++; clearInterval(t); game?.dispose() } })
   const spot = (deg: number) => 50 + (deg / 110) * 100
   const marks = $derived([['N', 0], ['E', 90], ['S', 180], ['W', 270]].map(([l, a]) => ({ l: l as string, d: ((((a as number) - hud.heading + 540) % 360) - 180) })).filter((m) => Math.abs(m.d) < 52))
-  const playing = $derived(!hud.loading && !hud.ended && !fail && info && game)
+  const playing = $derived(!hud.loading && !hud.ended && !fail && info && game), St = $derived(app.settings), alive = $derived(hud.mode === 'survival' && !ed.on)
+  let W = $state(innerWidth), H = $state(innerHeight), loose = $state(0)
+  // Everything shrinks a little in small windows, so nothing is cut off.
+  const zoom = $derived(St.uiScale * Math.max(0.55, Math.min(1, W / 940, H / 560)))
+  $effect(() => { if (hud.locked || hud.screen !== 'none') loose = Date.now() })
+  const tone = $derived(hud.burning ? 'fire' : hud.effects.includes('venom') ? 'sick' : '')
+  const flash = $derived(Math.max(0, 1 - (now - hud.hurt) / 500))
+  $effect(() => { if (hud.hurt) now = Date.now() })
 </script>
+<svelte:window bind:innerWidth={W} bind:innerHeight={H} />
 <div class="play">
   {#key round}<canvas bind:this={canvas}></canvas>{/key}
-  <div class="hud" style="zoom:{app.settings.uiScale}">
+  <div class="hud" style="zoom:{zoom}">
     {#if playing && game && info}
       {#if !hud.hidden}
-        {#if !ed.on && hud.screen !== 'inventory'}
-          {#if hud.screen === 'none' && hud.locked}<div class="x {app.settings.crosshair}"></div>{/if}
-          <div class="under">{#if hud.link}<span class="pr">Linking {hud.link.count} {hud.link.count === 1 ? 'thing' : 'things'}. Click doors and lamps.</span>{/if}{#if hud.heldName && now - hud.heldAt < 1800}<span class="nm">{hud.heldName}</span>{/if}</div>
-          <div class="bar" role="group" aria-label="Hotbar">{#each Array(9) as _, i}{@const s = hud.slots[i]}<button class:on={i === hud.selected} onclick={() => game!.select(i)} aria-label={s ? s.id : `Slot ${i + 1}`}>{#if s}<Item id={s.id} n={s.n} size={46} />{/if}</button>{/each}</div>
+        {#if alive}<div class="hurt" class:low={hud.hp <= 4 && hud.hp > 0} style="opacity:{hud.hp <= 4 ? 0.55 : flash * 0.8}"></div>{#if hud.burning}<div class="burn"></div>{/if}{/if}
+        {#if !ed.on && hud.screen !== 'inventory' && hud.screen !== 'map'}
+          {#if hud.screen === 'none' && hud.locked}<div class="x {St.crosshair}" class:aim={hud.aim}></div>{#if alive && hud.combat && hud.cool < 1}<div class="cool"><i style="width:{hud.cool * 100}%"></i></div>{/if}{/if}
+          <div class="low"><div class="under">{#if hud.link}<span class="pr">Linking {hud.link.count} {hud.link.count === 1 ? 'thing' : 'things'}. Click doors and lamps.</span>{/if}{#if hud.heldName && now - hud.heldAt < 1800}<span class="nm">{hud.heldName}</span>{/if}</div>
+            {#if alive}<div class="vitals"><div class:shake={hud.hp <= 4}>{#if hud.armor}<span class="pips">{#each row(hud.armor) as v}<img src={pip('armor', v)} alt="" />{/each}</span>{/if}<span class="pips" role="img" aria-label="Health {hud.hp} of 20">{#each row(Math.ceil(hud.hp)) as v}<img src={pip('heart', v, tone)} alt="" />{/each}</span></div>
+              <div class="r">{#if hud.air < 15}<span class="pips">{#each Array(10) as _, i}<img src={pip('air', 1)} alt="" style="visibility:{hud.air > (9 - i) * 1.5 ? 'visible' : 'hidden'}" />{/each}</span>{/if}{#if hud.hunger}<span class="pips" role="img" aria-label="Hunger {hud.food} of 20">{#each row(Math.ceil(hud.food)).toReversed() as v}<img src={pip('food', v)} alt="" />{/each}</span>{/if}</div></div>{/if}
+            <div class="belt">{#if hud.slots[40]}{@const s = hud.slots[40]}<div class="bar off"><span class="sl"><Item id={s.id} n={s.n} w={s.w} size={42} /></span></div>{/if}<div class="bar" role="group" aria-label="Hotbar">{#each Array(9) as _, i}{@const s = hud.slots[i]}<button class="sl" class:on={i === hud.selected} onclick={() => game!.select(i)} aria-label={s ? s.id : `Slot ${i + 1}`}>{#if s}<Item id={s.id} n={s.n} w={s.w} size={42} />{/if}</button>{/each}</div></div></div>
         {/if}
-        <div class="compass" aria-hidden="true">{#each marks as m}<b style="left:{spot(m.d)}%">{m.l}</b>{/each}{#each hud.points.filter((p) => Math.abs(p.angle) < 52) as p}<span style="left:{spot(p.angle)}%"><i></i>{p.name}<small class="num">{Math.round(p.dist)} m</small></span>{/each}</div>
-        <div class="corner num">{#if !ed.on}<span>{hud.pos.join(', ')}</span>{/if}{#if app.settings.showFps}<span>{hud.fps} fps</span>{/if}{#if hud.canBuild}<span class:bad={hud.saved === 'failed'}>{hud.saved === 'failed' ? 'Not saved' : hud.unsaved ? 'Unsaved changes' : 'Saved'}</span>{:else}<span>Visiting</span>{/if}</div>
-        {#if now - hud.earnedAt < 3500}<div class="coin"><i></i>+{hud.earned} Brickcoin{hud.earned === 1 ? '' : 's'}</div>{/if}
+        {#if St.showCompass && hud.screen !== 'map'}<div class="compass" aria-hidden="true">{#each marks as m}<b style="left:{spot(m.d)}%">{m.l}</b>{/each}{#each hud.points.filter((p) => Math.abs(p.angle) < 52) as p}<span style="left:{spot(p.angle)}%"><i style="background:{p.color}"></i>{p.name}<small class="num">{Math.round(p.dist)} m</small></span>{/each}</div>{/if}
+        {#if hud.screen !== 'map' && !ed.on}<div class="right">{#if St.minimap && hud.map}<MiniMap {game} />{/if}
+          {#if St.showCoords || St.showFps || St.showSaved}<div class="corner num">{#if St.showCoords}<span>{hud.pos.join(', ')}</span>{/if}{#if St.showFps}<span>{hud.fps} fps</span>{/if}{#if St.showSaved}{#if hud.canBuild}<span class:bad={hud.saved === 'failed'}>{hud.saved === 'failed' ? 'Not saved' : hud.unsaved ? 'Unsaved changes' : 'Saved'}</span>{:else}<span>Visiting</span>{/if}{/if}</div>{/if}
+          {#if now - hud.earnedAt < 3500}<div class="coin"><i class="bcoin"></i>+{hud.earned}</div>{/if}</div>{/if}
         <Chat {game} />
       {/if}
       {#if ed.on}<EditorPanel {game} />{/if}
       {#if hud.debug.length}<pre class="debug">{hud.debug.join('\n')}</pre>{/if}
       {#if hud.toast && now - hud.toastAt < 2600}<div class="toast" role="status">{hud.toast}</div>{/if}
       {#if hud.status}<div class="status"><span class="spin"></span>{hud.status}</div>{/if}
-      {#if hud.screen === 'inventory'}<Bag {game} />{/if}
+      {#if hud.roster}<div class="roster"><b>{hud.players.length} here</b><div class:many={hud.players.length > 8}>{#each hud.players as p (p.pid)}<span class:me={p.me}><Face avatar={p.avatar} size={26} />{p.name}</span>{/each}</div></div>{/if}
+      {#if hud.sleep > 0}<div class="night" style="opacity:{hud.sleep * 0.82}"></div><div class="wakeup"><button class="btn" onclick={() => game!.survive.wake()}>Leave bed</button></div>{/if}
+      {#if hud.screen === 'inventory'}<Bag {game} {zoom} />{/if}
+      {#if hud.screen === 'map'}<MapView {game} />{/if}
+      {#if hud.screen === 'dead'}<div class="veil dead"><h1>You died</h1><p>{hud.death}</p><button class="btn main" onclick={() => game!.survive.respawn()}>Respawn</button><button class="btn" onclick={() => game!.leave()}>Leave game</button></div>{/if}
       <Menus {game} {info} />
-      {#if hud.screen === 'none' && !hud.locked && !ed.on}<button class="veil go" onclick={() => game!.lock()}><span class="card pad"><b>Click to play</b><span class="keys"><kbd>W A S D</kbd> move <kbd>{keyName(K.jump)}</kbd> jump, twice to fly <kbd>{keyName(K.inventory)}</kbd> inventory <kbd>{keyName(K.editor)}</kbd> editor <kbd>{keyName(K.chat)}</kbd> chat <kbd>Esc</kbd> menu</span></span></button>{/if}
+      {#if hud.screen === 'none' && !hud.locked && !ed.on && now - loose > 900}<div class="resume">Click to play</div>{/if}
     {/if}
   </div>
   {#if fail || hud.ended}<div class="cover"><Logo size={34} /><h2>{fail || hud.ended}</h2><div class="row"><button class="btn main" onclick={start}>Try again</button><button class="btn" onclick={() => go('/game/' + id)}>Leave</button></div></div>
@@ -62,13 +82,18 @@
 <style>
   .play { position: fixed; inset: 0; background: #0d0f15; overflow: hidden; user-select: none; } canvas { width: 100%; height: 100%; display: block; outline: none; } .hud { position: absolute; inset: 0; pointer-events: none; } .hud > :global(*) { pointer-events: auto; }
   .x { position: absolute; left: 50%; top: 50%; pointer-events: none !important; mix-blend-mode: difference; } .cross { width: 18px; height: 18px; margin: -9px; background: linear-gradient(#fff, #fff) center / 18px 2px no-repeat, linear-gradient(#fff, #fff) center / 2px 18px no-repeat; } .dot { width: 6px; height: 6px; margin: -3px; background: #fff; border-radius: 50%; } .ring { width: 16px; height: 16px; margin: -8px; border: 2px solid #fff; border-radius: 50%; }
-  .under { position: absolute; left: 0; right: 0; bottom: 94px; display: grid; justify-items: center; gap: 7px; pointer-events: none !important; } .nm, .pr { color: #fff; font-weight: 650; text-shadow: 0 1px 3px #000, 0 0 2px #000; } .pr { background: rgba(13, 15, 21, 0.7); padding: 4px 12px; border-radius: 7px; font-weight: 500; font-size: 0.92rem; text-shadow: none; }
-  .bar { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 6px; background: rgba(13, 15, 21, 0.68); border-radius: 12px; } .bar button { width: 58px; height: 58px; border-radius: 8px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.07); border: 3px solid transparent; } .bar .on { border-color: var(--brand); background: rgba(255, 255, 255, 0.17); }
+  .cool { position: absolute; left: 50%; top: calc(50% + 17px); width: 26px; margin-left: -13px; height: 4px; background: rgba(0, 0, 0, 0.45); border-radius: 2px; } .cool i { display: block; height: 100%; background: #fff; border-radius: 2px; } .x.aim { filter: drop-shadow(0 0 2px #f44); }
+  .low { position: absolute; left: 0; right: 0; bottom: 12px; display: grid; justify-items: center; gap: 6px; pointer-events: none !important; } .under { display: grid; justify-items: center; gap: 6px; min-height: 22px; } .nm, .pr { color: #fff; font-weight: 650; text-shadow: 0 1px 3px #000, 0 0 2px #000; } .pr { background: rgba(13, 15, 21, 0.7); padding: 4px 12px; border-radius: var(--r-s); font-weight: 500; font-size: 0.92rem; text-shadow: none; }
+  .belt { display: flex; position: relative; } .bar { display: flex; gap: 3px; padding: 5px; background: var(--hud, rgba(13, 15, 21, 0.68)); border-radius: var(--r); pointer-events: auto; backdrop-filter: var(--hud-blur, none); } .off { position: absolute; right: calc(100% + 8px); } .sl { width: 50px; height: 50px; border-radius: var(--r-s); display: grid; place-items: center; background: rgba(255, 255, 255, 0.07); border: 3px solid transparent; } .bar .on { border-color: var(--brand); background: rgba(255, 255, 255, 0.17); }
+  .vitals { width: 487px; display: flex; justify-content: space-between; align-items: end; padding: 0 3px; margin-bottom: 1px; } .vitals > div { display: grid; gap: 3px; } .r { justify-items: end; } .pips { display: flex; gap: 1px; } .pips img { width: 21px; height: 21px; image-rendering: pixelated; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.35)); } .shake .pips img { animation: jit 0.28s infinite alternate; } .shake .pips img:nth-child(even) { animation-delay: -0.14s; } @keyframes jit { from { transform: translateY(-1px); } to { transform: translateY(2px); } }
+  .hurt, .burn, .night { position: absolute; inset: 0; pointer-events: none !important; } .hurt { background: radial-gradient(ellipse at center, transparent 52%, rgba(190, 20, 20, 0.6)); transition: opacity 0.2s; } .hurt.low { animation: beat 1.1s infinite; } @keyframes beat { 50% { filter: opacity(0.45); } } .burn { background: linear-gradient(0deg, rgba(255, 120, 20, 0.5), transparent 34%); animation: beat 0.5s infinite; } .night { background: #04060f; z-index: 12; } .wakeup { position: absolute; bottom: 130px; left: 0; right: 0; display: grid; justify-items: center; z-index: 13; pointer-events: none !important; } .wakeup button { pointer-events: auto; }
+  .dead { position: absolute; z-index: 22; background: rgba(70, 8, 10, 0.62); align-content: center; gap: 14px; color: #fff; } .dead h1 { font-size: 2.6rem; } .dead p { margin-bottom: 8px; } .dead .btn { min-width: 210px; color: var(--text); } .dead .main { color: var(--on-brand); }
+  .resume { position: absolute; left: 0; right: 0; top: calc(50% + 40px); text-align: center; color: #fff; font-weight: 700; font-size: 1.1rem; text-shadow: 0 1px 4px #000, 0 0 2px #000; pointer-events: none !important; }
+  .roster { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 25; background: var(--hud, rgba(13, 15, 21, 0.82)); color: #fff; padding: 10px 14px; border-radius: var(--r); display: grid; gap: 7px; justify-items: center; pointer-events: none !important; } .roster b { font-size: 0.86rem; color: #c4ccdb; } .roster div { display: grid; gap: 4px; } .roster .many { grid-template-columns: 1fr 1fr; column-gap: 18px; } .roster span { display: flex; align-items: center; gap: 9px; min-width: 150px; font-weight: 600; } .roster .me { color: var(--brand-2); }
   .compass { position: absolute; top: 12px; left: 50%; width: min(460px, 40%); height: 42px; transform: translateX(-50%); color: #fff; pointer-events: none !important; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); overflow: hidden; mask: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); } .compass > * { position: absolute; transform: translateX(-50%); } .compass span { top: 1px; display: flex; gap: 5px; align-items: center; font-size: 0.82rem; font-weight: 600; white-space: nowrap; margin-top: 20px; } .compass span i { width: 8px; height: 8px; border-radius: 2px; background: var(--brand-2); } .compass small { opacity: 0.85; }
-  .corner { position: absolute; right: 14px; top: 12px; display: flex; gap: 12px; color: #fff; font-size: 0.86rem; font-weight: 500; background: rgba(13, 15, 21, 0.55); padding: 5px 11px; border-radius: 8px; pointer-events: none !important; } .corner .bad { color: #ff9a92; }
-  .coin { position: absolute; right: 14px; top: 52px; color: #ffd77a; font-weight: 700; display: flex; align-items: center; gap: 8px; background: rgba(13, 15, 21, 0.7); padding: 6px 12px; border-radius: 8px; } .coin i { width: 14px; height: 10px; border-radius: 3px; background: #f5c04f; box-shadow: 0 2px 0 #9b7424; }
+  .right { position: absolute; right: 12px; top: 12px; display: grid; gap: 8px; justify-items: end; pointer-events: none !important; } .corner { display: flex; gap: 12px; color: #fff; font-size: 0.86rem; font-weight: 500; background: var(--hud, rgba(13, 15, 21, 0.55)); padding: 5px 11px; border-radius: var(--r-s); } .corner .bad { color: #ff9a92; }
+  .coin { color: #ffd77a; font-weight: 700; display: flex; align-items: center; gap: 8px; background: var(--hud, rgba(13, 15, 21, 0.7)); padding: 6px 12px; border-radius: var(--r-s); }
   .debug { position: absolute; left: 14px; top: 10px; margin: 0; color: #fff; font: 500 13px/1.5 var(--font); background: rgba(13, 15, 21, 0.62); padding: 9px 13px; border-radius: 8px; pointer-events: none !important; font-variant-numeric: tabular-nums; }
   .toast { position: absolute; left: 50%; top: 66px; transform: translateX(-50%); background: rgba(13, 15, 21, 0.86); color: #fff; padding: 8px 16px; border-radius: 9px; font-weight: 550; z-index: 30; pointer-events: none !important; max-width: 60%; } .status { position: absolute; left: 50%; top: 110px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; background: #f5c04f; color: #231a05; padding: 8px 16px; border-radius: 9px; font-weight: 650; z-index: 30; } .spin { width: 14px; height: 14px; border: 3px solid rgba(35, 26, 5, 0.3); border-top-color: #231a05; border-radius: 50%; animation: sp 0.9s linear infinite; } @keyframes sp { to { transform: rotate(1turn); } }
-  .go { position: absolute; background: rgba(8, 10, 15, 0.3); width: 100%; z-index: 15; } .go .card { display: grid; gap: 10px; text-align: center; } .go b { font-size: 1.3rem; } .keys { color: var(--soft); font-size: 0.92rem; line-height: 2.1; max-width: 420px; } kbd { font: 600 0.84rem var(--font); background: var(--card-2); color: var(--text); padding: 3px 8px; border-radius: 6px; box-shadow: 0 2px 0 var(--edge); margin-left: 8px; }
   .cover { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; background: var(--bg); text-align: center; z-index: 60; padding: 20px; } .stackb { display: grid; grid-template-columns: 34px 34px 34px; gap: 5px; } .stackb i { height: 18px; border-radius: 4px; background: var(--brand); box-shadow: 0 4px 0 var(--brand-deep); animation: drop 1.8s calc(var(--i) * 0.13s) infinite; } @keyframes drop { 0%, 100% { opacity: 0.25; transform: translateY(-8px); } 30%, 75% { opacity: 1; transform: none; } }
 </style>
