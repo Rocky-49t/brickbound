@@ -12,15 +12,19 @@ import type { Drop } from '../net/session'
 import { flatTile, hasArt, itemInfo } from './items'
 import { toolGeometry } from './toolmodels'
 
-export function textTexture(text: string, o: { size?: number; color?: string; bg?: string; max?: number; bold?: boolean; outline?: boolean } = {}) {
-  const px = o.size ?? 44, c = document.createElement('canvas'), g = c.getContext('2d')!, font = `${o.bold === false ? 500 : 700} ${px}px "Rubik Variable", system-ui, sans-serif`
+/** The chosen interface style's font and corners, for names and speech bubbles. */
+function look() { const s = getComputedStyle(document.documentElement); return { font: s.getPropertyValue('--font').trim() || '"Rubik Variable", system-ui, sans-serif', pixel: document.documentElement.dataset.style === 'pixel', square: ['pixel', 'blueprint'].includes(document.documentElement.dataset.style ?? '') } }
+
+export function textTexture(text: string, o: { size?: number; color?: string; bg?: string; max?: number; bold?: boolean; outline?: boolean; ui?: boolean } = {}) {
+  const L = o.ui ? look() : null
+  const px = o.size ?? 44, c = document.createElement('canvas'), g = c.getContext('2d')!, font = `${o.bold === false ? 500 : 700} ${px}px ${L?.font ?? '"Rubik Variable", system-ui, sans-serif'}`
   g.font = font
   const lines: string[] = [], max = o.max ?? 900
   for (const para of text.split('\n')) { let l = ''; for (const w of para.split(' ')) { const t = l ? l + ' ' + w : w; if (g.measureText(t).width > max && l) { lines.push(l); l = w } else l = t } lines.push(l) }
   const pad = o.bg ? px * 0.42 : px * 0.18, w = Math.min(max + 40, Math.max(...lines.map((l) => g.measureText(l).width))) + pad * 2, h = lines.length * px * 1.2 + pad * 1.4
   c.width = Math.ceil(w); c.height = Math.ceil(h)
   g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'
-  if (o.bg) { g.fillStyle = o.bg; g.beginPath(); g.roundRect(0, 0, w, h, px * 0.35); g.fill() }
+  if (o.bg) { g.fillStyle = o.bg; g.beginPath(); g.roundRect(0, 0, w, h, L?.square ? 0 : px * 0.35); g.fill() }
   lines.forEach((l, i) => { const y = pad * 0.7 + px * 1.2 * (i + 0.5) + px * 0.05; if (o.outline) { g.lineWidth = px * 0.16; g.lineJoin = 'round'; g.strokeStyle = 'rgba(10,12,18,.85)'; g.strokeText(l, w / 2, y) } g.fillStyle = o.color ?? '#fff'; g.fillText(l, w / 2, y) })
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4
   return { t, w: c.width, h: c.height }
@@ -39,17 +43,17 @@ export class Label extends THREE.Mesh<THREE.PlaneGeometry, THREE.RawShaderMateri
 }
 /** A speech bubble with a small tail. */
 export function bubble(r: Renderer, text: string, unit: number) {
-  const px = 34, c = document.createElement('canvas'), g = c.getContext('2d')!, font = `500 ${px}px "Rubik Variable", system-ui, sans-serif`, max = 420, lines: string[] = []
+  const L = look(), px = L.pixel ? 40 : 34, c = document.createElement('canvas'), g = c.getContext('2d')!, font = `500 ${px}px ${L.font}`, max = 420, lines: string[] = []
   g.font = font
   let l = ''; for (const w of text.split(' ')) { const t = l ? l + ' ' + w : w; if (g.measureText(t).width > max && l) { lines.push(l); l = w } else l = t } lines.push(l)
   const w = Math.min(max + 60, Math.max(36, ...lines.map((q) => g.measureText(q).width))) + 44, h = lines.length * px * 1.22 + 26, tail = 16
   c.width = Math.ceil(w); c.height = Math.ceil(h + tail)
   g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff'
-  g.beginPath(); g.roundRect(0, 0, w, h, Math.min(26, h / 2)); g.moveTo(w / 2 - 13, h - 1); g.lineTo(w / 2, h + tail); g.lineTo(w / 2 + 13, h - 1); g.fill()
+  g.beginPath(); g.roundRect(0, 0, w, h, L.square ? 0 : Math.min(26, h / 2)); g.moveTo(w / 2 - 13, h - 1); g.lineTo(w / 2, h + tail); g.lineTo(w / 2 + 13, h - 1); g.fill()
   g.fillStyle = '#16181f'; lines.forEach((q, i) => g.fillText(q, w / 2, 13 + px * 1.22 * (i + 0.5) + 1))
   return new Label(r, { t: new THREE.CanvasTexture(c), w: c.width, h: c.height }, unit)
 }
-export const nameTag = (r: Renderer, text: string, unit: number, color = '#fff') => new Label(r, textTexture(text, { size: 42, bg: 'rgba(16,18,26,.72)', color }), unit)
+export const nameTag = (r: Renderer, text: string, unit: number, color = '#fff') => new Label(r, textTexture(text, { size: 42, bg: 'rgba(16,18,26,.62)', color, ui: true }), unit)
 export function freeSprite(s: THREE.Object3D | null | undefined) { if (!s) return; if (s instanceof Label) return s.free(); s.removeFromParent(); const m = (s as THREE.Mesh).material as THREE.MeshBasicMaterial; m.map?.dispose(); m.dispose() }
 
 /** Text on signs and floating labels. */

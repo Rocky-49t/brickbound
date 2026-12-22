@@ -16,6 +16,7 @@
 {:else if app.error}<div class="mid"><Logo size={36} /><p class="soft">{app.error}</p><div class="row"><button class="btn main" onclick={boot}>Try again</button><button class="btn" onclick={async () => { await api.signOut(); app.error = '' }}>Log out</button></div></div>
 {:else if !app.me}<Login />
 {:else if p[0] === 'play' && p[1]}{#key p[1]}{#await import('./Play.svelte')}<div class="mid"><Logo size={44} /></div>{:then m}<m.default id={p[1]} />{/await}{/key}
+{:else if p[0] === 'test' && p[1] && app.me.admin}{#await import('./TwoPlayers.svelte') then m}<m.default id={p[1]} />{/await}
 {:else}<Shell />{/if}
 <Tip />
 {#if app.ask}{@const a = app.ask}

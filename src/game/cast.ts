@@ -45,14 +45,14 @@ export class Cast {
     const ps = this.g.session.players, S = this.S
     for (const [pid, o] of this.others) if (!ps.has(pid)) { this.free(o); this.others.delete(pid) }
     for (const p of ps.values()) if (!this.others.has(p.pid)) {
-      const mat = this.g.r.modelMaterial(), item = this.g.r.itemMaterial(), fig = new Figure(mat, p.avatar), tag = nameTag(this.g.r, p.name, 0.0048 * S, p.admin ? '#ffc56b' : '#fff')
+      const mat = this.g.r.modelMaterial(), item = this.g.r.itemMaterial(), fig = new Figure(mat, p.avatar), tag = nameTag(this.g.r, p.name, 0.0034 * S, p.admin ? '#ffc56b' : '#fff')
       fig.root.scale.setScalar(S / 2); this.g.r.models.add(fig.root); tag.visible = false; fig.root.visible = false
       this.others.set(p.pid, { fig, tag, bubble: null, bubbleT: 0, held: '-', heldObj: null, off: '-', offObj: null, mat, item, x: p.x, y: p.y, z: p.z, speed: 0, step: 0, dead: 0, look: '', cork: null, bob: null, red: 0 })
     }
   }
   private free(o: Other) { o.fig.dispose(); o.fig.root.removeFromParent(); freeMesh(o.heldObj); freeMesh(o.offObj); freeSprite(o.tag); freeSprite(o.bubble); this.uncork(o) }
   private uncork(o: Other) { if (o.cork) { for (const q of [o.cork.m, o.cork.l]) { q.removeFromParent(); q.geometry.dispose() } o.cork = null } }
-  say(pid: number, text: string) { const o = this.others.get(pid); if (o) { freeSprite(o.bubble); o.bubble = bubble(this.g.r, text, 0.0052 * this.S); o.bubbleT = Math.min(10, 4 + text.length * 0.06) } }
+  say(pid: number, text: string) { const o = this.others.get(pid); if (o) { freeSprite(o.bubble); o.bubble = bubble(this.g.r, text, 0.0031 * this.S); o.bubbleT = Math.min(10, 4 + text.length * 0.06) } }
   dress(pid: number) { const o = this.others.get(pid); if (o) o.look = '' }
   private pose(p: Player, now: number) {
     const b = p.buf, t = now - (this.g.session.relayed || p.relayed ? 480 : 140)
@@ -95,17 +95,17 @@ export class Cast {
       const root = o.fig.root
       root.position.set(q.x, q.y, q.z); root.rotation.y = turn(root.rotation.y, q.yaw + Math.PI, Math.min(1, dt * 16))
       const L = g.lightAt(q.x, q.y + tall / 2, q.z); (o.mat.uniforms.uLight.value as THREE.Vector2).set(L[0], L[1]); (o.item.uniforms.uHeldLight.value as THREE.Vector2).set(L[0], L[1])
-      o.red = Math.max(0, o.red - dt * 3); o.mat.uniforms.uFlash.value = o.red
+      o.red = Math.max(0, o.red - dt * 3); o.mat.uniforms.uFlash.value = o.red * 0.7
       const kind = itemInfo(p.held)?.kind, guard = fl & F.guard ? (kind === 'shield' ? 2 : 1) : 0, use = fl & F.using ? (kind === 'bow' ? 2 : 1) : 0
       o.fig.update(dt, { speed: o.speed, pitch: q.pitch, crouch: !!(fl & F.crouch), fly: !!(fl & (F.fly | F.editor)), ground: !!(fl & F.ground), holding: !!p.held, swim: !!(fl & F.swim), lie: !!(fl & F.sleep), sit: !!(fl & F.raft), glide: !!(fl & F.glide), guard: guard as 0 | 1 | 2, use: use as 0 | 1 | 2, dead: !!(fl & F.dead) })
       if (!mine && fl & F.ground && !(fl & (F.fly | F.crouch | F.raft))) { o.step += sp * dt; if (o.step > 2.1) { o.step = 0; g.footstep(q.x, q.y, q.z) } }
       if (fl & F.fire && this.dust <= 0) g.parts.flame(q.x, q.y + Math.random() * tall * 0.8, q.z, 0.3 * S)
-      const top = q.y + (low ? 0.8 : fl & F.crouch ? 1.55 : fl & F.raft ? 1.35 : 1.8) * S + 0.32 * S, d = cam.distanceTo(root.position), k = Math.max(1, d / (12 * S))
-      o.tag.size(0.0048 * S * k); o.tag.position.set(q.x, top + (k - 1) * 0.1 * S, q.z); if (d > 80 * S || (fl & F.crouch && d > 12 * S)) o.tag.visible = false
+      const top = q.y + (low ? 0.8 : fl & F.crouch ? 1.55 : fl & F.raft ? 1.35 : 1.8) * S + 0.2 * S, d = cam.distanceTo(root.position), k = Math.max(1, d / (6 * S)) * Math.min(1, d / (3 * S))
+      o.tag.size(0.0034 * S * k); o.tag.position.set(q.x, top + (k - 1) * 0.08 * S, q.z); if (d > 80 * S || (fl & F.crouch && d > 12 * S)) o.tag.visible = false
       if (o.bubble) {
         o.bubbleT -= dt
         if (o.bubbleT <= 0) { freeSprite(o.bubble); o.bubble = null }
-        else { const kb = Math.max(1, d / (9 * S)); o.bubble.visible = !hud.hidden && d < 70 * S; o.bubble.size(0.0052 * S * kb); const tagTop = o.tag.visible ? o.tag.position.y + o.tag.scale.y * 0.5 + 0.02 * S : top - 0.16 * S; o.bubble.position.set(q.x, tagTop + o.bubble.scale.y / 2, q.z); o.bubble.opacity = Math.min(1, o.bubbleT * 2) }
+        else { o.bubble.visible = !hud.hidden && d < 70 * S; o.bubble.size(0.0031 * S * k); const tagTop = o.tag.visible ? o.tag.position.y + o.tag.scale.y * 0.5 + 0.015 * S * k : top - 0.1 * S; o.bubble.position.set(q.x, tagTop + o.bubble.scale.y / 2, q.z); o.bubble.opacity = Math.min(1, o.bubbleT * 2) }
       }
       this.fishing(o, q.yaw)
     }
@@ -157,7 +157,7 @@ export class Cast {
     }
   }
   /** A villager talks to you. */
-  speak(id: number, text: string) { const a = this.mobs.get(id); if (!a) return; freeSprite(a.bubble); a.bubble = bubble(this.g.r, text, 0.0046); a.bubbleT = 4 + text.length * 0.06; sound.mob(a.c.def.voice, 'idle', a) }
+  speak(id: number, text: string) { const a = this.mobs.get(id); if (!a) return; freeSprite(a.bubble); a.bubble = bubble(this.g.r, text, 0.0031); a.bubbleT = 4 + text.length * 0.06; sound.mob(a.c.def.voice, 'idle', a) }
   private creatures(dt: number, now: number) {
     const g = this.g, cam = g.r.camera.position, f = g.r.camera.getWorldDirection(new THREE.Vector3()), far = Math.min(g.r.q.viewDistance, 128), lag = g.session.hosting ? 75 : g.session.relayed ? 480 : 140, me = g.p.ride
     for (const [id, a] of this.mobs) {
@@ -173,7 +173,7 @@ export class Cast {
       const m = a.c.mesh, dx = a.x - cam.x, dy = a.y - cam.y, dz = a.z - cam.z, d = Math.hypot(dx, dy, dz)
       a.voice -= dt; if (a.voice < 0) { a.voice = a.c.def.voice.every * (0.6 + Math.random()); if (d < 26 && a.gone < 0 && !(c.flags & M.sleep)) sound.mob(a.c.def.voice, 'idle', { x: a.x, y: a.y + a.c.def.h, z: a.z }, !!(c.flags & M.baby)) }
       m.visible = d < far && (d < 9 || dx * f.x + dy * f.y + dz * f.z > d * 0.3)
-      if (a.bubble) { a.bubbleT -= dt; if (a.bubbleT <= 0) { freeSprite(a.bubble); a.bubble = null } else { a.bubble.visible = m.visible && !hud.hidden && d < 24; a.bubble.size(0.0046 * Math.max(1, d / 8)); a.bubble.position.set(a.x, a.y + a.c.def.h + 0.25 + a.bubble.scale.y / 2, a.z); a.bubble.opacity = Math.min(1, a.bubbleT * 2) } }
+      if (a.bubble) { a.bubbleT -= dt; if (a.bubbleT <= 0) { freeSprite(a.bubble); a.bubble = null } else { a.bubble.visible = m.visible && !hud.hidden && d < 24; a.bubble.size(0.0031 * Math.max(1, d / 9) * Math.min(1, d / 3)); a.bubble.position.set(a.x, a.y + a.c.def.h + 0.12 + a.bubble.scale.y / 2, a.z); a.bubble.opacity = Math.min(1, a.bubbleT * 2) } }
       if (!m.visible) continue
       a.c.shape(c.v, !!(c.flags & M.bare))
       m.position.set(a.x, a.y, a.z); m.rotation.y = yaw + Math.PI

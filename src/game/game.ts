@@ -1,3 +1,4 @@
+import { guest, seat } from './seat'
 import * as THREE from 'three'
 import { rpc, type Rules } from '../backend'
 import type { Avatar } from '../content/avatar'
@@ -110,7 +111,7 @@ export class Game {
       act: (m) => this.act(m),
       saved: (ok, msg) => { hud.saved = ok ? 'saved' : 'failed'; if (!ok) toast(`Could not save: ${msg}`); else if (this.ready) void this.autoThumb() },
       world: (def) => this.arrive(def),
-    })
+    }, guest)
     const w = this.session.world
     this.p = new Player(w)
     this.stream = new Streamer(w, this.worker, this.r)
@@ -232,7 +233,8 @@ export class Game {
     const on = <K extends keyof WindowEventMap>(t: EventTarget, e: K, f: (e: WindowEventMap[K]) => void, o?: AddEventListenerOptions) => { t.addEventListener(e, f as EventListener, o); this.off.push(() => t.removeEventListener(e, f as EventListener, o)) }
     on(window, 'keydown', (e) => this.key(e))
     on(window, 'keyup', (e) => { this.keys.delete(e.code); if (e.code === this.settings.keys.crouch && !this.settings.toggleCrouch) this.crouchOn = false; if (e.code === this.settings.keys.roster) hud.roster = false })
-    on(window, 'blur', () => { this.keys.clear(); this.mouse = [false, false]; hud.roster = false })
+    on(window, 'blur', () => { this.keys.clear(); this.mouse = [false, false]; hud.roster = false; if (seat) sound.mute(true) })
+    if (seat) { sound.mute(!document.hasFocus()); on(window, 'focus', () => sound.mute(false)); on(window, 'message' as any, (e: any) => { if (e.origin === location.origin && e.data?.bb === 'leave') void this.leave() }) }
     on(this.canvas, 'mousedown', (e) => { sound.wake(); this.inputAt = performance.now(); if (ed.on) { this.editor.down(e); return } if (hud.screen !== 'none') return; if (!hud.locked) { this.lock(); return } this.press(e.button) })
     on(window, 'mouseup', (e) => { if (ed.on) this.editor.up(e); if (e.button !== 1) this.mouse[e.button ? 1 : 0] = false })
     on(window, 'mousemove', (e) => {
@@ -663,7 +665,7 @@ export class Game {
   // ------------------------------------------------------------ frame
   private frame = (now: number) => {
     this.raf = requestAnimationFrame(this.frame)
-    const lim = this.settings.fpsLimit
+    const lim = seat && !document.hasFocus() ? 24 : this.settings.fpsLimit
     if (lim && now - this.last < 1000 / lim - 1.5) return
     const raw = (now - this.last) / 1000, dt = Math.min(raw, 0.1)
     if (raw <= 0) return
@@ -796,6 +798,7 @@ export class Game {
   }
   private async pulse() {
     this.pulseT = performance.now()
+    if (guest) return
     const r = await rpc('bb_pulse', { p_game: this.gid, p_active: this.active > 12 }).catch(() => null)
     this.active = 0
     if (r?.earned) { hud.earned = r.earned; hud.earnedAt = Date.now(); if (r.earned > 1) sound.ui('coin') }
@@ -806,7 +809,7 @@ export class Game {
   screenshot() { const a = document.createElement('a'); a.href = this.snap(1920, 1080); a.download = `brickbound-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.jpg`; a.click(); sound.ui('shutter'); toast('Screenshot saved') }
   async thumbnail() { if (this.rank < 2) return toast('Only owners can set the thumbnail'); sound.ui('shutter'); try { await rpc('bb_set_thumb', { p_game: this.gid, p_data: this.snap(640, 360) }); toast('This is now the game thumbnail') } catch (e) { toast((e as Error).message) } }
   /** The first save of a game without a picture takes one. It then stays until an owner replaces it. */
-  private async autoThumb() { const g = this.session.game; if (this.rank < 1 || g.thumb_rev || document.hidden) return; g.thumb_rev = 1; await rpc('bb_set_thumb', { p_game: this.gid, p_data: this.snap(640, 360), p_auto: true }).catch(() => {}) }
+  private async autoThumb() { const g = this.session.game; if (seat || this.rank < 1 || g.thumb_rev || document.hidden) return; g.thumb_rev = 1; await rpc('bb_set_thumb', { p_game: this.gid, p_data: this.snap(640, 360), p_auto: true }).catch(() => {}) }
 
   async leave() { if (hud.screen === 'inventory') this.closeInv(); this.keep(true); this.unlock(); hud.loading = 'Saving…'; void this.map.store(); await Promise.race([this.session.leave(), new Promise((r) => setTimeout(r, 8000))]).catch(() => {}); this.onLeave() }
   dispose() {
@@ -814,7 +817,7 @@ export class Game {
     if (this.ready) this.keep(true)
     this.dead = true; cancelAnimationFrame(this.raf); this.off.forEach((f) => f()); this.unlock(); void this.session.leave().catch(() => {})
     this.map.dispose(); this.editor.dispose(); this.survive.dispose(); this.cast.dispose(); this.hand.dispose(); this.stream.stop(); this.worker.terminate(); this.r.dispose(); sound.quiet()
-    void rpc('bb_pulse', { p_game: null }).catch(() => {})
+    if (!guest) void rpc('bb_pulse', { p_game: null }).catch(() => {})
     resetHud()
   }
 }

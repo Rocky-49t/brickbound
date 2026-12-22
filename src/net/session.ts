@@ -32,7 +32,7 @@ export interface Hooks {
   /** The saved changes are in `world.mods`; the land can be loaded now. */
   world(def: WorldDef): void
 }
-interface Remote { conn: Conn; player: Player | null; ticket: string; chatAt: number[]; hidden: boolean }
+interface Remote { conn: Conn; player: Player | null; ticket: string; chatAt: number[]; hidden: boolean; guest?: boolean }
 
 const json = (m: unknown) => { const s = strToU8(JSON.stringify(m)), d = new Uint8Array(s.length + 1); d.set(s, 1); return d }
 const bin = (type: number, head: number[], d: Uint8Array) => { const r = new Uint8Array(1 + head.length * 4 + d.length), v = new DataView(r.buffer); r[0] = type; head.forEach((h, i) => v.setUint32(1 + i * 4, h)); r.set(d, 1 + head.length * 4); return r }
@@ -88,8 +88,9 @@ export class Session {
   private saving: Promise<void> | null = null
   private busy = false
   private forceRelay = new URLSearchParams(location.search).has('relay')
+  private guests = new Set<string>() // pretend players from the two-player test
 
-  constructor(public me: { id: string; name: string; avatar: Avatar; admin: boolean }, private gid: string, private on: Hooks) {
+  constructor(public me: { id: string; name: string; avatar: Avatar; admin: boolean }, private gid: string, private on: Hooks, private guest = '') {
     // Worker timers keep running when the tab is in the background.
     this.ticker = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),66)'], { type: 'text/javascript' })))
     this.ticker.onmessage = () => this.step()
@@ -98,7 +99,8 @@ export class Session {
   get names() { return [...this.players.values()].map((p) => p.name) }
 
   async start() {
-    const e = await rpc('bb_enter', { p_game: this.gid })
+    const e = await rpc('bb_enter', { p_game: this.gid, ...(this.guest ? { p_guest: this.guest } : {}) })
+    if (this.guest) this.me.id = e.id
     this.ticket = e.ticket; this.role = e.role; this.game = e.game
     this.def = worldOf(this.game.rules)
     const sp = spawnOf(this.game); this.pose = { ...this.pose, x: sp[0], y: sp[1], z: sp[2] }
@@ -116,7 +118,7 @@ export class Session {
     let fails = 0
     while (this.state !== 'ended') {
       try {
-        const c = await rpc('bb_claim', { p_game: this.gid, p_peer: this.link.me })
+        const c = await rpc('bb_claim', { p_game: this.gid, p_peer: this.guest ? '' : this.link.me })
         if (this.ended) break
         if (c.host) { await this.host(c.token); break }
         if (c.peer === this.link.me || !(await this.link.probe(c.peer))) { await wait(500); continue }
@@ -178,7 +180,7 @@ export class Session {
     if (this.nextPid > 250) this.nextPid = 2
     while (this.players.has(this.nextPid)) this.nextPid++
     const p = this.mk({ pid: this.nextPid++, id: who.id, name: who.username, role: who.role, admin: who.admin, avatar: cleanAvatar(who.avatar), held: String(m.held ?? ''), gear: Array.isArray(m.gear) ? m.gear.slice(0, 5).map(String) : [], relayed: r.conn.relayed, ...cleanPose(m.pose) })
-    r.player = p; r.ticket = m.ticket
+    r.player = p; r.ticket = m.ticket; r.guest = !!who.guest; if (r.guest) this.guests.add(p.id)
     if (m.rec) this.people[p.id] = cleanPerson(m.rec, p.name)
     r.conn.send(json({ t: 'welcome', pid: p.pid, role: p.role, env: this.env, game: this.game, players: [...this.players.values()].map(this.pub), drops: [...this.drops.values()] }))
     r.conn.send(bin(4, [], encodeWorld(this.world, this.extras())))
@@ -186,7 +188,7 @@ export class Session {
     this.cast({ t: 'joined', p: this.pub(p) }, p.pid); this.on.players()
     if (!m.again) this.info(`${p.name} joined`)
     // A visitor cannot save, so hand the room to the first builder who shows up.
-    if (RANK[this.role] < 1 && RANK[p.role] >= 1) setTimeout(() => this.handover(), 1500)
+    if (RANK[this.role] < 1 && RANK[p.role] >= 1 && !r.guest) setTimeout(() => this.handover(), 1500)
   }
 
   private fromClient(r: Remote, d: Uint8Array) {
@@ -328,17 +330,18 @@ export class Session {
     if (this.saving) return this.saving.then(() => (note ? this.save(note) : undefined))
     this.dirty = 0
     this.lastSave = performance.now()
-    this.saving = rpc('bb_save_world', { p_game: this.gid, p_token: this.token, p_data: b64(encodeWorld(this.world, this.extras())), p_note: note })
+    this.saving = rpc('bb_save_world', { p_game: this.gid, p_token: this.token, p_data: this.packed(), p_note: note })
       .then(() => this.on.saved(true), (e) => { this.touchDirty(); this.on.saved(false, e.message); throw e }).finally(() => (this.saving = null))
     return this.saving
   }
+  private packed() { const x = this.extras(); return b64(encodeWorld(this.world, { ...x, people: Object.fromEntries(Object.entries(x.people).filter(([id]) => !this.guests.has(id))) })) }
   get unsaved() { return this.hosting && !!this.dirty && RANK[this.role] >= 1 }
 
   /** Give the room to someone else without interrupting play. */
   private async handover(leaving = false) {
     if (!this.hosting) return
     const score = (r: Remote) => RANK[r.player!.role] * 2 + (r.hidden ? 0 : 4) - (r.conn.relayed ? 3 : 0)
-    const next = [...this.remotes.values()].sort((a, b) => score(b) - score(a))[0]
+    const next = [...this.remotes.values()].filter((r) => !r.guest).sort((a, b) => score(b) - score(a))[0]
     if (this.dirty) await this.save().catch(() => {})
     if (!this.hosting) return
     this.hosting = false; this.link.onconn = null
@@ -497,7 +500,7 @@ export class Session {
         if (now - r.conn.heard > 15000) r.conn.close()
       }
       if (this.dirty && RANK[this.role] >= 1 && !this.saving && (now - this.dirty > 120000 || (now - this.lastEdit > 6000 && now - this.lastSave > 25000))) void this.save().catch(() => {})
-      this.hiddenFor = document.hidden && [...this.remotes.values()].some((r) => !r.hidden && RANK[r.player!.role] >= Math.min(1, RANK[this.role])) ? this.hiddenFor + 1 : 0
+      this.hiddenFor = document.hidden && [...this.remotes.values()].some((r) => !r.hidden && !r.guest && RANK[r.player!.role] >= Math.min(1, RANK[this.role])) ? this.hiddenFor + 1 : 0
       if (this.hiddenFor > 75) { this.hiddenFor = 0; void this.handover() }
     } else if (this.conn) {
       if (!this.conn.relayed || n % 5 === 0) { const d = new Uint8Array(PB + 1); d[0] = 2; putPose(new DataView(d.buffer), 1, this.pose); this.conn.send(d, false) }
@@ -509,7 +512,7 @@ export class Session {
   closing() {
     if (!this.hosting) return
     this.cast({ t: 'moved', to: 0 })
-    const d = this.unsaved ? b64(encodeWorld(this.world, this.extras())) : ''
+    const d = this.unsaved ? this.packed() : ''
     if (d && d.length < 58000) api.beacon('bb_save_world', { p_game: this.gid, p_token: this.token, p_data: d, p_note: '', p_release: true })
     else api.beacon('bb_release', { p_game: this.gid, p_token: this.token })
     this.hosting = false; this.link.onconn = null

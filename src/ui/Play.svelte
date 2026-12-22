@@ -3,7 +3,9 @@
   import type { Game as Info } from '../backend'
   import { biomes } from '../engine/gen/biomes'
   import { Game } from '../game/game'
+  import { DEFAULT_AVATAR } from '../content/avatar'
   import { ed, hud } from '../game/hud.svelte'
+  import { guest, seat, seatLeft } from '../game/seat'
   import type { Settings } from '../game/settings'
   import { app, beat, go, myAvatar, saveSettings } from './app.svelte'
   import Icon from './Icon.svelte'
@@ -25,7 +27,7 @@
     const n = ++attemptNo
     game?.dispose(); game = null; round++; await tick(); if (n !== attemptNo) return; fail = ''; hud.ended = ''; hud.loading = 'Loading…'
     try {
-      const g = new Game(canvas!, id, app.me!, myAvatar(), $state.snapshot(app.settings) as Settings, () => { go('/game/' + id); void beat() })
+      const g = new Game(canvas!, id, guest ? { ...app.me!, id: 'guest', username: 'TestPlayer', admin: false } : app.me!, guest ? DEFAULT_AVATAR : myAvatar(), $state.snapshot(app.settings) as Settings, () => { if (seat) return seatLeft(); go('/game/' + id); void beat() })
       game = g; if (import.meta.env.MODE === 'offline') { (window as any).__hud = hud, (window as any).__game = g; (window as any).__biomes = biomes.map((b) => b.key) }
       g.onMinimap = () => { app.settings.minimap = !app.settings.minimap; saveSettings() }
       await g.start(); if (n === attemptNo) info = g.session.game as Info

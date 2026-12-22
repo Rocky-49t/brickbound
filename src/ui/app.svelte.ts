@@ -2,6 +2,7 @@ import { api, rpc, type Channel, type Me } from '../backend'
 import { cleanAvatar, DEFAULT_AVATAR, randomAvatar, type Avatar } from '../content/avatar'
 import { mergeSettings, type Settings } from '../game/settings'
 import { sound } from '../game/audio'
+import { guest } from '../game/seat'
 
 export const app = $state({
   ready: false, me: null as Me | null, path: '/' as string, q: '' as string,
@@ -31,6 +32,7 @@ export function paint() {
 let timer = 0
 export function saveSettings() {
   paint(); sound.volumes($state.snapshot(app.settings) as Settings)
+  if (guest) return // changes made for the pretend player stay with it
   localStorage.setItem('bb-settings', JSON.stringify(app.settings))
   clearTimeout(timer); timer = window.setTimeout(() => { if (app.me) void rpc('bb_save_profile', { p: { settings: $state.snapshot(app.settings) } }).catch(() => {}) }, 1500)
 }

@@ -26,11 +26,14 @@ class Sound {
     const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
     if (this.s) this.volumes(this.s)
   }
+  private muted = false
+  /** For the frame of the two-player test that is not in use. */
+  mute(on: boolean) { this.muted = on; if (this.s) this.volumes(this.s) }
   volumes(s: Settings) {
     this.s = s
     if (!this.c) return
     const set = (g: GainNode, v: number) => g.gain.setTargetAtTime(v * v, this.c!.currentTime, 0.05)
-    set(this.out, s.master); set(this.bus.effects, s.effects); set(this.bus.ambience, s.ambience); set(this.bus.music, s.music); set(this.bus.ui, s.uiVolume)
+    set(this.out, this.muted ? 0 : s.master); set(this.bus.effects, s.effects); set(this.bus.ambience, s.ambience); set(this.bus.music, s.music); set(this.bus.ui, s.uiVolume)
   }
   private at(bus: Bus, p?: { x: number; y: number; z: number }): AudioNode | null {
     if (!this.c) return null

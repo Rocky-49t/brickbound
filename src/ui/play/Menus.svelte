@@ -13,7 +13,7 @@
   import WorldRules, { readRules, writeRules, type RuleForm } from '../WorldRules.svelte'
   import Library from './Library.svelte'
   let { game, info }: { game: Game; info: Info } = $props()
-  const S = $derived(hud.screen), rank = $derived(app.me!.admin ? 3 : RANK[hud.role])
+  const S = $derived(hud.screen), rank = $derived(game.me.admin ? 3 : RANK[hud.role])
   const run = (c: string) => void runCommand(game, c)
   const share = async () => { await navigator.clipboard.writeText(linkTo('/play/' + info.id)); notify('Link copied') }
   // invites
