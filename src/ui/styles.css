@@ -81,5 +81,5 @@
 [data-style='toybox'] .btn.small { min-height: 33px; box-shadow: 0 4px 0 var(--edge); } [data-style='toybox'] .btn.small:is(.main, .on) { box-shadow: 0 4px 0 var(--brand-deep), inset 0 2px 0 rgba(255, 255, 255, 0.35); } [data-style='toybox'] .btn.quiet { box-shadow: none; }
 [data-style='toybox'] :is(.tag, .badge) { border-radius: 99px; } [data-style='toybox'] input[type='checkbox'] { width: 22px; height: 22px; } [data-style='toybox'] .c.card:hover { transform: translateY(-5px) rotate(-0.6deg); }
 [data-style='toybox'][data-theme='light'] nav a.on, [data-style='toybox'][data-theme='light'] nav a:hover { background: #fff; }
-[data-style='toybox'][data-theme='light'] :is(.list, .up, .seg, .bars, .inv, .facts, .pf) { --bg-2: #e6f4ff; } [data-style='toybox'][data-theme='light'] :is(input, select, textarea) { --bg-2: #f4faff; }
+[data-style='toybox'][data-theme='light'] :is(.list, .up, .seg, .cats, .bars, .inv, .facts, .pf) { --bg-2: #e6f4ff; } [data-style='toybox'][data-theme='light'] :is(input, select, textarea) { --bg-2: #f4faff; }
 :root[data-readable] { --font: Verdana, 'Atkinson Hyperlegible', system-ui, sans-serif !important; }
