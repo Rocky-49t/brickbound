@@ -7,7 +7,7 @@ import { chunkPos } from '../engine/world'
 
 const T = 256, TC = T / CS // pixels and columns per tile
 const RC = 32 // columns per region of the explored set
-interface Tile { c: HTMLCanvasElement; g: CanvasRenderingContext2D; dirty: number; loaded: Promise<void> | null }
+interface Tile { c: HTMLCanvasElement; g: CanvasRenderingContext2D; dirty: number; loaded: Promise<void> | null; done: Uint8Array }
 export interface Mark { x: number; z: number; color: string; name?: string; yaw?: number; me?: boolean; kind: 'player' | 'way' | 'bed' }
 
 const hex = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]
@@ -73,7 +73,7 @@ export class WorldMap {
     let t = this.tiles.get(k)
     if (!t) {
       const c = document.createElement('canvas'); c.width = c.height = T
-      t = { c, g: c.getContext('2d')!, dirty: 0, loaded: null }
+      t = { c, g: c.getContext('2d')!, dirty: 0, loaded: null, done: new Uint8Array(TC * TC) }
       this.tiles.set(k, t)
       const q = t
       q.loaded = this.read(k).then((img) => {
@@ -132,7 +132,7 @@ export class WorldMap {
       const o = i * 4; d[o] = sm(r); d[o + 1] = sm(g); d[o + 2] = sm(bl); d[o + 3] = 255
     }
     const t = this.tile(Math.floor(cx / TC), Math.floor(cz / TC))
-    t.g.putImageData(img, (cx & (TC - 1)) * CS, (cz & (TC - 1)) * CS); t.dirty++; this.rev++
+    t.g.putImageData(img, (cx & (TC - 1)) * CS, (cz & (TC - 1)) * CS); t.done[(cz & (TC - 1)) * TC + (cx & (TC - 1))] = 1; t.dirty++; this.rev++
   }
   private topAt(x: number, z: number, near: number) { let y = Math.min(CY * CS - 1, near + 12); while (y > 0 && y > near - 16) { const s = this.w.get(x, y, z); if (s && defOf(s).shape !== 'cross' && !(variantOf(s) && FLUID[s])) return y; y-- } return near }
   /** Places seen on another computer: a sketch from the shape of the untouched land. */
@@ -140,7 +140,7 @@ export class WorldMap {
     const e = this.rough.pop(), g = this.stream.generator()
     if (!e) return
     const [cx, cz] = e, t = this.tile(Math.floor(cx / TC), Math.floor(cz / TC)), px = (cx & (TC - 1)) * CS, pz = (cz & (TC - 1)) * CS, n = 8, q = CS / n
-    if (t.g.getImageData(px + 16, pz + 16, 1, 1).data[3]) return
+    if (t.done[(cz & (TC - 1)) * TC + (cx & (TC - 1))]) return
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { t.g.fillStyle = g ? landColor(g.terrain, cx * CS + i * q + 2, cz * CS + j * q + 2, q) : 'rgb(100,164,73)'; t.g.fillRect(px + i * q, pz + j * q, q, q) }
     this.rev++
   }
