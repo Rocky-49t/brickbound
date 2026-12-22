@@ -1,0 +1,124 @@
+import type { Renderer } from './render/renderer'
+import GenWorker from './gen/worker?worker'
+import { Generator } from './gen'
+import type { GenColumn, ToGen } from './gen/worker'
+import type { Spawn } from './gen/structures'
+import type { FromWorker, ToWorker } from './worker'
+import { boundsOf, chunkKey, colKey, colPos, CS, CY, flatColumn, unpack, World, type Batch, type WorldDef } from './world'
+
+/**
+ * Keeps the land around a set of points loaded: asks the generator for columns, hands them to the world,
+ * the light and mesh worker and the renderer, and lets go of what is out of reach.
+ */
+export class Streamer {
+  /** Sky (high four bits) and lamp light (low four) for each loaded chunk. */
+  light = new Map<number, Uint8Array | number>()
+  biomes = new Map<number, Uint8Array>()
+  private gens: Worker[] = []
+  private asked = new Set<number>()
+  private drawn = new Set<number>()
+  private seam = 0
+  private last = ''
+  private raw = new Map<number, GenColumn>()
+  private inbox: GenColumn[] = []
+  private local: Generator | null = null
+  /** Share of the nearest surroundings that is lit and built, 0–1. */
+  ready = 0
+  onColumn: (cx: number, cz: number, spawns: Spawn[]) => void = () => {}
+  onDrop: (cx: number, cz: number) => void = () => {}
+
+  constructor(public world: World, private worker: Worker, private r: Renderer | null) {
+    worker.addEventListener('message', (e: MessageEvent<FromWorker>) => {
+      const m = e.data
+      if (m.t === 'light') { for (const l of m.list) this.light.set(l.k, l.data) }
+      else if (m.t === 'near') this.ready = m.done / m.all
+      else for (const c of m.list) if (this.drawn.has(this.colOf(c.k))) this.r?.setChunk(c)
+    })
+  }
+  private colOf(k: number) { return k >> 4 }
+  private post(m: ToWorker, t: Transferable[] = []) { this.worker.postMessage(m, t) }
+
+  /** Begins a new world. Saved changes must already be in `world.mods`. */
+  start(def: WorldDef) {
+    this.stop()
+    const mods = this.world.changes()
+    this.world.setup(def)
+    this.post({ t: 'init', def, mods })
+    this.r?.setBorder(def.size && !def.legacy ? boundsOf(def) : null)
+    if (def.type === 'standard') {
+      const n = (navigator.hardwareConcurrency || 2) >= 4 ? 2 : 1
+      for (let i = 0; i < n; i++) { const g = new GenWorker(); g.postMessage({ t: 'init', def } satisfies ToGen); g.onmessage = (e: MessageEvent<GenColumn>) => this.inbox.push(e.data); this.gens.push(g) }
+      this.world.source = (cx, cz) => this.generator()!.column(cx, cz).chunks
+    }
+  }
+  /** The generator on this thread, for the odd column that cannot wait, and for questions about the land. */
+  generator() { return this.world.def.type === 'standard' ? (this.local ??= new Generator(this.world.def)) : null }
+  stop() {
+    for (const g of this.gens) g.terminate()
+    this.gens = []; this.asked.clear(); this.inbox = []; this.raw.clear(); this.last = ''; this.local = null; this.ready = 0
+    if (this.world.cols.size) this.post({ t: 'drop', list: [...this.world.cols] })
+    this.light.clear(); this.biomes.clear(); this.drawn.clear(); this.r?.clearChunks()
+    this.world.chunks.clear(); this.world.cols.clear()
+  }
+
+  /** `eye` is what the player looks from; `others` need land around them without it being drawn here. */
+  update(eye: { x: number; y: number; z: number }, view: number, others: { x: number; z: number }[] = []) {
+    this.post({ t: 'cam', x: eye.x, y: eye.y, z: eye.z, r: view })
+    const until = performance.now() + 3
+    while (this.inbox.length && performance.now() < until) { const c = this.inbox.shift()!; this.asked.delete(colKey(c.cx, c.cz)); this.install(c) }
+    const R = Math.ceil(view / CS) + 1, ex = Math.floor(eye.x) >> 5, ez = Math.floor(eye.z) >> 5
+    const key = [ex, ez, R, ...others.map((o) => `${Math.floor(o.x) >> 5},${Math.floor(o.z) >> 5}`)].join('|')
+    if (key === this.last) return
+    if (!this.last) this.seam = ex
+    this.last = key
+    const want = new Map<number, number>(), b = this.world.bounds
+    const need = (cx: number, cz: number, d: number) => { const k = colKey(cx, cz); if (cx * CS < b.x0 - 640 || cx * CS > b.x1 + 640 || cz * CS < b.z0 - 640 || cz * CS > b.z1 + 640) return; want.set(k, Math.min(d, want.get(k) ?? Infinity)) }
+    for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) { const d = Math.hypot(x, z); if (d <= R + 0.3) need(ex + x, ez + z, d) }
+    for (const o of others) { const ox = Math.floor(o.x) >> 5, oz = Math.floor(o.z) >> 5; for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) need(ox + x, oz + z, 1 + Math.hypot(x, z)) }
+    // Out of reach, with a little slack so that walking back and forth costs nothing.
+    const gone: number[] = []
+    for (const k of this.world.cols) if (!want.has(k)) { const [x, z] = colPos(k); if (Math.hypot(x - ex, z - ez) > R + 2 && !others.some((o) => Math.hypot(x - (o.x >> 5), z - (o.z >> 5)) < 4.5)) gone.push(k) }
+    for (const k of gone) {
+      const [x, z] = colPos(k)
+      this.world.unload(x, z); this.drawn.delete(k); this.biomes.delete(k); this.raw.delete(k); this.r?.dropColumn(x, z); this.onDrop(x, z)
+      for (let y = 0; y < CY; y++) this.light.delete(chunkKey(x, y, z))
+    }
+    if (gone.length) this.post({ t: 'drop', list: gone })
+    // Ask for what is missing, nearest first.
+    const list = [...want].filter(([k]) => !this.world.cols.has(k)).sort((p, q) => p[1] - q[1])
+    if (!this.gens.length) { for (const [k] of list) { const [cx, cz] = colPos(k); this.install({ cx, cz, chunks: [], tint: new Uint8Array(0), biome: new Uint8Array(0), spawns: [] }) } }
+    else {
+      const per: number[][] = this.gens.map(() => [])
+      this.asked.clear()
+      for (const [k, d] of list) { if (this.inbox.some((c) => colKey(c.cx, c.cz) === k)) continue; const [cx, cz] = colPos(k); this.asked.add(k); per[this.gens.length > 1 ? ((cx - this.seam) >> 3) & 1 : 0].push(cx, cz, d) }
+      this.gens.forEach((g, i) => g.postMessage({ t: 'want', list: per[i] } satisfies ToGen))
+    }
+    // Columns loaded for someone else earlier may now be in view.
+    for (const k of this.world.cols) if (!this.drawn.has(k)) { const [x, z] = colPos(k); if (Math.hypot(x - ex, z - ez) <= R + 2) this.show(x, z) }
+  }
+  private install(c: GenColumn) {
+    const flat = !c.chunks.length, k = colKey(c.cx, c.cz)
+    if (this.world.cols.has(k)) return
+    this.world.install(c.cx, c.cz, flat ? flatColumn(this.world.def.legacy).slice() : c.chunks.map(unpack))
+    this.post({ t: 'col', cx: c.cx, cz: c.cz, chunks: flat ? null : c.chunks })
+    if (!flat) { this.biomes.set(k, c.biome); this.raw.set(k, { ...c, chunks: [] }) }
+    const [ex, ez, R] = this.last.split('|').map(Number)
+    if (!this.last || Math.hypot(c.cx - ex, c.cz - ez) <= R + 2) this.show(c.cx, c.cz)
+    this.onColumn(c.cx, c.cz, c.spawns)
+  }
+  private show(cx: number, cz: number) {
+    const k = colKey(cx, cz)
+    this.drawn.add(k)
+    this.r?.setTint(cx, cz, this.raw.get(k)?.tint ?? null)
+  }
+  /** Changes the world here and in the worker. */
+  edit(b: Batch) { this.world.apply(b); this.post({ t: 'edit', batch: b }) }
+  /** Sky and lamp light, 0–15 each, packed the way chunks store them. */
+  lightAt(x: number, y: number, z: number) {
+    if (y >= CY * CS) return 0xf0
+    if (y < 0) return 0
+    const l = this.light.get(chunkKey(x >> 5, y >> 5, z >> 5))
+    return l === undefined ? 0xf0 : typeof l === 'number' ? l : l[((y & 31) << 10) | ((z & 31) << 5) | (x & 31)]
+  }
+  biomeAt(x: number, z: number) { return this.biomes.get(colKey(x >> 5, z >> 5))?.[((z & 31) << 5) | (x & 31)] ?? -1 }
+}

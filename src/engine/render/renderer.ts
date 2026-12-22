@@ -1,7 +1,8 @@
 import * as THREE from 'three'
-import { tile } from '../../content/blocks'
 import { paintTiles, TS } from '../../content/textures'
-import { CS, GROUND, NCHUNK, WX, WZ, chunkPos } from '../world'
+import { chunkKey, chunkPos, CS, CY, WY, type Bounds } from '../world'
+import { ALL_VIS, PAIR } from '../mesher'
+import type { MeshMsg } from '../worker'
 import { PRESETS, type Quality } from './quality'
 import * as S from './shaders'
 
@@ -10,7 +11,9 @@ export type Weather = 'clear' | 'rain' | 'snow'
 
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
 const col = (h: number) => { const c = new THREE.Color(h); return v3(c.r, c.g, c.b) }
-interface ChunkView { mesh: THREE.Group; solid?: THREE.Mesh; cut?: THREE.Mesh; blend?: THREE.Mesh; center: THREE.Vector3; min: number; max: number }
+type Part = THREE.Mesh<THREE.BufferGeometry, THREE.Material>
+interface ChunkView { k: number; parts: (Part | undefined)[]; x: number; y: number; z: number; sky: boolean; seen: number }
+const NO_ARRAY = new Uint32Array(0)
 
 let sharedIndex: THREE.BufferAttribute | null = null
 function quadIndex(quads: number) {
@@ -23,6 +26,7 @@ function quadIndex(quads: number) {
 }
 export function quadGeometry(data: Uint32Array) {
   const g = new THREE.BufferGeometry(), at = new THREE.BufferAttribute(data, 2)
+  at.onUpload(function (this: THREE.BufferAttribute) { this.array = NO_ARRAY }) // the graphics card has it now
   g.setAttribute('data', at)
   g.setIndex(quadIndex(data.length / 8))
   g.setDrawRange(0, (data.length / 8) * 6)
@@ -35,11 +39,26 @@ export class Renderer {
   scene = new THREE.Scene()
   camera = new THREE.PerspectiveCamera(75, 1, 0.08, 1400)
   q: Quality = { ...PRESETS.medium }
-  chunks: (ChunkView | undefined)[] = new Array(NCHUNK)
+  /** Everything in the world hangs off this group, which moves so that numbers near the camera stay small. */
+  root = new THREE.Group()
+  origin = { x: 0, z: 0 }
+  chunks = new Map<number, ChunkView>()
+  private vis = new Map<number, number>()
+  private visStale = true
+  private open: ChunkView[] = []
+  private from = -1
+  private chunkRoot = new THREE.Group()
   models = new THREE.Group() // things that cast shadows
   weather: Weather = 'clear'
   private wet = 0
-  underwater = false
+  /** Colour and thickness of the fluid around the camera, or null. */
+  medium: [number, number, number, number] | null = null
+  /** 0 outdoors, 1 deep underground. */
+  deep = 0
+  day = 0
+  private frame = 0
+  private tint: THREE.DataArrayTexture
+  private border: THREE.Mesh | null = null
   stats = { calls: 0, tris: 0, chunks: 0 }
   tiles: THREE.DataArrayTexture
 
@@ -49,16 +68,16 @@ export class Renderer {
     uFog: { value: new THREE.Vector2(100, 256) }, uTiles: { value: null as THREE.Texture | null },
     uShadow: { value: null as THREE.Texture | null }, uShadowMat: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) }, uCascade: { value: new THREE.Vector4() },
     uCascades: { value: 0 }, uShadowTexel: { value: 1 / 2048 }, uBright: { value: 0.03 }, uAlpha: { value: 1 }, uHeldLight: { value: new THREE.Vector2(1, 0) },
-    uGrass: { value: tile('grass_top') }, uInvVP: { value: new THREE.Matrix4() }, uClouds: { value: 1 }, uScale: { value: 500 }, uSnow: { value: 0 },
+    uTint: { value: null as THREE.Texture | null }, uOrigin: { value: v3() }, uMedium: { value: new THREE.Vector4() }, uDeep: { value: 0 }, uPhase: { value: 0 }, uCloudH: { value: 230 }, uInvVP: { value: new THREE.Matrix4() }, uClouds: { value: 1 }, uScale: { value: 500 }, uSnow: { value: 0 },
   }
   mat!: { solid: THREE.RawShaderMaterial; cut: THREE.RawShaderMaterial; blend: THREE.RawShaderMaterial; dSolid: THREE.RawShaderMaterial; dCut: THREE.RawShaderMaterial }
   private sky: THREE.Mesh
   private rain: THREE.LineSegments
-  private ground: THREE.Mesh
   private rt!: THREE.WebGLRenderTarget
   private ldr!: THREE.WebGLRenderTarget
   private ao!: THREE.WebGLRenderTarget
   private ao2!: THREE.WebGLRenderTarget
+  private shaft!: THREE.WebGLRenderTarget
   private bloom: THREE.WebGLRenderTarget[] = []
   private shadow: THREE.WebGLRenderTarget | null = null
   private quad: THREE.Mesh
@@ -82,6 +101,10 @@ export class Renderer {
     t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true
     t.anisotropy = Math.min(8, this.gl.capabilities.getMaxAnisotropy()); t.needsUpdate = true
     this.u.uTiles.value = t
+    const td = new Uint8Array(256 * 256 * 3 * 4).fill(64)
+    this.tint = new THREE.DataArrayTexture(td, 256, 256, 3); this.tint.wrapS = this.tint.wrapT = THREE.RepeatWrapping
+    this.tint.magFilter = this.tint.minFilter = THREE.LinearFilter; this.tint.needsUpdate = true
+    this.u.uTint.value = this.tint
     this.black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); this.black.needsUpdate = true
     this.modelDepth = new THREE.MeshBasicMaterial()
     this.makeMaterials()
@@ -91,15 +114,8 @@ export class Renderer {
     this.quad = new THREE.Mesh(tri); this.quad.frustumCulled = false; this.qscene.add(this.quad)
     this.sky = new THREE.Mesh(tri, this.raw(S.FULL_VS, S.SKY_FS, { depthWrite: false, depthFunc: THREE.LessEqualDepth }))
     this.sky.frustumCulled = false; this.sky.renderOrder = 5
-    this.scene.add(this.sky, this.models)
-
-    // Meadow ring around the playable square.
-    const F = 3000, p: number[] = []
-    const rect = (x0: number, z0: number, x1: number, z1: number) => p.push(x0, 0, z0, x0, 0, z1, x1, 0, z1, x0, 0, z0, x1, 0, z1, x1, 0, z0)
-    rect(-F, -F, WX + F, 0); rect(-F, WZ, WX + F, WZ + F); rect(-F, 0, 0, WZ); rect(WX, 0, WX + F, WZ)
-    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3))
-    this.ground = new THREE.Mesh(gg, this.raw(S.GROUND_VS, S.GROUND_FS)); this.ground.position.y = GROUND; this.ground.frustumCulled = false
-    this.scene.add(this.ground)
+    this.chunkRoot.updateMatrixWorld = () => {} // chunk matrices are set by hand
+    this.scene.add(this.sky, this.root); this.root.add(this.chunkRoot, this.models)
 
     const N = 2600, rp = new Float32Array(N * 8)
     for (let i = 0; i < N; i++) { const a = [Math.random(), Math.random(), Math.random()]; rp.set([...a, 0, ...a, 1], i * 8) }
@@ -107,10 +123,10 @@ export class Renderer {
     this.rain = new THREE.LineSegments(rg, this.raw(S.RAIN_VS, S.RAIN_FS, { transparent: true, depthWrite: false }))
     this.rain.frustumCulled = false; this.rain.renderOrder = 20; this.rain.visible = false
     this.scene.add(this.rain)
-    for (const [k, fs] of Object.entries({ ssao: S.SSAO_FS, blur: S.BLUR_FS, down: S.DOWN_FS, up: S.UP_FS, final: S.FINAL_FS, fxaa: S.FXAA_FS })) {
+    for (const [k, fs] of Object.entries({ ssao: S.SSAO_FS, blur: S.BLUR_FS, shaft: S.SHAFT_FS, down: S.DOWN_FS, up: S.UP_FS, final: S.FINAL_FS, fxaa: S.FXAA_FS })) {
       this.pass[k] = new THREE.RawShaderMaterial({
         glslVersion: THREE.GLSL3, vertexShader: S.FULL_VS, fragmentShader: fs, depthTest: false, depthWrite: false,
-        uniforms: { uTex: { value: null }, uDepth: { value: null }, uBloom: { value: null }, uAo: { value: null }, uPx: { value: new THREE.Vector2() }, uSize: { value: new THREE.Vector2() }, uInvP: { value: new THREE.Matrix4() }, uP: { value: new THREE.Matrix4() }, uFirst: { value: 0 }, uBloomK: { value: 0 }, uAoOn: { value: 0 }, uExposure: { value: 1 }, uUnder: { value: 0 } },
+        uniforms: { uTex: { value: null }, uDepth: { value: null }, uBloom: { value: null }, uAo: { value: null }, uPx: { value: new THREE.Vector2() }, uSize: { value: new THREE.Vector2() }, uInvP: { value: new THREE.Matrix4() }, uP: { value: new THREE.Matrix4() }, uFirst: { value: 0 }, uBloomK: { value: 0 }, uAoOn: { value: 0 }, uExposure: { value: 1 }, uSat: { value: 1.15 }, uShaft: { value: null }, uShaftCol: { value: v3() }, uSun: { value: new THREE.Vector2() }, uK: { value: 1 } },
       })
     }
     this.pass.up.blending = THREE.AdditiveBlending
@@ -128,24 +144,21 @@ export class Renderer {
     return this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { ITEM: 1, ...(held ? { HELD: 1 } : {}), ...(ghost ? {} : { CUT: 1 }) } as Record<string, unknown>, transparent: ghost }, { uHeldLight: { value: new THREE.Vector2(1, 0) }, uAlpha: { value: ghost ? 0.6 : 1 } })
   }
   private makeMaterials() {
-    const sw = this.q.sway ? { SWAY: 1 } : {}
+    const sw = { ...(this.q.sway ? { SWAY: 1 } : {}), ...(this.q.shadows > 1 ? { SOFT: 1 } : {}) }
     const old = this.mat
     this.mat = {
-      solid: this.raw(S.CHUNK_VS, S.CHUNK_FS),
+      solid: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: sw as Record<string, unknown> }),
       cut: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { CUT: 1, ...sw } as Record<string, unknown> }),
       blend: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { BLEND: 1, ...sw } as Record<string, unknown>, transparent: true, depthWrite: true }),
       dSolid: this.raw(S.DEPTH_VS, S.DEPTH_FS, { side: THREE.DoubleSide }),
       dCut: this.raw(S.DEPTH_VS, S.DEPTH_FS, { defines: { CUT: 1, ...sw } as Record<string, unknown>, side: THREE.DoubleSide }),
     }
-    if (old) for (const c of this.chunks) if (c) {
-      if (c.solid) c.solid.material = this.mat.solid
-      if (c.cut) c.cut.material = this.mat.cut
-      if (c.blend) c.blend.material = this.mat.blend
-    }
+    if (old) { for (const c of this.chunks.values()) this.paint(c); for (const m of Object.values(old)) m.dispose() }
   }
+  private paint(c: ChunkView) { const M = [this.mat.solid, this.mat.cut, this.mat.blend]; c.parts.forEach((p, i) => { if (p) p.material = M[i] }) }
 
   setQuality(q: Quality) {
-    const sway = q.sway !== this.q.sway
+    const sway = q.sway !== this.q.sway || q.shadows > 1 !== this.q.shadows > 1
     this.q = { ...q }
     if (sway) this.makeMaterials()
     this.u.uClouds.value = q.clouds
@@ -160,6 +173,8 @@ export class Renderer {
     }
     this.u.uShadow.value = this.shadow?.depthTexture ?? null
     this.u.uCascades.value = q.shadows
+    this.frame = 0
+    this.visStale = true
     this.resize(this.w, this.h, true)
   }
 
@@ -170,44 +185,98 @@ export class Renderer {
     this.gl.setPixelRatio(1)
     const W = Math.max(2, Math.round(w * dpr)), H = Math.max(2, Math.round(h * dpr))
     this.gl.setSize(W, H, false)
-    for (const t of [this.rt, this.ldr, this.ao, this.ao2, ...this.bloom]) t?.dispose()
-    const hdr = { type: THREE.HalfFloatType, generateMipmaps: false, depthBuffer: false } as const
+    for (const t of [this.rt, this.ldr, this.ao, this.ao2, this.shaft, ...this.bloom]) t?.dispose()
+    // 32 bits per pixel instead of 64: half the memory traffic, which is what integrated graphics lack.
+    const small = { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type } as const, wide = { type: THREE.HalfFloatType } as const, f = this.q.aa === 'msaa' ? wide : small
+    const hdr = { ...f, generateMipmaps: false, depthBuffer: false } as const
     const depth = new THREE.DepthTexture(W, H, THREE.UnsignedIntType)
-    this.rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, depthTexture: depth, samples: this.q.aa === 'msaa' ? 4 : 0, generateMipmaps: false })
+    this.rt = new THREE.WebGLRenderTarget(W, H, { ...f, depthTexture: depth, samples: this.q.aa === 'msaa' ? 4 : 0, generateMipmaps: false })
     this.ldr = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false, generateMipmaps: false })
     this.ao = new THREE.WebGLRenderTarget(W >> 1, H >> 1, { depthBuffer: false, generateMipmaps: false })
     this.ao2 = this.ao.clone()
+    this.shaft = new THREE.WebGLRenderTarget(W >> 1, H >> 1, { depthBuffer: false, generateMipmaps: false })
     this.bloom = [1, 2, 3, 4, 5].map((i) => new THREE.WebGLRenderTarget(Math.max(1, W >> i), Math.max(1, H >> i), hdr))
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
   }
 
-  setChunk(ci: number, passes: Uint32Array[]) {
-    let c = this.chunks[ci]
-    const total = passes.reduce((n, p) => n + p.length, 0)
-    if (!c) {
-      if (!total) return
-      const [x, y, z] = chunkPos(ci), mesh = new THREE.Group()
-      mesh.position.set(x * CS, y * CS, z * CS); mesh.updateMatrixWorld(); mesh.matrixAutoUpdate = false
-      c = this.chunks[ci] = { mesh, center: v3(x * CS + 16, y * CS + 16, z * CS + 16), min: 0, max: 0 }
-      this.scene.add(mesh)
-    }
-    const put = (k: 'solid' | 'cut' | 'blend', d: Uint32Array) => {
-      const m = c![k]
-      if (m) m.geometry.dispose()
-      if (!d.length) { if (m) { c!.mesh.remove(m); c![k] = undefined } return }
+  setChunk(m: MeshMsg) {
+    if (m.vis === ALL_VIS ? this.vis.delete(m.k) : this.vis.get(m.k) !== m.vis) { if (m.vis !== ALL_VIS) this.vis.set(m.k, m.vis); this.visStale = true }
+    let c = this.chunks.get(m.k)
+    if (!m.passes.some((p) => p.length)) { if (c) this.dropChunk(c); return }
+    if (!c) { const [x, y, z] = chunkPos(m.k); this.chunks.set(m.k, (c = { k: m.k, parts: [], x: x * CS, y: y * CS, z: z * CS, sky: true, seen: 0 })); this.visStale = true }
+    c.sky = m.sky
+    m.passes.forEach((d, i) => {
+      const old = c.parts[i]
+      old?.geometry.dispose()
+      if (!d.length) { c.parts[i] = undefined; return }
       const g = quadGeometry(d)
-      if (m) m.geometry = g
-      else {
-        const n = new THREE.Mesh(g, this.mat[k]); n.frustumCulled = false; n.matrixAutoUpdate = false
-        n.renderOrder = k === 'solid' ? 0 : k === 'cut' ? 1 : 10
-        c!.mesh.add(n); n.updateMatrixWorld(true); c![k] = n
+      if (old) { old.geometry = g; return }
+      const n = (c.parts[i] = new THREE.Mesh(g)) as Part
+      n.frustumCulled = false; n.matrixAutoUpdate = n.matrixWorldAutoUpdate = false; n.renderOrder = i === 2 ? 10 : i
+      n.matrixWorld.makeTranslation(c.x - this.origin.x, c.y, c.z - this.origin.z)
+    })
+    this.paint(c)
+  }
+  private dropChunk(c: ChunkView) { for (const p of c.parts) p?.geometry.dispose(); this.chunks.delete(c.k); this.visStale = true }
+  dropColumn(cx: number, cz: number) { for (let cy = 0; cy < CY; cy++) { const k = chunkKey(cx, cy, cz), c = this.chunks.get(k); this.vis.delete(k); if (c) this.dropChunk(c) } }
+  clearChunks() { for (const c of [...this.chunks.values()]) this.dropChunk(c); this.vis.clear(); this.open = []; this.chunkRoot.children = [] }
+
+  /** Climate colours for one column: 8×8 samples of grass, foliage and water, three bytes each, 64 = unchanged. */
+  setTint(cx: number, cz: number, t: Uint8Array | null) {
+    const d = this.tint.image.data as Uint8Array
+    for (let l = 0; l < 3; l++) for (let z = 0; z < 8; z++) for (let x = 0; x < 8; x++) {
+      const o = ((l * 256 + ((cz * 8 + z) & 255)) * 256 + ((cx * 8 + x) & 255)) * 4, i = (l * 64 + z * 8 + x) * 3
+      for (let q = 0; q < 3; q++) d[o + q] = t ? t[i + q] : 64
+    }
+    this.tint.needsUpdate = true
+  }
+  /** Draws the edge of a limited world. */
+  setBorder(b: Bounds | null) {
+    if (this.border) { this.root.remove(this.border); this.border.geometry.dispose(); this.border = null }
+    if (!b) return
+    const p: number[] = [], wall = (x0: number, z0: number, x1: number, z1: number) => p.push(x0, 0, z0, x1, 0, z1, x1, WY + 64, z1, x0, 0, z0, x1, WY + 64, z1, x0, WY + 64, z0)
+    wall(b.x0, b.z0, b.x1, b.z0); wall(b.x1, b.z0, b.x1, b.z1); wall(b.x1, b.z1, b.x0, b.z1); wall(b.x0, b.z1, b.x0, b.z0)
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3))
+    this.border = new THREE.Mesh(g, this.raw(S.BORDER_VS, S.BORDER_FS, { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }))
+    this.border.frustumCulled = false; this.border.renderOrder = 15; this.border.userData.noShadow = true
+    this.root.add(this.border)
+  }
+  private recenter() {
+    const p = this.camera.position, o = this.origin
+    if (Math.abs(p.x - o.x) < 1100 && Math.abs(p.z - o.z) < 1100) return
+    o.x = Math.round(p.x / 1024) * 1024; o.z = Math.round(p.z / 1024) * 1024
+    this.root.position.set(-o.x, 0, -o.z); this.u.uOrigin.value.set(o.x, 0, o.z); this.frame = 0
+    for (const c of this.chunks.values()) for (const m of c.parts) m?.matrixWorld.makeTranslation(c.x - o.x, c.y, c.z - o.z)
+  }
+  /**
+   * Chunks that could be seen from the camera's chunk, found by walking from chunk to chunk through open space.
+   * Caves nobody can look into are never drawn.
+   */
+  private findOpen() {
+    const p = this.camera.position, cx = Math.floor(p.x) >> 5, cz = Math.floor(p.z) >> 5, cy = Math.max(0, Math.min(CY - 1, Math.floor(p.y) >> 5)), here = chunkKey(cx, cy, cz)
+    if (here === this.from && !this.visStale) return
+    this.from = here; this.visStale = false
+    const R = Math.ceil(this.q.viewDistance / CS) + 1, W = R * 2 + 1, seen = new Uint8Array(W * W * CY), q: number[] = []
+    const D = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
+    this.open = []
+    const visit = (x: number, y: number, z: number, enter: number, went: number) => {
+      const i = (y * W + z + R) * W + x + R, bit = enter < 0 ? 63 : 1 << enter
+      if ((seen[i] & bit) === bit) return
+      if (!seen[i]) { const c = this.chunks.get(chunkKey(cx + x, y, cz + z)); if (c) this.open.push(c) }
+      seen[i] |= bit; q.push(x, y, z, enter, went)
+    }
+    visit(0, cy, 0, -1, 0)
+    for (let h = 0; h < q.length; h += 5) {
+      const x = q[h], y = q[h + 1], z = q[h + 2], enter = q[h + 3], went = q[h + 4], v = this.vis.get(chunkKey(cx + x, y, cz + z)) ?? ALL_VIS
+      for (let d = 0; d < 6; d++) {
+        if (went & (1 << (d ^ 1))) continue // sight never doubles back
+        if (enter >= 0 && !(v & PAIR[enter][d])) continue
+        const nx = x + D[d][0], ny = y + D[d][1], nz = z + D[d][2]
+        if (ny < 0 || ny >= CY || nx < -R || nx > R || nz < -R || nz > R) continue
+        visit(nx, ny, nz, d ^ 1, went | (1 << d))
       }
     }
-    put('solid', passes[0]); put('cut', passes[1]); put('blend', passes[2])
-  }
-  clearChunks() {
-    for (let i = 0; i < NCHUNK; i++) { const c = this.chunks[i]; if (c) { this.scene.remove(c.mesh); for (const m of [c.solid, c.cut, c.blend]) m?.geometry.dispose(); this.chunks[i] = undefined } }
   }
 
   /** `t` is the time of day, 0–24. */
@@ -222,13 +291,14 @@ export class Renderer {
     U.uSunDir.value.copy(sun).multiplyScalar(moon ? -1 : 1)
     if (Math.abs(U.uSunDir.value.y) < 0.05) U.uSunDir.value.y = 0.05
     U.uSunDir.value.normalize()
-    const strength = moon ? THREE.MathUtils.smoothstep(-y, 0.05, 0.25) * 0.16 : THREE.MathUtils.smoothstep(y, -0.02, 0.2) * 2.35
-    U.uSunCol.value.copy(moon ? v3(0.55, 0.7, 1) : v3(1, 0.93, 0.82).lerp(v3(1, 0.5, 0.22), dusk * 0.85)).multiplyScalar(strength * (1 - R * 0.86))
+    U.uPhase.value = ((this.day % 8) + 8) % 8 / 8
+    const strength = moon ? THREE.MathUtils.smoothstep(-y, 0.05, 0.25) * (0.09 + 0.11 * (0.5 + 0.5 * Math.cos(U.uPhase.value * 6.2832))) : THREE.MathUtils.smoothstep(y, -0.02, 0.2) * 2.35
+    U.uSunCol.value.copy(moon ? v3(0.55, 0.7, 1) : v3(1, 0.92, 0.77).lerp(v3(1, 0.5, 0.22), dusk * 0.85)).multiplyScalar(strength * (1 - R * 0.86))
     const gray = v3(0.34, 0.38, 0.43).multiplyScalar(0.12 + day * 0.9)
-    U.uZenith.value.copy(col(0x04060f)).lerp(col(0x2f74cf), day).lerp(col(0x3b4a86), dusk * 0.45).lerp(gray, R * 0.9)
-    U.uHorizon.value.copy(col(0x0e1626)).lerp(col(0xb4d7f2), day).lerp(col(0xe7a283), dusk * 0.5 * day).lerp(gray, R * 0.9)
+    U.uZenith.value.copy(col(0x04060f)).lerp(col(0x1f6ad6), day).lerp(col(0x3b4a86), dusk * 0.45).lerp(gray, R * 0.9)
+    U.uHorizon.value.copy(col(0x0e1626)).lerp(col(0xa3d2f7), day).lerp(col(0xe7a283), dusk * 0.5 * day).lerp(gray, R * 0.9)
     U.uGlow.value.copy(col(0xff7a35)).multiplyScalar(dusk * 0.95 * (1 - R))
-    U.uAmb.value.copy(v3(0.085, 0.11, 0.2)).lerp(v3(0.72, 0.84, 1.02), day).lerp(v3(0.72, 0.56, 0.6), dusk * 0.4 * day).multiplyScalar(1 - R * 0.25)
+    U.uAmb.value.copy(v3(0.085, 0.11, 0.2)).lerp(v3(0.66, 0.82, 1.06), day).lerp(v3(0.72, 0.56, 0.6), dusk * 0.4 * day).multiplyScalar(1 - R * 0.25)
     U.uNight.value = 1 - THREE.MathUtils.smoothstep(y, -0.2, 0.02)
     U.uRain.value = R
     this.rain.visible = R > 0.05
@@ -251,11 +321,13 @@ export class Renderer {
     this.gl.setRenderTarget(this.shadow); this.gl.clear(true, true, false)
     const L = new THREE.OrthographicCamera(), look = new THREE.Matrix4().lookAt(U.uSunDir.value, v3(), v3(0, 1, 0)), inv = look.clone().invert()
     const vis: THREE.Object3D[] = []
-    for (const o of this.scene.children) if (o !== this.models && o.visible && !this.chunkSet.has(o)) { vis.push(o); o.visible = false }
+    for (const o of [...this.scene.children, ...this.root.children]) if (o !== this.models && o !== this.root && o !== this.chunkRoot && o.visible && o !== (this.camera as THREE.Object3D)) { vis.push(o); o.visible = false }
+    const armVis = cam.children.map((c) => c.visible); for (const c of cam.children) c.visible = false
+    const eye = v3(cam.position.x - this.origin.x, cam.position.y, cam.position.z - this.origin.z)
     const swap: [THREE.Mesh, THREE.Material | THREE.Material[]][] = []
     this.models.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { swap.push([m, m.material]); m.material = m.userData.noShadow ? m.material : this.isData(m) ? this.mat.dCut : this.modelDepth; if (m.userData.noShadow) { m.layers.disable(0); m.layers.enable(3) } } })
     for (let i = 0; i < n; i++) {
-      const r = splits[i] * 1.08, c = cam.position.clone().applyMatrix4(inv), step = (2 * r) / ts
+      const r = splits[i] * 1.08, c = eye.clone().applyMatrix4(inv), step = (2 * r) / ts
       c.x = Math.round(c.x / step) * step; c.y = Math.round(c.y / step) * step; c.applyMatrix4(look)
       L.left = -r; L.right = r; L.top = r; L.bottom = -r; L.near = 1; L.far = 700
       L.position.copy(c).addScaledVector(U.uSunDir.value, 350); L.quaternion.setFromRotationMatrix(look); L.updateMatrixWorld(); L.updateProjectionMatrix()
@@ -265,44 +337,59 @@ export class Renderer {
       U.uShadowMat.value[i].set(k, 0, 0, k + ox, 0, k, 0, k + oy, 0, 0, 0.5, 0.5 - 0.0006 * (1 + i), 0, 0, 0, 1).multiply(vp)
       this.shadow.viewport.set(ox * size, oy * size, ts, ts); this.shadow.scissor.set(ox * size, oy * size, ts, ts); this.shadow.scissorTest = true
       const s = new THREE.Sphere()
-      for (const ch of this.chunks) if (ch) {
-        s.center.copy(ch.center); s.radius = 28
-        ch.mesh.visible = this.frustum.intersectsSphere(s)
-        if (ch.solid) ch.solid.material = this.mat.dSolid
-        if (ch.cut) ch.cut.material = this.mat.dCut
-        if (ch.blend) ch.blend.visible = false
+      const list: THREE.Object3D[] = []
+      s.radius = 28
+      for (const ch of this.chunks.values()) {
+        if (!ch.sky) continue
+        s.center.set(ch.x + 16 - this.origin.x, ch.y + 16, ch.z + 16 - this.origin.z)
+        if (!this.frustum.intersectsSphere(s)) continue
+        const [a, b] = ch.parts
+        if (a) { a.material = this.mat.dSolid; list.push(a) }
+        if (b && (i < 2 || n === 1)) { b.material = this.mat.dCut; list.push(b) }
       }
+      this.chunkRoot.children = list
       this.gl.setRenderTarget(this.shadow)
       this.gl.render(this.scene, L)
+      for (const m of list as Part[]) m.material = m.material === this.mat.dSolid ? this.mat.solid : this.mat.cut
     }
     this.shadow.viewport.set(0, 0, size, size); this.shadow.scissorTest = false
-    for (const ch of this.chunks) if (ch) { if (ch.solid) ch.solid.material = this.mat.solid; if (ch.cut) ch.cut.material = this.mat.cut; if (ch.blend) ch.blend.visible = true }
     for (const [m, x] of swap) { m.material = x; if (m.userData.noShadow) { m.layers.enable(0); m.layers.disable(3) } }
     for (const o of vis) o.visible = true
+    cam.children.forEach((c, i) => (c.visible = armVis[i]))
   }
   private isData = (m: THREE.Mesh) => !!m.geometry.getAttribute('data')
-  private get chunkSet() { const s = new Set<THREE.Object3D>(); for (const c of this.chunks) if (c) s.add(c.mesh); return s }
 
   render(time: number) {
     const { gl, camera: cam, u: U, q } = this
     gl.info.reset()
     U.uTime.value = time
-    cam.updateMatrixWorld()
-    U.uCam.value.copy(cam.position)
+    this.recenter()
+    this.root.updateMatrixWorld()
+    const eye = U.uCam.value.set(cam.position.x - this.origin.x, cam.position.y, cam.position.z - this.origin.z)
+    if (this.medium) U.uMedium.value.fromArray(this.medium); else U.uMedium.value.set(0, 0, 0, 0)
+    U.uDeep.value = this.deep
     U.uFog.value.set(q.viewDistance * 0.62, q.viewDistance * 0.98)
     U.uScale.value = this.rt.height * cam.projectionMatrix.elements[5] * 0.5
-    this.shadowPass()
+    // The single cascade of the lighter presets is redrawn every other frame.
+    if (q.shadows > 1 || this.frame++ % 2 === 0) { if (this.deep < 0.99) this.shadowPass() }
     const vp = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
     U.uInvVP.value.copy(vp).invert()
     this.frustum.setFromProjectionMatrix(vp)
-    const s = new THREE.Sphere(); let seen = 0
-    for (const c of this.chunks) if (c) {
-      s.center.copy(c.center); s.radius = 28
-      const d = Math.hypot(c.center.x - cam.position.x, c.center.z - cam.position.z)
-      c.mesh.visible = d < q.viewDistance + 24 && this.frustum.intersectsSphere(s)
-      if (c.mesh.visible) seen++
-      if (c.blend) c.blend.renderOrder = 10 + (1 - Math.min(1, c.center.distanceTo(cam.position) / 1000))
+    this.findOpen()
+    const s = new THREE.Sphere(), list: THREE.Object3D[] = [], far = this.medium ? Math.min(q.viewDistance, 4 / this.medium[3]) : q.viewDistance
+    s.radius = 28
+    let seen = 0
+    for (const c of this.open) {
+      s.center.set(c.x + 16 - this.origin.x, c.y + 16, c.z + 16 - this.origin.z)
+      const d = Math.hypot(s.center.x - eye.x, s.center.z - eye.z)
+      if (d > far + 24 || !this.frustum.intersectsSphere(s)) continue
+      seen++
+      const [a, b, w] = c.parts
+      if (a) { a.renderOrder = d / 4000; list.push(a) } // front to back
+      if (b) { b.renderOrder = 1 + d / 4000; list.push(b) }
+      if (w) { w.renderOrder = 10 + (1 - Math.min(1, s.center.distanceTo(eye) / 1000)); list.push(w) }
     }
+    this.chunkRoot.children = list
     gl.setRenderTarget(this.rt); gl.clear(true, true, false)
     gl.render(this.scene, cam)
     this.stats = { calls: gl.info.render.calls, tris: gl.info.render.triangles, chunks: seen }
@@ -319,15 +406,23 @@ export class Renderer {
       this.bloom.forEach((b, i) => { const d = P.down.uniforms; d.uTex.value = src.texture; d.uPx.value.set(1 / src.width, 1 / src.height); d.uFirst.value = i ? 0 : 1; this.drawPass(P.down, b); src = b })
       for (let i = this.bloom.length - 1; i > 0; i--) { const d = P.up.uniforms, b = this.bloom[i]; d.uTex.value = b.texture; d.uPx.value.set(1 / b.width, 1 / b.height); this.drawPass(P.up, this.bloom[i - 1]) }
     }
-    const f = P.final.uniforms
+    const f = P.final.uniforms, sun = v3().copy(eye).addScaledVector(U.uRealSun.value, 500).project(this.flat(vp))
+    const shaft = q.shafts && U.uRealSun.value.y > -0.05 && !this.medium && sun.z < 1 && Math.abs(sun.x) < 1.6 && Math.abs(sun.y) < 1.6 ? (1 - U.uRain.value) * (1 - this.deep) * 0.34 : 0
+    f.uShaftCol.value.copy(U.uSunCol.value).multiplyScalar(shaft)
+    if (shaft > 0) { const h = P.shaft.uniforms; h.uDepth.value = this.rt.depthTexture; h.uSun.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5); this.drawPass(P.shaft, this.shaft); f.uShaft.value = this.shaft.texture } else f.uShaft.value = this.black
+    f.uSat.value = q.saturation
     f.uTex.value = this.rt.texture; f.uBloom.value = q.bloom ? this.bloom[0].texture : this.black; f.uBloomK.value = 0.16; f.uAoOn.value = q.ssao ? 1 : 0; f.uAo.value = q.ssao ? this.ao2.texture : this.black
-    f.uExposure.value = 0.68 + U.uNight.value * 0.5; f.uUnder.value = this.underwater ? 1 : 0
+    f.uExposure.value = 0.68 + U.uNight.value * 0.5; 
     if (q.aa === 'fxaa') {
       this.drawPass(P.final, this.ldr)
       P.fxaa.uniforms.uTex.value = this.ldr.texture; P.fxaa.uniforms.uPx.value.set(1 / W, 1 / H)
       this.drawPass(P.fxaa, null)
     } else this.drawPass(P.final, null)
   }
+
+  private flat(vp: THREE.Matrix4) { const c = new THREE.Camera(); c.projectionMatrix.copy(vp); return c }
+  /** Direction from the camera through a point of the screen, −1 to 1 each way. */
+  ray(x: number, y: number) { const c = this.camera; return v3(x, y, 0.5).applyMatrix4(c.projectionMatrixInverse).normalize().applyQuaternion(c.quaternion) }
 
   /** A JPEG of the current view at a fixed size. */
   capture(w: number, h: number, time: number, quality = 0.82): string {
@@ -344,7 +439,7 @@ export class Renderer {
   }
   dispose() {
     this.clearChunks()
-    for (const t of [this.rt, this.ldr, this.ao, this.ao2, this.shadow, ...this.bloom]) t?.dispose()
-    this.tiles.dispose(); this.gl.dispose(); this.gl.forceContextLoss()
+    for (const t of [this.rt, this.ldr, this.ao, this.ao2, this.shaft, this.shadow, ...this.bloom]) t?.dispose()
+    this.tiles.dispose(); this.tint.dispose(); this.gl.dispose(); this.gl.forceContextLoss()
   }
 }

@@ -4,8 +4,11 @@
 export type Shape =
   | 'cube' | 'log' | 'slab' | 'stairs' | 'slope' | 'pane' | 'fence' | 'door' | 'trapdoor'
   | 'button' | 'lever' | 'torch' | 'cross' | 'sign' | 'text'
+  | 'fluid' | 'layer' | 'tall' | 'crop' | 'ladder' | 'bed' | 'chest' | 'front' | 'cactus' | 'farmland'
+  | 'campfire' | 'flat' | 'smalllamp' | 'door1' | 'trapdoor1' | 'gate'
 export type Pass = 0 | 1 | 2 // solid, cut-out, translucent
 export type SoundKind = 'stone' | 'wood' | 'grass' | 'sand' | 'glass' | 'metal' | 'snow' | 'cloth'
+  | 'dirt' | 'gravel' | 'plant' | 'leaves' | 'deep' | 'brick' | 'mud' | 'water' | 'crystal' | 'ceramic'
 export type Category = 'Natural' | 'Wood' | 'Stone' | 'Building' | 'Glass' | 'Enamel' | 'Lights' | 'Working'
 
 export interface BlockDef {
@@ -21,8 +24,19 @@ export interface BlockDef {
   pass: Pass
   emit: number
   sound: SoundKind
-  sway: 0 | 1 | 2
+  sway: 0 | 1 | 2 | 3 // 1 leaves and plants, 2 water, 3 lava
   solid: boolean
+  /** Coloured by the climate map: 1 grass, 2 foliage, 3 water. */
+  tint: 0 | 1 | 2 | 3
+  /** Light lost when passing through. */
+  dim: number
+  /** Texture frames for crops and other staged blocks. */
+  frames: number
+  front: number
+  /** Only offered in worlds of this scale. */
+  only: 0 | 1 | 2
+  /** Left out of the creative catalog. */
+  hidden: boolean
 }
 
 export const VBITS = 6
@@ -43,14 +57,17 @@ export const byKey = new Map<string, BlockDef>()
 
 interface Opt {
   t?: string; s?: string; b?: string; pass?: Pass; emit?: number; sound?: SoundKind
-  shapes?: Shape[]; shape?: Shape; sway?: 0 | 1 | 2; solid?: boolean; base?: string
+  shapes?: Shape[]; shape?: Shape; sway?: 0 | 1 | 2 | 3; solid?: boolean; base?: string
+  tint?: 0 | 1 | 2 | 3; dim?: number; frames?: number; front?: string; only?: 1 | 2; hidden?: boolean
 }
 function add(key: string, name: string, cat: Category, o: Opt = {}) {
-  const side = tile(o.s ?? key)
+  const n = o.frames ?? 1, side = tile(n > 1 ? `${o.s ?? key}_0` : o.s ?? key)
+  for (let i = 1; i < n; i++) tile(`${o.s ?? key}_${i}`)
   const def: BlockDef = {
     id: blocks.length, key, name, cat, shape: o.shape ?? 'cube', base: o.base ?? key,
     side, top: o.t ? tile(o.t) : side, bottom: o.b ? tile(o.b) : o.t ? tile(o.t) : side,
     pass: o.pass ?? 0, emit: o.emit ?? 0, sound: o.sound ?? 'stone', sway: o.sway ?? 0, solid: o.solid ?? true,
+    tint: o.tint ?? 0, dim: o.dim ?? 0, frames: n, front: o.front ? tile(o.front) : side, only: o.only ?? 0, hidden: o.hidden ?? false,
   }
   blocks.push(def)
   byKey.set(key, def)
@@ -63,28 +80,67 @@ function add(key: string, name: string, cat: Category, o: Opt = {}) {
 const CUT: Shape[] = ['slab', 'stairs', 'slope']
 const ALL: Shape[] = ['slab', 'stairs', 'slope', 'pane', 'fence']
 
+const PLANT: Opt = { shape: 'cross', pass: 1, solid: false, sway: 1, sound: 'plant' }
 add('air', 'Air', 'Natural', { solid: false })
-add('grass', 'Grass', 'Natural', { t: 'grass_top', s: 'grass_side', b: 'dirt', sound: 'grass' })
-add('dirt', 'Dirt', 'Natural', { sound: 'grass', shapes: CUT })
-add('path', 'Trodden Path', 'Natural', { t: 'path', s: 'path', sound: 'grass', shapes: ['slab'] })
+add('grass', 'Grass', 'Natural', { t: 'grass_top', s: 'grass_side', b: 'dirt', sound: 'grass', tint: 1 })
+add('dirt', 'Dirt', 'Natural', { sound: 'dirt', shapes: CUT })
+add('path', 'Trodden Path', 'Natural', { t: 'path', s: 'path', sound: 'dirt', shapes: ['slab'] })
 add('moss', 'Moss', 'Natural', { sound: 'grass', shapes: CUT })
 add('sand', 'Sand', 'Natural', { sound: 'sand' })
 add('redsand', 'Ochre Sand', 'Natural', { sound: 'sand' })
-add('gravel', 'Gravel', 'Natural', { sound: 'sand' })
-add('clay', 'Clay', 'Natural', { sound: 'sand' })
+add('gravel', 'Gravel', 'Natural', { sound: 'gravel' })
+add('clay', 'Clay', 'Natural', { sound: 'mud' })
 add('snow', 'Snow', 'Natural', { sound: 'snow', shapes: CUT })
-add('ice', 'Ice', 'Natural', { pass: 2, sound: 'glass' })
-add('water', 'Still Water', 'Natural', { pass: 2, solid: false, sway: 2, sound: 'snow' })
-add('tuft', 'Grass Tuft', 'Natural', { shape: 'cross', pass: 1, solid: false, sway: 1, sound: 'grass' })
-add('poppy', 'Coral Bloom', 'Natural', { shape: 'cross', pass: 1, solid: false, sway: 1, sound: 'grass' })
-add('bluebell', 'Bluebell', 'Natural', { shape: 'cross', pass: 1, solid: false, sway: 1, sound: 'grass' })
-add('daisy', 'Daisy', 'Natural', { shape: 'cross', pass: 1, solid: false, sway: 1, sound: 'grass' })
+add('ice', 'Ice', 'Natural', { pass: 2, sound: 'glass', dim: 1 })
+add('water', 'Water', 'Natural', { shape: 'fluid', pass: 2, solid: false, sway: 2, sound: 'water', tint: 3, dim: 2 })
+add('tuft', 'Grass Tuft', 'Natural', { ...PLANT, tint: 1 })
+add('poppy', 'Coral Bloom', 'Natural', PLANT)
+add('bluebell', 'Bluebell', 'Natural', PLANT)
+add('daisy', 'Daisy', 'Natural', PLANT)
+// Added for generated worlds
+add('coarse', 'Coarse Dirt', 'Natural', { sound: 'dirt' })
+add('podzol', 'Forest Litter', 'Natural', { t: 'podzol_top', s: 'podzol_side', b: 'dirt', sound: 'dirt' })
+add('mud', 'Mud', 'Natural', { sound: 'mud' })
+add('farmland', 'Farmland', 'Natural', { shape: 'farmland', t: 'farmland', s: 'dirt', b: 'dirt', front: 'farmland_wet', sound: 'dirt', hidden: true })
+add('snow_layer', 'Snow Layer', 'Natural', { shape: 'layer', s: 'snow', sound: 'snow', solid: false })
+add('snowy_grass', 'Snowy Grass', 'Natural', { t: 'snow', s: 'snowy_side', b: 'dirt', sound: 'snow' })
+add('packed_ice', 'Packed Ice', 'Natural', { sound: 'glass', shapes: CUT })
+add('ash', 'Ash', 'Natural', { sound: 'sand' })
+add('ash_layer', 'Ash Layer', 'Natural', { shape: 'layer', s: 'ash', sound: 'sand', solid: false })
+add('lava', 'Lava', 'Natural', { shape: 'fluid', pass: 0, solid: false, sway: 3, emit: 30, sound: 'mud' })
+add('fern', 'Fern', 'Natural', { ...PLANT, tint: 1 })
+add('dead_bush', 'Dry Shrub', 'Natural', PLANT)
+add('tulip', 'Tulip', 'Natural', PLANT)
+add('rose', 'Wild Rose', 'Natural', PLANT)
+add('lavender', 'Lavender', 'Natural', PLANT)
+add('orchid', 'Marsh Orchid', 'Natural', PLANT)
+add('mushroom_red', 'Red Mushroom', 'Natural', { ...PLANT, sway: 0 })
+add('mushroom_brown', 'Brown Mushroom', 'Natural', { ...PLANT, sway: 0, emit: 2 })
+add('berry_bush', 'Berry Bush', 'Natural', { ...PLANT, shape: 'crop', frames: 4 })
+add('tall_grass', 'Tall Grass', 'Natural', { ...PLANT, shape: 'tall', frames: 2, tint: 1 })
+add('tall_fern', 'Tall Fern', 'Natural', { ...PLANT, shape: 'tall', frames: 2, tint: 1 })
+add('sunflower', 'Sunflower', 'Natural', { ...PLANT, shape: 'tall', frames: 2 })
+add('reeds', 'Sugar Reeds', 'Natural', { ...PLANT })
+add('cactus', 'Cactus', 'Natural', { shape: 'cactus', t: 'cactus_top', s: 'cactus_side', b: 'cactus_top', pass: 1, sound: 'cloth' })
+add('vine', 'Vines', 'Natural', { shape: 'ladder', pass: 1, solid: false, sway: 0, sound: 'plant', tint: 2 })
+add('lily', 'Lily Pad', 'Natural', { shape: 'flat', pass: 1, sound: 'plant', tint: 1 })
+add('seagrass', 'Seagrass', 'Natural', { ...PLANT, dim: 2 })
+add('web', 'Cobweb', 'Natural', { shape: 'cross', pass: 1, solid: false, sound: 'cloth' })
+add('melon', 'Melon', 'Natural', { t: 'melon_top', s: 'melon_side', sound: 'wood' })
+add('pumpkin', 'Pumpkin', 'Natural', { t: 'pumpkin_top', s: 'pumpkin_side', sound: 'wood' })
+add('mushroom_cap', 'Mushroom Cap', 'Natural', { sound: 'cloth' })
+add('mushroom_stem', 'Mushroom Stem', 'Natural', { sound: 'cloth' })
 
-for (const [k, n] of [['oak', 'Oak'], ['birch', 'Birch'], ['walnut', 'Walnut']]) {
+/** key, name, leaves take the climate colour */
+export const WOODS: [string, string, boolean][] = [['oak', 'Oak', true], ['birch', 'Birch', false], ['walnut', 'Walnut', false], ['pine', 'Pine', false], ['kapok', 'Kapok', true], ['acacia', 'Acacia', true], ['redwood', 'Redwood', false], ['maple', 'Maple', false], ['cherry', 'Cherry', false], ['palm', 'Palm', false]]
+for (const [k, n, t] of WOODS) {
   add(`${k}_log`, `${n} Log`, 'Wood', { shape: 'log', t: `${k}_end`, sound: 'wood' })
   add(`${k}_planks`, `${n} Planks`, 'Wood', { sound: 'wood', shapes: ALL })
-  add(`${k}_leaves`, `${n} Leaves`, 'Wood', { pass: 1, sway: 1, sound: 'grass' })
+  add(`${k}_leaves`, `${n} Leaves`, 'Wood', { pass: 1, sway: 1, sound: 'leaves', tint: t ? 2 : 0, dim: 2 })
+  add(`${k}_sapling`, `${n} Sapling`, 'Natural', PLANT)
 }
+add('pine_leaves_snowy', 'Snowy Pine Leaves', 'Wood', { pass: 1, sway: 1, sound: 'leaves', dim: 2 })
+add('maple_leaves_gold', 'Golden Maple Leaves', 'Wood', { pass: 1, sway: 1, sound: 'leaves', dim: 2 })
 add('crate', 'Crate', 'Wood', { sound: 'wood' })
 add('shelf', 'Bookshelf', 'Wood', { t: 'oak_planks', sound: 'wood' })
 
@@ -98,9 +154,36 @@ add('marble', 'Marble', 'Stone', { shapes: ALL })
 add('sandstone', 'Sandstone', 'Stone', { shapes: ALL })
 add('basalt', 'Basalt', 'Stone', { shapes: CUT })
 
-add('brick', 'Clay Brick', 'Building', { shapes: ALL })
-add('tile_check', 'Checker Tile', 'Building', { shapes: ['slab'] })
-add('roof_tile', 'Roof Tile', 'Building', { shapes: CUT })
+// Rock and ore
+add('bedrock', 'Worldstone', 'Stone', { sound: 'deep' })
+add('deepslate', 'Deepslate', 'Stone', { sound: 'deep', shapes: CUT })
+add('deep_cobble', 'Deepslate Cobble', 'Stone', { sound: 'deep', shapes: ALL })
+add('deep_brick', 'Deepslate Brick', 'Stone', { sound: 'deep', shapes: ALL })
+add('granite', 'Granite', 'Stone', { shapes: CUT })
+add('andesite', 'Andesite', 'Stone', { shapes: CUT })
+add('limestone', 'Limestone', 'Stone', { shapes: ALL })
+add('red_sandstone', 'Ochre Sandstone', 'Stone', { shapes: ALL })
+add('cracked_brick', 'Cracked Stone Brick', 'Stone')
+add('mossy_brick', 'Mossy Stone Brick', 'Stone', { shapes: CUT })
+add('chiseled', 'Carved Stone', 'Stone')
+add('obsidian', 'Obsidian', 'Stone', { sound: 'deep' })
+for (const [k, n] of [['terra', 'Terracotta'], ['terra_white', 'Pale Terracotta'], ['terra_yellow', 'Amber Terracotta'], ['terra_orange', 'Orange Terracotta'], ['terra_red', 'Red Terracotta'], ['terra_brown', 'Umber Terracotta']]) add(k, n, 'Stone', { sound: 'ceramic', shapes: CUT })
+/** key, name */
+export const ORES: [string, string][] = [['coal', 'Coal'], ['copper', 'Copper'], ['iron', 'Iron'], ['gold', 'Gold'], ['azurite', 'Azurite'], ['diamond', 'Diamond'], ['emberite', 'Emberite']]
+for (const [k, n] of ORES) {
+  if (k !== 'emberite') add(`${k}_ore`, `${n} Ore`, 'Stone')
+  add(`deep_${k}_ore`, `Deep ${n} Ore`, 'Stone', { sound: 'deep', emit: k === 'emberite' ? 12 : 0 })
+}
+add('coal_block', 'Coal Block', 'Stone')
+add('azurite_block', 'Azurite Block', 'Stone', { sound: 'crystal' })
+add('diamond_block', 'Diamond Block', 'Stone', { sound: 'crystal' })
+add('emberite_block', 'Emberite Block', 'Stone', { sound: 'metal', emit: 16 })
+
+add('brick', 'Clay Brick', 'Building', { sound: 'brick', shapes: ALL })
+add('mud_brick', 'Mud Brick', 'Building', { sound: 'brick', shapes: ALL })
+add('hay', 'Hay Bale', 'Building', { shape: 'log', t: 'hay_end', s: 'hay_side', sound: 'grass' })
+add('tile_check', 'Checker Tile', 'Building', { sound: 'ceramic', shapes: ['slab'] })
+add('roof_tile', 'Roof Tile', 'Building', { sound: 'ceramic', shapes: CUT })
 add('concrete', 'Concrete', 'Building', { shapes: ALL })
 add('plaster', 'Plaster', 'Building', { shapes: ALL })
 add('timber_frame', 'Timber Frame', 'Building', { sound: 'wood' })
@@ -128,7 +211,7 @@ export const ENAMEL: [string, string, string][] = [
   ['sky', 'Sky', '#93cdf0'], ['blue', 'Blue', '#3f7fd6'], ['navy', 'Navy', '#28407f'],
   ['lilac', 'Lilac', '#c6b2ea'], ['purple', 'Purple', '#7d51b8'], ['pink', 'Pink', '#ef8fbd'], ['magenta', 'Magenta', '#c33f8c'],
 ]
-for (const [k, n] of ENAMEL) add(`enamel_${k}`, `${n} Enamel`, 'Enamel', { shapes: ALL })
+for (const [k, n] of ENAMEL) add(`enamel_${k}`, `${n} Enamel`, 'Enamel', { sound: 'ceramic', shapes: ALL })
 
 add('torch', 'Torch', 'Lights', { shape: 'torch', emit: 27, solid: false, pass: 1, sound: 'wood' })
 add('lantern', 'Lantern', 'Lights', { emit: 30, sound: 'metal' })
@@ -138,19 +221,43 @@ add('lamp_off', 'Lamp Panel (off)', 'Lights', { sound: 'glass', base: 'lamp' })
 add('neon_pink', 'Pink Neon', 'Lights', { emit: 22, sound: 'glass', shapes: ['slab', 'pane'] })
 add('neon_cyan', 'Cyan Neon', 'Lights', { emit: 22, sound: 'glass', shapes: ['slab', 'pane'] })
 add('ember', 'Ember Rock', 'Lights', { emit: 18 })
+add('hand_lantern', 'Hand Lantern', 'Lights', { shape: 'smalllamp', s: 'hand_lantern', emit: 28, pass: 1, sound: 'metal' })
+add('campfire', 'Campfire', 'Lights', { shape: 'campfire', s: 'oak_log', t: 'flame', emit: 26, pass: 1, sound: 'wood', solid: false })
+add('jack', 'Pumpkin Lantern', 'Lights', { shape: 'front', t: 'pumpkin_top', s: 'pumpkin_side', front: 'jack_face', emit: 28, sound: 'wood' })
 
 for (const [k, n, snd] of [['oak', 'Oak', 'wood'], ['walnut', 'Walnut', 'wood'], ['steel', 'Steel', 'metal']] as [string, string, SoundKind][]) {
   for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) tile(`door_${k}_${c}_${r}`)
-  add(`${k}_door`, `${n} Door`, 'Working', { shape: 'door', s: `door_${k}_0_0`, pass: 1, sound: snd })
+  add(`${k}_door`, `${n} Door`, 'Working', { shape: 'door', s: `door_${k}_0_0`, pass: 1, sound: snd, only: 2 })
   for (let c = 0; c < 2; c++) for (let r = 0; r < 2; r++) tile(`trap_${k}_${c}_${r}`)
-  add(`${k}_trapdoor`, `${n} Trapdoor`, 'Working', { shape: 'trapdoor', s: `trap_${k}_0_0`, pass: 1, sound: snd })
+  add(`${k}_trapdoor`, `${n} Trapdoor`, 'Working', { shape: 'trapdoor', s: `trap_${k}_0_0`, pass: 1, sound: snd, only: 2 })
 }
+for (const [k, n] of [...WOODS, ['steel', 'Steel']]) {
+  const snd = k === 'steel' ? 'metal' : 'wood'
+  add(`${k}_door1`, `${n} Door`, 'Working', { shape: 'door1', s: `gate_${k}`, frames: 2, pass: 1, sound: snd, only: 1 })
+  add(`${k}_trapdoor1`, `${n} Trapdoor`, 'Working', { shape: 'trapdoor1', s: `hatch_${k}`, pass: 1, sound: snd, only: 1 })
+  if (k !== 'steel') add(`${k}_gate`, `${n} Fence Gate`, 'Working', { shape: 'gate', s: `${k}_planks`, sound: 'wood' })
+}
+add('craft', 'Crafting Table', 'Working', { t: 'craft_top', s: 'craft_side', b: 'oak_planks', sound: 'wood' })
+add('furnace', 'Furnace', 'Working', { shape: 'front', t: 'furnace_top', s: 'furnace_side', front: 'furnace_front' })
+add('furnace_lit', 'Furnace', 'Working', { shape: 'front', t: 'furnace_top', s: 'furnace_side', front: 'furnace_fire', emit: 24, base: 'furnace', hidden: true })
+add('chest', 'Chest', 'Working', { shape: 'chest', t: 'chest_top', s: 'chest_side', sound: 'wood' })
+add('barrel', 'Barrel', 'Working', { t: 'barrel_top', s: 'barrel_side', sound: 'wood' })
+add('bed', 'Bed', 'Working', { shape: 'bed', s: 'enamel_red', b: 'oak_planks', sound: 'cloth', only: 1 })
+add('ladder', 'Ladder', 'Working', { shape: 'ladder', pass: 1, solid: false, sound: 'wood' })
+add('cage', 'Creature Cage', 'Working', { pass: 1, sound: 'metal' })
+add('wheat', 'Wheat', 'Natural', { ...PLANT, shape: 'crop', frames: 8, hidden: true })
+add('carrots', 'Carrots', 'Natural', { ...PLANT, shape: 'crop', frames: 4, hidden: true })
+add('potatoes', 'Potatoes', 'Natural', { ...PLANT, shape: 'crop', frames: 4, hidden: true })
+add('melon_stem', 'Melon Stem', 'Natural', { ...PLANT, shape: 'crop', frames: 4, hidden: true })
+add('pumpkin_stem', 'Pumpkin Stem', 'Natural', { ...PLANT, shape: 'crop', frames: 4, hidden: true })
 add('button', 'Button', 'Working', { shape: 'button', s: 'stone', solid: false })
 add('lever', 'Lever', 'Working', { shape: 'lever', s: 'lever', solid: false, sound: 'wood' })
 add('sign', 'Sign', 'Working', { shape: 'sign', s: 'birch_planks', solid: false, sound: 'wood' })
 add('text', 'Floating Text', 'Working', { shape: 'text', s: 'enamel_yellow', solid: false, sound: 'cloth' })
 
 export const B = Object.fromEntries(blocks.map((b) => [b.key, stateOf(b.id)])) as Record<string, number>
+/** A block by key with a variant. */
+export const S = (key: string, variant = 0) => B[key] | variant
 export const AIR = 0
 export const defOf = (s: number) => blocks[s >> VBITS] ?? blocks[0]
 
@@ -182,15 +289,42 @@ const mountBox = (b: Box, dir: number): Box => {
   }
 }
 
-/** Neighbour mask bits: 1 +x, 2 -x, 4 +z, 8 -z. Used by panes and fences. */
+const half = (d: number, y0: number, y1: number): Box => d === 0 ? [8, y0, 0, 16, y1, 16] : d === 1 ? [0, y0, 0, 8, y1, 16] : d === 4 ? [0, y0, 8, 16, y1, 16] : [0, y0, 0, 16, y1, 8]
+const cut = (a: Box, b: Box): Box => [Math.max(a[0], b[0]), a[1], Math.max(a[2], b[2]), Math.min(a[3], b[3]), a[4], Math.min(a[5], b[5])]
+/** Fluid surface height in sixteenths, by variant. */
+export const fluidTop = (v: number) => (v & 8 ? 16 : 14 - (v & 7) * 1.75)
+
+/**
+ * Neighbour mask bits: 1 +x, 2 -x, 4 +z, 8 -z for panes, fences and gates.
+ * For stairs: 0 straight, 1 + direction for an outer corner, 8 + direction for an inner corner.
+ */
 export function boxesOf(state: number, mask = 0): Box[] {
   const d = defOf(state), v = variantOf(state)
   switch (d.shape) {
-    case 'cube': case 'log': return [[0, 0, 0, 16, 16, 16]]
+    case 'cube': case 'log': case 'front': return [[0, 0, 0, 16, 16, 16]]
+    case 'fluid': return [[0, 0, 0, 16, Math.max(2, Math.round(fluidTop(v))), 16]]
+    case 'layer': return [[0, 0, 0, 16, ((v & 7) + 1) * 2, 16]]
+    case 'tall': case 'crop': return [[2, 0, 2, 14, d.shape === 'crop' ? 3 + Math.round((v & 7) * 1.7) : 16, 14]]
+    case 'flat': return [[0, 0, 0, 16, 1, 16]]
+    case 'ladder': return [rotBox([0, 0, 0, 16, 16, 1], v & 3)]
+    case 'cactus': return [[1, 0, 1, 15, 16, 15]]
+    case 'farmland': return [[0, 0, 0, 16, 15, 16]]
+    case 'chest': return [[1, 0, 1, 15, 10, 15], [1, 10, 1, 15, 14, 15], rotBox([7, 7, 15, 9, 11, 16], v & 3)]
+    case 'bed': { const b: Box[] = [[0, 0, 0, 16, 3, 16], [0, 3, 0, 16, 9, 16]]; if (v & 4) b.push(rotBox([2, 9, 8, 14, 11, 15], v & 3)); return b }
+    case 'smalllamp': return v & 1 ? [[5, 2, 5, 11, 9, 11], [7, 9, 7, 9, 16, 9]] : [[5, 0, 5, 11, 7, 11], [6, 7, 6, 10, 9, 10]]
+    case 'campfire': return [[2, 0, 1, 6, 4, 15], [10, 0, 1, 14, 4, 15], [1, 3, 3, 15, 6, 6], [1, 3, 10, 15, 6, 13]]
+    case 'door1': return [rotBox(!(v & 4) ? [0, 0, 0, 16, 16, 3] : v & 8 ? [13, 0, 0, 16, 16, 16] : [0, 0, 0, 3, 16, 16], v & 3)]
+    case 'trapdoor1': return [v & 4 ? rotBox([0, 0, 13, 16, 16, 16], v & 3) : v & 8 ? [0, 13, 0, 16, 16, 16] : [0, 0, 0, 16, 3, 16]]
+    case 'gate': {
+      const post: Box[] = [[0, 4, 7, 2, 16, 9], [14, 4, 7, 16, 16, 9]]
+      const bars: Box[] = v & 4 ? [[0, 6, 9, 2, 9, 15], [0, 12, 9, 2, 15, 15], [14, 6, 9, 16, 9, 15], [14, 12, 9, 16, 15, 15]] : [[2, 6, 7, 14, 9, 9], [2, 12, 7, 14, 15, 9], [6, 9, 7, 10, 12, 9]]
+      return [...post, ...bars].map((b) => rotBox(b, v & 3))
+    }
     case 'slab': return [([[0, 0, 0, 16, 8, 16], [0, 8, 0, 16, 16, 16], [0, 0, 8, 16, 16, 16], [0, 0, 0, 8, 16, 16], [0, 0, 0, 16, 16, 8], [8, 0, 0, 16, 16, 16]] as Box[])[v] ?? [0, 0, 0, 16, 8, 16]]
     case 'stairs': {
-      const bs: Box[] = [[0, 0, 0, 16, 8, 16], [0, 8, 8, 16, 16, 16]]
-      return bs.map((b) => rotBox(v & 4 ? flipBox(b) : b, v & 3))
+      const f = ROT_DIR[v & 3], up = v & 4, y0 = up ? 0 : 8, h = half(f, y0, y0 + 8), base: Box = [0, 8 - y0, 0, 16, 16 - y0, 16]
+      if (!mask) return [base, h]
+      return mask < 8 ? [base, cut(h, half(mask - 1, y0, y0 + 8))] : [base, h, cut(half(f ^ 1, y0, y0 + 8), half(mask - 8, y0, y0 + 8))]
     }
     case 'slope': { // collision approximation only; rendering uses a real wedge
       const out: Box[] = []
@@ -245,36 +379,58 @@ export function boxesOf(state: number, mask = 0): Box[] {
 const N = 1 << 16
 export const OPAQUE = new Uint8Array(N) // full cube that hides neighbours
 export const FACEMASK = new Uint8Array(N) // faces that stop light
+export const HIDE = new Uint8Array(N) // faces that fully cover whatever they touch
 export const EMIT = new Uint8Array(N)
 export const SOLID = new Uint8Array(N)
 export const CUBE = new Uint8Array(N)
+export const DIM = new Uint8Array(N)
+export const FLUID = new Uint8Array(N) // 1 water, 2 lava
 for (const b of blocks) {
   for (let v = 0; v < 64; v++) {
     const s = stateOf(b.id, v)
-    const cube = b.shape === 'cube' || b.shape === 'log'
+    const cube = b.shape === 'cube' || b.shape === 'log' || b.shape === 'front'
     CUBE[s] = cube && b.id !== 0 ? 1 : 0
     OPAQUE[s] = cube && b.pass === 0 && b.id !== 0 ? 1 : 0
     EMIT[s] = b.emit
-    SOLID[s] = b.solid ? 1 : 0
-    let m = 0
-    if (OPAQUE[s]) m = 63
+    DIM[s] = b.dim
+    FLUID[s] = b.key === 'water' || b.key === 'seagrass' ? 1 : b.key === 'lava' ? 2 : 0
+    SOLID[s] = b.solid || (b.shape === 'layer' && (v & 7) > 3) ? 1 : 0
+    let m = 0, h = 0
+    if (OPAQUE[s]) m = h = 63
+    else if (b.shape === 'farmland') m = h = 8
+    else if (b.shape === 'layer') { h = (v & 7) === 7 ? 63 : 8; m = (v & 7) === 7 ? 63 : 0 }
     else if (b.pass === 0 && b.solid && (b.shape === 'slab' || b.shape === 'stairs' || b.shape === 'slope')) {
-      if (b.shape === 'slab') m = [8, 4, 16, 2, 32, 1][v] ?? 0
-      else m = (v & 4 ? 4 : 8) | (1 << ROT_DIR[v & 3])
+      if (b.shape === 'slab') m = h = [8, 4, 16, 2, 32, 1][v] ?? 0
+      else { h = v & 4 ? 4 : 8; m = h | (1 << ROT_DIR[v & 3]); if (b.shape === 'slope') h = m }
     }
-    FACEMASK[s] = m
+    FACEMASK[s] = m; HIDE[s] = h
   }
 }
+export const isWater = (s: number) => FLUID[s] === 1
+export const isLava = (s: number) => FLUID[s] === 2
 
 /** Should a pane or fence at `self` reach towards neighbour state `n`? */
 export function connects(self: number, n: number) {
   if (OPAQUE[n]) return true
   const a = defOf(self).shape, b = defOf(n)
   if (b.shape === a) return true
-  return a === 'pane' && b.key === 'glass' || (a === 'fence' && b.shape === 'pane')
+  return a === 'pane' && b.key === 'glass' || (a === 'fence' && (b.shape === 'pane' || b.shape === 'gate'))
 }
-export function connectMask(get: (x: number, y: number, z: number) => number, x: number, y: number, z: number, s: number) {
+type Get = (x: number, y: number, z: number) => number
+/** How stairs bend to meet the ones around them; see boxesOf for the code. */
+function stairShape(get: Get, x: number, y: number, z: number, s: number) {
+  const v = variantOf(s), f = ROT_DIR[v & 3], F = DIR6[f]
+  const facing = (dx: number, dz: number) => { const n = get(x + dx, y, z + dz); return defOf(n).shape === 'stairs' && (variantOf(n) & 4) === (v & 4) ? ROT_DIR[variantOf(n) & 3] : -1 }
+  const free = (d: number) => facing(DIR6[d][0], DIR6[d][2]) !== f
+  const a = facing(F[0], F[2])
+  if (a >= 0 && a >> 1 !== f >> 1 && free(a ^ 1)) return 1 + a
+  const b = facing(-F[0], -F[2])
+  if (b >= 0 && b >> 1 !== f >> 1 && free(b)) return 8 + b
+  return 0
+}
+export function connectMask(get: Get, x: number, y: number, z: number, s: number) {
   const sh = defOf(s).shape
+  if (sh === 'stairs') return stairShape(get, x, y, z, s)
   if (sh !== 'pane' && sh !== 'fence') return 0
   return (connects(s, get(x + 1, y, z)) ? 1 : 0) | (connects(s, get(x - 1, y, z)) ? 2 : 0) |
     (connects(s, get(x, y, z + 1)) ? 4 : 0) | (connects(s, get(x, y, z - 1)) ? 8 : 0)
@@ -289,7 +445,7 @@ export function rotateState(s: number): number {
   switch (d.shape) {
     case 'log': return stateOf(id, v === 1 ? 2 : v === 2 ? 1 : 0)
     case 'slab': return v < 2 ? s : stateOf(id, SLAB_DIR.indexOf(turnDir(SLAB_DIR[v])))
-    case 'stairs': case 'slope': case 'door': case 'trapdoor': case 'sign': return stateOf(id, (v & ~3) | ((v + 1) & 3))
+    case 'stairs': case 'slope': case 'door': case 'trapdoor': case 'sign': case 'door1': case 'trapdoor1': case 'gate': case 'chest': case 'front': case 'bed': case 'ladder': return stateOf(id, (v & ~3) | ((v + 1) & 3))
     case 'pane': return stateOf(id, v ^ 1)
     case 'button': case 'lever': return stateOf(id, (v & 8) | turnDir(v & 7))
     case 'torch': return v ? stateOf(id, 1 + (v & 3)) : s
@@ -305,7 +461,9 @@ export function mirrorState(s: number, axis: 0 | 1 | 2): number {
     case 'slab': return stateOf(id, SLAB_DIR.indexOf(flipDir(SLAB_DIR[v] ?? 3)))
     case 'stairs': case 'slope': return axis === 1 ? s ^ 4 : stateOf(id, (v & ~3) | flipRot(v))
     case 'door': case 'trapdoor': return axis === 1 ? s : stateOf(id, ((v & ~3) | flipRot(v)) ^ 8)
-    case 'sign': return axis === 1 ? s : stateOf(id, (v & ~3) | flipRot(v))
+    case 'door1': return axis === 1 ? s : stateOf(id, ((v & ~3) | flipRot(v)) ^ 8)
+    case 'trapdoor1': return axis === 1 ? s ^ 8 : stateOf(id, (v & ~3) | flipRot(v))
+    case 'sign': case 'gate': case 'chest': case 'front': case 'bed': case 'ladder': return axis === 1 ? s : stateOf(id, (v & ~3) | flipRot(v))
     case 'button': case 'lever': return stateOf(id, (v & 8) | flipDir(v & 7))
     case 'torch': return v && axis !== 1 ? stateOf(id, 1 + flipRot(v - 1)) : s
     default: return s

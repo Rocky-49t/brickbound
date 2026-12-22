@@ -1,9 +1,20 @@
 import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate'
 import { blocks, byKey } from '../content/blocks'
-import { NCHUNK, templateOf, VOL, type Batch, type World } from '../engine/world'
+import { chunkKey, chunkPos, flatColumn, posKey, VOL, type Batch, type World } from '../engine/world'
 
-export type Meta = { text?: string; color?: string; size?: number; links?: number[] }
+/** One pile of items: key, how many, and wear for tools. */
+export type Stack = [string, number, number?]
+export type Slots = (Stack | null)[]
+/** Extra data attached to a block: text, wiring, or what is inside it. */
+export type Meta = { text?: string; color?: string; size?: number; links?: number[]; items?: Slots; fire?: number; heat?: number; cook?: number; at?: number }
 export type MetaMap = Map<number, Meta>
+export interface Waypoint { id: number; name: string; x: number; y: number; z: number; color: string; from?: string }
+/** What a world remembers about each player. */
+export interface Person { name: string; mode?: 'creative' | 'survival'; inv?: Slots; armor?: Slots; off?: Stack | null; hp?: number; food?: number; sat?: number; pos?: [number, number, number, number]; spawn?: [number, number, number]; ways?: Waypoint[]; seen?: string }
+export interface MobSave { k: string; x: number; y: number; z: number; h?: number; d?: Record<string, unknown> }
+/** Everything in a save apart from the blocks. */
+export interface Extras { meta: MetaMap; people: Record<string, Person>; mobs: MobSave[]; pop: number[]; time?: number }
+export const noExtras = (): Extras => ({ meta: new Map(), people: {}, mobs: [], pop: [] })
 
 class Out {
   a = new Uint8Array(4096); n = 0
@@ -20,73 +31,87 @@ class In {
 }
 
 /** Runs of consecutive cells sharing a value: gap, length, value. */
-export function encodeBatch(b: Batch): Uint8Array {
-  const o = new Out(); o.int(b.size)
-  for (const [ci, { idx, val }] of b) {
-    o.int(ci)
+function writeBatch(o: Out, b: Batch, map = (s: number) => s) {
+  o.int(b.size)
+  let last = 0
+  for (const ci of [...b.keys()].sort((p, q) => p - q)) {
+    const { idx, val } = b.get(ci)!
+    o.int(ci - last); last = ci
     let runs = 0
     for (let i = 0; i < idx.length; i++) if (!i || idx[i] !== idx[i - 1] + 1 || val[i] !== val[i - 1]) runs++
     o.int(runs)
     let end = 0
-    for (let i = 0; i < idx.length;) { let j = i + 1; while (j < idx.length && idx[j] === idx[j - 1] + 1 && val[j] === val[i]) j++; o.int(idx[i] - end); o.int(j - i); o.int(val[i]); end = idx[i] + j - i; i = j }
+    for (let i = 0; i < idx.length;) { let j = i + 1; while (j < idx.length && idx[j] === idx[j - 1] + 1 && val[j] === val[i]) j++; o.int(idx[i] - end); o.int(j - i); o.int(map(val[i])); end = idx[i] + j - i; i = j }
   }
+}
+export function encodeBatch(b: Batch): Uint8Array {
+  const o = new Out(); writeBatch(o, b)
   const raw = o.done()
   return raw.length > 64 ? prefix(1, deflateSync(raw, { level: 4 })) : prefix(0, raw)
 }
 const prefix = (p: number, d: Uint8Array) => { const r = new Uint8Array(d.length + 1); r[0] = p; r.set(d, 1); return r }
-export function decodeBatch(d: Uint8Array): Batch {
-  const r = new In(d[0] ? inflateSync(d.subarray(1)) : d.subarray(1)), out: Batch = new Map(), n = r.int()
-  if (n > NCHUNK) throw new Error('Bad batch')
+const MAXK = 1 << 30
+function readBatch(r: In, map: (v: number) => number): Batch {
+  const out: Batch = new Map(), n = r.int()
+  if (n > 200000) throw new Error('Bad batch')
+  const idx = new Uint16Array(VOL), val = new Uint16Array(VOL)
+  let ci = 0
   for (let c = 0; c < n; c++) {
-    const ci = r.int(), runs = r.int(), idx = new Uint16Array(VOL), val = new Uint16Array(VOL)
-    if (ci >= NCHUNK) throw new Error('Bad chunk')
+    ci += r.int()
+    const runs = r.int()
+    if (ci >= MAXK || (ci & 15) > 11) throw new Error('Bad chunk')
     let k = 0, pos = 0
-    for (let i = 0; i < runs; i++) { pos += r.int(); const len = r.int(), v = r.int(); if (pos + len > VOL || v >> 6 >= blocks.length) throw new Error('Bad run'); for (let j = 0; j < len; j++) { idx[k] = pos++; val[k++] = v } }
+    for (let i = 0; i < runs; i++) { pos += r.int(); const len = r.int(), v = map(r.int()); if (pos + len > VOL) throw new Error('Bad run'); for (let j = 0; j < len; j++) { idx[k] = pos++; val[k++] = v } }
     out.set(ci, { idx: idx.slice(0, k), val: val.slice(0, k) })
   }
   return out
 }
+export function decodeBatch(d: Uint8Array): Batch {
+  return readBatch(new In(d[0] ? inflateSync(d.subarray(1)) : d.subarray(1)), (v) => { if (v >> 6 >= blocks.length) throw new Error('Bad block'); return v })
+}
 
-/** Whole world. Stores block keys, so saves survive changes to the block list. */
-export function encodeWorld(w: World, meta: MetaMap): Uint8Array {
-  const o = new Out(), pal = new Map<number, number>(), body = new Out()
-  let n = 0
-  const pid = (s: number) => { let p = pal.get(s >> 6); if (p === undefined) pal.set(s >> 6, (p = pal.size)); return (p << 6) | (s & 63) }
-  for (let ci = 0; ci < NCHUNK; ci++) {
-    if (!w.owned[ci]) continue
-    const c = w.chunks[ci], t = templateOf(ci)
-    if (c.every((v, i) => v === t[i])) continue
-    n++; body.int(ci)
-    for (let i = 0; i < VOL;) { let j = i + 1; while (j < VOL && c[j] === c[i]) j++; body.int(j - i); body.int(pid(c[i])); i = j }
+/** A save: only what differs from the untouched land, with block keys so that saves survive changes to the block list. */
+export function encodeWorld(w: World, x: Extras): Uint8Array {
+  const pal = new Map<number, number>(), body = new Out(), o = new Out(), mods = w.changes()
+  if (w.def.type === 'flat') { // the untouched land is known, so cells put back to normal need no space
+    const col = flatColumn(w.def.legacy)
+    for (const [k, c] of mods) { const t = col[k & 15], keep: number[] = []; for (let i = 0; i < c.idx.length; i++) if (c.val[i] !== t[c.idx[i]]) keep.push(i); if (!keep.length) mods.delete(k); else if (keep.length < c.idx.length) mods.set(k, { idx: Uint16Array.from(keep, (i) => c.idx[i]), val: Uint16Array.from(keep, (i) => c.val[i]) }) }
   }
-  o.bytes(strToU8(JSON.stringify({ v: 1, palette: [...pal.keys()].map((i) => blocks[i].key), meta: [...meta] })))
-  o.int(n)
+  writeBatch(body, mods, (s) => { let p = pal.get(s >> 6); if (p === undefined) pal.set(s >> 6, (p = pal.size)); return (p << 6) | (s & 63) })
+  o.bytes(strToU8(JSON.stringify({ v: 2, palette: [...pal.keys()].map((i) => blocks[i].key), ...x, meta: [...x.meta] })))
   const head = o.done(), b = body.done(), all = new Uint8Array(head.length + b.length)
   all.set(head); all.set(b, head.length)
   return deflateSync(all, { level: 6 })
 }
-export function decodeWorld(d: Uint8Array): { chunks: Map<number, Uint16Array>; meta: MetaMap } {
-  const r = new In(inflateSync(d)), h = JSON.parse(strFromU8(r.bytes())), pal: number[] = h.palette.map((k: string) => (byKey.get(k)?.id ?? 0) << 6)
-  const chunks = new Map<number, Uint16Array>(), n = r.int()
+export interface Saved extends Extras { mods: Batch }
+export function decodeWorld(d: Uint8Array): Saved {
+  const r = new In(inflateSync(d)), h = JSON.parse(strFromU8(r.bytes())), pal: number[] = h.palette.map((k: string) => (byKey.get(k)?.id ?? 0) << 6), map = (v: number) => (pal[v >> 6] ?? 0) | (v & 63)
+  if (h.v !== 1) return { ...noExtras(), ...h, meta: new Map(h.meta), mods: readBatch(r, map) }
+  // First version: whole chunks of a 512-block square, numbered y, z, x.
+  const flat = flatColumn(true), mods: Batch = new Map(), n = r.int()
   for (let c = 0; c < n; c++) {
-    const ci = r.int(), a = new Uint16Array(VOL)
-    if (ci >= NCHUNK) throw new Error('Bad chunk')
-    for (let i = 0; i < VOL;) { const len = r.int(), v = r.int(); if (!len || i + len > VOL) throw new Error('Bad run'); a.fill((pal[v >> 6] ?? 0) | (v & 63), i, i + len); i += len }
-    chunks.set(ci, a)
-  }
-  return { chunks, meta: new Map(h.meta) }
-}
-/** What must change to turn `w` into a decoded world. */
-export function diffWorld(w: World, chunks: Map<number, Uint16Array>): Batch {
-  const out: Batch = new Map()
-  for (let ci = 0; ci < NCHUNK; ci++) {
-    const want = chunks.get(ci) ?? templateOf(ci), have = w.chunks[ci]
-    if (want === have) continue
+    const ci = r.int(), a = new Uint16Array(VOL), cy = ci >> 8
+    if (ci >= 2048) throw new Error('Bad chunk')
+    for (let i = 0; i < VOL;) { const len = r.int(), v = r.int(); if (!len || i + len > VOL) throw new Error('Bad run'); a.fill(map(v), i, i + len); i += len }
     const idx: number[] = []
-    for (let i = 0; i < VOL; i++) if (want[i] !== have[i]) idx.push(i)
-    if (idx.length) out.set(ci, { idx: Uint16Array.from(idx), val: Uint16Array.from(idx, (i) => want[i]) })
+    for (let i = 0; i < VOL; i++) if (a[i] !== flat[cy][i]) idx.push(i)
+    if (idx.length) mods.set(chunkKey(ci & 15, cy, (ci >> 4) & 15), { idx: Uint16Array.from(idx), val: Uint16Array.from(idx, (i) => a[i]) })
+  }
+  const old = (k: number) => posKey(k % 512, Math.floor(k / 262144), Math.floor(k / 512) % 512)
+  return { ...noExtras(), mods, meta: new Map((h.meta as [number, Meta][]).map(([k, m]) => [old(k), m.links ? { ...m, links: m.links.map(old) } : m])) }
+}
+/** What must change to turn `w` into the world of a save. */
+export function diffWorld(w: World, mods: Batch): Batch {
+  const out: Batch = new Map()
+  for (const k of new Set([...w.mods.keys(), ...mods.keys()])) {
+    const want = mods.get(k), have = w.mods.get(k), idx: number[] = [], val: number[] = [], cells = new Map<number, number>()
+    if (want) for (let i = 0; i < want.idx.length; i++) cells.set(want.idx[i], want.val[i])
+    for (const [i, v] of cells) if (have?.get(i) !== v) { idx.push(i); val.push(v) }
+    if (have) { let raw: Uint16Array | undefined; for (const i of have.cells().idx) if (!cells.has(i)) { raw ??= pristine(w, k); idx.push(i); val.push(raw[i]) } }
+    if (idx.length) { const o = idx.map((_, i) => i).sort((a, b) => idx[a] - idx[b]); out.set(k, { idx: Uint16Array.from(o, (i) => idx[i]), val: Uint16Array.from(o, (i) => val[i]) }) }
   }
   return out
 }
+const pristine = (w: World, k: number) => { const [cx, cy, cz] = chunkPos(k); return w.source ? w.source(cx, cz)[cy] : new Uint16Array(VOL) }
 export const b64 = (d: Uint8Array) => { let s = ''; for (let i = 0; i < d.length; i += 32768) s += String.fromCharCode(...d.subarray(i, i + 32768)); return btoa(s) }
 export const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))

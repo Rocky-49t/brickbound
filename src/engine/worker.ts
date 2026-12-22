@@ -1,21 +1,27 @@
 /// <reference lib="webworker" />
 import { Light } from './light'
 import { meshChunk } from './mesher'
-import { CS, CX, CY, CZ, GROUND, NCHUNK, chunkIndex, chunkPos, World, batchSize, type Batch } from './world'
+import { batchSize, chunkKey, chunkPos, colKey, colPos, CS, CY, isShared, unpack, uniformOf, VOL, World, type Batch, type Packed, type WorldDef } from './world'
 
-// Owns a second copy of the world plus its light, and turns edits into meshes.
-export type ToWorker = { t: 'edit'; batch: Batch } | { t: 'cam'; x: number; y: number; z: number } | { t: 'start' }
-export type FromWorker = { t: 'mesh'; list: { ci: number; passes: Uint32Array[] }[] } | { t: 'idle' } | { t: 'light'; ci: number; data: Uint16Array }[]
+// Keeps its own copy of the loaded world and its light, and turns columns and edits into meshes.
+export type ToWorker =
+  | { t: 'init'; def: WorldDef; mods: Batch }
+  | { t: 'edit'; batch: Batch }
+  | { t: 'cam'; x: number; y: number; z: number; r: number }
+  | { t: 'col'; cx: number; cz: number; chunks: Packed[] | null }
+  | { t: 'drop'; list: number[] }
+export interface MeshMsg { k: number; passes: Uint32Array[]; vis: number; sky: boolean }
+export type FromWorker =
+  | { t: 'mesh'; list: MeshMsg[] }
+  | { t: 'light'; list: { k: number; data: Uint8Array | number }[] }
+  | { t: 'near'; done: number; all: number }
 
 const world = new World()
-const dirty = new Uint8Array(NCHUNK)
-const lit = new Uint8Array(NCHUNK)
-let pending = 0
-const mark = (x: number, y: number, z: number) => {
-  if (x < 0 || y < 0 || z < 0 || x >= CX || y >= CY || z >= CZ) return
-  const i = chunkIndex(x, y, z)
-  if (!dirty[i]) { dirty[i] = 1; pending++ }
-}
+const dirty = new Map<number, number>() // column → chunks to rebuild
+const lit = new Set<number>()
+const queue = new Map<number, Packed[] | null>() // columns waiting for their first light
+const cam = { x: 0, y: 64, z: 0, r: 160 }
+const mark = (cx: number, cy: number, cz: number) => { if (cy < 0 || cy >= CY) return; const k = colKey(cx, cz); if (world.cols.has(k)) dirty.set(k, (dirty.get(k) ?? 0) | (1 << cy)) }
 const touch = (x: number, y: number, z: number) => {
   const cx = x >> 5, cy = y >> 5, cz = z >> 5
   const ax = (x & 31) === 0 ? -1 : (x & 31) === 31 ? 1 : 0, ay = (y & 31) === 0 ? -1 : (y & 31) === 31 ? 1 : 0, az = (z & 31) === 0 ? -1 : (z & 31) === 31 ? 1 : 0
@@ -28,60 +34,116 @@ const touch = (x: number, y: number, z: number) => {
   if (ay && az) mark(cx, cy + ay, cz + az)
   if (ax && ay && az) mark(cx + ax, cy + ay, cz + az)
 }
-const light = new Light(world, (x, y, z) => { lit[chunkIndex(x >> 5, y >> 5, z >> 5)] = 1; touch(x, y, z) })
-const cam = { x: 256, y: 64, z: 256 }
+let lastLit = -1, lastTouch = -1
+const light = new Light(world, (x, y, z) => {
+  const k = chunkKey(x >> 5, y >> 5, z >> 5), ex = x & 31, ey = y & 31, ez = z & 31
+  if (k !== lastLit) { lastLit = k; lit.add(k) }
+  // interior cells only concern their own chunk
+  if (ex && ex < 31 && ey && ey < 31 && ez && ez < 31) { if (k !== lastTouch) { lastTouch = k; mark(x >> 5, y >> 5, z >> 5) } } else touch(x, y, z)
+})
 
-// Beyond the edge: solid below ground, open sky above, so border chunks draw no cliff.
-const get = (x: number, y: number, z: number) => (y < 0 ? 64 * 2 : x < 0 || z < 0 || x >= 512 || z >= 512 ? (y < GROUND ? 64 * 2 : 0) : world.get(x, y, z))
-const lightAt = (x: number, y: number, z: number) => light.raw(x, y, z)
-
-function mesh(ci: number) {
-  dirty[ci] = 0; pending--
-  const [cx, cy, cz] = chunkPos(ci)
-  return { ci, passes: meshChunk(get, lightAt, cx * CS, cy * CS, cz * CS).passes as Uint32Array[] }
+const ready = (cx: number, cz: number) => { for (let x = -1; x < 2; x++) for (let z = -1; z < 2; z++) if (!light.cols.has(colKey(cx + x, cz + z))) return false; return true }
+function mesh(cx: number, cy: number, cz: number): MeshMsg {
+  const c = colKey(cx, cz), left = (dirty.get(c) ?? 0) & ~(1 << cy)
+  if (left) dirty.set(c, left); else dirty.delete(c)
+  lastTouch = -1
+  const k = chunkKey(cx, cy, cz), m = meshChunk(world.chunks, light.chunks, cx, cy, cz), l = light.chunks.get(k)
+  return { k, passes: m.passes, vis: m.vis, sky: !!l && uniformOf(l) !== 0 }
 }
-function flush(list: { ci: number; passes: Uint32Array[] }[]) {
-  if (list.length) postMessage({ t: 'mesh', list }, list.flatMap((m) => m.passes.map((p) => p.buffer)))
-  const ls: { ci: number; data: Uint16Array }[] = []
-  for (let i = 0; i < NCHUNK; i++) if (lit[i]) { lit[i] = 0; ls.push({ ci: i, data: light.chunks[i].slice() }) }
-  if (ls.length) postMessage({ t: 'light', list: ls }, ls.map((l) => l.data.buffer))
+function flush(list: MeshMsg[]) {
+  if (list.length) postMessage({ t: 'mesh', list }, list.flatMap((m) => m.passes.filter((p) => p.length).map((p) => p.buffer)))
+  if (!lit.size) return
+  const ls: { k: number; data: Uint8Array | number }[] = []
+  for (const k of lit) {
+    const l = light.chunks.get(k); if (!l) continue
+    if (isShared(l)) { ls.push({ k, data: ((l[0] & 31) >> 1) << 4 }); continue }
+    const d = new Uint8Array(VOL)
+    for (let i = 0; i < VOL; i++) { const v = l[i]; d[i] = ((v & 30) << 3) | (v >> 6) }
+    ls.push({ k, data: d })
+  }
+  lit.clear(); lastLit = -1
+  if (ls.length) postMessage({ t: 'light', list: ls }, ls.flatMap((l) => (typeof l.data === 'number' ? [] : [l.data.buffer])))
+}
+const far = (cx: number, cz: number) => Math.hypot(cx * CS + 16 - cam.x, cz * CS + 16 - cam.z)
+
+function install(k: number) {
+  const p = queue.get(k), [cx, cz] = colPos(k)
+  queue.delete(k)
+  world.install(cx, cz, p ? p.map(unpack) : world.source!(cx, cz).slice())
+  light.load(cx, cz)
+  for (let cy = 0; cy < CY; cy++) lit.add(chunkKey(cx, cy, cz))
+  dirty.set(k, (1 << CY) - 1)
+}
+/** Next chunk worth drawing: nearest column first, then nearest height. */
+function next(): [number, number, number] | null {
+  let best = -1, bd = cam.r + 40
+  for (const k of dirty.keys()) { const [cx, cz] = colPos(k), d = far(cx, cz); if (d < bd && ready(cx, cz)) { bd = d; best = k } }
+  if (best < 0) return null
+  const [cx, cz] = colPos(best), m = dirty.get(best)!, y = cam.y >> 5
+  let cy = -1
+  for (let i = 0; i < CY; i++) if (m & (1 << i) && (cy < 0 || Math.abs(i - y) < Math.abs(cy - y))) cy = i
+  return [cx, cy, cz]
 }
 
 const chan = new MessageChannel()
-let running = false
-const kick = () => { if (!running && pending) { running = true; chan.port2.postMessage(0) } }
+let running = false, told = -1
+const kick = () => { if (!running) { running = true; chan.port2.postMessage(0) } }
 chan.port1.onmessage = () => {
-  const end = performance.now() + 12
-  const order: [number, number][] = []
-  for (let i = 0; i < NCHUNK; i++) if (dirty[i]) {
-    const [x, y, z] = chunkPos(i)
-    order.push([(x * CS + 16 - cam.x) ** 2 + (y * CS + 16 - cam.y) ** 2 + (z * CS + 16 - cam.z) ** 2, i])
+  const end = performance.now() + 9, list: MeshMsg[] = []
+  let idle = false
+  while (performance.now() < end) {
+    let q = -1, qd = Infinity
+    for (const k of queue.keys()) { const [cx, cz] = colPos(k), d = far(cx, cz); if (d < qd) { qd = d; q = k } }
+    const n = next()
+    if (q >= 0 && (!n || far(n[0], n[2]) + 48 > qd)) install(q)
+    else if (n) list.push(mesh(...n))
+    else { idle = true; break }
   }
-  order.sort((a, b) => a[0] - b[0])
-  const list = []
-  for (const [, i] of order) { list.push(mesh(i)); if (performance.now() > end) break }
   flush(list)
+  near()
   running = false
-  if (pending) kick()
-  else postMessage({ t: 'idle' })
+  if (!idle) kick()
+}
+/** Tells the loading screen how much of the surroundings is ready. */
+function near() {
+  if (told === 25) return
+  let done = 0
+  const cx = cam.x >> 5, cz = cam.z >> 5
+  for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) { const k = colKey(cx + x, cz + z); if (light.cols.has(k) && !dirty.has(k)) done++ }
+  if (done !== told) { told = done; postMessage({ t: 'near', done, all: 25 }) }
 }
 
 onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data
-  if (m.t === 'cam') { cam.x = m.x; cam.y = m.y; cam.z = m.z }
-  else if (m.t === 'start') { for (let i = 0; i < CX * CZ * 3; i++) if (!dirty[i]) { dirty[i] = 1; pending++ } kick() }
+  if (m.t === 'cam') { cam.x = Math.floor(m.x); cam.y = Math.floor(m.y); cam.z = Math.floor(m.z); cam.r = m.r; if (dirty.size || queue.size) kick() }
+  else if (m.t === 'init') { world.setup(m.def); light.step = m.def.scale === 2 ? 1 : 2; world.mods.clear(); world.apply(m.mods) }
+  else if (m.t === 'col') { queue.set(colKey(m.cx, m.cz), m.chunks); kick() }
+  else if (m.t === 'drop') for (const k of m.list) { const [cx, cz] = colPos(k); queue.delete(k); dirty.delete(k); if (world.cols.has(k)) { world.unload(cx, cz); light.unload(cx, cz) } }
   else {
     world.apply(m.batch)
     light.update(m.batch)
-    for (const [ci, { idx }] of m.batch) {
-      const [cx, cy, cz] = chunkPos(ci)
-      for (const k of idx) touch(cx * CS + (k & 31), cy * CS + (k >> 10), cz * CS + ((k >> 5) & 31))
+    lastTouch = -1
+    const urgent = new Set<number>()
+    for (const [k, { idx }] of m.batch) {
+      const [cx, cy, cz] = chunkPos(k)
+      if (!world.chunks.has(k)) continue
+      urgent.add(k)
+      for (const i of idx) {
+        const x = i & 31, y = i >> 10, z = (i >> 5) & 31
+        touch(cx * CS + x, cy * CS + y, cz * CS + z)
+        if (idx.length > 300) continue
+        // a face may have opened in the chunk next door
+        if (x === 0) urgent.add(chunkKey(cx - 1, cy, cz)); else if (x === 31) urgent.add(chunkKey(cx + 1, cy, cz))
+        if (z === 0) urgent.add(chunkKey(cx, cy, cz - 1)); else if (z === 31) urgent.add(chunkKey(cx, cy, cz + 1))
+        if (y === 0 && cy) urgent.add(chunkKey(cx, cy - 1, cz)); else if (y === 31 && cy < CY - 1) urgent.add(chunkKey(cx, cy + 1, cz))
+      }
     }
-    // Small edits land in one message so neighbouring chunks never disagree on screen.
-    if (batchSize(m.batch) < 4096 && pending < 12) {
-      const list = []
-      for (let i = 0; i < NCHUNK; i++) if (dirty[i]) list.push(mesh(i))
+    // The chunk being built in shows at once; chunks where only light changed follow.
+    if (batchSize(m.batch) < 2000 && urgent.size < 6) {
+      const list: MeshMsg[] = []
+      for (const k of urgent) { const [cx, cy, cz] = chunkPos(k); if (ready(cx, cz) && far(cx, cz) < cam.r + 40) list.push(mesh(cx, cy, cz)) }
       flush(list)
-    } else kick()
+    }
+    kick()
   }
 }

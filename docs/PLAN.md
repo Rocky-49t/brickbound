@@ -75,7 +75,7 @@ A world is fully determined by its seed and settings, so every player builds the
 | Warm | Savanna, jungle, swamp, palm beaches |
 | Hot | Desert, badlands, ashlands |
 
-**Underground.** Large chambers, winding tunnels, flooded caves and ravines. Below y 48 stone gives way to deepslate, and the lowest levels hold lava lakes. Ores: coal, copper, iron, gold, redstone-free lapis-like **azurite**, diamond, and the original **Emberite**, which forms beside deep lava and makes tools that smelt what they mine.
+**Underground.** Large chambers, winding tunnels, flooded caves and ravines. Below y 48 stone gives way to deepslate, and the lowest levels hold lava lakes. Ores: coal, copper, iron, gold, azurite, diamond, and the original **Emberite**, which forms beside deep lava and makes tools that smelt what they mine.
 
 **Structures**, each with its own switch: villages in five regional styles, ruins and watchtowers, desert and jungle temples, mineshafts and dungeons, shipwrecks, and camps.
 
