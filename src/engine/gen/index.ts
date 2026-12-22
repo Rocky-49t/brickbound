@@ -1,4 +1,4 @@
-import { B } from '../../content/blocks'
+import { B, FLUID, OPAQUE } from '../../content/blocks'
 import { colKey, CS, CY, uniform, VOL, WY, type GenOpts, type WorldDef } from '../world'
 import { biomes } from './biomes'
 import { dress, grow, Pen, REACH, scatter, type Plant } from './flora'
@@ -58,7 +58,7 @@ export class Generator {
     for (const p of near) { grow(this.pen, p); max = Math.max(max, Math.min(WY - 4, p.y + 44)) }
     // Structures may have changed the ground: look again before planting.
     if (built.some((s) => s.rec.cols.has(colKey(cx, cz)))) g.top = this.retop(g)
-    dress(g, this.terrain, max)
+    dress(g, this.terrain, max); bury(g.blocks, max)
     const spawns: Spawn[] = built.flatMap((s) => s.spawns.filter((q) => q.x >> 5 === cx && q.z >> 5 === cz))
     this.herd(g, spawns)
     return { chunks: split(g.blocks), tint: this.tints(cx, cz), biome: g.biome, spawns, top: g.top }
@@ -105,6 +105,8 @@ export class Generator {
   }
 }
 
+/** Grass that something stands on is dirt from the start, or the simulation would change it later and store it as an edit. */
+function bury(b: Uint16Array, max: number) { for (let i = 0, n = (max + 1) * CS * CS; i < n; i++) if (b[i] === B.grass) { const up = b[i + CS * CS]; if (OPAQUE[up] || FLUID[up]) b[i] = B.dirt } }
 /** Splits a tall column into chunks, sharing the ones that hold a single block. */
 export function split(b: Uint16Array): Uint16Array[] {
   const out: Uint16Array[] = []

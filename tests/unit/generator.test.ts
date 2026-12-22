@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { B, byKey, defOf } from '../../src/content/blocks'
+import { B, byKey, defOf, OPAQUE } from '../../src/content/blocks'
 import { Generator } from '../../src/engine/gen'
 import { STRUCTURES } from '../../src/engine/gen/structures'
 import { biomes } from '../../src/engine/gen/biomes'
@@ -31,6 +31,13 @@ describe('land', () => {
     const at = (gen: any) => { const g = new Generator(def(5, gen)); const s = { hot: 0, high: 0, wet: 0 }; for (let x = -40; x < 40; x++) for (let z = -40; z < 40; z++) { const h = g.terrain.height(x * 60, z * 60), b = g.terrain.biomeAt(x * 60, z * 60); s.high = Math.max(s.high, h); s.wet += +(h < g.terrain.sea); s.hot += +!!b.snow } return s }
     const n = at({}), cold = at({ temp: -1 }), hot = at({ temp: 1 }), flat = at({ mountains: 0, hills: 0.3 }), wet = at({ sea: 24 })
     expect(cold.hot).toBeGreaterThan(n.hot); expect(hot.hot).toBeLessThan(cold.hot); expect(flat.high).toBeLessThan(n.high); expect(wet.wet).toBeGreaterThan(n.wet)
+  }, 60000)
+  it('leaves nothing for the simulation to correct, so untouched land is never stored', () => {
+    const g = new Generator(def(21))
+    for (const [cx, cz] of [[0, 0], [2, -1], [-3, 4]]) {
+      const c = g.column(cx, cz).chunks
+      for (let y = 0; y < WY - 1; y++) for (let i = 0; i < 1024; i++) if (c[y >> 5][((y & 31) << 10) | i] === B.grass && OPAQUE[c[(y + 1) >> 5][(((y + 1) & 31) << 10) | i]]) throw new Error('grass is buried at height ' + y)
+    }
   }, 60000)
   it('can leave structures out', () => {
     const off = Object.fromEntries(STRUCTURES.map(([k]) => [k, false]))
