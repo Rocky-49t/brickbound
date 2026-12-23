@@ -251,11 +251,14 @@ export class Renderer {
     this.u.uCascades.value = q.shadows
     this.frame = 0
     this.visStale = true
-    this.resize(this.w, this.h, true)
+    if (this.rt) this.refit = true; else this.resize(this.w, this.h, true)
   }
+  /** The picture has to be made anew at another size. Doing so empties it, so it waits until the next one is about to be drawn. */
+  private refit = false
 
   resize(w: number, h: number, force = false) {
-    if (!force && w === this.w && h === this.h) return
+    if (!force && !this.refit && w === this.w && h === this.h) return
+    this.refit = false
     this.w = w; this.h = h
     const dpr = Math.min(window.devicePixelRatio || 1, 2) * this.q.scale
     this.gl.setPixelRatio(1)
@@ -577,7 +580,7 @@ export class Renderer {
     const c = document.createElement('canvas'); c.width = w; c.height = h
     c.getContext('2d')!.drawImage(this.canvas, 0, 0, w, h)
     this.q.scale = scale; this.camera.fov = fov
-    this.resize(ow, oh, true)
+    this.resize(ow, oh, true); this.render(time)
     return c.toDataURL('image/jpeg', quality)
   }
   dispose() {
