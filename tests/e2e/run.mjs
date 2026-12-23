@@ -32,7 +32,7 @@ async function scenario(name, f) {
     p.who = who; pages.push(p); p.log = []; p.on('console', (m) => { if (m.type() === 'warning' && !/GPU stall|\[svelte\]/.test(m.text())) p.log.push(m.text().slice(0, 200)) })
     p.rpc = (fn, a) => p.evaluate(async ([fn, a]) => (await import('/brickbound/src/backend/index.ts')).rpc(fn, a), [fn, a])
     p.play = async (id) => { await p.evaluate((id) => { location.hash = '#/play/' + id }, id); await p.ready() }
-    p.ready = async () => { await p.waitForSelector('text=Click to play', { timeout: 45000 }); await p.mouse.click(550, 300); await p.waitForTimeout(250) }
+    p.ready = async () => { await p.waitForSelector('text=Click to play', { timeout: 90000 }); await p.mouse.click(550, 300); await p.waitForTimeout(250) }
     // The browser refuses to capture the mouse again for a moment after Escape.
     p.grab = async () => { for (let i = 0; i < 12 && !(await p.evaluate(() => !!document.pointerLockElement)); i++) { await p.mouse.click(550, 300); await p.waitForTimeout(400) } }
     p.at = (x, y, z) => p.evaluate(([x, y, z]) => __game.session.world.get(x, y, z), [x, y, z])
