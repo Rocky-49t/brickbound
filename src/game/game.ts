@@ -86,6 +86,8 @@ export class Game {
   private signsT = 0
   /** Survival players may fly after /fly, until they turn it off again. */
   winged = false
+  /** Whoever loses their wings in mid-air is spared the fall. */
+  private gently = false
   private crouchOn = false
   tiny = new Tiny(this)
   private sprintOn = false
@@ -151,7 +153,7 @@ export class Game {
     this.inv.boxed = () => { if (this.box) { this.box.m.items = this.inv.boxItems(); this.box.dirty = true } }
     this.inv.crafted = () => sound.ui('pop')
     const on = this.p.on
-    on.land = (m) => this.survive.landed(m); on.step = () => this.footstep(this.p.body.x, this.p.body.y, this.p.body.z, this.p.size)
+    on.land = (m) => { if (this.gently) this.gently = false; else this.survive.landed(m) }; on.step = () => this.footstep(this.p.body.x, this.p.body.y, this.p.body.z, this.p.size)
     on.splash = (v) => { const b = this.p.body; sound.fx('splash', undefined, Math.min(1, v / 14)); this.parts.emit(b.x, b.y + 0.6, b.z, [200, 226, 250], 18, 0.4, Math.min(6, v * 0.5), 0.08) }
     on.bounce = () => { const b = this.p.body; sound.fx('boing', undefined, 0.7); this.parts.emit(b.x, b.y + 0.1, b.z, [150, 220, 120], 8, 0.4, 2, 0.08) }
     on.stroke = () => sound.fx('swim', undefined, 0.5); on.jumped = () => this.survive.exhaust(this.p.sprint ? 0.2 : 0.05)
@@ -233,7 +235,7 @@ export class Game {
   setMode(m: 'creative' | 'survival', tell = true) {
     if (this.scale === 2 && m === 'survival') return toast('Survival needs a world with one-metre blocks')
     this.mode = m; this.winged = false
-    if (m === 'survival') this.p.flying = false; else if (hud.screen === 'dead') this.survive.respawn()
+    if (m === 'survival') { this.gently = this.p.flying && !this.p.body.ground; this.p.flying = false } else if (hud.screen === 'dead') this.survive.respawn()
     this.showMode(); this.survive.show(); this.keep(true)
     if (tell) toast(m === 'survival' ? 'You are now in survival' : 'You are now in creative')
   }
@@ -283,7 +285,7 @@ export class Game {
   private listen() {
     const on = <K extends keyof WindowEventMap>(t: EventTarget, e: K, f: (e: WindowEventMap[K]) => void, o?: AddEventListenerOptions) => { t.addEventListener(e, f as EventListener, o); this.off.push(() => t.removeEventListener(e, f as EventListener, o)) }
     // Names and speech bubbles are pictures, so a new interface style means drawing them again once its font is there.
-    const look = new MutationObserver(() => { const f = getComputedStyle(document.documentElement).getPropertyValue('--font').trim(); void document.fonts.load(`600 40px ${f}`).finally(() => this.cast?.restyle()) })
+    const look = new MutationObserver(() => { const f = getComputedStyle(document.documentElement).getPropertyValue('--font').trim(); void document.fonts.load(`600 40px ${f}`).finally(() => { if (this.dead) return; this.cast?.restyle(); this.signs.redo(this.session.meta, this.session.world) }) })
     look.observe(document.documentElement, { attributes: true, attributeFilter: ['data-style'] }); this.off.push(() => look.disconnect())
     on(window, 'keydown', (e) => this.key(e))
     on(window, 'keyup', (e) => { this.keys.delete(e.code); if (e.code === this.settings.keys.crouch && !this.settings.toggleCrouch) this.crouchOn = false; if (e.code === this.settings.keys.roster) hud.roster = false })
@@ -439,11 +441,11 @@ export class Game {
   }
   private refreshRole() { hud.role = this.session.role; hud.canBuild = this.session.can; this.showMode(); if (!this.session.can && ed.on) this.editor.toggle(); this.roster() }
   /** /fly: works in both modes. In survival it lends wings until it is used again. */
-  flyCommand(on?: boolean) {
+  flyCommand(on?: boolean, given = false) {
     if (this.mode === 'creative') { if (on === undefined || on !== this.p.flying) this.toggleFly(); return this.p.flying ? 'You are flying' : 'You stopped flying' }
-    if (this.rank < 1 && on === undefined) throw new Error('Visitors cannot fly in survival')
+    if (this.rank < 1 && !given && (on ?? !this.winged)) throw new Error('Visitors cannot fly in survival')
     this.winged = on ?? !this.winged
-    this.p.flying = this.winged; if (this.winged) this.p.body.vy = this.p.S
+    this.p.flying = this.winged; this.gently = !this.winged && !this.p.body.ground; if (this.winged) this.p.body.vy = this.p.S
     return this.winged ? 'You can fly now. Double-tap jump to start and stop, or use /fly again to end it' : 'You can no longer fly'
   }
   toggleFly() {
@@ -747,7 +749,7 @@ export class Game {
     const s = this.survive, by = m.from && m.from !== this.session.me.name ? ` (${m.from})` : ''
     if (m.what === 'heal') { s.hp = 20; s.food = 20; s.sat = 10; s.fire = 0; s.show(); this.info(`You feel better${by}`) }
     else if (m.what === 'clear') { this.inv.clear(); this.info(`Your inventory was emptied${by}`) }
-    else if (m.what === 'fly') { this.info(this.flyCommand(m.on ?? undefined) + by) }
+    else if (m.what === 'fly') { this.info(this.flyCommand(m.on ?? undefined, true) + by) }
     else if (m.what === 'effect' && EFFECTS[m.id as 'regen']) { s.effect(m.id, Math.max(1, Math.min(3600, +m.sec || 30))); this.info(`${EFFECTS[m.id as 'regen']}${by}`) }
     else if (m.what === 'size') { if (this.mode === 'creative') { const no = this.tiny.resize(+m.v || 1); this.info(no ?? `Your size is now ${this.tiny.goal}×${by}`) } }
     else if (m.what === 'spawn') this.toSpawn()

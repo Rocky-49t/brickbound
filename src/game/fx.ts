@@ -74,17 +74,19 @@ export class Signs {
       freeSprite(this.made.get(k)?.o)
       let o: THREE.Object3D
       if (d.shape === 'sign') {
-        const v = variantOf(s), dir = DIR6[ROT_DIR[v & 3]], { t, w: tw, h: th } = textTexture(m.text, { size: 52, color: m.color ?? '#33241a', max: 420 })
+        const v = variantOf(s), dir = DIR6[ROT_DIR[v & 3]], { t, w: tw, h: th } = textTexture(m.text, { size: 52, color: m.color ?? '#33241a', max: 420, ui: true })
         const k2 = Math.min(0.9 / tw, 0.52 / th)
         const p = new THREE.Mesh(new THREE.PlaneGeometry(tw * k2, th * k2), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }))
         const off = v & 4 ? -0.43 : 0.012
         p.position.set(x + 0.5 + dir[0] * off, y + (v & 4 ? 0.5 : 0.69), z + 0.5 + dir[2] * off); p.rotation.y = Math.atan2(dir[0], dir[2]); p.renderOrder = 12
         o = p
-      } else { o = new Label(this.r, textTexture(m.text, { size: 60, color: m.color ?? '#ffffff', outline: true }), 0.0055 * w.scale * (m.size ?? 2)); o.position.set(x + 0.5, y + 0.5, z + 0.5) }
+      } else { o = new Label(this.r, textTexture(m.text, { size: 60, color: m.color ?? '#ffffff', outline: true, ui: true }), 0.0055 * w.scale * (m.size ?? 2)); o.position.set(x + 0.5, y + 0.5, z + 0.5) }
       if (!(o instanceof Label)) this.group.add(o)
       this.made.set(k, { sig, o, p: o.position })
     }
   }
+  /** The lettering follows the look of the interface. */
+  redo(meta: MetaMap, w: World) { for (const e of this.made.values()) freeSprite(e.o); this.made.clear(); this.sync(meta, w) }
   cull(c: THREE.Vector3) { for (const e of this.made.values()) e.o.visible = e.p.distanceTo(c) < 140 }
 }
 
