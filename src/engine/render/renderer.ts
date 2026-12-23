@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { paintTiles, TS } from '../../content/textures'
+import { tileData, TS } from '../../content/textures'
 import { chunkKey, chunkPos, CS, CY, WY, type Bounds } from '../world'
 import { ALL_VIS, PAIR } from '../mesher'
 import type { MeshMsg } from '../worker'
@@ -99,9 +99,7 @@ export class Renderer {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false })
     this.gl.autoClear = false
     this.gl.info.autoReset = false
-    const px = paintTiles(), data = new Uint8Array(px.length * TS * TS * 4)
-    px.forEach((d, i) => { for (let y = 0; y < TS; y++) data.set(d.subarray((TS - 1 - y) * TS * 4, (TS - y) * TS * 4), (i * TS + y) * TS * 4) })
-    const t = (this.tiles = new THREE.DataArrayTexture(data, TS, TS, px.length))
+    const data = tileData(false), t = (this.tiles = new THREE.DataArrayTexture(data, TS, TS, data.length / (TS * TS * 4)))
     t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping
     t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true
     t.anisotropy = Math.min(8, this.gl.capabilities.getMaxAnisotropy()); t.needsUpdate = true
@@ -138,6 +136,12 @@ export class Renderer {
     this.pass.up.transparent = true
   }
 
+  private green = false
+  /** Grass down the sides of grass blocks instead of soil. */
+  greenSides(on: boolean) {
+    if (on === this.green) return
+    this.green = on; (this.tiles.image.data as Uint8Array).set(tileData(on)); this.tiles.needsUpdate = true
+  }
   raw(vs: string, fs: string, o: Partial<THREE.ShaderMaterialParameters> = {}, extra: Record<string, THREE.IUniform> = {}) {
     return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...this.u, ...extra }, ...o })
   }

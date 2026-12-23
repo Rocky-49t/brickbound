@@ -512,6 +512,16 @@ export function paintTiles(): Uint8ClampedArray[] {
   return cache
 }
 
+/** Sides of ground blocks that look like their tops, for hills without brown edges. */
+const GREEN_SIDES: [string, string, number][] = [['grass_side', 'grass_top', 0.9], ['podzol_side', 'podzol_top', 0.92], ['snowy_side', 'snow', 0.965]]
+/** Everything the ground is drawn with, bottom row first, as the graphics card wants it. */
+export function tileData(green: boolean): Uint8Array {
+  const px = [...paintTiles()], data = new Uint8Array(px.length * TS * TS * 4)
+  if (green) for (const [side, top, k] of GREEN_SIDES) { const i = tiles.indexOf(side), d = px[tiles.indexOf(top)].slice(); for (let j = 0; j < d.length; j += 4) { d[j] *= k; d[j + 1] *= k; d[j + 2] *= k } px[i] = d }
+  px.forEach((d, i) => { for (let y = 0; y < TS; y++) data.set(d.subarray((TS - 1 - y) * TS * 4, (TS - y) * TS * 4), (i * TS + y) * TS * 4) })
+  return data
+}
+
 /** Average colour of a tile, 0–255. */
 export function tileColor(i: number): RGB {
   const d = paintTiles()[i]

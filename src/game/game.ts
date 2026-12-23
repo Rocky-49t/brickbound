@@ -231,7 +231,7 @@ export class Game {
       this.gpu = String(x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : '')
     }
     if (!s.dynamic) this.relief = 0
-    this.setQuality()
+    this.setQuality(); this.r.greenSides(!!s.grassSides)
     sound.volumes(s); this.outlineKey = ''
   }
   gpu = ''
