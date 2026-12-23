@@ -5,7 +5,7 @@ export type Shape =
   | 'cube' | 'log' | 'slab' | 'stairs' | 'slope' | 'pane' | 'fence' | 'door' | 'trapdoor'
   | 'button' | 'lever' | 'torch' | 'cross' | 'sign' | 'text'
   | 'fluid' | 'layer' | 'tall' | 'crop' | 'ladder' | 'bed' | 'chest' | 'front' | 'cactus' | 'farmland'
-  | 'campfire' | 'flat' | 'smalllamp' | 'door1' | 'trapdoor1' | 'gate'
+  | 'campfire' | 'flat' | 'smalllamp' | 'door1' | 'trapdoor1' | 'gate' | 'rocks'
 export type Pass = 0 | 1 | 2 // solid, cut-out, translucent
 export type SoundKind = 'stone' | 'wood' | 'grass' | 'sand' | 'glass' | 'metal' | 'snow' | 'cloth'
   | 'dirt' | 'gravel' | 'plant' | 'leaves' | 'deep' | 'brick' | 'mud' | 'water' | 'crystal' | 'ceramic'
@@ -255,6 +255,27 @@ add('lever', 'Lever', 'Working', { shape: 'lever', s: 'lever', solid: false, sou
 add('sign', 'Sign', 'Working', { shape: 'sign', s: 'birch_planks', solid: false, sound: 'wood' })
 add('text', 'Floating Text', 'Working', { shape: 'text', s: 'enamel_yellow', solid: false, sound: 'cloth' })
 
+// Details of the wild
+add('pebbles', 'Pebbles', 'Natural', { shape: 'rocks', s: 'andesite', solid: false })
+add('leaf_litter', 'Fallen Leaves', 'Natural', { shape: 'flat', pass: 1, solid: false, sound: 'leaves' })
+add('shells', 'Seashells', 'Natural', { shape: 'flat', pass: 1, solid: false, sound: 'ceramic' })
+add('kelp', 'Kelp', 'Natural', { ...PLANT, dim: 2 })
+export const CORALS: [string, string][] = [['fire', 'Fire'], ['sun', 'Sun'], ['violet', 'Violet'], ['azure', 'Azure']]
+for (const [k, n] of CORALS) { add(`coral_${k}`, `${n} Coral`, 'Natural', { ...PLANT, sway: 0, dim: 2, emit: 4 }); add(`coral_${k}_block`, `${n} Coral Block`, 'Natural', { sound: 'ceramic' }) }
+add('stalagmite', 'Stalagmite', 'Natural', { ...PLANT, sway: 0, sound: 'stone' })
+add('stalactite', 'Stalactite', 'Natural', { ...PLANT, sway: 0, sound: 'stone' })
+add('icicle', 'Icicle', 'Natural', { ...PLANT, sway: 0, sound: 'glass' })
+add('glow_vine', 'Glow Vine', 'Natural', { ...PLANT, emit: 18 })
+add('crystal', 'Crystal Cluster', 'Natural', { ...PLANT, sway: 0, emit: 14, sound: 'crystal' })
+add('crystal_block', 'Crystal Block', 'Stone', { sound: 'crystal', emit: 6, shapes: CUT })
+add('bone_block', 'Bone Block', 'Stone', { shape: 'log', t: 'bone_end', s: 'bone_side' })
+add('rail', 'Rails', 'Working', { shape: 'flat', pass: 1, solid: false, sound: 'metal' })
+
+/** Lives in water and counts as water. */
+export const aquatic = (key: string) => key === 'seagrass' || key === 'kelp' || (key.startsWith('coral_') && !key.endsWith('_block'))
+/** Hangs from what is above it. */
+export const hanging = (key: string) => key === 'stalactite' || key === 'icicle' || key === 'glow_vine'
+
 export const B = Object.fromEntries(blocks.map((b) => [b.key, stateOf(b.id)])) as Record<string, number>
 /** A block by key with a variant. */
 export const S = (key: string, variant = 0) => B[key] | variant
@@ -306,6 +327,7 @@ export function boxesOf(state: number, mask = 0): Box[] {
     case 'layer': return [[0, 0, 0, 16, ((v & 7) + 1) * 2, 16]]
     case 'tall': case 'crop': return [[2, 0, 2, 14, d.shape === 'crop' ? 3 + Math.round((v & 7) * 1.7) : 16, 14]]
     case 'flat': return [[0, 0, 0, 16, 1, 16]]
+    case 'rocks': return ([[[3, 0, 4, 8, 3, 9], [9, 0, 8, 12, 2, 12]], [[5, 0, 5, 11, 4, 10]], [[2, 0, 9, 5, 2, 13], [7, 0, 3, 11, 3, 7], [11, 0, 10, 14, 2, 13]], [[3, 0, 3, 11, 4, 10], [6, 4, 5, 10, 6, 9], [11, 0, 9, 14, 2, 13]]] as Box[][])[v & 3]
     case 'ladder': return [rotBox([0, 0, 0, 16, 16, 1], v & 3)]
     case 'cactus': return [[1, 0, 1, 15, 16, 15]]
     case 'farmland': return [[0, 0, 0, 16, 15, 16]]
@@ -393,7 +415,7 @@ for (const b of blocks) {
     OPAQUE[s] = cube && b.pass === 0 && b.id !== 0 ? 1 : 0
     EMIT[s] = b.emit
     DIM[s] = b.dim
-    FLUID[s] = b.key === 'water' || b.key === 'seagrass' ? 1 : b.key === 'lava' ? 2 : 0
+    FLUID[s] = b.key === 'water' || aquatic(b.key) ? 1 : b.key === 'lava' ? 2 : 0
     SOLID[s] = b.solid || (b.shape === 'layer' && (v & 7) > 3) ? 1 : 0
     let m = 0, h = 0
     if (OPAQUE[s]) m = h = 63
@@ -447,6 +469,7 @@ export function rotateState(s: number): number {
     case 'slab': return v < 2 ? s : stateOf(id, SLAB_DIR.indexOf(turnDir(SLAB_DIR[v])))
     case 'stairs': case 'slope': case 'door': case 'trapdoor': case 'sign': case 'door1': case 'trapdoor1': case 'gate': case 'chest': case 'front': case 'bed': case 'ladder': return stateOf(id, (v & ~3) | ((v + 1) & 3))
     case 'pane': return stateOf(id, v ^ 1)
+    case 'flat': return d.key === 'rail' ? stateOf(id, v ^ 1) : s
     case 'button': case 'lever': return stateOf(id, (v & 8) | turnDir(v & 7))
     case 'torch': return v ? stateOf(id, 1 + (v & 3)) : s
     default: return s

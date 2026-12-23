@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { B, byKey, defOf, OPAQUE } from '../../src/content/blocks'
 import { Generator } from '../../src/engine/gen'
+import { makeGenerator } from '../../src/engine/gen/make'
+import { Generator as Old } from '../../src/engine/gen1'
 import { STRUCTURES } from '../../src/engine/gen/structures'
 import { biomes } from '../../src/engine/gen/biomes'
 import { WY, type WorldDef } from '../../src/engine/world'
@@ -39,6 +41,41 @@ describe('land', () => {
       for (let y = 0; y < WY - 1; y++) for (let i = 0; i < 1024; i++) if (c[y >> 5][((y & 31) << 10) | i] === B.grass && OPAQUE[c[(y + 1) >> 5][(((y + 1) & 31) << 10) | i]]) throw new Error('grass is buried at height ' + y)
     }
   }, 60000)
+  it('keeps worlds from before as they were', () => {
+    const g = makeGenerator(def(4, { mountains: 1 }))
+    expect(g).toBeInstanceOf(Old); expect(makeGenerator(def(4, { v: 2 }))).toBeInstanceOf(Generator)
+    expect([[0, 0], [9, -14], [-20, 6]].map(([x, z]) => sum(g.column(x, z).chunks))).toMatchInlineSnapshot(`
+      [
+        -346729259,
+        607027730,
+        1159666083,
+      ]
+    `)
+  }, 60000)
+  it('has no loose water, thin floating ground or bare supports, also with high mountains', () => {
+    for (const [seed, gen] of [[8, { v: 2 }], [31, { v: 2, mountains: 2, drama: 2 }], [5, { v: 2, lakes: 3 }]] as const) {
+      const g = new Generator(def(seed, gen)); let loose = 0, thin = 0, all = 0
+      for (let k = 0; k < 40; k++) {
+        const c = g.column((k * 37) % 90 - 45, (k * 53) % 90 - 45).chunks, at = (x: number, y: number, z: number) => c[y >> 5][((y & 31) << 10) | (z << 5) | x]
+        for (let z = 1; z < 31; z++) for (let x = 1; x < 31; x++) for (let y = 41; y < 330; y++) {
+          const s = at(x, y, z)
+          if (s === B.water) { all++; if (!at(x, y - 1, z) || !at(x + 1, y, z) || !at(x - 1, y, z) || !at(x, y, z + 1) || !at(x, y, z - 1)) loose++ }
+          if (y > 90 && (s === B.grass || s === B.snowy_grass) && !at(x, y - 1, z) && !at(x, y - 2, z)) thin++
+        }
+      }
+      expect(all).toBeGreaterThan(1000); expect({ seed, loose: loose > 12 ? loose : 0, thin: thin > 6 ? thin : 0 }).toEqual({ seed, loose: 0, thin: 0 })
+    }
+  }, 120000)
+  it('gives every kind of structure a place, and keeps buildings apart', () => {
+    const kinds = new Set<string>()
+    for (const seed of [1, 2, 3, 4]) {
+      const g = new Generator(def(seed)), all = g.structures.around(-2200, -2200, 2200, 2200)
+      for (const s of all) kinds.add(s.key)
+      const up = all.filter((s) => !['mineshafts', 'dungeons', 'geodes', 'fossils', 'sunken', 'shipwrecks'].includes(s.key))
+      for (const a of up) for (const b of up) if (a !== b && a.key !== b.key && a.rec.x0 < b.rec.x1 && a.rec.x1 > b.rec.x0 && a.rec.z0 < b.rec.z1 && a.rec.z1 > b.rec.z0) throw new Error(`${a.key} touches ${b.key} at ${a.x} ${a.z}`)
+    }
+    expect([...kinds].sort()).toEqual(STRUCTURES.map(([k]) => k as string).sort())
+  }, 180000)
   it('can leave structures out', () => {
     const off = Object.fromEntries(STRUCTURES.map(([k]) => [k, false]))
     const near = (gen: any) => new Generator(def(9, gen)).structures.around(-1500, -1500, 1500, 1500).length

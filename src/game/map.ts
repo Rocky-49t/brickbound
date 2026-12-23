@@ -169,7 +169,9 @@ export class WorldMap {
 export function landColor(t: { sea: number; height(x: number, z: number): number; biomeAt(x: number, z: number): (typeof biomes)[number] }, x: number, z: number, step: number): string {
   const h = t.height(x, z), b = t.biomeAt(x, z)
   let c: number[]
-  if (h < t.sea) { const m = TINT[b.id][2], d = Math.max(0.42, 1 - (t.sea - h) * 0.014); c = m.map((v) => v * d); if (b.key === 'frozen_ocean' || b.key === 'frozen_river') c = [176, 200, 228] }
+  if (b.key === 'lake') c = TINT[b.id][2].map((v) => v * 0.9)
+  else if (b.key === 'frozen_lake') c = [176, 200, 228]
+  else if (h < t.sea) { const m = TINT[b.id][2], d = Math.max(0.42, 1 - (t.sea - h) * 0.014); c = m.map((v) => v * d); if (b.key === 'frozen_ocean' || b.key === 'frozen_river') c = [176, 200, 228] }
   else {
     const up = t.height(x, z - step)
     c = b.snow ? [232, 238, 244] : defOf(b.top).key === 'grass' ? TINT[b.id][0].map((v, i) => v * 0.55 + TINT[b.id][1][i] * (b.density > 0.8 ? 0.45 : 0.2) + (b.density > 0.8 ? 0 : v * 0.25)) : colorOf(b.top)

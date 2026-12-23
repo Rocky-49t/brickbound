@@ -1,13 +1,13 @@
-import { B, blocks, S } from '../../content/blocks'
+import { B, blocks, CORALS, FLUID, OPAQUE, S } from '../../content/blocks'
 import { CS, WY } from '../world'
 import { biomes, type TreeKind } from './biomes'
 import { clamp, hash, hash01, Rng } from './noise'
 import type { Ground, Terrain } from './terrain'
 
-export interface Plant { x: number; y: number; z: number; kind: TreeKind; seed: number }
+export interface Plant { x: number; y: number; z: number; kind: TreeKind; seed: number; /** Wood or rock it is made of, where the place decides. */ mat?: number }
 /** Blocks that growing things may replace. */
 const SOFT = new Uint8Array(1024), LEAF = new Uint8Array(1024)
-for (const b of blocks) { if (b.id === 0 || b.shape === 'cross' || b.shape === 'tall' || b.shape === 'layer' || b.shape === 'crop' || b.key === 'vine') SOFT[b.id] = 1; if (b.key.includes('leaves')) LEAF[b.id] = 1 }
+for (const b of blocks) { if (b.id === 0 || b.shape === 'cross' || b.shape === 'tall' || b.shape === 'layer' || b.shape === 'crop' || b.shape === 'rocks' || b.key === 'vine' || b.key === 'leaf_litter' || b.key === 'shells') SOFT[b.id] = 1; if (b.key.includes('leaves')) LEAF[b.id] = 1 }
 export const isSoft = (s: number) => SOFT[s >> 6] === 1
 export const isLeaf = (s: number) => LEAF[s >> 6] === 1
 
@@ -153,7 +153,28 @@ export function grow(p: Brushy, t: Plant) {
     }
     case 'deadtree': { const h = r.range(3, 7); trunk(p, x, y, z, h, B.walnut_log); for (let i = 0; i < 3; i++) { const a = r.next() * 6.28, l = 1.5 + r.next() * 2, by = y + r.range(1, h - 1); limb(p, x, by, z, Math.round(x + Math.cos(a) * l), by + r.range(1, 2), Math.round(z + Math.sin(a) * l), B.walnut_log) } break }
     case 'bush': { const k = B.oak_leaves; p.wood(x, y, z, B.oak_log); blob(p, x, y, z, 1.7 + r.next() * 0.7, 1.4, k, s, 0.5); break }
-    case 'log': { const L = [B.oak_log, B.birch_log, B.pine_log, B.maple_log, B.redwood_log][t.seed % 5], ax = r.chance(0.5), n = r.range(3, 6); for (let i = 0; i < n; i++) { const X = x + (ax ? i : 0), Z = z + (ax ? 0 : i); if (isSoft(p.get(X, y, Z)) && !isSoft(p.get(X, y - 1, Z))) { p.set(X, y, Z, L | (ax ? X_LOG : Z_LOG)); if (r.chance(0.35)) p.leaf(X, y + 1, Z, r.chance(0.5) ? B.mushroom_brown : S('moss_slab')) } } break }
+    case 'log': { const L = t.mat ?? [B.oak_log, B.birch_log, B.pine_log, B.maple_log, B.redwood_log][t.seed % 5], ax = r.chance(0.5), n = r.range(3, 6); for (let i = 0; i < n; i++) { const X = x + (ax ? i : 0), Z = z + (ax ? 0 : i); if (isSoft(p.get(X, y, Z)) && !isSoft(p.get(X, y - 1, Z))) { p.set(X, y, Z, L | (ax ? X_LOG : Z_LOG)); if (r.chance(0.35)) p.leaf(X, y + 1, Z, r.chance(0.5) ? B.mushroom_brown : S('moss_slab')) } } break }
+    case 'stump': { const L = t.mat ?? B.oak_log; p.wood(x, y, z, L); if (r.chance(0.3)) p.wood(x, y + 1, z, L); else if (r.chance(0.4)) p.leaf(x, y + 1, z, r.chance(0.5) ? B.mushroom_brown : S('moss_slab')); for (const [dx, dz, a] of [[1, 0, X_LOG], [-1, 0, X_LOG], [0, 1, Z_LOG], [0, -1, Z_LOG]]) if (r.chance(0.2) && !isSoft(p.get(x + dx, y - 1, z + dz))) p.wood(x + dx, y, z + dz, L | a); break }
+    case 'driftwood': { const L = r.pick([B.birch_log, B.palm_log, B.oak_log]), ax = r.chance(0.5), n = r.range(2, 5); for (let i = 0; i < n; i++) { const X = x + (ax ? i : 0), Z = z + (ax ? 0 : i); if (isSoft(p.get(X, y, Z)) && !isSoft(p.get(X, y - 1, Z)) && p.get(X, y - 1, Z) !== B.water) p.set(X, y, Z, L | (ax ? X_LOG : Z_LOG)) } if (r.chance(0.6)) p.leaf(x + (ax ? 1 : 0), y + 1, z + (ax ? 0 : 1), B.oak_planks_fence); break }
+    case 'rock': { // a stone or two, half sunk into the ground
+      const k = t.mat ?? r.pick([B.stone, B.cobble, B.andesite, B.mossy_cobble, B.mossy_cobble]), n = r.range(1, 5), slab = S(k === B.stone ? 'stone_slab' : k === B.andesite ? 'andesite_slab' : k === B.cobble ? 'cobble_slab' : 'mossy_cobble_slab')
+      p.set(x, y - 1, z, k); p.set(x, y, z, k)
+      for (let i = 0; i < n; i++) { const X = x + r.range(-1, 1), Z = z + r.range(-1, 1); if (isSoft(p.get(X, y, Z)) && !isSoft(p.get(X, y - 1, Z)) && p.get(X, y - 1, Z) !== B.water) p.set(X, y, Z, r.chance(0.45) ? slab : k) }
+      if (r.chance(0.25)) p.leaf(x, y + 1, z, slab)
+      break
+    }
+    case 'sandrock': case 'icerock': { // wind-worn blocks, wider in the middle or at the top
+      const k = t.mat ?? (t.kind === 'icerock' ? B.packed_ice : B.sandstone), h = r.range(2, 7), R = 1.2 + r.next() * 1.9, waist = r.next(), lx = (r.next() - 0.5) * 0.5, lz = (r.next() - 0.5) * 0.5
+      for (let i = -3; i < h; i++) { const e = Math.max(0, i) / h, q = R * (waist < 0.5 ? 0.62 + 0.55 * Math.abs(e - 0.35) : 1.05 - e * 0.5), I = Math.ceil(q) + 1; for (let dz = -I; dz <= I; dz++) for (let dx = -I; dx <= I; dx++) if (Math.hypot(dx - lx * i, dz - lz * i) <= q + 0.3 - hash01(x + dx, z + dz, s + (i >> 1)) * 0.7) p.set(x + dx, y + i, z + dz, k) }
+      break
+    }
+    case 'mound': { const h = r.range(2, 5); for (let i = -1; i < h; i++) { const q = 1.5 * (1 - Math.max(0, i) / h) ** 0.7; for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (Math.hypot(dx, dz) <= q + (hash01(x + dx, z + dz, s) - 0.5) * 0.7) p.set(x + dx, y + i, z + dz, hash01(x + dx + i, z + dz, s) < 0.3 ? B.coarse : B.terra_brown) } p.set(x, y + h - 1, z, B.coarse); break }
+    case 'redbush': p.wood(x, y, z, B.maple_log); blob(p, x, y, z, 1.6 + r.next() * 0.6, 1.4, r.chance(0.5) ? B.maple_leaves : B.maple_leaves_gold, s, 0.5); break
+    case 'arch': { // a bridge of rock worn through by the wind
+      const a = r.next() * 3.14, span = 4 + r.next() * 6, h = r.range(7, 15), R = 1.3 + r.next() * 0.9, C = [B.terra, B.terra_orange, B.terra_red, B.terra_white, B.terra_yellow], n = 40
+      for (let i = 0; i <= n; i++) { const e = i / n * 2 - 1, X = x + Math.cos(a) * e * span, Z = z + Math.sin(a) * e * span, Y = y - 4 + (h + 4) * (1 - Math.abs(e) ** 2.6), q = R * (1 + Math.abs(e) * 0.5), I = Math.ceil(q); for (let dy = -I; dy <= I; dy++) for (let dz = -I; dz <= I; dz++) for (let dx = -I; dx <= I; dx++) if (Math.hypot(dx, dy, dz) <= q) { const Yy = Math.round(Y + dy); p.set(Math.round(X + dx), Yy, Math.round(Z + dz), C[hash(Yy >> 1, s, 3) % 5]) } }
+      break
+    }
     case 'mushroom': {
       const h = r.range(4, 7)
       if (r.chance(0.5)) { for (let dy = 0; dy < 4; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) { const e = Math.max(Math.abs(dx), Math.abs(dz)); if ((dy === 3 && e < 2) || (dy < 3 && e === 2 && Math.abs(dx) + Math.abs(dz) < 4)) p.leaf(x + dx, y + h - 3 + dy, z + dz, B.mushroom_cap) } }
@@ -167,14 +188,25 @@ export function grow(p: Brushy, t: Plant) {
       for (let dy = -4; dy <= 4; dy++) for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) if ((dx / 1.15) ** 2 + ((dy - R * 0.25) * 1.2) ** 2 + dz * dz < R * R * (0.8 + hash01(x + dx, z + dz, s + dy) * 0.35)) p.set(x + dx, Math.round(ey + dy), z + dz, k === B.mossy_cobble && hash01(x + dx, z + dz, dy) < 0.5 ? B.cobble : k)
       break
     }
-    case 'hoodoo': { const h = r.range(7, 19), R = 1.3 + r.next() * 1.4, C = [B.terra, B.terra_orange, B.terra_red, B.terra_white, B.terra_yellow]; for (let i = -4; i < h; i++) { const q = i > h - 4 ? R * 1.35 : R * (0.75 + 0.35 * hash01(i >> 1, s)), I = Math.ceil(q), c = i > h - 4 ? B.red_sandstone : C[hash(i >> 1, s, 3) % 5]; for (let dz = -I; dz <= I; dz++) for (let dx = -I; dx <= I; dx++) if (Math.hypot(dx, dz) <= q) p.set(x + dx, y + i, z + dz, c) } break }
+    case 'hoodoo': { // no two alike: needles, capped columns, stacks, leaning twins and fat stumps
+      const C = [B.terra, B.terra_orange, B.terra_red, B.terra_white, B.terra_yellow, B.terra_brown], form = r.int(5), n = form === 3 ? 2 : r.chance(0.25) ? 2 : 1
+      for (let k = 0; k < n; k++) {
+        const h = form === 0 ? r.range(11, 26) : form === 4 ? r.range(4, 9) : r.range(6, 19), R = form === 0 ? 0.9 + r.next() * 0.8 : form === 4 ? 2.2 + r.next() * 1.8 : 1.2 + r.next() * 1.5, ox = k ? r.pick([-4, -3, 3, 4]) : 0, oz = k ? r.range(-3, 3) : 0, lean = form === 3 ? (r.next() - 0.5) * 0.3 : (r.next() - 0.5) * 0.08, lz = (r.next() - 0.5) * 0.12, cap = form === 1 || form === 2 ? r.range(2, 4) : 0
+        for (let i = -4; i < h; i++) {
+          const e = Math.max(0, i) / h, q = i >= h - cap ? R * 1.5 : form === 0 ? R * (1.25 - e * 0.95) : form === 2 ? R * (0.62 + 0.5 * hash01(i >> 2, s + k)) : R * (0.78 + 0.32 * hash01(i >> 1, s + k)) * (1 - e * 0.25), I = Math.ceil(q) + 1, c = i >= h - cap ? B.red_sandstone : C[hash((y + i) >> 1, 5, 3) % 6]
+          for (let dz = -I; dz <= I; dz++) for (let dx = -I; dx <= I; dx++) if (Math.hypot(dx - lean * i, dz - lz * i) <= q + 0.2) p.set(x + ox + dx, y + i, z + oz + dz, c)
+        }
+      }
+      break
+    }
   }
 }
 /** Sideways reach of the tallest version of each kind. */
-export const REACH: Partial<Record<TreeKind, number>> = { bigoak: 9, walnut: 7, bigpine: 6, redwood: 7, maple: 6, goldmaple: 6, cherry: 9, junglebig: 9, acacia: 8, palm: 8, willow: 6, log: 6, spike: 4, boulder: 5 }
+export const REACH: Partial<Record<TreeKind, number>> = { bigoak: 9, walnut: 7, bigpine: 6, redwood: 7, maple: 6, goldmaple: 6, cherry: 9, junglebig: 9, acacia: 8, palm: 8, willow: 6, log: 6, spike: 4, boulder: 5, hoodoo: 11, arch: 14, sandrock: 6, icerock: 6, driftwood: 5 }
 
 const SOIL = new Set([B.grass, B.dirt, B.podzol, B.snowy_grass, B.coarse, B.moss, B.mud])
-const ANY = new Set<TreeKind>(['spike', 'boulder', 'hoodoo', 'deadtree'])
+const ANY = new Set<TreeKind>(['spike', 'boulder', 'hoodoo', 'deadtree', 'rock', 'sandrock', 'icerock', 'driftwood', 'arch'])
+const WOOD: Partial<Record<TreeKind, string>> = { oak: 'oak', bigoak: 'oak', birch: 'birch', tallbirch: 'birch', walnut: 'walnut', pine: 'pine', snowpine: 'pine', bigpine: 'pine', redwood: 'redwood', maple: 'maple', goldmaple: 'maple', cherry: 'cherry', jungle: 'kapok', junglebig: 'kapok', acacia: 'acacia', willow: 'oak' }
 /** Where trees and rocks stand in one column. */
 export function scatter(g: Ground, t: Terrain, blocked: (x: number, z: number) => boolean): Plant[] {
   const out: Plant[] = [], X0 = g.cx * CS, Z0 = g.cz * CS, seed = t.def.seed | 0
@@ -189,27 +221,46 @@ export function scatter(g: Ground, t: Terrain, blocked: (x: number, z: number) =
     let v = hash01(h, 2) * sum
     for (const k of m.trees) { v -= k[1]; if (v <= 0) { kind = k[0]; break } }
     const rock = ANY.has(kind)
-    if (y < t.sea - (kind === 'willow' ? 2 : 0) || g.steep[q] > (rock ? 5 : 3) || y > WY - 50) continue
-    if (y < t.sea + 1 && rock && kind !== 'boulder') continue
+    const sea = g.level[q]
+    if (y < sea - (kind === 'willow' ? 2 : 0) || g.steep[q] > (rock ? 5 : 3) || y > WY - 50) continue
+    if (y < sea + 1 && rock && kind !== 'boulder') continue
+    if (kind === 'rock' && m.key !== 'stony_shore' && !SOIL.has(top) && top !== B.stone && top !== B.sand) continue
     if (!rock && !SOIL.has(top) && !(kind === 'palm' && top === B.sand)) continue
-    if (m.key === 'tropical_beach' && y < t.sea + 1) continue
+    if (m.key === 'tropical_beach' && y < sea + 1) continue
     if (blocked(X0 + x, Z0 + z)) continue
     const big = REACH[kind] ? 4 : 2.6
     if (!rock && kind !== 'jungleshrub' && kind !== 'bush' && out.some((o) => o.kind !== 'bush' && o.kind !== 'jungleshrub' && Math.hypot(o.x - X0 - x, o.z - Z0 - z) < (REACH[o.kind] ? Math.max(4, big) : big) * (m.density > 2 ? 0.8 : 1))) continue
-    out.push({ x: X0 + x, y: y + 1, z: Z0 + z, kind, seed: hash(h, 77) })
+    out.push({ x: X0 + x, y: y + 1, z: Z0 + z, kind, seed: hash(h, 77), mat: kind === 'log' || kind === 'stump' ? B[(WOOD[m.trees[0][0]] ?? 'oak') + '_log'] : kind === 'sandrock' && m.terrace ? B.red_sandstone : undefined })
   }
   return out
 }
 
 const REEDS = B.reeds
+const CORAL = CORALS.map(([k]) => [B[`coral_${k}_block`], B[`coral_${k}`]])
 /** Grass, flowers, snow, ice and underground growth for a finished column. */
 export function dress(g: Ground, t: Terrain, max: number) {
-  const { blocks: b } = g, X0 = g.cx * CS, Z0 = g.cz * CS, seed = t.def.seed | 0, sea = t.sea, r = new Rng(hash(g.cx, g.cz, seed + 901))
+  const { blocks: b } = g, X0 = g.cx * CS, Z0 = g.cz * CS, seed = t.def.seed | 0, r = new Rng(hash(g.cx, g.cz, seed + 901))
   for (let q = 0; q < 1024; q++) {
-    const x = X0 + (q & 31), z = Z0 + (q >> 5), m = biomes[g.biome[q]], y = g.top[q], i = (y << 10) | q, top = b[i], over = b[i + 1024], h = hash(x, z, seed + 55), v = (h & 0xffff) / 65536, w = (h >>> 16) / 65536
+    const sea = g.level[q], x = X0 + (q & 31), z = Z0 + (q >> 5), m = biomes[g.biome[q]], y = g.top[q], i = (y << 10) | q, top = b[i], over = b[i + 1024], h = hash(x, z, seed + 55), v = (h & 0xffff) / 65536, w = (h >>> 16) / 65536
     if (over === B.water) {
-      if (y < sea - 1 && (top === B.sand || top === B.dirt || top === B.gravel || top === B.mud || top === B.clay)) for (const [s, p] of m.plants) if (s === B.seagrass && v < p * 1.6) { b[i + 1024] = s; if (w < 0.4 && y < sea - 4) b[i + 2048] = s }
-      if (m.key === 'swamp' && y >= sea - 5 && v < 0.05) { const l = (sea + 1 << 10) | q; if (!b[l] && b[l - 1024] === B.water) b[l] = B.lily }
+      if (y < sea - 1 && (top === B.sand || top === B.dirt || top === B.gravel || top === B.mud || top === B.clay)) {
+        const bed = m.key === 'coral_reef' ? hash01(x >> 3, z >> 3, seed + 71) : 0
+        if (bed && w < (bed > 0.55 ? 0.2 : 0.02) && y < sea - 2) { // heads of coral
+          const c = CORAL[hash(x >> 2, z >> 2, seed) & 3], n = 1 + (h >>> 24) % 3
+          for (let k = 1; k <= n && y + k < sea; k++) b[i + 1024 * k] = c[0]
+          if (y + n + 1 < sea) b[i + 1024 * (n + 1)] = c[1]
+          continue
+        }
+        let k = v
+        for (const [s, p] of m.plants) {
+          if (!FLUID[s]) continue
+          k -= p * (bed && s !== B.seagrass ? (bed > 0.55 ? 1.5 : 0.2) : 1.4)
+          if (k > 0) continue
+          if (s === B.kelp) { const n = Math.min(sea - y - 1, 2 + Math.floor(w * w * 22)); for (let c = 1; c <= n; c++) b[i + 1024 * c] = s } else { b[i + 1024] = s; if (s === B.seagrass && w < 0.4 && y < sea - 4) b[i + 2048] = s }
+          break
+        }
+      }
+      if ((m.key === 'swamp' ? v < 0.05 : m.key === 'lake' && v < 0.03 && y >= sea - 3) && y >= sea - 5) { const l = (sea + 1 << 10) | q; if (!b[l] && b[l - 1024] === B.water) b[l] = B.lily }
       if (m.snow && b[(sea << 10) | q] === B.water && !b[(sea + 1 << 10) | q]) b[(sea << 10) | q] = B.ice
     } else if (!over && y > 40) {
       const soil = SOIL.has(top)
@@ -227,10 +278,10 @@ export function dress(g: Ground, t: Terrain, max: number) {
         k -= p
         if (k > 0) continue
         const id = s & ~63
-        if (id === B.dead_bush ? top === B.sand || top === B.redsand || top === B.coarse || soil || top === B.ash || top === B.terra : id === B.cactus ? top === B.sand || top === B.redsand : id === B.ash_layer ? top === B.ash || top === B.basalt : id === B.melon ? soil : soil && !(m.snow && id !== B.berry_bush)) {
+        if (id === B.dead_bush ? top === B.sand || top === B.redsand || top === B.coarse || soil || top === B.ash || top === B.terra : id === B.cactus ? top === B.sand || top === B.redsand : id === B.ash_layer ? top === B.ash || top === B.basalt : id === B.melon ? soil : id === B.pebbles ? true : id === B.shells ? top === B.sand : FLUID[s] ? false : soil && !(m.snow && id !== B.berry_bush)) {
           if (id === B.cactus) { const X = q & 31, Z = q >> 5; if (X > 0 && X < 31 && Z > 0 && Z < 31 && !b[i + 1025] && !b[i + 1023] && !b[i + 1056] && !b[i + 992]) { const n = 1 + (h >>> 20) % 3; for (let c = 1; c <= n; c++) b[i + 1024 * c] = B.cactus } }
           else if (blocks[id >> 6].shape === 'tall') { if (!b[i + 2048]) { b[i + 1024] = id; b[i + 2048] = id | 1 } }
-          else b[i + 1024] = s
+          else b[i + 1024] = id === B.pebbles ? s | ((h >>> 22) & 3) : s
         }
         break
       }
@@ -243,7 +294,41 @@ export function dress(g: Ground, t: Terrain, max: number) {
       if (s && Y > 40 && d.shape === 'cube' && s !== B.water && s !== B.ice && (m.snow || y > 262 + (h & 15))) { b[(Y + 1 << 10) | q] = S('snow_layer', d.key.includes('leaves') ? 0 : clamp(Math.floor(v * 2.4), 0, 2)); if (s === B.grass) b[(Y << 10) | q] = B.snowy_grass }
     }
   }
-  // Underground
+  underground(g, t, r)
+}
+const ROCK = new Set([B.stone, B.deepslate, B.granite, B.andesite, B.dirt, B.gravel, B.limestone, B.basalt])
+/** Every cave belongs to a kind of place: bare rock, dripping stone, warm and green, frozen, or glowing with crystals. */
+function underground(g: Ground, t: Terrain, r: Rng) {
+  const b = g.blocks, X0 = g.cx * CS, Z0 = g.cz * CS, seed = t.def.seed | 0
+  const kind = new Uint8Array(1024)
+  for (let q = 0; q < 1024; q++) { const x = X0 + (q & 31), z = Z0 + (q >> 5), v = t.deep(x, z); kind[q] = biomes[g.biome[q]].snow && v > -0.1 ? 3 : v > 0.3 ? 1 : v < -0.36 ? 2 : 0 }
+  for (let q = 0; q < 1024; q++) {
+    const k = kind[q]
+    if (!k) continue
+    const x = X0 + (q & 31), z = Z0 + (q >> 5), end = g.top[q] - 9
+    let open = !b[(12 << 10) | q]
+    for (let y = 13; y < end; y++) {
+      const i = (y << 10) | q, s = b[i], air = !s
+      if (air === open) continue
+      open = air
+      const h = hash(x, z, seed + y * 7), v = (h & 0xffff) / 65536
+      if (air) { // a floor below, air here
+        const f = b[i - 1024]
+        if (!ROCK.has(f)) continue
+        if (k === 1) { // green
+          if (y < 58) continue
+          const patch = hash01(x >> 2, z >> 2, seed + (y >> 3)) < 0.75
+          if (!patch) continue
+          b[i - 1024] = v < 0.08 ? B.clay : B.moss
+          if (v > 0.93) b[i] = B.fern; else if (v > 0.86) b[i] = B.tuft; else if (v > 0.855) b[i] = B.orchid; else if (v > 0.835) b[i] = B.mushroom_brown
+        } else if (k === 2) { if (v < 0.12) b[i] = B.stalagmite; else if (hash01(x >> 2, z >> 2, y >> 2) < 0.16) b[i - 1024] = B.limestone; else if (v < 0.27) b[i] = B.pebbles | ((h >>> 20) & 3) } else if (v < 0.35) b[i - 1024] = v < 0.12 ? B.snow : B.packed_ice
+      } else { // a ceiling here, air below
+        if (!ROCK.has(s) || b[i - 1024]) continue
+        if (k === 1) { if (y < 60) continue; if (v < 0.3) b[i] = B.moss; if (v < 0.055) { const n = 1 + (h >>> 20) % 6; for (let c = 1; c <= n && !b[i - 1024 * c] && !b[i - 1024 * (c + 1)]; c++) b[i - 1024 * c] = B.glow_vine } }
+        else if (k === 2) { if (v < 0.17) b[i - 1024] = B.stalactite } else if (v < 0.12) b[i - 1024] = B.icicle; else if (v < 0.3) b[i] = B.packed_ice
+      }
+    }
+  }
   for (let n = 0; n < 46; n++) {
     const x = r.range(1, 30), z = r.range(1, 30), q = z * 32 + x, hi = g.top[q] - 12
     if (hi < 14) continue
@@ -251,14 +336,15 @@ export function dress(g: Ground, t: Terrain, max: number) {
     if (b[(y << 10) | q]) continue
     while (y > 11 && !b[(y << 10) | q]) y--
     const f = b[(y << 10) | q], i = (y << 10) | q
-    if (f !== B.stone && f !== B.deepslate && f !== B.granite && f !== B.andesite && f !== B.dirt && f !== B.gravel && f !== B.limestone && f !== B.basalt) continue
-    const k = r.next()
-    if (k < 0.2) { const s = r.chance(0.7) ? B.mushroom_brown : B.mushroom_red; for (let c = 0; c < 5; c++) { const X = clamp(x + r.range(-2, 2), 0, 31), Z = clamp(z + r.range(-2, 2), 0, 31), p = (y << 10) | (Z << 5) | X; if (blocks[b[p] >> 6].shape === 'cube' && b[p] && !b[p + 1024]) b[p + 1024] = s } }
-    else if (k < 0.34) { for (let c = 0; c < 26; c++) { const X = clamp(x + r.range(-3, 3), 0, 31), Z = clamp(z + r.range(-3, 3), 0, 31), p = (y << 10) | (Z << 5) | X; if ((b[p] === B.stone || b[p] === B.deepslate) && !b[p + 1024]) b[p] = y > 70 ? B.moss : B.gravel } }
-    else if (k < 0.5 && y < 60) { // glowing embers near the deep heat
+    if (!ROCK.has(f)) continue
+    const k = r.next(), here = kind[q]
+    if (k < 0.16) { const s = r.chance(0.7) ? B.mushroom_brown : B.mushroom_red; for (let c = 0; c < 5; c++) { const X = clamp(x + r.range(-2, 2), 0, 31), Z = clamp(z + r.range(-2, 2), 0, 31), p = (y << 10) | (Z << 5) | X; if (OPAQUE[b[p]] && !b[p + 1024]) b[p + 1024] = s } }
+    else if (k < 0.3) { for (let c = 0; c < 26; c++) { const X = clamp(x + r.range(-3, 3), 0, 31), Z = clamp(z + r.range(-3, 3), 0, 31), p = (y << 10) | (Z << 5) | X; if ((b[p] === B.stone || b[p] === B.deepslate) && !b[p + 1024]) b[p] = y > 70 ? B.moss : B.gravel } }
+    else if (k < 0.42 && y < 60) { // glowing embers near the deep heat
       for (let c = 0; c < 3; c++) { const X = clamp(x + r.range(-1, 1), 0, 31), Z = clamp(z + r.range(-1, 1), 0, 31), p = (y << 10) | (Z << 5) | X; if (b[p] === B.deepslate || b[p] === B.basalt) b[p] = B.ember }
-    } else if (k < 0.86) pool(b, x, y + 1, z, y < 46 && r.chance(0.6) ? B.lava : B.water)
-    else if (k < 0.93) { let Y = y + 1; while (Y < y + 14 && !b[(Y << 10) | q]) Y++; if (Y < y + 14) { const s = y < 64 ? B.deepslate : B.stone; for (let c = y + 1; c < Y; c++) b[(c << 10) | q] = s; for (const d of [1, -1, 32, -32]) for (const c of [y + 1, Y - 1]) if (!b[(c << 10) | (q + d)]) b[(c << 10) | (q + d)] = s } } // natural pillar
+    } else if (k < 0.5) { for (let c = 0; c < 6; c++) { const X = clamp(x + r.range(-3, 3), 0, 31), Z = clamp(z + r.range(-3, 3), 0, 31), p = (y << 10) | (Z << 5) | X; if (ROCK.has(b[p]) && !b[p + 1024]) b[p + 1024] = B.pebbles | r.int(4) } }
+    else if (k < 0.86) pool(b, x, y + 1, z, y < 46 && r.chance(0.6) ? B.lava : B.water)
+    else if (k < 0.93) { let Y = y + 1; while (Y < y + 14 && !b[(Y << 10) | q]) Y++; if (Y < y + 14) { const s = here === 2 ? B.limestone : y < 64 ? B.deepslate : B.stone; for (let c = y + 1; c < Y; c++) b[(c << 10) | q] = s; for (const d of [1, -1, 32, -32]) for (const c of [y + 1, Y - 1]) if (!b[(c << 10) | (q + d)]) b[(c << 10) | (q + d)] = s } } // natural pillar
     else if (y < 90) for (let c = 0; c < 4; c++) { const X = clamp(x + r.range(-2, 2), 0, 31), Z = clamp(z + r.range(-2, 2), 0, 31); let Y = y + 1; while (Y < y + 9 && !b[(Y << 10) | (Z << 5) | X]) Y++; if (!b[(Y - 1 << 10) | (Z << 5) | X]) b[(Y - 1 << 10) | (Z << 5) | X] = B.web }
   }
 }

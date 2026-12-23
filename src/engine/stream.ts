@@ -1,6 +1,7 @@
 import type { Renderer } from './render/renderer'
 import GenWorker from './gen/worker?worker'
-import { Generator } from './gen'
+import type { Generator } from './gen'
+import { makeGenerator } from './gen/make'
 import type { GenColumn, ToGen } from './gen/worker'
 import type { Spawn } from './gen/structures'
 import type { FromWorker, ToWorker } from './worker'
@@ -57,7 +58,7 @@ export class Streamer {
     }
   }
   /** The generator on this thread, for the odd column that cannot wait, and for questions about the land. */
-  generator() { return this.world.def.type === 'standard' ? (this.local ??= new Generator(this.world.def)) : null }
+  generator() { return this.world.def.type === 'standard' ? (this.local ??= makeGenerator(this.world.def)) : null }
   stop() {
     for (const g of this.gens) g.terminate()
     this.gens = []; this.asked.clear(); this.inbox = []; this.raw.clear(); this.last = ''; this.local = null; this.ready = 0

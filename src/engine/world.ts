@@ -36,6 +36,7 @@ export interface GenOpts {
   v: number // generator version, so later improvements never move old worlds
   temp: number; humid: number; biomeSize: number; mountains: number; hills: number; drama: number; sea: number
   rivers: number; caves: number; ores: number; trees: number; rarity: number
+  lakes?: number; built?: number // how common lakes and structures are
   biomes: Record<string, number> // frequency, 0–2
   structures: Record<string, boolean>
 }

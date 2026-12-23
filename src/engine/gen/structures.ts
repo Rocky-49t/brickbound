@@ -1,4 +1,7 @@
 import { B, defOf, S } from '../../content/blocks'
+import { hall } from './halls'
+import { mine } from './mines'
+import { fossil, geode, graveyard, henge, hut, igloo, lighthouse, oasisWell, sunken, windmill } from './places'
 import { BUILDINGS, HOUSE_A, HOUSE_B, lampPost, ONCE, STYLES, well, type Style } from './buildings'
 import { hash, hash01, Rng } from './noise'
 import { Op, Record3, Site } from './site'
@@ -6,26 +9,31 @@ import type { Pad, Terrain } from './terrain'
 
 export interface Spawn { kind: string; x: number; y: number; z: number }
 export interface Structure { key: string; x: number; y: number; z: number; rec: Record3; pads: Pad[]; clear: Pad[]; spawns: Spawn[] }
-export const STRUCTURES: [string, string][] = [['villages', 'Villages'], ['ruins', 'Ruins'], ['towers', 'Watchtowers'], ['temples', 'Temples'], ['mineshafts', 'Mineshafts'], ['dungeons', 'Dungeons'], ['shipwrecks', 'Shipwrecks'], ['camps', 'Camps']]
+export const STRUCTURES: [string, string][] = [['villages', 'Villages'], ['ruins', 'Ruins'], ['towers', 'Watchtowers'], ['temples', 'Temples'], ['mineshafts', 'Mineshafts'], ['dungeons', 'Dungeons'], ['shipwrecks', 'Shipwrecks'], ['camps', 'Camps'],
+  ['igloos', 'Igloos'], ['huts', 'Swamp Huts'], ['lighthouses', 'Lighthouses'], ['windmills', 'Windmills'], ['graveyards', 'Graveyards'], ['henges', 'Stone Circles'], ['wells', 'Desert Wells'], ['sunken', 'Sunken Ruins'], ['fossils', 'Fossils'], ['geodes', 'Crystal Geodes']]
 /** Loot tables, by the number stored in a chest. */
-export const LOOT = ['', 'village', 'smithy', 'temple', 'dungeon', 'mine', 'ship', 'camp', 'tower', 'ruin'] as const
-const [, , , TEMPLE, DUNGEON, MINE, SHIP, CAMP, TOWER, RUIN] = LOOT.map((_, i) => i)
+export const LOOT = ['', 'village', 'smithy', 'temple', 'dungeon', 'mine', 'ship', 'camp', 'tower', 'ruin', 'igloo', 'hut', 'vault'] as const
+const [, , , TEMPLE, DUNGEON, MINE, SHIP, CAMP, TOWER, RUIN, IGLOO, HUT, VAULT] = LOOT.map((_, i) => i)
 /** Creature that a cage makes, by its variant. */
 export const CAGED = ['rotter', 'rattler', 'skitter'] as const
 
 const GRIDS: [string, number, number, number][] = [ // key, spacing, chance, furthest reach
-  ['villages', 352, 0.8, 90], ['ruins', 176, 0.62, 14], ['towers', 320, 0.6, 10], ['temples', 384, 0.7, 20], ['mineshafts', 288, 0.62, 80], ['dungeons', 72, 0.6, 8], ['shipwrecks', 224, 0.8, 16], ['camps', 208, 0.62, 12],
+  ['villages', 512, 0.8, 90], ['ruins', 368, 0.55, 14], ['towers', 640, 0.6, 10], ['temples', 600, 0.75, 20], ['mineshafts', 448, 0.62, 112], ['dungeons', 168, 0.66, 70], ['shipwrecks', 368, 0.8, 16], ['camps', 448, 0.55, 12],
+  ['igloos', 336, 0.7, 14], ['huts', 224, 0.7, 10], ['lighthouses', 384, 0.8, 10], ['windmills', 672, 0.7, 12], ['graveyards', 640, 0.7, 16], ['henges', 720, 0.7, 14], ['wells', 448, 0.6, 6], ['sunken', 320, 0.7, 14], ['fossils', 320, 0.55, 16], ['geodes', 176, 0.5, 11],
 ]
+/** Buildings keep their distance: a later kind gives way to the earlier ones. */
+const RANK = ['villages', 'temples', 'towers', 'windmills', 'lighthouses', 'graveyards', 'henges', 'igloos', 'wells', 'huts', 'camps', 'ruins', 'fossils']
+const DEEP = ['mineshafts', 'dungeons', 'geodes']
 const STYLE_OF: Record<string, string> = { plains: 'oak', flower_fields: 'birch', oak_forest: 'oak', birch_forest: 'birch', maple_forest: 'birch', meadow: 'oak', cherry_grove: 'cherry', lavender: 'cherry', moor: 'pine', pine_forest: 'pine', snowy_plains: 'pine', snowy_pines: 'pine', savanna: 'acacia', scrubland: 'acacia', desert: 'sand', oasis: 'sand', badlands: 'sand', wooded_mesa: 'acacia' }
 
 export class Structures {
   private cache = new Map<string, Structure | null>()
   constructor(private t: Terrain) {}
   /** Everything that may reach into an area. */
-  around(x0: number, z0: number, x1: number, z1: number): Structure[] {
+  around(x0: number, z0: number, x1: number, z1: number, only?: string[]): Structure[] {
     const out: Structure[] = []
     for (const [key, sp, chance, reach] of GRIDS) {
-      if (this.t.o.structures[key] === false) continue
+      if (this.t.o.structures[key] === false || (only && !only.includes(key))) continue
       for (let gx = Math.floor((x0 - reach) / sp); gx <= Math.floor((x1 + reach) / sp); gx++) for (let gz = Math.floor((z0 - reach) / sp); gz <= Math.floor((z1 + reach) / sp); gz++) {
         const s = this.get(key, gx, gz, sp, chance, reach)
         if (s && s.rec.x1 + 8 >= x0 && s.rec.x0 - 8 <= x1 && s.rec.z1 + 8 >= z0 && s.rec.z0 - 8 <= z1) out.push(s)
@@ -45,10 +53,14 @@ export class Structures {
     if (s !== undefined) return s
     const n = GRIDS.findIndex((g) => g[0] === key), r = new Rng(hash(gx, gz, (this.t.def.seed | 0) + n * 101 + 7))
     s = null
-    if (r.chance(chance)) {
+    if (r.chance(Math.min(1, chance * (this.t.o.built ?? 1)))) {
       const m = Math.min(reach, sp * 0.3), x = Math.floor(gx * sp + m + r.next() * (sp - 2 * m)), z = Math.floor(gz * sp + m + r.next() * (sp - 2 * m))
       const b = this.t.def.size / 2
       if (!b || (Math.abs(x) < b - 12 && Math.abs(z) < b - 12)) s = this.plan(key, x, z, r)
+      if (s) {
+        const set = RANK.includes(key) ? RANK : DEEP, k = set.indexOf(key), R = set === RANK ? 26 : 2, c = s.rec
+        if (k > 0 && this.around(c.x0 - R, c.z0 - R, c.x1 + R, c.z1 + R, set.slice(0, k)).some((o) => set === RANK || Math.abs(o.y - s!.y) < 26)) s = null
+      }
     }
     if (this.cache.size > 900) { let k = 0; for (const q of this.cache.keys()) { this.cache.delete(q); if (++k > 300) break } }
     this.cache.set(id, s)
@@ -59,14 +71,16 @@ export class Structures {
     const s: Structure = { key, x, y, z, rec: new Record3(), pads: [], clear: [], spawns: [] }
     const slope = (R: number) => { let lo = 999, hi = -999; for (const [dx, dz] of [[-R, -R], [R, -R], [-R, R], [R, R], [0, 0], [R, 0], [-R, 0], [0, R], [0, -R]]) { const h = t.height(x + dx, z + dz); lo = Math.min(lo, h); hi = Math.max(hi, h) } return [lo, hi] }
     const pad = (x0: number, z0: number, x1: number, z1: number, Y: number, ease = 6) => { const p = { x0: Math.min(x0, x1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), z1: Math.max(z0, z1), y: Y, ease }; s.pads.push(p); s.clear.push(p) }
-    const dry = (m = 1) => y > t.sea + m
+    const wl = t.water(x, z), wet = (R: number) => [[-R, -R], [R, -R], [-R, R], [R, R], [0, 0], [R, 0], [-R, 0], [0, R], [0, -R]].some(([i, j]) => { const w = t.water(x + i, z + j); return w > t.sea || t.height(x + i, z + j) < w + 1 })
+    const dry = (m = 1) => y > wl + m && wl === t.sea
+    if (wl > t.sea && key !== 'dungeons' && key !== 'geodes' && key !== 'mineshafts') return null
     switch (key) {
       case 'villages': return STYLE_OF[biome] && dry() && this.village(s, r, STYLES[STYLE_OF[biome]], biome) ? s : null
-      case 'ruins': { const [lo, hi] = slope(6); if (hi - lo > 7 || y < t.sea - 14) return null; const Y = Math.round((lo + hi) / 2); if (dry(-1)) pad(x - 6, z - 6, x + 6, z + 6, Y); this.ruin(new Site(s.rec, x, dry(-1) ? Y : Math.floor(lo), z, r.int(4)), r, biome); return s }
-      case 'towers': { const [lo, hi] = slope(4); if (hi - lo > 8 || !dry() || biome === 'jungle') return null; pad(x - 4, z - 4, x + 4, z + 4, y); this.tower(new Site(s.rec, x, y, z, r.int(4)), r, s); return s }
+      case 'ruins': { const [lo, hi] = slope(6); if (hi - lo > 7 || y < t.sea - 14 || biome === 'coral_reef') return null; const Y = Math.round((lo + hi) / 2); if (dry(-1)) pad(x - 6, z - 6, x + 6, z + 6, Y); this.ruin(new Site(s.rec, x, dry(-1) ? Y : Math.floor(lo), z, r.int(4)), r, biome); return s }
+      case 'towers': { const [lo, hi] = slope(4); if (hi - lo > 8 || !dry() || wet(5) || biome === 'jungle') return null; pad(x - 4, z - 4, x + 4, z + 4, y); this.tower(new Site(s.rec, x, y, z, r.int(4)), r, s); return s }
       case 'temples': {
         const [lo, hi] = slope(10)
-        if (!dry(0) || hi - lo > 16) return null
+        if (!dry(0) || hi - lo > 12 || wet(11)) return null
         const st = new Site(s.rec, x, y, z, r.int(4))
         if (biome === 'desert' || biome === 'badlands') { pad(x - 11, z - 11, x + 11, z + 11, y, 8); this.pyramid(st, r) }
         else if (biome === 'jungle' || biome === 'swamp') { pad(x - 7, z - 8, x + 7, z + 8, y); this.jungleTemple(st, r) }
@@ -74,10 +88,24 @@ export class Structures {
         else return null
         return s
       }
-      case 'camps': { const [lo, hi] = slope(6); if (hi - lo > 6 || !dry() || t.biomeAt(x, z).key.includes('river')) return null; pad(x - 6, z - 6, x + 6, z + 6, y, 5); this.camp(new Site(s.rec, x, y, z, r.int(4)), r, s); return s }
-      case 'shipwrecks': { if (y > t.sea + 2 || y < t.sea - 45 || (!biome.includes('ocean') && !biome.includes('beach'))) return null; this.ship(new Site(s.rec, x, y - 1, z, r.int(4)), r); return s }
-      case 'dungeons': { const Y = r.range(18, Math.min(110, y - 18)); s.y = Y; this.dungeon(new Site(s.rec, x, Y, z), r); return s }
-      case 'mineshafts': { if (y < t.sea - 4) return null; const Y = r.range(40, Math.min(108, y - 24)); s.y = Y; this.mine(s, x, Y, z, r); return s }
+      case 'camps': { const [lo, hi] = slope(6); if (hi - lo > 6 || !dry() || wet(7) || biome.includes('river')) return null; pad(x - 6, z - 6, x + 6, z + 6, y, 5); this.camp(new Site(s.rec, x, y, z, r.int(4)), r, s); return s }
+      case 'shipwrecks': { if (y > t.sea + 2 || y < t.sea - 45 || (!biome.includes('ocean') && !biome.includes('beach'))) return null; this.ship(new Site(s.rec, x, y - 1, z, r.int(4)), r, t.sea - y + 1); return s }
+      case 'dungeons': return hall(s, t, x, z, y, r, { hall: DUNGEON, vault: VAULT }) ? s : null
+      case 'mineshafts': {
+        if (y < t.sea - 4) return null
+        let Y = 0; for (let i = 0; i < 6; i++) { Y = r.range(44, Math.min(108, y - 28)); if (t.cave(x, Y + 2, z) < 0 && t.cave(x, Y - 3, z) < 0) break }
+        s.y = Y; mine(s, t, x, Y, z, r, MINE, VAULT); return s
+      }
+      case 'igloos': { const [lo, hi] = slope(5); if (!t.biomeAt(x, z).snow || biome.includes('peaks') || !dry(0) || wet(6) || hi - lo > 5) return null; pad(x - 5, z - 6, x + 5, z + 5, y, 6); igloo(new Site(s.rec, x, y, z, r.int(4)), r, s, IGLOO); return s }
+      case 'huts': { if (biome !== 'swamp' || y > t.sea + 5 || y < t.sea - 4) return null; const Y = Math.max(y, t.sea) + 3; s.clear.push({ x0: x - 6, z0: z - 6, x1: x + 6, z1: z + 6, y: Y, ease: 0 }); hut(new Site(s.rec, x, Y, z, r.int(4)), r, s, HUT); return s }
+      case 'lighthouses': { const [lo, hi] = slope(5); if (!/beach|shore/.test(biome) || y < t.sea || y > t.sea + 14 || hi - lo > 9) return null; pad(x - 5, z - 5, x + 5, z + 5, Math.max(y, t.sea + 2), 5); s.y = Math.max(y, t.sea + 2); lighthouse(new Site(s.rec, x, s.y, z, r.int(4)), r, SHIP); return s }
+      case 'windmills': { const [lo, hi] = slope(7); if (!['plains', 'flower_fields', 'moor', 'meadow', 'savanna', 'lavender'].includes(biome) || !dry() || wet(9) || hi - lo > 7) return null; pad(x - 5, z - 5, x + 5, z + 5, y, 6); windmill(new Site(s.rec, x, y, z, r.int(4)), r, s, 1); return s }
+      case 'graveyards': { const [lo, hi] = slope(8); if (!['dark_forest', 'moor', 'plains', 'oak_forest', 'pine_forest', 'maple_forest', 'swamp'].includes(biome) || !dry() || wet(11) || hi - lo > 7) return null; pad(x - 9, z - 9, x + 9, z + 9, y, 6); graveyard(new Site(s.rec, x, y, z, r.int(4)), r, s, RUIN, DUNGEON); return s }
+      case 'henges': { const [lo, hi] = slope(8); if (!['plains', 'moor', 'meadow', 'lavender', 'snowy_plains', 'flower_fields', 'scrubland'].includes(biome) || !dry() || wet(10) || hi - lo > 6) return null; pad(x - 9, z - 9, x + 9, z + 9, y, 7); henge(new Site(s.rec, x, y, z), r, VAULT); return s }
+      case 'wells': { const [lo, hi] = slope(4); if (!['desert', 'savanna', 'badlands', 'scrubland'].includes(biome) || !dry() || hi - lo > 5) return null; pad(x - 3, z - 3, x + 3, z + 3, y, 4); oasisWell(new Site(s.rec, x, y, z), r, RUIN); return s }
+      case 'sunken': { if (!/ocean|reef|kelp/.test(biome) || y > t.sea - 9) return null; sunken(new Site(s.rec, x, y, z, r.int(4)), r, s, RUIN, biome === 'warm_ocean' || biome === 'coral_reef'); return s }
+      case 'fossils': { const [lo, hi] = slope(6), open = ['desert', 'badlands', 'savanna', 'swamp', 'ashlands'].includes(biome) && dry(-1) && hi - lo < 8, Y = open ? Math.round(lo) - 1 : r.range(56, Math.max(60, Math.min(112, y - 16))); s.y = Y; fossil(new Site(s.rec, x, Y, z, r.int(4)), r, open); return s }
+      case 'geodes': { const Y = r.range(24, Math.max(26, Math.min(104, y - 20))); s.y = Y; return geode(s.rec, t, x, Y, z, r) ? s : null }
     }
     return null
   }
@@ -87,7 +115,9 @@ export class Structures {
     const t = this.t, { x, z } = s, used: Pad[] = [], h = (a: number, b: number) => Math.round(t.height(a, b))
     let lo = 999, hi = -999
     for (let i = 0; i < 16; i++) { const a = i / 16 * 6.28, q = h(x + Math.cos(a) * 30, z + Math.sin(a) * 30); lo = Math.min(lo, q); hi = Math.max(hi, q) }
-    if (hi - lo > 20 || lo < t.sea - 6) return false
+    if (hi - lo > 18 || lo < t.sea - 4) return false
+    const lake = (a: number, b: number) => t.water(a, b) > t.sea
+    if (lake(x, z)) return false
     const Y = h(x, z)
     s.pads.push({ x0: x - 4, z0: z - 4, x1: x + 4, z1: z + 4, y: Y, ease: 8 }); used.push(s.pads[0])
     well(new Site(s.rec, x, Y, z), st)
@@ -108,7 +138,7 @@ export class Structures {
       const p: Pad = { x0: Math.min(ax, bx), z0: Math.min(az, bz), x1: Math.max(ax, bx), z1: Math.max(az, bz), y: 0, ease: 5 }
       if (hits(p)) return
       const e = [h(ax, az), h(bx, bz), h(ax, bz), h(bx, az)], Y = Math.round((h(cx, cz) * 2 + h(Math.round(mx), Math.round(mz))) / 3)
-      if (Math.max(...e) - Math.min(...e) > 9 || Y <= t.sea + 0) return
+      if (Math.max(...e) - Math.min(...e) > 9 || Y <= t.sea + 0 || lake(ax, az) || lake(bx, bz) || lake(ax, bz) || lake(bx, az)) return
       if (ONCE.has(draw)) once.add(draw)
       p.y = Y; s.pads.push(p); used.push(p); count++
       const [ox, oz] = corner.world(-off, 0), site = new Site(s.rec, ox, Y, oz, rot), b = draw(site, st, r)
@@ -204,51 +234,18 @@ export class Structures {
     s.put(3, 0, -3, B.hay); s.put(-3, 0, -4, B.craft); s.box(4, 0, -4, 4, 1, -4, B.oak_planks_fence); s.put(4, 2, -4, B.lantern)
     if (r.chance(0.5)) { const [x, z] = s.world(1, -1); st.spawns.push({ kind: 'villager', x, y: s.Y, z }) }
   }
-  ship(s: Site, r: Rng) {
+  /** `sea` is the height of the water surface above the keel: 3 or less means that it lies on the shore, dry inside. */
+  ship(s: Site, r: Rng, sea = 99) {
     const L = 9, P = r.pick([B.oak_planks, B.walnut_planks, B.pine_planks]), hole = () => r.chance(0.13)
     for (let z = -L; z <= L; z++) {
       const k = Math.abs(z) / L, w = Math.round(3.4 * Math.sqrt(1 - k * k * 0.9)), low = z > L - 3 ? 1 : 0
-      for (let y = low; y < 4; y++) { const q = Math.max(0, w - (y === 0 ? 2 : y === 1 ? 1 : 0)); for (let x = -q; x <= q; x++) { const edge = Math.abs(x) === q || y === low; if (y === 3 ? !hole() : edge && !hole()) s.put(x, y, z, y === 3 && Math.abs(x) < q ? S(blockKey(P) + '_slab', 1) : P); else if (!edge) s.put(x, y, z, B.water, Op.Soft) } }
+      for (let y = low; y < 4; y++) { const q = Math.max(0, w - (y === 0 ? 2 : y === 1 ? 1 : 0)); for (let x = -q; x <= q; x++) { const edge = Math.abs(x) === q || y === low; if (y === 3 ? !hole() : edge && !hole()) s.put(x, y, z, y === 3 && Math.abs(x) < q ? S(blockKey(P) + '_slab', 1) : P); else if (!edge) { if (sea > 3) s.put(x, y, z, B.water, Op.Soft); else s.put(x, y, z, 0) } } }
       if (!hole() && w > 1) { s.put(-w, 4, z, B.oak_planks_fence, Op.Soft); s.put(w, 4, z, B.oak_planks_fence, Op.Soft) }
       s.put(0, 0, z, B.walnut_log | 2)
     }
     s.box(-2, 4, 5, 2, 6, 8, (x, y, z) => ((Math.abs(x) === 2 || z === 5 || z === 8 || y === 6) && !hole() ? P : -1)) // cabin
     const mast = r.range(4, 9); s.box(0, 1, -1, 0, mast, -1, B.pine_log); if (mast > 6) s.box(-3, mast - 1, -1, 3, mast - 1, -1, (x) => (x ? B.pine_log | 1 : -1)); s.box(1, 0, -6, 1, 0, -4, B.pine_log | 2)
     s.chest(1, 1, 3, 1, SHIP); s.chest(-1, 4, 7, 3, SHIP); s.put(-1, 1, -3, S('barrel', SHIP << 2)); s.put(1, 1, -2, B.barrel)
-  }
-  private dungeon(s: Site, r: Rng) {
-    const w = r.range(3, 4), d = r.range(3, 4), M = () => (r.chance(0.45) ? B.mossy_cobble : B.cobble)
-    s.box(-w - 1, -1, -d - 1, w + 1, 4, d + 1, (x, y, z) => (y === -1 || y === 4 || Math.abs(x) === w + 1 || Math.abs(z) === d + 1 ? M() : 0))
-    s.put(0, 0, 0, B.cage | r.int(3))
-    s.chest(-w, 0, r.range(-1, 1), 3, DUNGEON); s.chest(r.range(-1, 1), 0, d, 2, DUNGEON); if (r.chance(0.5)) s.put(w, 0, d, S('barrel', DUNGEON << 2))
-    for (let i = 0; i < 5; i++) s.put(r.range(-w, w), 3, r.range(-d, d), B.web)
-    // a way in on one side
-    const L = r.range(5, 7), a = r.int(4), q = new Site(s.out, s.X, s.Y, s.Z, a); q.box(0, 0, 3, 0, 1, 4 + L, 0, Op.Dig); q.box(0, 0, 4, 0, 1, 5, 0)
-  }
-  private mine(st: Structure, X: number, Y: number, Z: number, r: Rng) {
-    const b = this.t.biomeAt(X, Z), k = b.snow || b.key.includes('pine') ? 'pine' : b.terrace ? 'acacia' : b.key === 'jungle' ? 'kapok' : 'oak', P = B[k + '_planks'], F = B[k + '_planks_fence']
-    const root = new Site(st.rec, X, Y, Z); root.box(-4, 0, -4, 4, 5, 4, 0, Op.Dig); root.box(-4, -1, -4, 4, -1, 4, P); for (const x of [-4, 4]) for (const z of [-4, 4]) root.box(x, 0, z, x, 5, z, B[k + '_log']); root.put(0, 5, 0, B.lantern); root.chest(3, 0, 0, 1, MINE); root.put(-3, 0, 1, B.craft); root.put(-3, 0, 0, S('furnace', 3))
-    let budget = 17
-    const dig = (x: number, y: number, z: number, rot: number, depth: number) => {
-      if (budget-- < 0 || depth > 4) return
-      const n = r.range(3, 6) * 4, s = new Site(st.rec, x, y, z, rot), slope = r.chance(0.25) && y > 24 ? -1 : 0
-      const lvl = (i: number) => (slope ? -Math.floor(i / 2) : 0)
-      s.box(-1, 0, 0, 1, slope ? 3 : 2, n, 0, Op.Dig)
-      for (let i = 0; i <= n; i++) {
-        const y = lvl(i)
-        if (slope) s.box(-1, y, i, 1, y + 3, i, 0, Op.Dig)
-        for (let q = -1; q <= 1; q++) { s.put(q, y - 1, i, P, Op.Soft); if (slope && i % 2) s.put(q, y, i, 0, Op.Dig) }
-        if (slope && i % 2 === 0 && i) s.put(0, y, i, S(k + '_planks_slab'))
-        if (i % 4 === 2) { s.box(-1, y, i, -1, y + 1, i, F); s.box(1, y, i, 1, y + 1, i, F); s.box(-1, y + 2, i, 1, y + 2, i, P); if (r.chance(0.4)) s.put(0, y + 1, i + 1, 0); if (r.chance(0.28)) s.put(r.chance(0.5) ? -1 : 1, y + 1, i + 1, B.web); if (r.chance(0.2)) s.put(0, y + 1, i, 0) }
-        else if (i % 8 === 5 && r.chance(0.45)) s.put(r.chance(0.5) ? -1 : 1, y + 2, i, B.web)
-        if (i % 8 === 4 && r.chance(0.5)) s.put(-1, y + 1, i, S('torch', 4))
-      }
-      if (r.chance(0.28)) s.chest(1, lvl(n - 2), n - 2, 1, MINE)
-      if (r.chance(0.1)) { s.put(0, lvl(n - 3), n - 3, B.cage | 2); for (let i = 0; i < 9; i++) s.put(r.range(-1, 1), lvl(n - 3) + r.range(0, 2), n - 3 + r.range(-2, 2), B.web, Op.Soft) }
-      const [ex, ez] = s.world(0, n), ey = y + lvl(n)
-      for (const t of [0, 1, 3]) if (r.chance(t ? 0.55 : 0.62)) dig(ex, ey, ez, (rot + t) % 4, depth + 1)
-    }
-    for (let a = 0; a < 4; a++) if (r.chance(0.85)) { const [x, z] = new Site(st.rec, X, Y, Z, a).world(0, 5); dig(x, Y, z, a, 0) }
   }
 }
 const blockKey = (s: number) => defOf(s).key

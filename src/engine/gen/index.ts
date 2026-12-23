@@ -6,7 +6,7 @@ import { hash, hash01, Rng } from './noise'
 import { Structures, type Spawn } from './structures'
 import { Terrain, type Ground } from './terrain'
 
-export const GEN0: GenOpts = { v: 1, temp: 0, humid: 0, biomeSize: 1, mountains: 1, hills: 1, drama: 1, sea: 0, rivers: 1, caves: 1, ores: 1, trees: 1, rarity: 1, biomes: {}, structures: {} }
+export const GEN0: GenOpts = { v: 2, lakes: 1, built: 1, temp: 0, humid: 0, biomeSize: 1, mountains: 1, hills: 1, drama: 1, sea: 0, rivers: 1, caves: 1, ores: 1, trees: 1, rarity: 1, biomes: {}, structures: {} }
 export interface Column { chunks: Uint16Array[]; tint: Uint8Array; biome: Uint8Array; spawns: Spawn[]; top: Int16Array }
 
 const rgb = (h: string) => [1, 3, 5].map((i) => (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2)
@@ -65,7 +65,7 @@ export class Generator {
   }
   private retop(g: Ground) {
     const t = g.top.slice()
-    for (let q = 0; q < 1024; q++) { let y = Math.min(WY - 2, Math.max(this.terrain.sea, t[q]) + 2); while (y > 1) { const s = g.blocks[(y << 10) | q]; if (s && s !== B.water) break; y-- } t[q] = y > t[q] + 1 ? t[q] : y }
+    for (let q = 0; q < 1024; q++) { let y = Math.min(WY - 2, Math.max(g.level[q], t[q]) + 2); while (y > 1) { const s = g.blocks[(y << 10) | q]; if (s && s !== B.water) break; y-- } t[q] = y > t[q] + 1 ? t[q] : y }
     return t
   }
   /** Animals that live here from the start. */
@@ -78,7 +78,7 @@ export class Generator {
     for (let i = 0; i < n; i++) {
       const X = x + r.range(-4, 4), Z = z + r.range(-4, 4), q = (Z & 31) * 32 + (X & 31), y = g.top[q], s = g.blocks[(y << 10) | q], up = g.blocks[(y + 1 << 10) | q]
       if (X < 0 || Z < 0 || X > 31 || Z > 31) continue
-      if (wet ? y < this.terrain.sea - 3 : y >= this.terrain.sea && !(up && up >> 6 === B.water >> 6) && s && s >> 6 !== B.water >> 6) out.push({ kind, x: g.cx * CS + X, y: wet ? y + 2 : y + 1, z: g.cz * CS + Z })
+      if (wet ? y < g.level[q] - 1 : y >= g.level[q] && !(up && up >> 6 === B.water >> 6) && s && s >> 6 !== B.water >> 6) out.push({ kind, x: g.cx * CS + X, y: wet ? y + 2 : y + 1, z: g.cz * CS + Z })
     }
   }
   tints(cx: number, cz: number): Uint8Array {
@@ -96,7 +96,7 @@ export class Generator {
     const t = this.terrain
     for (let r = 0; r < 900; r += 12) for (let i = 0; i < Math.max(1, r / 6); i++) {
       const a = i / Math.max(1, r / 6) * 6.283, x = Math.round(Math.cos(a) * r), z = Math.round(Math.sin(a) * r), h = t.height(x, z), b = t.biomeAt(x, z)
-      if (h < t.sea + 2 || h > t.sea + 45 || b.key === 'river' || b.key === 'ashlands' || b.snow) continue
+      if (h < t.water(x, z) + 2 || h > t.sea + 45 || b.key === 'river' || b.key === 'ashlands' || b.snow) continue
       if (Math.abs(t.height(x + 4, z) - h) > 2 || Math.abs(t.height(x, z + 4) - h) > 2) continue
       const g = this.ground(x >> 5, z >> 5)
       return [x + 0.5, g.top[(z & 31) * 32 + (x & 31)] + 1, z + 0.5]

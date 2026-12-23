@@ -30,15 +30,18 @@ vec3 skyBase(vec3 d) {
 }
 /** Hides the coarse steps of the small colour format. */
 vec3 grain(vec3 c) { float r = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5; return c * (1.0 + r * vec3(0.016, 0.016, 0.032)); }
-vec3 applyFog(vec3 c, vec3 world) {
+/** Fog takes the colour of the air it goes through: that of the sky outdoors, near black where no daylight comes. */
+vec3 applyFog(vec3 c, vec3 world, float sky) {
   vec3 v = world - uCam;
   if (uMedium.a > 0.0) return mix(c * mix(vec3(1.0), uMedium.rgb * 1.6 + 0.35, 0.6), uMedium.rgb, 1.0 - exp(-length(v) * uMedium.a));
   float d = length(v.xz);
   float f = max(smoothstep(uFog.x, uFog.y, d), 1.0 - exp(-pow(d / uFog.y, 2.0) * (0.2 + uRain * 1.6)));
   if (f < 0.004) return c;
   vec3 dir = normalize(v);
-  return grain(mix(c, skyBase(normalize(vec3(dir.x, dir.y < 0.0 ? dir.y : dir.y * 0.35, dir.z))) * (1.0 - uDeep * 0.96), f));
+  float dark = max(uDeep * uDeep, (1.0 - smoothstep(0.0, 0.55, sky)) * smoothstep(0.0, 0.3, uDeep));
+  return grain(mix(c, skyBase(normalize(vec3(dir.x, dir.y < 0.0 ? dir.y : dir.y * 0.35, dir.z))) * (1.0 - dark * 0.975), f));
 }
+vec3 applyFog(vec3 c, vec3 world) { return applyFog(c, world, 1.0); }
 `
 export const LIGHTFN = /* glsl */ `
 uniform sampler2DShadow uShadow;
@@ -47,6 +50,8 @@ uniform vec4 uCascade;    // far distance of each cascade
 uniform int uCascades;
 uniform float uShadowTexel;
 uniform float uBright;
+uniform vec4 uLamps[6];   // lights that players carry: place and strength
+uniform int uLampCount;
 float shadowAt(vec3 w, vec3 n, float open) {
   if (uCascades == 0) return open;
   float d = distance(w, uCam);
@@ -80,6 +85,7 @@ vec3 lit(vec3 albedo, vec3 n, vec3 w, vec2 light, float ao) {
   float nl = max(dot(n, uSunDir), 0.0);
   float sh = nl > 0.0 && s > 0.05 ? shadowAt(w, n, open) * smoothstep(0.0, 0.12, s) : 0.0;
   vec3 hemi = uAmb * (0.72 + 0.28 * n.y + 0.06 * abs(n.x));
+  for (int i = 0; i < 6; i++) { if (i >= uLampCount) break; vec3 to = uLamps[i].xyz - w; float d = length(to); light.y = max(light.y, (uLamps[i].w - d / 15.5) * (0.82 + 0.18 * dot(n, to) / max(d, 0.01))); }
   float lamp = pow(light.y, 1.6);
   vec3 warm = mix(vec3(1.0, 0.67, 0.43), vec3(1.0, 0.85, 0.65), lamp) * lamp * 1.25;
   vec3 l = hemi * sky + uSunCol * nl * sh + warm * (0.86 + 0.14 * n.y) + uBright * vec3(0.8, 0.9, 1.0);
@@ -234,9 +240,9 @@ void main() {
     c = mix(c, skyBase(vec3(r.x, abs(r.y), r.z)) * light.x, fr * 0.45);
     c += uSunCol * pow(max(dot(r, uSunDir), 0.0), 120.0) * light.x;
   }
-  outColor = vec4(applyFog(c, vWorld), a * uAlpha);
+  outColor = vec4(applyFog(c, vWorld, light.x), a * uAlpha);
   #else
-  outColor = vec4(applyFog(c, vWorld), uAlpha);
+  outColor = vec4(applyFog(c, vWorld, light.x), uAlpha);
   #endif
 }`
 export const DEPTH_VS = /* glsl */ `
@@ -302,7 +308,7 @@ void main() {
   if (uGrain > 0.0) { vec3 g = floor(vLocal * 8.8889 + 0.01); float h = fract(sin(dot(g, vec3(12.989, 78.233, 37.719))) * 43758.5453); base *= 1.0 + (floor(h * 4.0) / 3.0 - 0.5) * uGrain; }
   vec3 c = vC.r > 1.5 ? (vC - 2.0) * 2.2 : lit(base, n, vWorld, uLight, 1.0);
   c = mix(c, vec3(c.r * 0.6 + 0.55, c.g * 0.3, c.b * 0.3), uFlash);
-  outColor = vec4(applyFog(c, vWorld), 1.0);
+  outColor = vec4(applyFog(c, vWorld, uLight.x), 1.0);
 }`
 /** Name tags and speech bubbles: drawn after everything else, so light and fog leave them alone. */
 export const LABEL_VS = /* glsl */ `
@@ -431,7 +437,7 @@ void main() {
       c = mix(c, sum + c * T, fade);
     }
   }
-  outColor = vec4(grain(c), 1.0);
+  outColor = vec4(grain(c * (1.0 - uDeep * uDeep * 0.975 * (1.0 - smoothstep(0.05, 0.4, d.y)))), 1.0);
 }`
 export const SSAO_FS = /* glsl */ `
 precision highp float;

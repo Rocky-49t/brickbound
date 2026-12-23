@@ -94,6 +94,8 @@ export const CATEGORIES = ['All', 'Natural', 'Wood', 'Stone', 'Building', 'Glass
 export const CAT_ICON: Record<string, string> = { Natural: 'grass', Wood: 'oak_planks', Stone: 'stone_brick', Building: 'brick', Glass: 'glass_azure', Enamel: 'enamel_red', Lights: 'lantern', Working: 'chest', Gear: 'iron_pick', Food: 'apple', Materials: 'diamond', Creatures: 'spawn_cow', Tools: 'tool:wand' }
 const FROM: Record<string, string> = { lamp_off: 'lamp', furnace_lit: 'furnace', farmland: 'dirt', wheat: 'wheat_seeds', carrots: 'carrot', potatoes: 'potato', melon_stem: 'melon_seeds', pumpkin_stem: 'pumpkin_seeds' }
 export const itemForState = (s: number) => { const k = blocks[s >> 6].key; return FROM[k] ?? k }
+/** How brightly something shines in the hand, 0–31. */
+export const lightOf = (id?: string) => { const i = id ? info.get(id) : undefined; return !i ? 0 : i.id === 'lava_bucket' ? 26 : i.state ? blocks[i.state >> 6].emit : 0 }
 export const stateForItem = (id: string) => info.get(id)?.state ?? 0
 /** Name for the editor, where empty space is a material too. */
 export const partName = (id: string) => (id === 'air' ? 'Air' : info.get(id)?.name ?? id)

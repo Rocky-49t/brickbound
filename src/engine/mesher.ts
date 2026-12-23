@@ -55,6 +55,7 @@ export function faceTile(s: number, dir: number, box = 0): [number, number] {
     case 'bed': return [box === 0 ? T.planks : box === 1 ? d.side : T.pillow, 0]
     case 'chest': return [box === 2 ? T.latch : dir >> 1 === 1 ? d.top : d.side, 0]
     case 'lever': return [box === 0 ? T.cobble : d.side, 0]
+    case 'flat': return [d.side, d.key === 'rail' && v & 1 ? 1 : 0]
     case 'campfire': return [d.side, box < 2 ? (dir >> 1 === 1 ? 0 : 1) : 1]
     default: return [dir === 2 ? d.top : dir === 3 ? d.bottom : d.side, 0]
   }

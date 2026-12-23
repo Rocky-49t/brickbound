@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import { pack, type Packed, type WorldDef } from '../world'
-import { Generator } from './index'
+import type { Generator } from './index'
+import { makeGenerator } from './make'
 import type { Spawn } from './structures'
 
 // Turns column requests into finished columns. The nearest open request is always done first.
@@ -20,6 +21,6 @@ chan.port1.onmessage = () => {
 }
 onmessage = (e: MessageEvent<ToGen>) => {
   const m = e.data
-  if (m.t === 'init') gen = new Generator(m.def)
+  if (m.t === 'init') gen = makeGenerator(m.def)
   else { list = m.list; kick() }
 }

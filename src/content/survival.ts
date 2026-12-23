@@ -18,7 +18,7 @@ const HARD: Record<string, number> = {
   sandstone: 0.8, red_sandstone: 0.8, marble: 1.5, brick: 2, mud_brick: 1.5, terra: 1.25, concrete: 1.8, plaster: 1, asphalt: 1.8, grate: 5, cage: 5, furnace: 3.5, furnace_lit: 3.5,
   dirt: 0.5, coarse: 0.5, podzol: 0.5, path: 0.65, farmland: 0.6, grass: 0.6, snowy_grass: 0.6, moss: 0.1, sand: 0.5, redsand: 0.5, ash: 0.4, gravel: 0.6, clay: 0.6, mud: 0.5, snow: 0.2, snow_layer: 0.1, ash_layer: 0.1,
   ice: 0.5, packed_ice: 0.5, glow: 0.3, lamp: 0.3, lamp_off: 0.3, ember: 0.5, lantern: 2, hand_lantern: 2, campfire: 2, torch: 0, craft: 2.5, chest: 2.5, barrel: 2.5, bed: 0.2, ladder: 0.4, vine: 0.2, web: 4, cactus: 0.4, melon: 1, pumpkin: 1, jack: 1,
-  hay: 0.5, thatch: 0.5, carpet: 0.8, mushroom_cap: 0.2, mushroom_stem: 0.2, shelf: 1.5, crate: 2, timber_frame: 2, sign: 1, button: 0.5, lever: 0.5, text: 0, lily: 0, berry_bush: 0.2,
+  hay: 0.5, thatch: 0.5, carpet: 0.8, mushroom_cap: 0.2, mushroom_stem: 0.2, shelf: 1.5, crate: 2, timber_frame: 2, pebbles: 0, leaf_litter: 0, shells: 0, stalagmite: 0.4, stalactite: 0.4, icicle: 0.1, crystal: 1, crystal_block: 1.5, bone_block: 2, rail: 0.7, sign: 1, button: 0.5, lever: 0.5, text: 0, lily: 0, berry_bush: 0.2,
 }
 const cache = new Map<number, Mine>()
 export function mineOf(d: BlockDef): Mine {
@@ -98,6 +98,8 @@ export function dropsOf(s: number, h: Holding, R: () => number = Math.random): L
     case 'tuft': case 'fern': case 'tall_grass': case 'tall_fern': if (h.kind === 'shears') add(k); else if (R() < 0.125) add('wheat_seeds'); break
     case 'dead_bush': if (h.kind === 'shears') add(k); else add('stick', n(0, 2)); break
     case 'vine': case 'seagrass': if (h.kind === 'shears') add(k); break
+    case 'icicle': break
+    case 'glow_vine': add(h.kind === 'shears' ? k : 'berries'); break
     case 'wheat': if (v >= 7) add('wheat'); add('wheat_seeds', v >= 7 ? n(1, 3) : 1); break
     case 'carrots': case 'potatoes': add(PLANTED[k], v >= 7 ? n(2, 5) : 1); break
     case 'melon_stem': case 'pumpkin_stem': add(PLANTED[k], v >= 4 ? n(1, 3) : 1); break

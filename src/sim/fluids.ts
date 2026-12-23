@@ -1,4 +1,4 @@
-import { B, byKey, defOf, FLUID, SOLID, variantOf } from '../content/blocks'
+import { aquatic, B, byKey, defOf, FLUID, SOLID, variantOf } from '../content/blocks'
 import { keyPos, posKey, WY } from '../engine/world'
 import type { Draft } from './grid'
 
@@ -6,7 +6,7 @@ const WATER = B.water >> 6, LAVA = B.lava >> 6
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 /** Things a stream washes away. */
 const WASH = new Uint8Array(65536)
-for (const [, d] of byKey) if (['cross', 'crop', 'tall', 'torch', 'layer', 'button', 'lever', 'flat'].includes(d.shape) && !d.key.startsWith('sea') && d.key !== 'lily' && d.key !== 'kelp') WASH.fill(1, d.id << 6, (d.id + 1) << 6)
+for (const [, d] of byKey) if (['cross', 'crop', 'tall', 'torch', 'layer', 'button', 'lever', 'flat', 'rocks'].includes(d.shape) && !aquatic(d.key) && d.key !== 'lily') WASH.fill(1, d.id << 6, (d.id + 1) << 6)
 const kind = (s: number) => (s >> 6 === WATER ? 1 : s >> 6 === LAVA ? 2 : 0)
 
 /** Water spreads 7 blocks and lava 3, two water sources make a third, and the two together turn to stone. */

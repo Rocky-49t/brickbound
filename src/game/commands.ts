@@ -4,6 +4,8 @@ import type { Game } from './game'
 import { EFFECTS } from './survive'
 import { EMOTES } from '../engine/render/figure'
 import { ALL_ITEMS, itemInfo } from './items'
+import { biomes } from '../engine/gen/biomes'
+import { STRUCTURES } from '../engine/gen/structures'
 
 interface Cmd { name: string; args: string; help: string; rank: 0 | 1 | 2; hints?: (g: Game, i: number) => string[]; run: (g: Game, a: string[], rest: string) => void | string | Promise<void | string> }
 const names = (g: Game) => g.session.names
@@ -25,6 +27,36 @@ const SWITCH = () => ['on', 'off']
 const toggle = (name: string, key: keyof Rules, what: string, fallback = true): Cmd => ({ name, args: '[on | off]', help: `Turn ${what} on or off`, rank: 2, hints: SWITCH, run: async (g, a) => { const v = onOff(a[0], (g.rules[key] as boolean | undefined) ?? fallback); await rules(g, { [key]: v }); return `${what[0].toUpperCase() + what.slice(1)} ${/s$/.test(what) && !/ss$/.test(what) ? 'are' : 'is'} now ${v ? 'on' : 'off'}` } })
 export const DIFFS = ['Peaceful', 'Easy', 'Normal', 'Hard']
 const coord = (s: string, base: number) => (s?.startsWith('~') ? base + (+s.slice(1) || 0) : +s)
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '')
+/** Picks from a list by key or name, from the beginning of either. */
+const pickOf = <T extends { key: string; name: string }>(list: T[], q: string, what: string): T => { const k = plain(q), f = list.find((x) => plain(x.key) === k || plain(x.name) === k) ?? list.find((x) => plain(x.key).startsWith(k) || plain(x.name).startsWith(k)) ?? list.find((x) => plain(x.key).includes(k) || plain(x.name).includes(k)); if (!k || !f) throw new Error(`There is no ${what} called ${q || 'that'}`); return f }
+const PLACES = STRUCTURES.map(([key, name]) => ({ key, name })), DEEP = new Set(['mineshafts', 'dungeons', 'geodes', 'fossils'])
+const wild = (g: Game) => { const w = g.stream.generator(); if (!w) throw new Error('This world is flat. Biomes and structures are in standard worlds'); return w }
+const pause = () => new Promise((r) => setTimeout(r))
+/** The nearest place of a biome, looking outward ring by ring without holding up the game. */
+async function nearBiome(g: Game, key: string): Promise<[number, number]> {
+  const t = wild(g).terrain, X = Math.floor(g.body.x), Z = Math.floor(g.body.z), b = g.session.def.size / 2, t0 = performance.now(), at = (x: number, z: number) => t.biomeAt(x, z).key === key
+  let turn = t0
+  for (let r = 0; r < 24000; r += r < 1500 ? 40 : 72) {
+    const n = Math.max(1, Math.ceil((6.283 * r) / (r < 1500 ? 48 : 80)))
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.283, x = Math.round(X + Math.cos(a) * r), z = Math.round(Z + Math.sin(a) * r)
+      if (b && (Math.abs(x) > b - 8 || Math.abs(z) > b - 8)) continue
+      if (at(x, z) && at(x + 9, z) && at(x - 9, z) && at(x, z + 9) && at(x, z - 9)) return [x, z]
+      if ((i & 31) === 31 && performance.now() - turn > 12) { await pause(); turn = performance.now() }
+    }
+    if (performance.now() - t0 > 12000 || (b && r > b * 2.9)) break
+  }
+  throw new Error('None found within reach. It may be turned off or very rare in this world')
+}
+async function nearPlace(g: Game, key: string) {
+  const s = wild(g).structures, x = g.body.x, z = g.body.z, off = g.session.def.gen?.structures
+  if (off && (off as Record<string, boolean>)[key] === false) throw new Error('This world was made without those')
+  const t0 = performance.now()
+  for (let r = 0; r < 14; r++) { const l = s.list(key, x, z, r); if (l.length && (r > 0 || l.length > 1)) { const m = s.list(key, x, z, r + 1); return m[0] } if (performance.now() - t0 > 6000) break; await pause() }
+  throw new Error('None found within reach')
+}
+const blocksAway = (g: Game, x: number, z: number) => Math.round(Math.hypot(x - g.body.x, z - g.body.z)).toLocaleString('en')
 const member = async (g: Game, who: string, role: string | null) => { await rpc('bb_set_member', { p_game: g.gid, p_user: who, p_role: role }); g.session.send({ t: 'refresh' }) }
 
 export const COMMANDS: Cmd[] = [
@@ -50,6 +82,9 @@ export const COMMANDS: Cmd[] = [
     if (a.length === 4) { const p = [coord(a[1], g.body.x), coord(a[2], g.body.y), coord(a[3], g.body.z)]; if (p.some(Number.isNaN)) throw new Error('Usage: /tp player x y z'); g.session.send({ t: 'tp', who: everyone(a[0]) ? '*' : target(g, a[0]), x: p[0], y: p[1], z: p[2] }); return }
     if (a.length === 2) { const t = mine(g, a[1]) ? g.session.pose : at(a[1]); if (mine(g, a[0])) return g.teleport(t.x, t.y, t.z); g.session.send({ t: 'tp', who: everyone(a[0]) ? '*' : target(g, a[0]), x: t.x, y: t.y, z: t.z }); return }
     const p = at(a[0]); g.teleport(p.x, p.y, p.z) } },
+  { name: 'tpbiome', args: '<biome>', help: 'Teleport to the nearest place of a biome', rank: 1, hints: () => biomes.map((b) => b.key), run: async (g, a, r) => { const b = pickOf(biomes, r, 'biome'); if (biomes[g.stream.biomeAt(Math.floor(g.body.x), Math.floor(g.body.z))]?.key === b.key && g.stream.generator()) return `You are in ${b.name} already`; g.info(`Looking for ${b.name}…`); const [x, z] = await nearBiome(g, b.key), d = blocksAway(g, x, z); g.visit(x, 300, z, false); return `${b.name}, ${d} blocks from where you were` } },
+  { name: 'tpstructure', args: '<structure>', help: 'Teleport to the nearest structure of a kind', rank: 1, hints: () => PLACES.map((p) => p.key), run: async (g, a, r) => { const p = pickOf(PLACES, r, 'structure'), s = await nearPlace(g, p.key), d = blocksAway(g, s.x, s.z); g.visit(s.x, s.y, s.z, DEEP.has(p.key) || (p.key === 'sunken' || p.key === 'shipwrecks')); return `${p.name}, ${d} blocks from where you were` } },
+  { name: 'locate', args: '<biome | structure>', help: 'Find the nearest biome or structure without going there', rank: 1, hints: () => [...PLACES.map((p) => p.key), ...biomes.map((b) => b.key)], run: async (g, a, r) => { let p: { key: string; name: string } | null = null; try { p = pickOf(PLACES, r, '') } catch { /* a biome then */ } if (p) { const s = await nearPlace(g, p.key); return `${p.name}: ${s.x} ${s.y} ${s.z}, ${blocksAway(g, s.x, s.z)} blocks away` } const b = pickOf(biomes, r, 'biome or structure'), [x, z] = await nearBiome(g, b.key); return `${b.name}: ${x} ${z}, ${blocksAway(g, x, z)} blocks away` } },
   { name: 'give', args: '[player | @all] <item> [count]', help: 'Hand out items, to yourself or to someone here', rank: 1, hints: (g, i) => (i === 0 ? [...whom(g), ...ALL_ITEMS.map((x) => x.id)] : i === 1 ? ALL_ITEMS.map((x) => x.id) : i === 2 ? names(g) : []), run: (g, a) => {
     // Both "/give Sam torch 5" and "/give torch 5 Sam" work.
     let who = '', l = [...a]

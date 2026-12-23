@@ -1,4 +1,4 @@
-import { B, byKey, defOf, FLUID, isWater, OPAQUE, S, SOLID, stateOf, variantOf, WOODS } from '../content/blocks'
+import { aquatic, B, byKey, defOf, FLUID, hanging, isWater, OPAQUE, S, SOLID, stateOf, variantOf, WOODS } from '../content/blocks'
 import { dropsOf, FALLS, mineOf } from '../content/survival'
 import { MOB } from '../content/mobs'
 import type { TreeKind } from '../engine/gen/biomes'
@@ -134,10 +134,10 @@ export class Sim {
     if (!this.s.world.has(x, z)) return true
     switch (d.shape) {
       case 'torch': if (!v) return !!SOLID[under]; { const [i, k] = WALL[(v - 1) & 3]; return !!SOLID[get(x + i, y, z + k)] || !!SOLID[get(x - i, y, z - k)] }
-      case 'cross': if (d.key === 'reeds') return under >> 6 === s >> 6 || ((SOIL.has(defOf(under).key) || defOf(under).sound === 'sand')); if (d.key.startsWith('sea') || d.key === 'kelp') return !!SOLID[under] || under >> 6 === s >> 6; if (d.key.includes('mushroom') || d.key === 'web') return d.key === 'web' || !!SOLID[under]; if (d.key === 'dead_bush') return !!SOLID[under]; return SOIL.has(defOf(under).key) || defOf(under).sound === 'sand' || defOf(under).sound === 'grass' || defOf(under).sound === 'dirt'
+      case 'cross': if (d.key === 'reeds') return under >> 6 === s >> 6 || ((SOIL.has(defOf(under).key) || defOf(under).sound === 'sand')); if (aquatic(d.key)) return !!SOLID[under] || under >> 6 === s >> 6; if (hanging(d.key)) { const up = get(x, y + 1, z); return !!SOLID[up] || up >> 6 === s >> 6 } if (d.key === 'stalagmite' || d.key === 'crystal') return !!SOLID[under]; if (d.key.includes('mushroom') || d.key === 'web') return d.key === 'web' || !!SOLID[under]; if (d.key === 'dead_bush') return !!SOLID[under]; return SOIL.has(defOf(under).key) || defOf(under).sound === 'sand' || defOf(under).sound === 'grass' || defOf(under).sound === 'dirt'
       case 'tall': return v & 1 ? under >> 6 === s >> 6 : !!SOLID[under] && get(x, y + 1, z) >> 6 === s >> 6
       case 'crop': return d.key === 'berry_bush' ? SOIL.has(defOf(under).key) : defOf(under).key === 'farmland'
-      case 'layer': case 'flat': return d.key === 'lily' ? isWater(under) : !!SOLID[under]
+      case 'layer': case 'flat': case 'rocks': return d.key === 'lily' ? isWater(under) : !!SOLID[under]
       case 'cactus': return under >> 6 === s >> 6 || defOf(under).sound === 'sand'
       case 'door1': return v & 16 ? under >> 6 === s >> 6 && !!(variantOf(under) & 16) === false : !!SOLID[under] && get(x, y + 1, z) >> 6 === s >> 6
       case 'bed': { const o = [[0, 1], [-1, 0], [0, -1], [1, 0]][v & 3], q = v & 4 ? -1 : 1; return get(x + o[0] * q, y, z + o[1] * q) >> 6 === s >> 6 }

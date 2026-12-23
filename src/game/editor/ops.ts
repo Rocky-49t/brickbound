@@ -1,4 +1,4 @@
-import { AIR, B, byKey, defOf, mirrorState, OPAQUE, rotateState, S, stateOf, variantOf } from '../../content/blocks'
+import { AIR, aquatic, B, byKey, defOf, mirrorState, OPAQUE, rotateState, S, stateOf, variantOf } from '../../content/blocks'
 import { BY } from '../../engine/gen/biomes'
 import { grow, isLeaf, isSoft } from '../../engine/gen/flora'
 import { Noise } from '../../engine/gen/noise'
@@ -269,7 +269,7 @@ export function dressAs(key: string, w: World, p: Painter, c: V3, radius: number
     const near = lumps.n2(X * 0.13, Z * 0.13)
     if (m.flowers.length && near > 0.42 - m.bloom * 0.16 && hash(X, 2, Z, seed) < 0.35) { put(X, g + 1, Z, m.flowers[Math.abs(Math.floor(lumps.n2(X * 0.05 + 50, Z * 0.05) * 9)) % m.flowers.length]); continue }
     let laid = false
-    for (const [s, q] of m.plants) { v -= q; if (v > 0) continue; if (defOf(s).shape === 'fluid' || defOf(s).key === 'seagrass') break; put(X, g + 1, Z, s); if (defOf(s).shape === 'tall') put(X, g + 2, Z, stateOf(s >> 6, 1)); laid = true; break }
+    for (const [s, q] of m.plants) { v -= q; if (v > 0) continue; if (defOf(s).shape === 'fluid' || aquatic(defOf(s).key)) break; put(X, g + 1, Z, s); if (defOf(s).shape === 'tall') put(X, g + 2, Z, stateOf(s >> 6, 1)); laid = true; break }
     if (m.snow && !laid) put(X, g + 1, Z, S('snow_layer', hash(X, 3, Z, seed) < 0.3 ? 1 : 0))
   }
   if (!trees || !m.trees.length) return

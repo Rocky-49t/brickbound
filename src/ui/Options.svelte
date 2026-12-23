@@ -37,6 +37,8 @@
       {@render flag('Glow', () => s.quality.bloom, (v) => { app.settings.quality.bloom = v; custom() }, 'Light spilling from lamps, lava and the sun')}
       {@render flag('Contact shadows', () => s.quality.ssao, (v) => { app.settings.quality.ssao = v; custom() }, 'Soft darkening in corners')}
       {@render flag('Sun rays', () => s.quality.shafts, (v) => { app.settings.quality.shafts = v; custom() })}
+      {@render flag('Torches in hand give light', () => s.heldLight, (v) => { app.settings.heldLight = v; set() }, 'For you and for everyone you can see')}
+      {@render flag('Grass covers the whole block', () => s.grassSides, (v) => { app.settings.grassSides = v; set() }, 'No brown edges on hills and mountains')}
       {@render flag('Moving water and leaves', () => s.quality.sway, (v) => { app.settings.quality.sway = v; custom() })}
       {@render slide('Resolution', () => s.quality.scale, (v) => { app.settings.quality.scale = v; custom() }, 0.5, 1.5, 0.05, pct)}
       {@render slide('Brightness', () => s.quality.brightness, (v) => { app.settings.quality.brightness = v; set() }, 0, 1, 0.05, pct)}

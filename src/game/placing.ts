@@ -1,4 +1,4 @@
-import { AIR, B, blockId, byKey, connectMask, defOf, DIR6, DIR_ROT, SOLID, stateOf, variantOf, boxesOf } from '../content/blocks'
+import { AIR, aquatic, B, blockId, hanging, byKey, connectMask, defOf, DIR6, DIR_ROT, SOLID, stateOf, variantOf, boxesOf } from '../content/blocks'
 import type { Hit } from '../engine/physics'
 import type { World } from '../engine/world'
 import { BED_HEAD, leafCells } from '../net/use'
@@ -7,9 +7,9 @@ export type Cell = [number, number, number, number]
 const spin = (x: number, z: number, r: number) => { for (let i = 0; i < r; i++) [x, z] = [-z, x]; return [x, z] }
 /** Rotation (0–3) the camera is looking towards; matches ROT_DIR. */
 export const facing = (yaw: number) => { const fx = -Math.sin(yaw), fz = -Math.cos(yaw); return Math.abs(fx) > Math.abs(fz) ? (fx > 0 ? 3 : 1) : fz > 0 ? 0 : 2 }
-const SOFT = new Set(['cross', 'fluid', 'tall', 'crop', 'layer'])
+const SOFT = new Set(['cross', 'fluid', 'tall', 'crop', 'layer', 'rocks'])
 /** Gives way to whatever is placed there. */
-const soft = (s: number) => s === AIR || (SOFT.has(defOf(s).shape) && defOf(s).key !== 'snow') || defOf(s).key === 'vine'
+const soft = (s: number) => s === AIR || (SOFT.has(defOf(s).shape) && defOf(s).key !== 'snow') || defOf(s).key === 'vine' || defOf(s).key === 'leaf_litter'
 const SOIL = new Set(['grass', 'dirt', 'moss', 'podzol', 'coarse', 'snowy_grass', 'mud', 'farmland', 'clay', 'ash'])
 
 /** Which cells to change when placing `state` at a hit, or null when it does not fit. */
@@ -41,8 +41,9 @@ export function placeCells(w: World, state: number, h: Hit, yaw: number, vertica
       v = r
     } else v = DIR_ROT[h.dir]; break
     case 'cross': case 'crop': if (d.key === 'web') break; if (w.scale === 1 && !holds(w, d.key, x, y, z)) return null; break
+    case 'rocks': if (!SOLID[w.get(x, y - 1, z)]) return null; v = (x * 7 + z * 13 + y) & 3; break
     case 'cactus': if (w.scale === 1) { const u = defOf(w.get(x, y - 1, z)); if (u.key !== 'cactus' && u.sound !== 'sand') return null } break
-    case 'layer': case 'flat': case 'campfire': if (d.key === 'lily' ? defOf(w.get(x, y - 1, z)).key !== 'water' : !SOLID[w.get(x, y - 1, z)]) return null; break
+    case 'layer': case 'flat': case 'campfire': if (d.key === 'lily' ? defOf(w.get(x, y - 1, z)).key !== 'water' : !SOLID[w.get(x, y - 1, z)]) return null; if (d.key === 'rail') v = f & 1; break
     case 'tall': if (!SOLID[w.get(x, y - 1, z)] || !w.inside(x, y + 1, z) || !soft(w.get(x, y + 1, z))) return null; return [[x, y, z, stateOf(id, 0)], [x, y + 1, z, stateOf(id, 1)]]
     case 'bed': {
       const [i, k] = BED_HEAD[f], a = x + i, c = z + k
@@ -81,7 +82,9 @@ export function placeCells(w: World, state: number, h: Hit, yaw: number, vertica
 function holds(w: World, key: string, x: number, y: number, z: number) {
   const under = w.get(x, y - 1, z), u = defOf(under), here = defOf(w.get(x, y, z)).key
   if (key === 'reeds') return u.key === 'reeds' || SOIL.has(u.key) || u.sound === 'sand'
-  if (key === 'seagrass') return !!SOLID[under] && here === 'water'
+  if (aquatic(key)) return (!!SOLID[under] || (key === 'kelp' && u.key === key)) && here === 'water'
+  if (hanging(key)) { const up = w.get(x, y + 1, z); return !!SOLID[up] || (key !== 'icicle' && defOf(up).key === key) }
+  if (key === 'stalagmite' || key === 'crystal') return !!SOLID[under]
   if (/^(wheat|carrots|potatoes|melon_stem|pumpkin_stem)$/.test(key)) return u.key === 'farmland'
   if (key.startsWith('mushroom') || key === 'dead_bush') return !!SOLID[under]
   return SOIL.has(u.key)

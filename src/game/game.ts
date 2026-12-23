@@ -2,7 +2,7 @@ import { guest, seat } from './seat'
 import * as THREE from 'three'
 import { rpc, type Rules } from '../backend'
 import type { Avatar } from '../content/avatar'
-import { boxesOf, connectMask, defOf, isLava, isWater } from '../content/blocks'
+import { boxesOf, connectMask, defOf, isLava, isWater, SOLID } from '../content/blocks'
 import { emojify } from '../content/emoji'
 import { MOB } from '../content/mobs'
 import { biomes } from '../engine/gen/biomes'
@@ -25,7 +25,7 @@ import { DropsView, outlineFor, Particles, Signs } from './fx'
 import { Hand } from './hand'
 import { ed, hud, resetHud, toast, type Screen } from './hud.svelte'
 import { ARMOR0, BOX, Inventory, OFF, type BoxKind } from './inventory'
-import { itemForState, itemInfo, stateForItem } from './items'
+import { itemForState, itemInfo, lightOf, stateForItem } from './items'
 import { EFFECTS } from './survive'
 import { WorldMap, type Mark } from './map'
 import { breakCells, hitsBody, placeCells, repaint, type Cell } from './placing'
@@ -574,7 +574,11 @@ export class Game {
     }
     return false
   }
+  /** Teleports next to a place that may be anywhere, even inside rock: out onto the ground, or into the nearest open spot. */
+  visit(x: number, y: number, z: number, under: boolean) { this.teleport(x + 0.5, under ? y + 0.2 : 300, z + 0.5); this.cell = under ? [x, y, z] : null }
+  private cell: [number, number, number] | null = null
   teleport(x: number, y: number, z: number) {
+    this.cell = null
     const S = this.scale, b = this.p.body
     this.parts.emit(b.x, b.y + 0.9 * S, b.z, [120, 220, 255], 24, 0.35 * S, 2 * S, 0.06 * S, 2)
     if (this.p.ride) { this.session.send({ t: 'off' }); this.p.ride = null }
@@ -726,12 +730,38 @@ export class Game {
     if (P.ride?.seat === 0 && (this.rowT += dt) > 0.066) { this.rowT = 0; const r = P.ride; this.session.send({ t: 'row', id: r.id, x: r.x, y: r.y, z: r.z, yaw: r.yaw }) }
     else if (P.ride && P.ride.seat) { const a = this.cast.mobs.get(P.ride.id); if (a) Object.assign(P.ride, { x: a.x, y: a.y, z: a.z, yaw: a.yaw }) }
     this.shake = Math.max(0, this.shake - dt * 2.2)
+    this.glow()
     this.r.render(this.time)
     if ((this.mapT += dt) > 0.12) { this.mapT = 0; if (this.rules.map !== false && !ed.on) this.map.update(b.x, b.z, this.r.q.viewDistance); if (this.map.sketching) this.map.sketch() }
     if (now - this.uiT > 180) { this.uiT = now; this.ui(now) }
   }
   /** Coming into a world from above: stand on the ground rather than fall to it. */
-  private land() { const b = this.p.body, w = this.session.world; if (b.y > 290 && this.session.def.type === 'standard') { let y = 383; while (y > 1 && !w.get(Math.floor(b.x), y, Math.floor(b.z))) y--; this.p.put(b.x, y + 1, b.z) } }
+  private land() {
+    const b = this.p.body, w = this.session.world, c = this.cell
+    if (c) {
+      this.cell = null
+      const free = (x: number, y: number, z: number) => { const s = w.get(x, y, z); return !s || (!isFluid(s) && !SOLID[s]) }
+      let best: number[] | null = null
+      for (let r = 0; r < 12 && !best; r++) for (let i = -r; i <= r; i++) for (let k = -r; k <= r; k++) for (let j = -4; j <= 5; j++) {
+        if (Math.max(Math.abs(i), Math.abs(k)) !== r) continue
+        const X = c[0] + i, Y = c[1] + j, Z = c[2] + k
+        if (free(X, Y, Z) && free(X, Y + 1, Z) && SOLID[w.get(X, Y - 1, Z)] && (!best || Math.abs(j) < best[3])) best = [X, Y, Z, Math.abs(j)]
+      }
+      if (best) return void this.p.put(best[0] + 0.5, best[1], best[2] + 0.5)
+    } if (b.y > 290 && this.session.def.type === 'standard') { let y = 383; while (y > 1 && !w.get(Math.floor(b.x), y, Math.floor(b.z))) y--; this.p.put(b.x, y + 1, b.z) } }
+  /** Torches and other lights in someone's hands shine on what is around them. */
+  private glow() {
+    const out = this.r.lamps, b = this.p.body, eye = this.r.camera.position
+    out.length = 0
+    if (!this.settings.heldLight) return
+    const add = (a: string | undefined, c: string | undefined, x: number, y: number, z: number, S: number) => {
+      const e = Math.max(lightOf(a), lightOf(c))
+      if (e > 2) { const f = 1 + Math.sin(this.time * 11 + x) * 0.004 + Math.sin(this.time * 7.3 + z) * 0.006; out.push([x, y + 1.2 * S, z, (e / 31) * f]) }
+    }
+    if (!this.editing && !this.survive.dead) add(this.inv.held?.id, this.inv.off?.id, b.x, b.y, b.z, this.scale)
+    for (const [pid, o] of this.cast.others) if (o.fig.root.visible && pid !== this.session.pid) add(o.held, o.off, o.x, o.y, o.z, this.scale)
+    if (out.length > 6) out.sort((p, q) => Math.hypot(p[0] - eye.x, p[2] - eye.z) - Math.hypot(q[0] - eye.x, q[2] - eye.z))
+  }
   /** What the camera is surrounded by: water, lava, or the dark of a cave. */
   private air(dt: number) {
     const e = this.r.camera.position, w = this.session.world, f = fluidAt(w, e.x, e.y, e.z), L = this.lightAt(e.x, e.y, e.z), bi = this.stream.biomeAt(Math.floor(e.x), Math.floor(e.z)), B = biomes[bi]
@@ -739,11 +769,15 @@ export class Game {
       const c = B?.water ?? '#2f78c4', k = 0.12 + 0.5 * Math.max(L[0] * this.day, L[1] * 0.8)
       this.r.medium = [parseInt(c.slice(1, 3), 16) / 255 * k * 0.7, parseInt(c.slice(3, 5), 16) / 255 * k, parseInt(c.slice(5, 7), 16) / 255 * k, 0.05 / this.scale]
     } else this.r.medium = f === 2 ? [1.1, 0.32, 0.04, 1.6] : null
-    const low = this.session.def.type === 'standard' ? 118 : 58, want = !L[0] && e.y < low + 30 ? 1 : 0
-    this.r.deep += (want - this.r.deep) * Math.min(1, dt * 1.6); if (want && this.r.deep > 0.995) this.r.deep = 1; else if (!want && this.r.deep < 0.005) this.r.deep = 0
+    // How far into the rock the eye is, and how little daylight still reaches it.
+    if ((this.landT -= dt) < 0) { this.landT = 0.2; const g = this.stream.generator(); this.landY = g ? g.terrain.height(Math.floor(e.x), Math.floor(e.z)) : 64 }
+    const want = Math.max(0, Math.min(1, (this.landY - e.y - 2) / 7)) * Math.max(0, 1 - L[0] * 1.7)
+    this.r.deep += (want - this.r.deep) * Math.min(1, dt * 1.6); if (Math.abs(want - this.r.deep) < 0.004) this.r.deep = want
     const W = this.session.env.weather
     this.r.weather = W === 'rain' && B ? (B.snow ? 'snow' : B.key === 'desert' || B.key === 'badlands' || B.key === 'ashlands' || B.key === 'oasis' ? 'clear' : 'rain') : W
   }
+  private landT = 0
+  private landY = 64
   private get day() { const h = this.hour(); return Math.max(0.12, Math.min(1, Math.sin(((h - 5.5) / 13) * Math.PI) * 1.6)) }
   private down(a: Action) { return this.keys.has(this.settings.keys[a]) }
   private move(dt: number) {
