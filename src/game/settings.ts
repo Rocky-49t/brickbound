@@ -44,6 +44,6 @@ export function mergeSettings(s: any): Settings {
   for (const k of Object.keys(o.keys)) if (!(k in ACTIONS)) delete o.keys[k]
   return o
 }
-export const keyName = (c: string) => ({ Space: 'Space', ShiftLeft: 'L Shift', ShiftRight: 'R Shift', ControlLeft: 'L Ctrl', ControlRight: 'R Ctrl', AltLeft: 'L Alt', Slash: '/', Backquote: '`', Tab: 'Tab', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' })[c] ?? c.replace(/^Key|^Digit/, '')
+export const keyName = (c: string) => ({ Space: 'Space', ShiftLeft: 'L Shift', ShiftRight: 'R Shift', ControlLeft: 'L Ctrl', ControlRight: 'R Ctrl', AltLeft: 'L Alt', Slash: '/', BracketLeft: '[', BracketRight: ']', Backquote: '`', Tab: 'Tab', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' })[c] ?? c.replace(/^Key|^Digit/, '')
 /** Two actions on one key, except where they never clash. */
 export const conflicts = (k: Record<Action, string>) => { const m = new Map<string, Action[]>(); for (const [a, c] of Object.entries(k)) m.set(c, [...(m.get(c) ?? []), a as Action]); return new Set([...m.values()].filter((v) => v.length > 1).flat()) }

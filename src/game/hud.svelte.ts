@@ -54,6 +54,7 @@ export const ed = $state({
   width: 3, smooth: true, bank: true, edge: '', arch: 'round' as 'round' | 'pointed' | 'flat', points: 0, // paths, curves and arches
   look: 'plains', // biome brush
   assets: [] as string[], spin: true, vary: true, // scattering assets
+  scale: 0, detail: 0, // size of what is pasted (1 = half, -1 = twice) and of the steps in round shapes
   phase: 'idle' as 'idle' | 'drag' | 'height' | 'pending' | 'stamp' | 'points',
   swapShapes: true, trees: true, // replace stairs and slabs along with their blocks; let the biome brush plant trees
   dims: '', region: null as Region | null, clip: false, hint: '', grid: true,

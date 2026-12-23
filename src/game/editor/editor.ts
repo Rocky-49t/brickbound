@@ -1,21 +1,26 @@
 import * as THREE from 'three'
-import { AIR, B, defOf, DIR6, OPAQUE } from '../../content/blocks'
+import { AIR, B, CUBE, defOf, DIR6, OPAQUE } from '../../content/blocks'
 import { tileColor } from '../../content/textures'
+import { emptyFine, fineBoxes, isBits, mainOf, pal, simple, type Fine } from '../../engine/fine'
 import { isFluid, raycast, type Hit } from '../../engine/physics'
-import { batchSize, GROUND, posKey, WY } from '../../engine/world'
+import { batchSize, forBatch, GROUND, keyPos as unpos, posKey, WY } from '../../engine/world'
 import type { Meta } from '../../net/codec'
 import { sound } from '../audio'
 import type { Game } from '../game'
 import { ed, hud, toast, type EdTool } from '../hud.svelte'
 import { itemInfo, itemForState, partName, stateForItem } from '../items'
 import { assetOf } from './assets'
-import { archLine, brush, copyRegion, dressAs, flatten, flood, footing, gradient, groundAt, LIMIT, mirrorClip, mixer, Painter, pasteClip, pathCells, regionOf, rotateClip, shapeCells, sizeOf, SKIP, swapper, through, trimClip, tube, volumeOf, type Brush, type Clip, type Region, type ShapeKind, type Symmetry, type V3 } from './ops'
+import { boxesIn, clipSpace, growClip, shrinkClip } from './scale'
+import { archLine, brush, copyRegion, dressAs, flatten, flood, footing, gradient, groundAt, LIMIT, mirrorClip, mixer, Painter, pasteClip, pathCells, regionOf, rotateClip, shapeCells, sizeOf, SKIP, swapAt, swapper, through, trimClip, tube, volumeOf, type Brush, type Clip, type Region, type ShapeKind, type Symmetry, type V3 } from './ops'
 
 const SHAPES: EdTool[] = ['box', 'sphere', 'cylinder', 'cone', 'pyramid', 'wall', 'line', 'floor', 'arch'], TALL: EdTool[] = ['select', 'box', 'cylinder', 'cone', 'pyramid', 'wall', 'arch'], BRUSH: EdTool[] = ['paint', 'biome', 'swap', 'raise', 'lower', 'smooth', 'flatten', 'scatter', 'erase'], FREE: EdTool[] = ['line', 'wall', 'arch']
 export const isShape = (t: EdTool) => SHAPES.includes(t)
 /** Tools that go from point to point. */
 export const isTrail = (t: EdTool) => t === 'path' || t === 'curve'
 export const isBrush = (t: EdTool) => BRUSH.includes(t)
+/** Shapes that look better when made in small steps. */
+export const isRound = (t: EdTool) => ['sphere', 'cylinder', 'cone', 'pyramid', 'line', 'arch', 'curve'].includes(t)
+const FINEST = 6_000_000 // steps in one shape
 const AXC = [0xff5a4e, 0x7bd44f, 0x4f9dff]
 
 /** Box drawn with real thickness, since WebGL lines are always one pixel. */
@@ -60,10 +65,12 @@ export class Editor {
   private mouse = new THREE.Vector2()
   private ray = new THREE.Raycaster()
   private grab: { i: number; start: number; from: Region } | null = null
-  private stroke: { before: Map<number, number>; after: Map<number, number>; last: string; t: number; level: number; done: Set<number>; stood: V3[]; put: [number, number, number][] } | null = null
+  private stroke: { before: Map<number, number>; after: Map<number, number>; last: string; t: number; level: number; done: Set<number>; stood: V3[]; put: [number, number, number][]; was: Map<number, Meta | null>; now: Map<number, Meta | null> } | null = null
   private pts: V3[] = []
   private asset: { id: string; seed: number; turns: number } | null = null
   private made = new Map<string, Clip>()
+  private sized = new Map<string, Clip | null>()
+  private sizedOf: Clip | null = null
   private painting = false
   private dirty = true
   private seed = 1
@@ -119,7 +126,7 @@ export class Editor {
     if (t === 'stamp') { this.stamp(); return }
     if (t === 'flood') { this.floodFill(); return }
     if (isTrail(t)) { const l = this.pts[this.pts.length - 1]; if (l && l.join() === this.at.join()) { this.finishTrail(); return } this.pts.push(this.at); ed.points = this.pts.length; ed.phase = 'points'; this.dirty = true; sound.ui('click'); return }
-    if (isBrush(t)) { this.painting = true; this.stroke = { before: new Map(), after: new Map(), last: '', t: 0, level: this.at[1], done: new Set(), stood: [], put: [] }; this.seed = Math.floor(Math.random() * 1e9); this.dab(); return }
+    if (isBrush(t)) { this.painting = true; this.stroke = { before: new Map(), after: new Map(), last: '', t: 0, level: this.at[1], done: new Set(), stood: [], put: [], was: new Map(), now: new Map() }; this.seed = Math.floor(Math.random() * 1e9); this.dab(); return }
     if (isShape(t) && ed.exact && !FREE.includes(t)) { this.region = this.exactRegion(); this.finish(); return }
     this.a = this.b = this.at; this.dir = this.hit.dir; ed.phase = 'drag'; this.dirty = true
   }
@@ -132,7 +139,7 @@ export class Editor {
       if (TALL.includes(ed.tool)) { ed.phase = 'height'; this.snapY = 0 } else this.finish()
     }
   }
-  private sample() { if (this.hit) { ed.mix = [{ id: itemForState(this.hit.state), weight: 100 }]; toast(`Building with ${partName(ed.mix[0].id)}`); this.dirty = true } }
+  private sample() { if (this.hit) { ed.mix = [{ id: itemForState(this.g.tiny.thing(this.hit)?.p.s ?? this.hit.state), weight: 100 }]; toast(`Building with ${partName(ed.mix[0].id)}`); this.dirty = true } }
   private aim() {
     this.ray.setFromCamera(this.mouse, this.g.r.camera)
     const o = this.ray.ray.origin, d = this.ray.ray.direction
@@ -201,7 +208,7 @@ export class Editor {
     else if (ed.region) { // carry the blocks along
       const c = this.take(ed.region); if (!c) return
       const to = mv(ed.region), p = this.painter(false); this.each(ed.region, (x, y, z) => p.put(x, y, z, AIR))
-      const m = pasteClip(p, c, to.min); if (this.g.commit(p.done(), 'move', m)) ed.region = to
+      const m = pasteClip(p, c, to.min); if (this.g.commit(p.done(), 'move', [...m, ...p.bits])) ed.region = to
     }
     this.dirty = true
   }
@@ -223,15 +230,22 @@ export class Editor {
     const shown = this.region ?? (ed.exact && isShape(ed.tool) && n && !FREE.includes(ed.tool) && ed.phase === 'idle' ? this.exactRegion() : ed.tool === 'select' && ed.phase === 'idle' ? ed.region : null)
     if (isTrail(ed.tool) && this.pts.length) {
       const p = n && !this.looking && this.pts[this.pts.length - 1].join() !== n.join() ? [...this.pts, n] : this.pts, r = p.reduce((q, v) => regionOf(q.min.map((k, i) => Math.min(k, v[i])) as V3, q.max.map((k, i) => Math.max(k, v[i])) as V3), { min: p[0], max: p[0] } as Region)
-      this.frame.color(0xffb45a); this.frame.set(r, cam); this.preview(ed.tool + JSON.stringify([p, ed.width, ed.smooth, ed.bank, ed.edge, ed.thickness, ed.mix, ed.gradient]), () => this.trail(p))
+      this.frame.color(0xffb45a); this.frame.set(r, cam); this.preview(ed.tool + JSON.stringify([p, ed.width, ed.smooth, ed.bank, ed.edge, ed.thickness, ed.mix, ed.gradient, ed.detail]), () => (this.fineLevel() ? this.fineGhost(this.fineTrail(p)) : this.trail(p)))
       const d = `${p.length} points`; if (ed.dims !== d) ed.dims = d
     }
-    else if (ed.tool === 'stamp' && this.clip && n) { const r = this.stampRegion(n); this.frame.color(0x7fe0ff); this.frame.set(r, cam); this.preview('stamp' + n.join() + this.dirty, () => this.clipCells(r.min)) }
+    else if (ed.tool === 'stamp' && this.clip && n) {
+      const q = this.stampAt(n); this.frame.color(0x7fe0ff)
+      if (!q) { this.frame.g.visible = this.ghost.visible = false; if (ed.dims !== 'Too large') ed.dims = 'Too large' }
+      else {
+        this.frame.set({ min: q.lo, max: q.lo.map((v, i) => v + q.size[i] - 1) as V3 }, cam); this.preview('stamp' + q.lo.join() + ed.scale + this.dirty, () => this.clipCells(q.clip, q.at))
+        const d = q.size.map((v) => +v.toFixed(2)).join(' × '); if (ed.dims !== d) ed.dims = d
+      }
+    }
     else if (shown) {
       this.frame.color(ed.erase && isShape(ed.tool) ? 0xff5a4e : ed.tool === 'select' ? 0x7fe0ff : 0xffb45a); this.frame.set(shown, cam)
       const s = sizeOf(shown), d = `${s[0]} × ${s[1]} × ${s[2]}`; if (ed.dims !== d) ed.dims = d
       if (ed.tool === 'select') this.ghost.visible = false
-      else this.preview(ed.tool + JSON.stringify([shown, this.a, this.b, ed.hollow, ed.thickness, ed.caps, ed.mix, ed.erase, ed.gradient, ed.arch, ed.width, ed.phase === 'idle']), () => volumeOf(shown) > 90_000 ? [] : this.collect(shown))
+      else this.preview(ed.tool + JSON.stringify([shown, this.a, this.b, ed.hollow, ed.thickness, ed.caps, ed.mix, ed.erase, ed.gradient, ed.arch, ed.width, ed.detail, ed.phase === 'idle']), () => { if (volumeOf(shown) > 90_000) return []; const l = this.fineLevel(); return l && volumeOf(shown) << (3 * l) < 300_000 ? this.fineGhost(this.collectFine(shown, l)) : this.collect(shown) })
     } else { this.frame.g.visible = false; this.ghost.visible = false; this.lastKey = ''; if (ed.dims) ed.dims = '' }
     if (n && !this.looking && (ed.phase === 'idle' || ed.phase === 'stamp') && !this.active() || (n && ed.tool === 'select' && ed.phase === 'idle' && !this.grab)) { const r = isBrush(ed.tool) ? ed.size : 0; if (ed.tool !== 'stamp') this.cursor.set({ min: n!.map((v) => v - (r ? r - 1 : 0)) as V3, max: n!.map((v) => v + (r ? r - 1 : 0)) as V3 }, cam); else this.cursor.g.visible = false } else this.cursor.g.visible = false
     const act = this.active(), hov = act ? this.handleAt() : -1
@@ -264,15 +278,18 @@ export class Editor {
   }
 
   // ------------------------------------------------------------ preview
+  private boxed: [number, number, number, number, number[]][] = [] // pieces that do not fill their cell
   private preview(key: string, cells: () => [number, number, number, number][]) {
     this.ghost.visible = true
     if (key === this.lastKey && !this.dirty) return
-    this.lastKey = key
+    this.lastKey = key; this.boxed = []
     const cs = cells(), set = new Map<number, number>(), pos: number[] = [], col: number[] = [], cc = new Map<number, number[]>()
     for (const c of cs) set.set(posKey(c[0], c[1], c[2]), c[3])
     const SH = [0.8, 0.8, 1, 0.55, 0.9, 0.9], Q = [[[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]], [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]], [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]], [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]], [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]]]
+    const paint = (s: number) => { let rgb = cc.get(s); if (!rgb) { rgb = !s || (ed.erase && ed.tool !== 'stamp') ? [0.9, 0.08, 0.05] : tileColor(defOf(s).side).map((v) => (v / 255) ** 2.2); cc.set(s, rgb) } return rgb }
+    for (const [x, y, z, s, b] of this.boxed) { const rgb = paint(s); for (let d = 0; d < 6; d++) for (const k of [0, 1, 2, 0, 2, 3]) { const q = Q[d][k]; pos.push(x + b[q[0] * 3] / 16, y + b[q[1] * 3 + 1] / 16, z + b[q[2] * 3 + 2] / 16); col.push(rgb[0] * SH[d], rgb[1] * SH[d], rgb[2] * SH[d]) } }
     for (const [x, y, z, s] of cs) {
-      let rgb = cc.get(s); if (!rgb) { rgb = !s || (ed.erase && ed.tool !== 'stamp') ? [0.9, 0.08, 0.05] : tileColor(defOf(s).side).map((v) => (v / 255) ** 2.2); cc.set(s, rgb) }
+      const rgb = paint(s)
       for (let d = 0; d < 6; d++) { const n = DIR6[d]; if (set.has(posKey(x + n[0], y + n[1], z + n[2]))) continue; for (const k of [0, 1, 2, 0, 2, 3]) { const q = Q[d][k]; pos.push(x + q[0], y + q[1], z + q[2]); col.push(rgb[0] * SH[d], rgb[1] * SH[d], rgb[2] * SH[d]) } }
     }
     const g = this.ghost.geometry; g.dispose(); const n = new THREE.BufferGeometry(); n.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); n.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); this.ghost.geometry = n
@@ -282,10 +299,45 @@ export class Editor {
   /** Every cell of the shape being drawn. */
   private cells(r: Region, emit: (x: number, y: number, z: number) => void) {
     if (ed.tool !== 'arch') return shapeCells(ed.tool as ShapeKind, r, this.opts(), emit)
-    const alongX = Math.abs(this.b[0] - this.a[0]) >= Math.abs(this.b[2] - this.a[2]), lo = -Math.floor((ed.width - 1) / 2), hi = Math.floor(ed.width / 2), seen = new Set<number>()
-    tube(archLine(this.a, [this.b[0], this.a[1], this.b[2]], this.snapY || Math.round(Math.hypot(this.b[0] - this.a[0], this.b[2] - this.a[2]) / 2), ed.arch), ed.thickness, (x, y, z) => { if (y < this.a[1] && this.snapY >= 0) return; for (let t = lo; t <= hi; t++) { const p: V3 = [x + (alongX ? 0 : t), y, z + (alongX ? t : 0)], k = posKey(...p); if (!seen.has(k)) { seen.add(k); emit(...p) } } })
+    this.archCells(this.a, [this.b[0], this.a[1], this.b[2]], 1, emit, this.a[1])
+  }
+  /** An arch, in steps `k` times as small as a block. */
+  private archCells(a: V3, b: V3, k: number, emit: (x: number, y: number, z: number) => void, foot: number) {
+    const alongX = Math.abs(b[0] - a[0]) >= Math.abs(b[2] - a[2]), w = ed.width * k, lo = -Math.floor((ed.width - 1) / 2) * k - (k >> 1), hi = lo + w - 1, seen = new Set<number>()
+    tube(archLine(a, b, this.snapY * k || Math.round(Math.hypot(b[0] - a[0], b[2] - a[2]) / 2), ed.arch), ed.thickness * k, (x, y, z) => { if (y < foot && this.snapY >= 0) return; for (let t = lo; t <= hi; t++) { const p: V3 = [x + (alongX ? 0 : t), y, z + (alongX ? t : 0)], k = posKey(...p); if (!seen.has(k)) { seen.add(k); emit(...p) } } })
   }
   private collect(r: Region) { const out: [number, number, number, number][] = [], m = this.mix(r); this.cells(r, (x, y, z) => { if (this.w.inside(x, y, z)) out.push([x, y, z, m(x, y, z)]) }); return out }
+  /** How small the steps of the shape being drawn are. Only whole blocks can be cut into steps. */
+  private fineLevel() { return isRound(ed.tool) && (ed.erase || ed.mix.every((m) => { const s = stateForItem(m.id); return !s || CUBE[s] })) ? ed.detail : 0 }
+  /** Every cell of a shape drawn in small steps. */
+  private collectFine(r: Region, l: number) {
+    const k = 1 << l, out = new Map<number, Fine>(), m = this.mix(r), R: Region = { min: r.min.map((v) => v * k) as V3, max: r.max.map((v) => v * k + k - 1) as V3 }, mid = (v: V3) => v.map((q) => q * k + (k >> 1)) as V3, put = this.finePut(out, l, m)
+    if (ed.tool === 'arch') this.archCells(mid(this.a), mid([this.b[0], this.a[1], this.b[2]]), k, put, this.a[1] * k)
+    else { const o = this.opts(); shapeCells(ed.tool as ShapeKind, R, { ...o, thickness: ed.thickness * k, ...(o.from ? { from: mid(o.from), to: mid(o.to!) } : {}) }, put) }
+    return out
+  }
+  private finePut(out: Map<number, Fine>, l: number, m: (x: number, y: number, z: number) => number) {
+    const n = 16 >> l, k = (1 << l) - 1
+    let last = NaN, f: Fine | null = null, v = 0
+    return (X: number, Y: number, Z: number) => {
+      const x = X >> l, y = Y >> l, z = Z >> l; if (!this.w.inside(x, y, z)) return
+      const key = posKey(x, y, z)
+      if (key !== last) { last = key; f = out.get(key) ?? null; if (!f) out.set(key, (f = emptyFine())); v = pal(f, m(x, y, z) || B.stone, 0, true) }
+      const i = (X & k) * n, j = (Y & k) * n, w = (Z & k) * n
+      for (let b = j; b < j + n; b++) for (let c = w; c < w + n; c++) f!.vox.fill(v, (b << 8) | (c << 4) | i, ((b << 8) | (c << 4) | i) + n)
+    }
+  }
+  private fineTrail(p: V3[], l = this.fineLevel()) {
+    const k = 1 << l, out = new Map<number, Fine>(), line = through(p.map((v) => v.map((q) => q * k + (k >> 1)) as V3), ed.smooth); if (line.length > 12000) return out
+    const r = p.reduce((q, v) => regionOf(q.min.map((a, i) => Math.min(a, v[i])) as V3, q.max.map((a, i) => Math.max(a, v[i])) as V3), { min: p[0], max: p[0] } as Region)
+    tube(line, ed.thickness * k, this.finePut(out, l, this.mix(r))); return out
+  }
+  private fineGhost(m: Map<number, Fine>) {
+    const out: [number, number, number, number][] = [], sp = { get: () => 0, inside: () => false, fineAt: () => null }
+    for (const [k, f] of m) { const [x, y, z] = unpos(k), s = simple(f); if (s > 0) out.push([x, y, z, s]); else for (const b of fineBoxes(sp, f, x, y, z, false)) this.boxed.push([x, y, z, mainOf(f), b]) }
+    return out
+  }
+  private putFine(p: Painter, m: Map<number, Fine>) { const cut = ed.erase || ed.mix.every((i) => i.id === 'air'); for (const [k, f] of m) p.fine(...unpos(k), f, cut ? 'cut' : 'add') }
   /** Blocks of a path or curve through some points. */
   private trail(p: V3[]) {
     const out: [number, number, number, number][] = [], line = through(p, ed.smooth); if (line.length > 6000) return out
@@ -294,9 +346,9 @@ export class Editor {
     else pathCells(this.w, line, ed.width, ed.bank, ed.edge ? stateForItem(ed.edge) : 0, m, (x, y, z, s) => out.push([x, y, z, s]))
     return out
   }
-  private finishTrail() { const p = this.pts, name = ed.tool; if (p.length < 2) { toast('Click at least two places'); return } const c = this.trail(p), q = this.painter(); for (const v of c) q.put(...v); this.apply(q, name); this.cancel() }
+  private finishTrail() { const p = this.pts, name = ed.tool; if (p.length < 2) { toast('Click at least two places'); return } const l = this.fineLevel(), c = l ? [] : this.trail(p), q = this.painter(); if (l) this.putFine(q, this.fineTrail(p)); for (const v of c) q.put(...v); this.apply(q, name); this.cancel() }
   private opts() { return { hollow: ed.hollow, thickness: ed.thickness, caps: ed.caps, ...(this.region && (ed.tool === 'line' || ed.tool === 'wall') ? { from: this.a, to: this.b } : {}) } }
-  private clipCells(at: V3) { const out: [number, number, number, number][] = [], c = this.clip!; if (c.data.length > 400_000) return out; let i = 0; for (let y = 0; y < c.size[1]; y++) for (let z = 0; z < c.size[2]; z++) for (let x = 0; x < c.size[0]; x++, i++) if (c.data[i] && c.data[i] !== SKIP) out.push([at[0] + x, at[1] + y, at[2] + z, c.data[i]]); return out }
+  private clipCells(c: Clip, at: V3) { const out: [number, number, number, number][] = [], sp = clipSpace(c); if (c.data.length > 400_000) return out; let i = 0; for (let y = 0; y < c.size[1]; y++) for (let z = 0; z < c.size[2]; z++) for (let x = 0; x < c.size[0]; x++, i++) if (c.data[i] && c.data[i] !== SKIP) { const s = c.data[i]; if (!isBits(s)) out.push([at[0] + x, at[1] + y, at[2] + z, s]); else { const m = mainOf(sp.fineAt(x, y, z)); if (this.boxed.length < 40_000) for (const b of boxesIn(sp, x, y, z, s)) this.boxed.push([at[0] + x, at[1] + y, at[2] + z, m, b]) } } return out }
 
   // ------------------------------------------------------------ doing things
   private symmetry(): Symmetry { return { x: ed.symX, z: ed.symZ, rot: ed.symRot, sx: ed.sym[0], sz: ed.sym[1] } }
@@ -315,10 +367,12 @@ export class Editor {
   commitShape() {
     const r = this.region; if (!r) return
     const p0 = ed.tool, go = () => { const p = this.painter(), m = this.mix(r); this.cells(r, (x, y, z) => p.put(x, y, z, m(x, y, z))); this.apply(p, p0) }
+    const l = this.fineLevel()
+    if (l) { let n = l; while (n && volumeOf(r) << (3 * n) > FINEST) n--; if (n !== l) toast(n ? 'So large a shape gets larger steps' : 'That is too large for small steps'); if (n) { const p = this.painter(); this.putFine(p, this.collectFine(r, n)); this.apply(p, p0); this.cancel(); return } }
     if (volumeOf(r) > 250_000 && !FREE.includes(p0)) { const o = this.opts(); this.guard(volumeOf(r), () => { const p = this.painter(), m = this.mix(r); shapeCells(p0 as ShapeKind, r, o, (x, y, z) => p.put(x, y, z, m(x, y, z))); this.apply(p, p0) }) } else go()
     this.cancel()
   }
-  private apply(p: Painter, label: string, meta: [number, Meta | null][] = []) { const b = p.done(), n = batchSize(b); if (this.g.commit(b, label, meta)) { sound.block(defOf(stateForItem(ed.mix[0].id)).sound, 'place'); if (n > 1) toast(`${n.toLocaleString()} blocks changed`) } }
+  private apply(p: Painter, label: string, meta: [number, Meta | null][] = []) { const b = p.done(), n = batchSize(b); if (this.g.commit(b, label, p.bits.size ? [...meta, ...p.bits] : meta)) { sound.block(defOf(stateForItem(ed.mix[0].id)).sound, 'place'); if (n > 1) toast(`${n.toLocaleString()} blocks changed`) } }
   private dab() {
     const s = this.stroke!; s.t = performance.now()
     if (!this.at) return
@@ -331,11 +385,22 @@ export class Editor {
     else if (t === 'scatter' && ed.assets.length) this.strew(p)
     else brush(t as Brush, this.w, p, this.at, ed.size, ed.cube, ed.strength / 100, this.mix(), this.seed, t === 'swap' ? this.swapper() : undefined)
     const b = p.done(); if (!b.size) return
-    const before = this.w.capture(b)
+    const before = this.w.capture(b), meta = this.g.session.meta
+    if (meta.size) forBatch(b, (x, y, z) => { const k = posKey(x, y, z), m = meta.get(k); if (!s.was.has(k) && (m || p.bits.has(k))) s.was.set(k, m ?? null); if (s.now.has(k)) s.now.delete(k) })
+    for (const [k, m] of p.bits) { if (!s.was.has(k)) s.was.set(k, null); s.now.set(k, m) }
+    if (p.bits.size) this.g.session.editMeta([...p.bits])
     if (!this.g.session.edit(b)) { this.painting = false; return }
     for (const [ci, c] of before) c.idx.forEach((i, j) => { const q = ci * 32768 + i; if (!s.before.has(q)) s.before.set(q, c.val[j]); s.after.set(q, b.get(ci)!.val[j]) })
   }
   private swapper() { return swapper(ed.from.map((f) => stateForItem(f.id)), ed.to.map((t) => ({ state: stateForItem(t.id), weight: t.weight })), ed.swapShapes, 7) }
+  /** The clip at the chosen size, moved by `off` small blocks. Null when it would be too large. */
+  private at0(c: Clip, off: V3 = [0, 0, 0]): Clip | null {
+    if (!ed.scale) return c
+    if (this.sizedOf !== c) { this.sizedOf = c; this.sized.clear() }
+    const k = ed.scale + ':' + off.join(); let o = this.sized.get(k)
+    if (o === undefined) { if (this.sized.size > 40) this.sized.clear(); this.sized.set(k, (o = ed.scale > 0 ? shrinkClip(c, ed.scale, off) : growClip(c, 1 << -ed.scale))) }
+    return o
+  }
   private build(id: string, seed: number, turns: number): Clip {
     const k = `${id},${seed},${turns}`; let c = this.made.get(k); if (c) return c
     c = turns ? rotateClip(this.build(id, seed, turns - 1)) : assetOf(id)!.make(seed)
@@ -347,11 +412,13 @@ export class Editor {
     const s = this.stroke!, at = this.at!, R = Math.random, first = !s.put.length
     for (let i = 0; i < (first ? 1 : 1 + ed.size / 5); i++) {
       const a = assetOf(ed.assets[Math.floor(R() * ed.assets.length)]); if (!a) continue
-      const c = this.build(a.id, ed.vary ? Math.floor(R() * 10) : 0, ed.spin ? Math.floor(R() * 4) : 0), q = R() * 6.28, d = first ? 0 : Math.sqrt(R()) * ed.size, x = Math.round(at[0] + Math.cos(q) * d), z = Math.round(at[2] + Math.sin(q) * d)
+      const c = this.at0(this.build(a.id, ed.vary ? Math.floor(R() * 10) : 0, ed.spin ? Math.floor(R() * 4) : 0)), q = R() * 6.28
+      if (!c) { toast('That would be too large'); return }
+      const d = first ? 0 : Math.sqrt(R()) * ed.size, x = Math.round(at[0] + Math.cos(q) * d), z = Math.round(at[2] + Math.sin(q) * d)
       const f = (Math.max(c.size[0], c.size[2]) / 2) * (a.group === 'Trees' ? 0.6 : a.group === 'Plants' ? 0.8 : 1.05) * (2.1 - ed.strength / 80)
       if (s.put.some(([X, Z, F]) => Math.hypot(X - x, Z - z) < f + F)) continue
       const g = groundAt(this.w, x, at[1], z); if (g < 1 || isFluid(this.w.get(x, g + 1, z))) continue
-      const o: V3 = [x - (c.size[0] >> 1), g + 1 - (c.sink ?? 0), z - (c.size[2] >> 1)]; pasteClip(p, c, o); if (c.base) footing(p, c, o); s.put.push([x, z, f])
+      const o: V3 = [x - (c.size[0] >> 1), g + 1 - (c.sink ?? 0), z - (c.size[2] >> 1)]; pasteClip(p, c, o, ed.scale > 0); if (c.base) footing(p, c, o); s.put.push([x, z, f])
     }
   }
   private endStroke() {
@@ -359,7 +426,7 @@ export class Editor {
     const s = this.stroke; this.stroke = null
     if (!s?.after.size) return
     const pack = (m: Map<number, number>) => { const by = new Map<number, [number, number][]>(); for (const [k, v] of m) { const c = Math.floor(k / 32768); if (!by.has(c)) by.set(c, []); by.get(c)!.push([k % 32768, v]) } return new Map([...by].map(([c, l]) => { l.sort((a, b) => a[0] - b[0]); return [c, { idx: Uint16Array.from(l, (e) => e[0]), val: Uint16Array.from(l, (e) => e[1]) }] as const })) }
-    this.g.history.push(pack(s.before), pack(s.after), [], [], ed.tool + ' brush'); ed.undo = this.g.history.past.length; ed.redo = 0
+    this.g.history.push(pack(s.before), pack(s.after), [...s.was], [...s.now], ed.tool + ' brush'); ed.undo = this.g.history.past.length; ed.redo = 0
   }
   private floodFill() { const h = this.hit; if (!h) return; const c = flood(this.w, [h.x, h.y, h.z]); if (c.length >= 100_000) toast('Stopped at 100,000 blocks'); const p = this.painter(), m = this.mix(); for (const q of c) p.put(...q, m(...q)); this.apply(p, 'fill connected') }
 
@@ -371,10 +438,10 @@ export class Editor {
     const r = this.sel(); if (!r) return
     for (const id of [from, to]) if (id && id !== 'air' && !itemInfo(id)?.state) return toast(`No block called ${id}`)
     const f = from ? swapper([stateForItem(from)], to ? [{ state: stateForItem(to), weight: 1 }] : this.parts(), ed.swapShapes, 7) : this.swapper()
-    this.guard(volumeOf(r), () => { const p = this.painter(false); this.each(r, (x, y, z) => { const s = this.w.get(x, y, z), t = f(x, y, z, s); if (t >= 0 && t !== s) p.put(x, y, z, t) }); this.apply(p, 'replace') })
+    this.guard(volumeOf(r), () => { const p = this.painter(false); this.each(r, (x, y, z) => swapAt(p, x, y, z, this.w.get(x, y, z), f)); this.apply(p, 'replace') })
   }
   /** Which materials the selection contains, most common first. */
-  contents() { const r = ed.region, m = new Map<string, number>(); if (!r || volumeOf(r) > 600_000) return []; this.each(r, (x, y, z) => { const s = this.w.get(x, y, z); if (s) { const k = itemForState(s); m.set(k, (m.get(k) ?? 0) + 1) } }); return [...m].sort((a, b) => b[1] - a[1]).slice(0, 12) }
+  contents() { const r = ed.region, m = new Map<string, number>(); if (!r || volumeOf(r) > 600_000) return []; this.each(r, (x, y, z) => { const q = this.w.get(x, y, z), s = isBits(q) ? mainOf(this.w.fineAt(x, y, z)) : q; if (s) { const k = itemForState(s); m.set(k, (m.get(k) ?? 0) + 1) } }); return [...m].sort((a, b) => b[1] - a[1]).slice(0, 12) }
   remove() { const r = this.sel(); if (!r) return; this.guard(volumeOf(r), () => { const p = this.painter(false); this.each(r, (x, y, z) => p.put(x, y, z, AIR)); this.apply(p, 'delete') }) }
   hollow() { const r = this.sel(); if (!r) return; const p = this.painter(false), full = (x: number, y: number, z: number) => this.w.get(x, y, z) !== AIR; this.each(r, (x, y, z) => { if (full(x, y, z) && DIR6.every(([a, b, c]) => full(x + a, y + b, z + c))) p.put(x, y, z, AIR) }); this.apply(p, 'hollow') }
   walls() { const r = this.sel(); if (!r) return; const p = this.painter(), m = this.mix(r); this.each(r, (x, y, z) => { if (x === r.min[0] || x === r.max[0] || z === r.min[2] || z === r.max[2]) p.put(x, y, z, m(x, y, z)) }); this.apply(p, 'walls') }
@@ -392,8 +459,17 @@ export class Editor {
   }
   rotate() { this.transform(rotateClip, 'rotate') }
   mirror(axis?: 0 | 1 | 2) { this.transform((c) => mirrorClip(c, axis ?? (this.camAxis(1)[0] ? 0 : 2)), 'mirror') }
-  private stampRegion(n: V3): Region { const s = this.clip!.size, d = DIR6[this.hit!.dir], min = n.map((v, i) => (d[i] > 0 ? v : d[i] < 0 ? v - s[i] + 1 : v - Math.floor(s[i] / 2))) as V3; if (d[1] > 0) min[1] -= this.clip!.sink ?? 0; return { min, max: min.map((v, i) => v + s[i] - 1) as V3 } }
-  private stamp() { const p = this.painter(), at = this.stampRegion(this.at!).min, m = pasteClip(p, this.clip!, at); if (this.clip!.base) footing(p, this.clip!, at); this.apply(p, this.asset ? assetOf(this.asset.id)!.name.toLowerCase() : 'paste', m); if (this.asset) this.next() }
+  /** What would be put down with the mouse where it is: the clip at its size, the cell it goes to, and its real corner and size. */
+  private stampAt(n: V3): { clip: Clip; at: V3; lo: V3; size: V3 } | null {
+    const c = this.clip!, d = DIR6[this.hit!.dir], l = ed.scale, put = (n: number[], s: V3, sink: number) => { const o = n.map((v, i) => (d[i] > 0 ? v : d[i] < 0 ? v - s[i] + 1 : v - Math.floor(s[i] / 2))) as V3; if (d[1] > 0) o[1] -= sink; return o }
+    if (l <= 0) { const o = this.at0(c); if (!o) return null; const at = put(n, o.size, o.sink ?? 0); return { clip: o, at, lo: at, size: o.size } }
+    // Small things line up with small blocks.
+    const k = 1 << l, o = this.ray.ray.origin, e = this.ray.ray.direction, t = this.hit!.dist, p = [o.x + e.x * t, o.y + e.y * t, o.z + e.z * t].map((v, i) => Math.floor((v + d[i] * 0.02) * k)), q = put(p, c.size, c.sink ?? 0), at = q.map((v) => Math.floor(v / k)) as V3
+    const clip = this.at0(c, q.map((v, i) => v - at[i] * k) as V3); return clip && { clip, at, lo: q.map((v) => v / k) as V3, size: c.size.map((v) => v / k) as V3 }
+  }
+  /** Changes the size of what is being pasted. */
+  resize(l: number) { ed.scale = l; this.dirty = true; sound.ui('click') }
+  private stamp() { const q = this.stampAt(this.at!); if (!q) return toast('That would be too large'); const p = this.painter(), m = pasteClip(p, q.clip, q.at, ed.scale > 0); if (q.clip.base) footing(p, q.clip, q.at); this.apply(p, this.asset ? assetOf(this.asset.id)!.name.toLowerCase() : 'paste', m); if (this.asset) this.next() }
   /** Picks how the next copy of an asset looks. */
   private next() { const a = this.asset!, g = assetOf(a.id)!.group; if (ed.vary) a.seed = Math.floor(Math.random() * 10); if (ed.spin && (g === 'Trees' || g === 'Plants' || g === 'Rocks and land')) a.turns = Math.floor(Math.random() * 4); this.clip = this.build(a.id, a.seed, a.turns); this.dirty = true }
   /** Holds something from the built-in library, ready to be placed. */

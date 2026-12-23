@@ -2,7 +2,9 @@ import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate'
 import { AIR, blocks, boxesOf, byKey, connectMask, OPAQUE } from '../../content/blocks'
 import { tileColor } from '../../content/textures'
 import { b64, unb64 } from '../../net/codec'
+import { isBits, mainOf } from '../../engine/fine'
 import { rotateClip, SKIP, type Clip } from './ops'
+import { boxesIn, clipSpace } from './scale'
 
 /** Clips are stored with block keys, so they survive new blocks being added. */
 export function packClip(c: Clip): string {
@@ -27,15 +29,15 @@ export function drawClip(c: Clip, w = 240, h = 180): string {
   cv.width = w; cv.height = h
   const k = Math.min((w - 12) / ((sx + sz) * 0.866), (h - 12) / ((sx + sz) * 0.5 + sy)), step = Math.max(1, Math.ceil(1.2 / k))
   const at = (x: number, y: number, z: number) => (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz ? 0 : (c.data[(y * sz + z) * sx + x] === SKIP ? 0 : c.data[(y * sz + z) * sx + x]))
-  const ox = w / 2 - ((sx - sz) * 0.866 * k) / 2, oy = h / 2 + ((sy - (sx + sz) * 0.5) * k) / 2
+  const sp = clipSpace(c), ox = w / 2 - ((sx - sz) * 0.866 * k) / 2, oy = h / 2 + ((sy - (sx + sz) * 0.5) * k) / 2
   const P = (x: number, y: number, z: number): [number, number] => [ox + (x - z) * 0.866 * k, oy + ((x + z) * 0.5 - y) * k]
   const face = (col: string, ps: [number, number][]) => { g.fillStyle = g.strokeStyle = col; g.lineWidth = 0.6; g.beginPath(); ps.forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b))); g.closePath(); g.fill(); g.stroke() }
   for (let y = 0; y < sy; y += step) for (let z = 0; z < sz; z += step) for (let x = 0; x < sx; x += step) {
     const s = at(x, y, z); if (!s) continue
-    const d = blocks[s >> 6], full = step > 1 || !!OPAQUE[s] || d.shape === 'cube', hid = (a: number, b: number, e: number) => { const n = at(a, b, e); return n && (step > 1 || OPAQUE[n] || (n === s && full)) }
+    const small = isBits(s), d = blocks[(small ? mainOf(sp.fineAt(x, y, z)) : s) >> 6], full = step > 1 || !!OPAQUE[s] || d.shape === 'cube', hid = (a: number, b: number, e: number) => { const n = at(a, b, e); return n && (step > 1 || OPAQUE[n] || (n === s && full)) }
     if (full && hid(x, y + step, z) && hid(x, y, z + step) && hid(x + step, y, z)) continue
     const rgb = (f: number, m: number) => `rgb(${tileColor(f === 2 ? d.top : d.side).map((v) => Math.round(v * m)).join(',')})`
-    const boxes = full ? [[0, 0, 0, 16 * step, 16 * step, 16 * step]] : d.shape === 'cross' ? [[3, 0, 3, 13, 12, 13]] : boxesOf(s, connectMask(at, x, y, z, s)).map((b) => [...b]).sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2])
+    const boxes = full ? [[0, 0, 0, 16 * step, 16 * step, 16 * step]] : small ? boxesIn(sp, x, y, z, s).map((b) => [...b]).sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]) : d.shape === 'cross' ? [[3, 0, 3, 13, 12, 13]] : boxesOf(s, connectMask(at, x, y, z, s)).map((b) => [...b]).sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2])
     for (const b of boxes) {
       const [x0, y0, z0, x1, y1, z1] = [x + b[0] / 16, y + b[1] / 16, z + b[2] / 16, x + b[3] / 16, y + b[4] / 16, z + b[5] / 16]
       if (!full || !hid(x, y + step, z)) face(rgb(2, 1), [P(x0, y1, z0), P(x1, y1, z0), P(x1, y1, z1), P(x0, y1, z1)])

@@ -7,6 +7,7 @@ import type { Meta } from '../net/codec'
 import { LEAF, leafCells, tapFine } from '../net/use'
 import { sound } from './audio'
 import { outlineBoxes } from './fx'
+import { giantCells } from './editor/scale'
 import type { Game } from './game'
 import { hud, toast } from './hud.svelte'
 import { itemForState, itemInfo, stateForItem } from './items'
@@ -14,9 +15,9 @@ import { facing, hitsBody, placeCells, type Cell } from './placing'
 
 /** How big a player can be, from a tenth of the usual size to four times it. */
 export const SIZES = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4]
-export const sizeName = (s: number) => ({ 0.1: '1/10', 0.125: '⅛', 0.25: '¼', 0.5: '½', 0.75: '¾', 1.5: '1½' } as Record<number, string>)[s] ?? String(+s.toFixed(2))
+export const sizeName = (s: number) => ({ 0.1: '1/10', 0.125: '1/8', 0.25: '1/4', 0.5: '1/2', 0.75: '3/4', 1.5: '1.5' } as Record<number, string>)[s] ?? String(+s.toFixed(2))
 /** Name of a block size by its level. */
-export const levelName = (l: number) => ['4×', '2×', '1×', '½', '¼', '⅛', '1/16'][l + 2]
+export const levelName = (l: number) => ['4×', '2×', '1×', '1/2', '1/4', '1/8', '1/16'][l + 2]
 const E = 1e-4
 const WHOLE = new Set(['text', 'flag', 'sign'])
 /** Where in its cell a hit landed, 0–15 each way, just under the surface. */
@@ -289,18 +290,3 @@ export class Tiny {
 const GIANT = new Set(['torch', 'smalllamp', 'candle', 'chain', 'rocks'])
 /** Blocks that can be made two or four times as large. */
 export const giantOk = (s: number) => carvable(s) || GIANT.has(defOf(s).shape)
-/** The cells of a block made `G` times as large, with what each of them holds. */
-export function giantCells(s: number, G: number, mask = 0): [number, number, number, Fine][] {
-  const out: [number, number, number, Fine][] = [], l = -Math.log2(G), boxes = boxesOf(s, mask)
-  for (let j = 0; j < G; j++) for (let k = 0; k < G; k++) for (let i = 0; i < G; i++) {
-    const f = emptyFine(), v = pal(f, s, l, true, i | (j << 2) | (k << 4))
-    let some = false
-    if (CUBE[s]) { f.vox.fill(v); some = true }
-    else for (const b of boxes) {
-      const [x0, y0, z0, x1, y1, z1] = [b[0] * G - i * 16, b[1] * G - j * 16, b[2] * G - k * 16, b[3] * G - i * 16, b[4] * G - j * 16, b[5] * G - k * 16].map((q, n) => (n < 3 ? Math.max(0, q) : Math.min(16, q)))
-      for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) { f.vox[(y << 8) | (z << 4) | x] = v; some = true }
-    }
-    if (some) out.push([i, j, k, f])
-  }
-  return out
-}

@@ -1,5 +1,6 @@
-import { AIR, aquatic, B, byKey, defOf, mirrorState, OPAQUE, rotateState, S, stateOf, variantOf } from '../../content/blocks'
+import { AIR, aquatic, B, byKey, connectMask, defOf, mirrorState, OPAQUE, rotateState, S, stateOf, variantOf } from '../../content/blocks'
 import { BY } from '../../engine/gen/biomes'
+import { cloneFine, emptyFine, fineOf, isBits, mirrorFine, packFine, readFine, rotateFine, pal as add, simple, stateFor, type Fine } from '../../engine/fine'
 import { grow, isLeaf, isSoft } from '../../engine/gen/flora'
 import { Noise } from '../../engine/gen/noise'
 import { BatchBuilder, posKey, keyPos, type Batch, type World, batchSize } from '../../engine/world'
@@ -116,6 +117,16 @@ export function gradient(p: Ingredient[], how: '' | 'up' | 'x' | 'z' | 'out', r:
   const grain = Math.min(0.5, 0.75 / p.length)
   return (x: number, y: number, z: number) => { let v = Math.max(0, Math.min(0.9999, at(x, y, z) + (hash(x, y, z, seed) - 0.5) * grain)) * total; for (const i of p) { v -= i.weight; if (v < 0) return i.state } return p[p.length - 1].state }
 }
+/** Swaps the block at a place, or the materials of the small blocks in it. */
+export function swapAt(p: Painter, x: number, y: number, z: number, s: number, swap: (x: number, y: number, z: number, s: number) => number) {
+  if (!isBits(s)) { const t = swap(x, y, z, s); if (t >= 0 && t !== s) p.put(x, y, z, t); return }
+  const f = p.w.fineAt(x, y, z); if (!f) return
+  let hit = false
+  const g = emptyFine(), at = f.pal.map((q, i) => { if (!i) return 0; const t = swap(x, y, z, q.s), ok = t >= 0 && t !== q.s && (!t || defOf(t).shape === defOf(q.s).shape); hit ||= ok; return ok ? (t ? add(g, t, q.l, q.raw, q.o) : 0) : add(g, q.s, q.l, q.raw, q.o) })
+  if (!hit) return
+  for (let i = 0; i < 4096; i++) g.vox[i] = at[f.vox[i]]
+  p.fine(x, y, z, g)
+}
 const SHAPED = /_(slab|stairs|slope|pane|fence|door1?|trapdoor1?|gate|log|leaves|planks)$/
 const base = (k: string) => k.replace(/_(slab|stairs|slope|pane|fence)$/, '')
 /** Swaps blocks of one set for blocks of another. Stairs and slabs follow their full blocks when `shapes` is on. */
@@ -146,10 +157,35 @@ export class Painter {
     if (mz) this.one(x, y, this.sym.sz - z, mirrorState(s, 2))
     if (mx && mz) this.one(sx - x, y, this.sym.sz - z, mirrorState(mirrorState(s, 0), 2))
   }
-  private one(x: number, y: number, z: number, s: number) {
-    if (!this.w.inside(x, y, z) || y < 1) return
-    if (this.mask !== 'all') { const c = this.w.get(x, y, z); if (this.mask === 'air' ? c !== AIR : c === AIR) return }
-    this.b.set(x, y, z, s)
+  private may(x: number, y: number, z: number) {
+    if (!this.w.inside(x, y, z) || y < 1) return false
+    if (this.mask !== 'all') { const c = this.w.get(x, y, z); if (this.mask === 'air' ? c !== AIR : c === AIR) return false }
+    return true
+  }
+  private one(x: number, y: number, z: number, s: number) { if (this.may(x, y, z)) { this.b.set(x, y, z, s); this.bits.delete(posKey(x, y, z)) } }
+  /** Contents of the split blocks put down so far. */
+  bits = new Map<number, Meta>()
+  /** Puts down a split block. `how` keeps what is there: `add` fills the filled parts, `cut` empties them. */
+  fine(x: number, y: number, z: number, f: Fine, how: '' | 'add' | 'cut' = '') {
+    const { x: mx, z: mz, rot, sx } = this.sym, sz = (sx + this.sym.sz) & 1 ? this.sym.sz + 1 : this.sym.sz
+    this.oneFine(x, y, z, f, how)
+    if (rot) { let [a, c, t] = [x, z, f]; for (let i = 0; i < 3; i++) { [a, c] = [(sx + sz) / 2 - c, (sz - sx) / 2 + a]; t = rotateFine(t); this.oneFine(a, y, c, t, how) } return }
+    if (mx) this.oneFine(sx - x, y, z, mirrorFine(f, 0), how)
+    if (mz) this.oneFine(x, y, this.sym.sz - z, mirrorFine(f, 2), how)
+    if (mx && mz) this.oneFine(sx - x, y, this.sym.sz - z, mirrorFine(mirrorFine(f, 0), 2), how)
+  }
+  private oneFine(x: number, y: number, z: number, f: Fine, how: '' | 'add' | 'cut') {
+    if (!this.may(x, y, z)) return
+    if (how) {
+      const k = posKey(x, y, z), s = this.w.get(x, y, z), old = readFine(this.bits.get(k)?.bits) ?? (isBits(s) ? this.w.fineAt(x, y, z) : fineOf(s, connectMask(this.w.get, x, y, z, s)))
+      if (!old && how === 'cut') return
+      const g = cloneFine(old ?? emptyFine()), at = f.pal.map((p, i) => (i ? add(g, p.s, p.l, p.raw, p.o) : 0))
+      for (let i = 0; i < 4096; i++) if (f.vox[i]) g.vox[i] = how === 'cut' ? 0 : at[f.vox[i]]
+      f = g
+    }
+    const s = simple(f)
+    if (s >= 0) return this.one(x, y, z, s)
+    this.b.set(x, y, z, stateFor(f)); this.bits.set(posKey(x, y, z), { bits: packFine(f) })
   }
   done() { return this.b.build(this.w) }
 }
@@ -171,27 +207,31 @@ export function copyRegion(w: World, meta: MetaMap, r: Region): Clip {
 // Links travel with a copy as offsets from the switch.
 const packRel = (x: number, y: number, z: number) => ((y + 256) * 1024 + (z + 512)) * 1024 + (x + 512)
 const unpackRel = (k: number): V3 => [(k % 1024) - 512, Math.floor(k / 1048576) - 256, (Math.floor(k / 1024) % 1024) - 512]
-function remap(c: Clip, size: V3, to: (x: number, y: number, z: number) => V3, state: (s: number) => number, rel: (v: V3) => V3): Clip {
+function remap(c: Clip, size: V3, to: (x: number, y: number, z: number) => V3, state: (s: number) => number, rel: (v: V3) => V3, small: (f: Fine) => Fine): Clip {
   const o: Clip = { size, data: new Uint16Array(c.data.length).fill(SKIP), meta: [], sink: c.sink, base: c.base }, m = new Map(c.meta)
   let i = 0
   for (let y = 0; y < c.size[1]; y++) for (let z = 0; z < c.size[2]; z++) for (let x = 0; x < c.size[0]; x++, i++) {
-    const s = c.data[i], j = ci(o, ...to(x, y, z)), e = m.get(i)
+    const s = c.data[i], j = ci(o, ...to(x, y, z)), e = m.get(i), g = e?.bits && isBits(s) ? readFine(e.bits) : null
+    if (g) { const f = small(g); o.data[j] = stateFor(f); o.meta.push([j, { ...e, bits: packFine(f) }]); continue }
     o.data[j] = s === SKIP ? SKIP : state(s)
     if (e) o.meta.push([j, e.links ? { ...e, links: e.links.map((k) => packRel(...rel(unpackRel(k)))) } : e])
   }
   return o
 }
-export const rotateClip = (c: Clip): Clip => remap(c, [c.size[2], c.size[1], c.size[0]], (x, y, z) => [c.size[2] - 1 - z, y, x], rotateState, ([x, y, z]) => [-z, y, x])
-export const mirrorClip = (c: Clip, a: 0 | 1 | 2): Clip => remap(c, c.size, (x, y, z) => { const p: V3 = [x, y, z]; p[a] = c.size[a] - 1 - p[a]; return p }, (s) => mirrorState(s, a), (v) => { const p: V3 = [...v]; p[a] = -p[a]; return p })
-export function pasteClip(p: Painter, c: Clip, at: V3): [number, Meta][] {
+export const rotateClip = (c: Clip): Clip => remap(c, [c.size[2], c.size[1], c.size[0]], (x, y, z) => [c.size[2] - 1 - z, y, x], rotateState, ([x, y, z]) => [-z, y, x], rotateFine)
+export const mirrorClip = (c: Clip, a: 0 | 1 | 2): Clip => remap(c, c.size, (x, y, z) => { const p: V3 = [x, y, z]; p[a] = c.size[a] - 1 - p[a]; return p }, (s) => mirrorState(s, a), (v) => { const p: V3 = [...v]; p[a] = -p[a]; return p }, (f) => mirrorFine(f, a))
+/** `add` keeps what is already in the cells that small blocks go into. */
+export function pasteClip(p: Painter, c: Clip, at: V3, add = false): [number, Meta][] {
   let i = 0
   const m = new Map(c.meta), out: [number, Meta][] = []
   for (let y = 0; y < c.size[1]; y++) for (let z = 0; z < c.size[2]; z++) for (let x = 0; x < c.size[0]; x++, i++) {
     const s = c.data[i]
     if (s === SKIP) continue
     const q: V3 = [at[0] + x, at[1] + y, at[2] + z]
+    const e = m.get(i), g = isBits(s) ? readFine(e?.bits) : null
+    if (g) { p.fine(...q, g, add ? 'add' : ''); continue }
+    if (isBits(s)) continue
     p.put(...q, s)
-    const e = m.get(i)
     if (e && p.w.inside(...q)) out.push([posKey(...q), e.links ? { ...e, links: e.links.map((k) => { const [a, b, d] = unpackRel(k); return posKey(q[0] + a, q[1] + b, q[2] + d) }) } : e])
   }
   return out
@@ -221,7 +261,7 @@ export function brush(kind: Brush, w: World, p: Painter, c: V3, radius: number, 
     const a = c[0] + x, b = c[1] + y, d = c[2] + z, s = w.get(a, b, d)
     if (!w.inside(a, b, d)) continue
     const near = (f: (n: number) => boolean) => N6.some(([i, j, k]) => f(w.get(a + i, b + j, d + k)))
-    if (kind === 'swap') { const t = swap!(a, b, d, s); if (t >= 0 && t !== s && hash(a, b, d, seed) < strength) p.put(a, b, d, t) }
+    if (kind === 'swap') { if (hash(a, b, d, seed) < strength) swapAt(p, a, b, d, s, swap!) }
     else if (kind === 'paint') { if (OPAQUE[s] && near((n) => !OPAQUE[n]) && hash(a, b, d, seed) < strength) p.put(a, b, d, mix(a, b, d)) }
     else if (kind === 'erase') { if (s) p.put(a, b, d, AIR) }
     else if (kind === 'raise') { if (!OPAQUE[s] && near((n) => !!OPAQUE[n]) && hash(a, b, d, seed) < strength) p.put(a, b, d, mix(a, b, d)) }
