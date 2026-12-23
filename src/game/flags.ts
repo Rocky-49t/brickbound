@@ -1,0 +1,103 @@
+import * as THREE from 'three'
+import { defOf, variantOf } from '../content/blocks'
+import { paintSprite } from '../content/sprites'
+import { flagPixels, height, readFlag, SIZES, width } from '../content/flags'
+import type { Renderer } from '../engine/render/renderer'
+import * as S from '../engine/render/shaders'
+import { keyPos, type World } from '../engine/world'
+import type { MetaMap } from '../net/codec'
+
+const cloth = new THREE.PlaneGeometry(1, 1, 16, 8)
+cloth.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0.95)
+const textures = new Map<string, THREE.DataTexture>()
+/** The picture of a flag, shared by all flags that look the same. */
+export function flagTexture(id: string): THREE.DataTexture | null {
+  let t = textures.get(id)
+  const f = readFlag(id)
+  if (t || !f) return t ?? null
+  if (textures.size > 300) { for (const q of textures.values()) q.dispose(); textures.clear() }
+  t = new THREE.DataTexture(new Uint8Array(flagPixels(f).buffer), width(f), height(f)); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true
+  textures.set(id, t)
+  return t
+}
+const urls = new Map<string, string>()
+/** A small picture of the flag item for slots and lists. */
+export function flagUrl(id: string): string {
+  let u = urls.get(id)
+  if (u) return u
+  const c = document.createElement('canvas'); c.width = c.height = 16
+  c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(paintSprite(id)), 16, 16), 0, 0)
+  if (urls.size > 600) urls.clear()
+  urls.set(id, (u = c.toDataURL()))
+  return u
+}
+/** Metres across and down as it hangs, after `turn` quarter turns. */
+export function flagSize(id: string, turn = 0): [number, number] {
+  const f = readFlag(id)!, a = SIZES[f.size].w, b = (a * 2) / 3
+  return f.tall !== !!(turn & 1) ? [b, a] : [a, b]
+}
+function pole(parts: [number, number, number, number, number, number, number][]) { // centre, size, colour
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], c = new THREE.Color()
+  for (const [x, y, z, w, h, d, hex] of parts) {
+    const g = new THREE.BoxGeometry(w, h, d).toNonIndexed(), p = g.attributes.position, n = g.attributes.normal; c.set(hex)
+    for (let i = 0; i < p.count; i++) { pos.push(p.getX(i) + x, p.getY(i) + y, p.getZ(i) + z); nor.push(n.getX(i), n.getY(i), n.getZ(i)); col.push(c.r, c.g, c.b) }
+    g.dispose()
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  return g
+}
+interface Made { sig: string; o: THREE.Group; cloth: THREE.Mesh<THREE.PlaneGeometry, THREE.RawShaderMaterial>; wood: THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial> | null; p: THREE.Vector3; far: number }
+/** Every flag that stands, hangs or lies in the loaded land. */
+export class Flags {
+  private made = new Map<number, Made>()
+  private t = 0
+  constructor(private r: Renderer) {}
+  private drop(k: number) { const e = this.made.get(k); if (!e) return; e.o.removeFromParent(); e.cloth.material.dispose(); e.wood?.geometry.dispose(); e.wood?.material.dispose(); this.made.delete(k) }
+  sync(meta: MetaMap, w: World) {
+    for (const [k] of this.made) { const [x, y, z] = keyPos(k); if (!meta.get(k)?.flag || (w.has(x, z) && defOf(w.get(x, y, z)).shape !== 'flag')) this.drop(k) }
+    for (const [k, m] of meta) {
+      if (!m.flag) continue
+      const [x, y, z] = keyPos(k)
+      if (!w.has(x, z)) continue
+      const s = w.get(x, y, z), sig = m.flag + (m.turn ?? 0) + ':' + s
+      if (defOf(s).shape !== 'flag' || this.made.get(k)?.sig === sig) continue
+      this.drop(k)
+      const map = flagTexture(m.flag)
+      if (!map) continue
+      const v = variantOf(s), mode = v >> 4, G = w.scale, turn = m.turn ?? 0, [W, H] = flagSize(m.flag, turn).map((n) => n * G), o = new THREE.Group()
+      const mat = this.r.raw(S.FLAG_VS, S.FLAG_FS, { side: THREE.DoubleSide }, { uMap: { value: map }, uLight: { value: new THREE.Vector2(1, 0) }, uMode: { value: mode }, uTurn: { value: turn }, uSpan: { value: new THREE.Vector2(W, H) }, uSeed: { value: (x * 1.7 + z * 2.3 + y) % 6.28 } })
+      const c = new THREE.Mesh(cloth, mat); c.scale.set(W, H, 1)
+      const wood = 0x8a6236, gold = 0xe0b040, T = 0.07 * G
+      let parts: [number, number, number, number, number, number, number][] = []
+      if (mode === 0) { // on a pole
+        const up = (W > 4 * G ? 2.4 : W > 2 * G || H > 2 * G ? 1.5 : 1) * G, top = up + H + 0.12 * G
+        parts = [[0, top / 2, 0, T, top, T, wood], [0, top + T, 0, T * 1.9, T * 1.9, T * 1.9, gold]]
+        c.position.set(W / 2 + T / 2, up + H / 2, 0)
+      } else if (mode === 3) { c.rotation.x = -Math.PI / 2; c.position.y = 0.035 }
+      else { // from a bar on the wall or under the ceiling
+        const y1 = 0.94, z1 = mode === 1 ? -0.42 : 0
+        parts = [[0, y1, z1, W + 0.16 * G, T, T, wood], [-W / 2 - 0.1 * G, y1, z1, T * 1.5, T * 1.5, T * 1.5, gold], [W / 2 + 0.1 * G, y1, z1, T * 1.5, T * 1.5, T * 1.5, gold]]
+        if (mode === 2 && W > 1.2) for (const q of [-1, 1]) parts.push([q * W * 0.36, 1 - (1 - y1) / 2, 0, T * 0.6, 1 - y1 + 0.02, T * 0.6, 0x5c646e])
+        c.position.set(0, y1 - H / 2, z1 + (mode === 1 ? 0.03 : 0))
+      }
+      o.position.set(x + 0.5, y, z + 0.5); o.rotation.y = -(v & 15) * (Math.PI / 8); o.add(c)
+      let stick: Made['wood'] = null
+      if (parts.length) { stick = new THREE.Mesh(pole(parts), this.r.modelMaterial()); o.add(stick) }
+      this.r.models.add(o)
+      this.made.set(k, { sig, o, cloth: c, wood: stick, p: o.position, far: 60 + W * 26 })
+      this.t = 0
+    }
+  }
+  update(dt: number, eye: THREE.Vector3, lightAt: (x: number, y: number, z: number) => [number, number]) {
+    const fresh = (this.t -= dt) <= 0
+    if (fresh) this.t = 0.7
+    for (const e of this.made.values()) {
+      const d = e.p.distanceTo(eye)
+      e.o.visible = d < e.far
+      if (!fresh || !e.o.visible) continue
+      const h = e.cloth.position.y, L = lightAt(e.p.x, e.p.y + Math.max(0.5, h), e.p.z)
+      ;(e.cloth.material.uniforms.uLight.value as THREE.Vector2).set(L[0], L[1]); if (e.wood) (e.wood.material.uniforms.uLight.value as THREE.Vector2).set(L[0], L[1])
+    }
+  }
+}

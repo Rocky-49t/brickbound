@@ -1,8 +1,8 @@
 import * as THREE from 'three'
-import { AIR, defOf } from '../content/blocks'
+import { AIR, B, defOf } from '../content/blocks'
 import { M, MOB, SEATS } from '../content/mobs'
 import { blockMesh } from '../engine/mesher'
-import { fluidAt } from '../engine/physics'
+import { fallBody, fluidAt } from '../engine/physics'
 import { Creature } from '../engine/render/creature'
 import { Figure } from '../engine/render/figure'
 import { quadGeometry } from '../engine/render/renderer'
@@ -35,8 +35,8 @@ export class Cast {
   /** Cells drawn as empty until the block falling into them has landed. */
   private held = new Map<number, [number, number, number]>()
   private dust = 0
-  private shotMat: THREE.RawShaderMaterial; private shotItem: THREE.RawShaderMaterial; private shotFall: THREE.RawShaderMaterial
-  constructor(private g: Game) { this.shotMat = g.r.modelMaterial(); this.shotItem = g.r.itemMaterial(); this.shotFall = g.r.itemMaterial() }
+  private shotMat: THREE.RawShaderMaterial; private shotItem: THREE.RawShaderMaterial; private shotFall: THREE.RawShaderMaterial; private shotFuse: THREE.RawShaderMaterial
+  constructor(private g: Game) { this.shotMat = g.r.modelMaterial(); this.shotItem = g.r.itemMaterial(); this.shotFall = g.r.itemMaterial(); this.shotFuse = g.r.itemMaterial() }
   private get w() { return this.g.session.world }
   private get S() { return this.w.scale }
 
@@ -253,6 +253,24 @@ export class Cast {
       ;(this.shotMat.uniforms.uLight.value as THREE.Vector2).set(L[0], L[1]); (this.shotItem.uniforms.uHeldLight.value as THREE.Vector2).set(L[0], L[1])
     }
   }
+  /** TNT burning down, flashing faster and faster. */
+  private fuses = new Map<number, { o: THREE.Group; glow: THREE.Mesh; x: number; y: number; z: number; vy: number; t: number; fuse: number }>()
+  prime(m: any) {
+    const o = new THREE.Group(), b = new THREE.Mesh(quadGeometry(blockMesh(B.tnt)), this.shotFuse), glow = new THREE.Mesh(new THREE.BoxGeometry(1.012, 1.012, 1.012), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false }))
+    b.position.set(-0.5, 0, -0.5); b.frustumCulled = false; glow.position.y = 0.5; o.add(b, glow); this.g.r.models.add(o)
+    this.fuses.set(m.id, { o, glow, x: m.x, y: m.y, z: m.z, vy: 2.4, t: 0, fuse: m.fuse }); sound.fx('fuse', m)
+  }
+  private fusing(dt: number) {
+    for (const [id, q] of this.fuses) {
+      q.t += dt
+      if (q.t > q.fuse) { q.o.removeFromParent(); (q.o.children[0] as THREE.Mesh).geometry.dispose(); q.glow.geometry.dispose(); (q.glow.material as THREE.Material).dispose(); this.fuses.delete(id); continue }
+      fallBody(this.w, q, dt)
+      const left = q.fuse - q.t, L = this.g.lightAt(q.x, q.y + 0.6, q.z)
+      q.glow.visible = Math.floor(q.t * (left < 1.2 ? 10 : 4)) % 2 === 0
+      q.o.scale.setScalar(left < 0.3 ? 1 + (0.3 - left) * 0.7 : 1); q.o.position.set(q.x, q.y, q.z); (this.shotFuse.uniforms.uHeldLight.value as THREE.Vector2).set(L[0], L[1])
+      if (Math.random() < dt * 24) this.g.parts.emit(q.x, q.y + 1.08, q.z, Math.random() < 0.4 ? [255, 200, 90] : [120, 116, 112], 1, 0.05, 1, 0.07, 1.4)
+    }
+  }
   /** Sand and gravel start to fall: `[x, from, to, z, state…]`. The world already holds them at the bottom. */
   fall(list: number[][]) {
     for (const [x, y0, y1, z, ...states] of list.slice(0, 160)) {
@@ -302,7 +320,7 @@ export class Cast {
 
   // ------------------------------------------------------------ every frame
   update(dt: number, now: number) {
-    this.creatures(dt, now); this.players(dt, now); this.flying(dt); this.falling(dt)
+    this.creatures(dt, now); this.players(dt, now); this.flying(dt); this.fusing(dt); this.falling(dt)
     this.dust = this.dust <= 0 ? 0.05 : this.dust - dt
   }
   /** The creature or player under the crosshair, no further than `max` blocks. */

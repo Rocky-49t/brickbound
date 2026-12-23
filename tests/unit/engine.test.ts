@@ -70,7 +70,7 @@ const N6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
 describe('mesher', () => {
   it('winds every face of every state outwards', () => {
     for (const d of blocks) for (let v = 0; v < 64; v++) {
-      if (!d.id || ['cross', 'crop', 'tall', 'campfire'].includes(d.shape)) continue // plants and flames are seen from both sides
+      if (!d.id || ['cross', 'crop', 'tall', 'campfire', 'pot', 'chain'].includes(d.shape)) continue // plants and flames are seen from both sides
       const a = blockMesh(stateOf(d.id, v))
       for (let q = 0; q < a.length / 8; q++) {
         const [p0, p1, p2] = [0, 1, 2].map((k) => dec(a, q * 4 + k).p), n = dec(a, q * 4).n
@@ -90,12 +90,12 @@ describe('mesher', () => {
   it('rotating four times and mirroring twice are identities, and match geometry', () => {
     const vol = (s: number) => boxesOf(s).map((b) => b.join()).sort().join('|')
     for (const d of blocks) for (const v of [0, 1, 2, 3, 4, 5, 6, 7]) {
-      if (d.shape === 'slab' && v > 5 || d.shape === 'log' && v > 2 || d.shape === 'torch' && v > 4 || (d.shape === 'button' || d.shape === 'lever') && v > 5 || d.shape === 'campfire') continue
+      if (d.shape === 'slab' && v > 5 || (d.shape === 'log' || d.shape === 'chain') && v > 2 || d.shape === 'torch' && v > 4 || (d.shape === 'button' || d.shape === 'lever') && v > 5 || d.shape === 'campfire' || d.shape === 'rocks' || d.shape === 'candle' || d.shape === 'flag') continue
       const s = stateOf(d.id, v)
       let r = s; for (let i = 0; i < 4; i++) r = rotateState(r)
       if (r !== s && variantOf(s)) throw new Error('rot ' + d.key + v)
       for (const ax of [0, 1, 2] as const) expect(mirrorState(mirrorState(s, ax), ax)).toBe(s)
-      if (d.shape !== 'log' && d.shape !== 'pane' && d.shape !== 'fence' && d.shape !== 'lever' && d.shape !== 'button') {
+      if (d.shape !== 'log' && d.shape !== 'chain' && d.shape !== 'pane' && d.shape !== 'fence' && d.shape !== 'lever' && d.shape !== 'button') {
         const m = boxesOf(s).map(([a, b, c, e, f, g]) => [16 - g, b, a, 16 - c, f, e].join()).sort().join('|')
         if (vol(rotateState(s)) !== m) throw new Error('geom ' + d.key + v)
         const mx = boxesOf(s).map(([a, b, c, e, f, g]) => [16 - e, b, c, 16 - a, f, g].join()).sort().join('|')

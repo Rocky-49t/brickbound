@@ -18,6 +18,16 @@ export function solidsIn(w: World, x0: number, y0: number, z0: number, x1: numbe
   return out
 }
 const E = 1e-4
+/** A block-sized thing falling straight down. The host and everyone watching work it out alike. */
+export function fallBody(w: World, q: { x: number; y: number; z: number; vy: number }, dt: number) {
+  const S = w.scale
+  for (let left = dt; left > 0; left -= 0.05) {
+    const h = Math.min(left, 0.05)
+    q.vy = Math.max(-30 * S, q.vy - 22 * S * h)
+    const y = q.y + q.vy * h
+    if (q.vy < 0 && (y < 1 || overlaps(w, q.x, y, q.z, 0.48, 0.9))) { q.y = Math.max(1, Math.floor(q.y + 0.001)); q.vy = 0; if (!overlaps(w, q.x, q.y - 0.02, q.z, 0.48, 0.9)) q.y -= 0.02 } else if (q.vy > 0 && overlaps(w, q.x, y, q.z, 0.48, 0.98)) q.vy = 0; else q.y = y
+  }
+}
 export function overlaps(w: World, x: number, y: number, z: number, r: number, h: number) {
   return solidsIn(w, x - r, y, z - r, x + r, y + h, z + r).some((b) => b[0] < x + r - E && b[3] > x - r + E && b[1] < y + h - E && b[4] > y + E && b[2] < z + r - E && b[5] > z - r + E)
 }

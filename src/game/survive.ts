@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { B, defOf, isLava, isWater, SOLID, variantOf } from '../content/blocks'
+import { B, BOXES, defOf, isLava, isWater, SOLID, variantOf } from '../content/blocks'
 import { breakTime, dropsOf, mineOf } from '../content/survival'
 import { fluidAt, overlaps, type Hit } from '../engine/physics'
 import { BatchBuilder } from '../engine/world'
@@ -190,7 +190,8 @@ export class Survive {
       for (const [id, n] of got) { const sm = hot && SMELT[id] && !['charcoal'].includes(SMELT[id]) ? SMELT[id] : id; add(sm, n, h.x, h.y, h.z) }
       if (cells.length > 1) one = true
     }
-    if (['chest', 'barrel', 'furnace', 'furnace_lit'].includes(d.key)) g.session.send({ t: 'spillbox', x: h.x, y: h.y, z: h.z })
+    if (BOXES.has(d.key)) g.session.send({ t: 'spillbox', x: h.x, y: h.y, z: h.z })
+    const flag = g.session.metaAt(h.x, h.y, h.z)?.flag; if (flag) add(flag, 1, h.x, h.y, h.z)
     if (!g.session.edit(q.build(w))) return
     if (list.length) g.session.send({ t: 'drop', list })
     const m = mineOf(d)
@@ -350,7 +351,12 @@ export class Survive {
       case 'hoe': if (h && h.dir !== 3 && can && ['grass', 'dirt', 'path', 'coarse', 'podzol'].includes(defOf(h.state).key) && !w.get(h.x, h.y + 1, h.z)) { set(h.x, h.y, h.z, B.farmland); if (this.on) this.wearSlot(slot, 1); sound.block('dirt', 'break', h); g.swing(); return true } return false
       case 'shovel': if (h && h.dir !== 3 && can && ['grass', 'dirt', 'podzol', 'coarse'].includes(defOf(h.state).key) && !w.get(h.x, h.y + 1, h.z)) { set(h.x, h.y, h.z, B.path); if (this.on) this.wearSlot(slot, 1); sound.block('dirt', 'break', h); g.swing(); return true } return false
       case 'meal': if (h && fresh) { g.session.send({ t: 'meal', x: h.x, y: h.y, z: h.z }); if (/sapling|wheat|carrots|potatoes|stem|berry_bush|grass|mushroom/.test(defOf(h.state).key)) { spend(); g.swing(); sound.fx('grow'); g.parts.emit(h.x + 0.5, h.y + 0.6, h.z + 0.5, [140, 230, 110], 12, 0.4, 1.2, 0.07, 1.4) } return true } return false
-      case 'steel': if (h && fresh && defOf(h.state).key === 'charge') return true; if (h && fresh) sound.fx('spark'); return false
+      case 'steel': {
+        if (!h || !fresh) return false
+        sound.fx('spark'); g.swing()
+        if (defOf(h.state).key === 'tnt' && can) { g.session.send({ t: 'fuse', x: h.x, y: h.y, z: h.z }); if (this.on) this.wearSlot(slot, 1); return true }
+        return false
+      }
     }
     return false
   }

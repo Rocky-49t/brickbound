@@ -1,5 +1,15 @@
 // Item pictures: 16×16 pixels, drawn as text. Digits 1–5 are a material's colours from outline to highlight.
+import { flagSprite } from './flags'
+
 export const RAMP: Record<string, string[]> = {
+  orange: ['#6e3208', '#b45612', '#e07a1e', '#f89c44', '#ffc88a'],
+  silver: ['#5e636b', '#90969e', '#b8bdc3', '#d2d6da', '#eceef0'],
+  gray: ['#2e3238', '#50565e', '#737981', '#90969d', '#aeb3b9'],
+  lime: ['#3f5a12', '#6f981f', '#97c63a', '#b8e062', '#dcf5a2'],
+  teal: ['#0d4442', '#1c7a75', '#2f9e98', '#55c4bc', '#a4ebe4'],
+  sky: ['#2c5f84', '#4d95c4', '#7fc0ea', '#a9d9f7', '#dcf1ff'],
+  magenta: ['#5c1440', '#93266a', '#c33f8c', '#e06bb0', '#f7b0d8'],
+  pink: ['#84405e', '#c4668f', '#ef8fbd', '#f9b2d3', '#ffdcec'],
   wood: ['#463017', '#6f4c28', '#916c3e', '#b48d57', '#d0ae78'],
   stone: ['#383a40', '#5c6068', '#7d828b', '#9ea3ab', '#c0c4ca'],
   copper: ['#54240f', '#93492a', '#c56c40', '#e8925f', '#ffc296'],
@@ -1074,6 +1084,7 @@ const cache = new Map<string, Uint8Array>()
 export function paintSprite(id: string): Uint8Array {
   let d = cache.get(id)
   if (d) return d
+  if (id.startsWith('flag:')) { if (cache.size > 900) cache.clear(); cache.set(id, (d = flagSprite(id))); return d }
   const [art, ramp, fill] = SPRITE[id] ?? ['ball', 'red'], R = RAMP[ramp] ?? RAMP.stone, F = RAMP[fill ?? ''] ?? R, src = rows(art)
   d = new Uint8Array(1024)
   for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {

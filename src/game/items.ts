@@ -1,5 +1,6 @@
 import { blocks, byKey, defOf, type Category } from '../content/blocks'
 import { TIERS } from '../content/survival'
+import { EXAMPLES, flagId, readFlag, SIZES } from '../content/flags'
 import { sprite, SPRITE } from '../content/sprites'
 
 export interface ToolDef { id: string; name: string; hint: string; icon: string }
@@ -46,7 +47,7 @@ mat('mosscoin', 'Mosscoin', 'coin', 'gold', { hint: 'What villagers trade with. 
 mat('wheat', 'Wheat', 'wheat', 'yellow'); mat('sugar', 'Sugar', 'powder', 'white'); mat('bowl', 'Bowl', 'bowl', 'wood')
 const seed = (id: string, name: string, block: string, ramp: string) => mat(id, name, 'seeds', ramp, { kind: 'seed', state: byKey.get(block)!.id << 6, hint: 'Plant on farmland made with a hoe' })
 seed('wheat_seeds', 'Wheat Seeds', 'wheat', 'green'); seed('melon_seeds', 'Melon Seeds', 'melon_stem', 'black'); seed('pumpkin_seeds', 'Pumpkin Seeds', 'pumpkin_stem', 'white')
-export const DYES: [string, string][] = [['white', 'White'], ['black', 'Black'], ['red', 'Red'], ['yellow', 'Yellow'], ['blue', 'Blue'], ['green', 'Green'], ['purple', 'Purple'], ['brown', 'Brown']]
+export const DYES: [string, string][] = [['white', 'White'], ['black', 'Black'], ['red', 'Red'], ['yellow', 'Yellow'], ['blue', 'Blue'], ['green', 'Green'], ['purple', 'Purple'], ['brown', 'Brown'], ['silver', 'Silver'], ['gray', 'Gray'], ['orange', 'Orange'], ['lime', 'Lime'], ['teal', 'Teal'], ['sky', 'Sky'], ['magenta', 'Magenta'], ['pink', 'Pink']]
 for (const [k, n] of DYES) mat('dye_' + k, n + ' Dye', 'dye', k, { kind: 'dye' })
 
 // Food -----------------------------------------------------------------------
@@ -88,13 +89,25 @@ gear('egg', 'Egg', 'egg', 'white', { kind: 'throw', max: 16 }); gear('snowball',
 for (const [k, n, r, f] of [['cow', 'Cow', 'brown', 'white'], ['sheep', 'Sheep', 'white', 'clay'], ['pig', 'Pig', 'red', 'copper'], ['chicken', 'Chicken', 'white', 'red'], ['duck', 'Duck', 'brown', 'green'], ['rabbit', 'Rabbit', 'leather', 'white'], ['horse', 'Horse', 'copper', 'black'], ['goat', 'Goat', 'white', 'brown'], ['boar', 'Boar', 'char', 'brown'], ['wolf', 'Wolf', 'stone', 'white'], ['bear', 'Bear', 'brown', 'black'], ['fish', 'Fish', 'azurite', 'iron'], ['villager', 'Villager', 'leather', 'green'], ['golem', 'Moss Golem', 'stone', 'green'], ['rotter', 'Rotter', 'green', 'purple'], ['rattler', 'Rattler', 'iron', 'black'], ['fizzler', 'Fizzler', 'purple', 'yellow'], ['skitter', 'Skitter', 'black', 'red'], ['mirewight', 'Mirewight', 'green', 'black'], ['ashling', 'Ashling', 'emberite', 'gold'], ['hollow', 'Hollow', 'shard', 'black']] as const) { sprite('spawn_' + k, 'spawnegg', r, f); add({ id: 'spawn_' + k, name: `${n} Egg`, cat: 'Creatures', kind: 'egg', mob: k }) }
 for (const t of TOOLS) add({ id: t.id, name: t.name, cat: 'Tools', max: 1, tool: t, hint: t.hint })
 
-export const itemInfo = (id: string) => info.get(id)
+/** Flags carry their picture in their name, so there is no list of them. */
+function flagInfo(id: string): ItemInfo | undefined {
+  const f = readFlag(id)
+  if (!f) return
+  const i: ItemInfo = { id, name: `${SIZES[f.size].name} ${f.tall ? 'Banner' : 'Flag'}`, cat: 'Cloth', max: 16, state: byKey.get('flag')!.id << 6, only: 0, hint: 'Place it on the ground, a wall or a ceiling; sneak to lay it flat. Right-click it to turn it' }
+  if (flags.size > 600) flags.clear()
+  flags.set(id, i)
+  return i
+}
+const flags = new Map<string, ItemInfo>()
+for (const f of EXAMPLES) { const i = flagInfo(flagId(f)); if (i) info.set(i.id, i) }
+export const isFlag = (id: string) => id.startsWith('flag:')
+export const itemInfo = (id: string) => info.get(id) ?? (isFlag(id) ? flags.get(id) ?? flagInfo(id) : undefined)
 export const ALL_ITEMS = [...info.values()]
 /** Items that make sense in a world of this scale. */
 export const itemsFor = (scale: 1 | 2) => ALL_ITEMS.filter((i) => (!i.only || i.only === scale) && (scale === 1 || !['Materials', 'Food', 'Gear', 'Creatures'].includes(i.cat)))
-export const CATEGORIES = ['All', 'Natural', 'Wood', 'Stone', 'Building', 'Glass', 'Enamel', 'Lights', 'Working', 'Gear', 'Food', 'Materials', 'Creatures', 'Tools'] as const
-export const CAT_ICON: Record<string, string> = { Natural: 'grass', Wood: 'oak_planks', Stone: 'stone_brick', Building: 'brick', Glass: 'glass_azure', Enamel: 'enamel_red', Lights: 'lantern', Working: 'chest', Gear: 'iron_pick', Food: 'apple', Materials: 'diamond', Creatures: 'spawn_cow', Tools: 'tool:wand' }
-const FROM: Record<string, string> = { lamp_off: 'lamp', furnace_lit: 'furnace', farmland: 'dirt', wheat: 'wheat_seeds', carrots: 'carrot', potatoes: 'potato', melon_stem: 'melon_seeds', pumpkin_stem: 'pumpkin_seeds' }
+export const CATEGORIES = ['All', 'Natural', 'Wood', 'Stone', 'Building', 'Glass', 'Enamel', 'Cloth', 'Lights', 'Working', 'Gear', 'Food', 'Materials', 'Creatures', 'Tools'] as const
+export const CAT_ICON: Record<string, string> = { Natural: 'grass', Wood: 'oak_planks', Stone: 'stone_brick', Building: 'brick', Glass: 'glass_azure', Enamel: 'enamel_red', Cloth: 'wool_blue', Lights: 'lantern', Working: 'chest', Gear: 'iron_pick', Food: 'apple', Materials: 'diamond', Creatures: 'spawn_cow', Tools: 'tool:wand' }
+const FROM: Record<string, string> = { chest2: 'chest', lamp_off: 'lamp', furnace_lit: 'furnace', farmland: 'dirt', wheat: 'wheat_seeds', carrots: 'carrot', potatoes: 'potato', melon_stem: 'melon_seeds', pumpkin_stem: 'pumpkin_seeds' }
 export const itemForState = (s: number) => { const k = blocks[s >> 6].key; return FROM[k] ?? k }
 /** How brightly something shines in the hand, 0–31. */
 export const lightOf = (id?: string) => { const i = id ? info.get(id) : undefined; return !i ? 0 : i.id === 'lava_bucket' ? 26 : i.state ? blocks[i.state >> 6].emit : 0 }
@@ -102,9 +115,9 @@ export const stateForItem = (id: string) => info.get(id)?.state ?? 0
 /** Name for the editor, where empty space is a material too. */
 export const partName = (id: string) => (id === 'air' ? 'Air' : info.get(id)?.name ?? id)
 /** Blocks shown as a flat picture rather than a small model. */
-const FLAT = new Set(['cross', 'tall', 'ladder', 'flat', 'crop'])
-export const flatTile = (i: ItemInfo) => (i.state && !SPRITE[i.id] && FLAT.has(defOf(i.state).shape) ? defOf(i.state).side : -1)
-export const hasArt = (id: string) => !!SPRITE[id]
+const FLAT = new Set(['cross', 'tall', 'ladder', 'flat', 'crop', 'chain'])
+export const flatTile = (i: ItemInfo) => (i.state && !SPRITE[i.id] && FLAT.has(defOf(i.state).shape) && !i.id.startsWith('rug_') ? defOf(i.state).side : -1)
+export const hasArt = (id: string) => !!SPRITE[id] || isFlag(id)
 
 /** Seconds a fuel burns; one item takes ten. */
 export function fuelOf(id: string): number {
@@ -113,11 +126,12 @@ export function fuelOf(id: string): number {
   if (/_sapling$/.test(id)) return 5
   if (/^wood_/.test(id)) return 10
   const d = byKey.get(id)
+  if (d?.sound === 'cloth' && d.cat === 'Cloth') return d.shape === 'flat' ? 3 : d.shape === 'bed' ? 15 : 5
   return d?.sound === 'wood' ? (d.shape === 'slab' ? 7.5 : 15) : 0
 }
 export const SMELT: Record<string, string> = {
   raw_copper: 'copper_ingot', raw_iron: 'iron_ingot', raw_gold: 'gold_ingot', raw_emberite: 'emberite_ingot', copper_ore: 'copper_ingot', iron_ore: 'iron_ingot', gold_ore: 'gold_ingot', deep_copper_ore: 'copper_ingot', deep_iron_ore: 'iron_ingot', deep_gold_ore: 'gold_ingot', deep_emberite_ore: 'emberite_ingot',
-  sand: 'glass', redsand: 'glass', cobble: 'stone', deep_cobble: 'deepslate', stone_brick: 'cracked_brick', clay_ball: 'brick_item', clay: 'terra', cactus: 'dye_green', stone: 'marble', deepslate: 'slate',
+  sand: 'glass', redsand: 'glass', cobble: 'stone', deep_cobble: 'deepslate', stone_brick: 'cracked_brick', clay_ball: 'brick_item', clay: 'terra', cactus: 'dye_green', stone: 'smooth_stone', smooth_stone: 'marble', deepslate: 'slate',
   beef: 'steak', pork: 'cooked_pork', mutton: 'cooked_mutton', chicken: 'cooked_chicken', rabbit: 'cooked_rabbit', trout: 'cooked_trout', salmon: 'cooked_salmon', potato: 'baked_potato',
 }
 for (const b of blocks) if (b.shape === 'log' && b.cat === 'Wood') SMELT[b.key] = 'charcoal'

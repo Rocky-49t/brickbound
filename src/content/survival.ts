@@ -1,4 +1,4 @@
-import { B, defOf, variantOf, type BlockDef } from './blocks'
+import { B, defOf, POTTED, variantOf, type BlockDef } from './blocks'
 
 // How blocks behave when they have to be worked for: hardness, tools and what they leave behind.
 // Hardness values and formulas follow Minecraft, so times feel familiar.
@@ -16,7 +16,7 @@ export interface Mine { hard: number; tool?: ToolKind; /** -1 drops by hand, oth
 const HARD: Record<string, number> = {
   bedrock: -1, obsidian: 50, stone: 1.5, cobble: 2, mossy_cobble: 2, deepslate: 3, deep_cobble: 3.5, deep_brick: 3.5, steel: 5, copper: 3, gold: 3, diamond_block: 5, azurite_block: 3, emberite_block: 30, coal_block: 5,
   sandstone: 0.8, red_sandstone: 0.8, marble: 1.5, brick: 2, mud_brick: 1.5, terra: 1.25, concrete: 1.8, plaster: 1, asphalt: 1.8, grate: 5, cage: 5, furnace: 3.5, furnace_lit: 3.5,
-  dirt: 0.5, coarse: 0.5, podzol: 0.5, path: 0.65, farmland: 0.6, grass: 0.6, snowy_grass: 0.6, moss: 0.1, sand: 0.5, redsand: 0.5, ash: 0.4, gravel: 0.6, clay: 0.6, mud: 0.5, snow: 0.2, snow_layer: 0.1, ash_layer: 0.1,
+  chest2: 2.5, tnt: 0, loom: 2.5, candle: 0.1, pot: 0, chain: 5, sponge: 0.6, gel_block: 0, flag: 0.8, smooth_stone: 2, copper_old: 3,  dirt: 0.5, coarse: 0.5, podzol: 0.5, path: 0.65, farmland: 0.6, grass: 0.6, snowy_grass: 0.6, moss: 0.1, sand: 0.5, redsand: 0.5, ash: 0.4, gravel: 0.6, clay: 0.6, mud: 0.5, snow: 0.2, snow_layer: 0.1, ash_layer: 0.1,
   ice: 0.5, packed_ice: 0.5, glow: 0.3, lamp: 0.3, lamp_off: 0.3, ember: 0.5, lantern: 2, hand_lantern: 2, campfire: 2, torch: 0, craft: 2.5, chest: 2.5, barrel: 2.5, bed: 0.2, ladder: 0.4, vine: 0.2, web: 4, cactus: 0.4, melon: 1, pumpkin: 1, jack: 1,
   hay: 0.5, thatch: 0.5, carpet: 0.8, mushroom_cap: 0.2, mushroom_stem: 0.2, shelf: 1.5, crate: 2, timber_frame: 2, pebbles: 0, leaf_litter: 0, shells: 0, stalagmite: 0.4, stalactite: 0.4, icicle: 0.1, crystal: 1, crystal_block: 1.5, bone_block: 2, rail: 0.7, sign: 1, button: 0.5, lever: 0.5, text: 0, lily: 0, berry_bush: 0.2,
 }
@@ -32,6 +32,8 @@ function work(d: BlockDef): Mine {
   let hard = HARD[k] ?? HARD[b]
   if (['cross', 'tall', 'crop', 'fluid'].includes(d.shape) && hard === undefined) return { hard: d.shape === 'fluid' ? -1 : 0, level: -1, tool: s === 'plant' ? 'shears' : undefined }
   if (d.shape.startsWith('door') || d.shape.startsWith('trapdoor')) return s === 'metal' ? { hard: 5, tool: 'pick', level: 0 } : { hard: 3, tool: 'axe', level: -1 }
+  if (d.shape === 'bed') hard = 0.2
+  if (d.shape === 'flat' && s === 'cloth') hard = 0.1
   hard ??= { stone: 1.5, deep: 3, brick: 2, ceramic: 1.25, metal: 3.5, crystal: 3, wood: 2, leaves: 0.2, plant: 0, glass: 0.3, cloth: 0.8, grass: 0.6, dirt: 0.5, sand: 0.5, gravel: 0.6, mud: 0.6, snow: 0.2, water: -1 }[s] ?? 1
   if (k === 'web') return { hard, tool: 'sword', level: 0 }
   if (s === 'leaves') return { hard, tool: 'shears', level: -1 }
@@ -87,7 +89,10 @@ export function dropsOf(s: number, h: Holding, R: () => number = Math.random): L
     case 'clay': add('clay_ball', 4); break
     case 'snow': add('snowball', 4); break
     case 'snow_layer': add('snowball', Math.max(1, (v + 1) >> 1)); break
-    case 'ice': case 'cage': case 'text': break
+    case 'ice': case 'cage': case 'text': case 'flag': break // a flag's design is kept outside the block
+    case 'chest2': add('chest'); break
+    case 'candle': add('candle', (v & 3) + 1); break
+    case 'pot': add('pot'); if (v && POTTED[v]) add(POTTED[v] === 'berry_bush' ? 'berries' : POTTED[v]); break
     case 'coal_ore': case 'deep_coal_ore': add('coal'); break
     case 'copper_ore': case 'deep_copper_ore': add('raw_copper', n(2, 5)); break
     case 'iron_ore': case 'deep_iron_ore': add('raw_iron'); break

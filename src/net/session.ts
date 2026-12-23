@@ -1,8 +1,8 @@
 import { strFromU8, strToU8 } from 'fflate'
 import { api, rpc, type Game, type Role } from '../backend'
 import { cleanAvatar, type Avatar } from '../content/avatar'
-import { defOf } from '../content/blocks'
-import { batchSize, forBatch, LEGACY, Mod, posKey, World, type Batch, type WorldDef } from '../engine/world'
+import { BOXES, defOf } from '../content/blocks'
+import { batchSize, forBatch, keyPos, LEGACY, Mod, posKey, World, type Batch, type WorldDef } from '../engine/world'
 import { Sim } from '../sim/sim'
 import type { Spawn } from '../engine/gen/structures'
 import { b64, decodeBatch, decodeWorld, diffWorld, encodeBatch, encodeWorld, unb64, type Extras, type Meta, type MetaMap, type MobSave, type Person, type Said } from './codec'
@@ -254,8 +254,8 @@ export class Session {
         if (m.kind === 'announce' && rank < 2) return
         return all({ t: 'chat', kind: m.kind === 'announce' ? 'announce' : 'chat', from: p.name, role: p.role, pid: p.pid, text })
       }
-      case 'held': p.held = String(m.id ?? '').slice(0, 40); return all({ t: 'held', pid: p.pid, id: p.held })
-      case 'gear': p.gear = Array.isArray(m.gear) ? m.gear.slice(0, 5).map((g: unknown) => String(g).slice(0, 40)) : []; return all({ t: 'gear', pid: p.pid, gear: p.gear })
+      case 'held': p.held = String(m.id ?? '').slice(0, 600); return all({ t: 'held', pid: p.pid, id: p.held })
+      case 'gear': p.gear = Array.isArray(m.gear) ? m.gear.slice(0, 5).map((g: unknown) => String(g).slice(0, 600)) : []; return all({ t: 'gear', pid: p.pid, gear: p.gear })
       case 'me': this.people[p.id] = cleanPerson(m.rec, p.name); this.touchSave(); return
       case 'avatar': p.avatar = cleanAvatar(m.avatar); return all({ t: 'avatar', pid: p.pid, avatar: p.avatar })
       case 'emote': case 'swing': return all({ t: m.t, pid: p.pid, e: String(m.e ?? '').slice(0, 20) })
@@ -270,6 +270,7 @@ export class Session {
         const s = this.world.get(x, y, z), b = useBlock(this.world, this.meta, x, y, z)?.build(this.world)
         if (!b?.size) return
         this.commit(b, 0)
+        if (['button', 'lever'].includes(defOf(s).shape)) for (const k of this.meta.get(posKey(x, y, z))?.links ?? []) { const q = keyPos(k); if (defOf(this.world.get(...q)).key === 'tnt') this.sim?.prime(...q, 4, p.name) }
         if (defOf(s).shape === 'button') setTimeout(() => { if (this.hosting && this.world.get(x, y, z) === (s | 8)) this.commit(useBlock(this.world, this.meta, x, y, z, true)!.build(this.world), 0) }, 2500)
         return
       }
@@ -468,7 +469,7 @@ export class Session {
     const before = batchSize(b) <= 64 && this.world.loaded(b) ? this.world.capture(b) : null
     this.world.apply(b)
     let gone = false
-    if (this.meta.size) forBatch(b, (x, y, z, s) => { const k = posKey(x, y, z); if (this.meta.has(k) && !['sign', 'text', 'button', 'lever'].includes(defOf(s).shape) && !(this.meta.get(k)!.items && ['chest', 'barrel', 'furnace', 'furnace_lit'].includes(defOf(s).key))) { this.meta.delete(k); gone = true } })
+    if (this.meta.size) forBatch(b, (x, y, z, s) => { const k = posKey(x, y, z); if (this.meta.has(k) && !['sign', 'text', 'button', 'lever', 'flag'].includes(defOf(s).shape) && !(this.meta.get(k)!.items && BOXES.has(defOf(s).key))) { this.meta.delete(k); gone = true } })
     this.on.edited(b, by, before)
     if (gone) this.on.meta()
   }

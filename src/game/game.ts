@@ -2,7 +2,8 @@ import { guest, seat } from './seat'
 import * as THREE from 'three'
 import { rpc, type Rules } from '../backend'
 import type { Avatar } from '../content/avatar'
-import { boxesOf, connectMask, defOf, isLava, isWater, SOLID } from '../content/blocks'
+import { B, BOXES, boxesOf, connectMask, defOf, isLava, isWater, POTTED, SOLID } from '../content/blocks'
+import { flagCost, flagId, flagWools, type Flag } from '../content/flags'
 import { emojify } from '../content/emoji'
 import { MOB } from '../content/mobs'
 import { biomes } from '../engine/gen/biomes'
@@ -22,10 +23,11 @@ import { oldMap, runCommand } from './commands'
 import { Editor } from './editor/editor'
 import { History } from './editor/ops'
 import { DropsView, outlineFor, Particles, Signs } from './fx'
+import { Flags } from './flags'
 import { Hand } from './hand'
 import { ed, hud, resetHud, toast, type Screen } from './hud.svelte'
 import { ARMOR0, BOX, Inventory, OFF, type BoxKind } from './inventory'
-import { itemForState, itemInfo, lightOf, stateForItem } from './items'
+import { isFlag, itemForState, itemInfo, lightOf, stateForItem } from './items'
 import { EFFECTS } from './survive'
 import { WorldMap, type Mark } from './map'
 import { breakCells, hitsBody, placeCells, repaint, type Cell } from './placing'
@@ -64,6 +66,7 @@ export class Game {
   shake = 0
   private worker = new EngineWorker()
   private signs: Signs
+  private flags: Flags
   private dropsView: DropsView
   private hand: Hand
   private raf = 0
@@ -121,7 +124,7 @@ export class Game {
     this.p = new Player(w)
     this.stream = new Streamer(w, this.worker, this.r)
     this.map = new WorldMap(w, this.stream, `${gid}|${me.id}`)
-    this.signs = new Signs(this.r); this.parts = new Particles(this.r)
+    this.signs = new Signs(this.r); this.flags = new Flags(this.r); this.parts = new Particles(this.r)
     this.dropsView = new DropsView(this.r, this.r.itemMaterial(), this.r.modelMaterial())
     this.hand = new Hand(this.r, avatar)
     this.cast = new Cast(this); this.survive = new Survive(this)
@@ -138,6 +141,7 @@ export class Game {
     const on = this.p.on
     on.land = (m) => this.survive.landed(m); on.step = () => this.footstep(this.p.body.x, this.p.body.y, this.p.body.z)
     on.splash = (v) => { const b = this.p.body; sound.fx('splash', undefined, Math.min(1, v / 14)); this.parts.emit(b.x, b.y + 0.6, b.z, [200, 226, 250], 18, 0.4, Math.min(6, v * 0.5), 0.08) }
+    on.bounce = () => { const b = this.p.body; sound.fx('boing', undefined, 0.7); this.parts.emit(b.x, b.y + 0.1, b.z, [150, 220, 120], 8, 0.4, 2, 0.08) }
     on.stroke = () => sound.fx('swim', undefined, 0.5); on.jumped = () => this.survive.exhaust(this.p.sprint ? 0.2 : 0.05)
     this.applySettings(settings, true)
     this.listen()
@@ -462,7 +466,9 @@ export class Game {
     const b = new BatchBuilder(this.session.world); for (const c of cells) b.set(...c)
     if (this.mode === 'creative') return this.commit(b.build(this.session.world), label, meta)
     if (!this.session.can) { this.refused(); return false }
-    return this.session.edit(b.build(this.session.world))
+    if (!this.session.edit(b.build(this.session.world))) return false
+    if (meta) this.session.editMeta(meta)
+    return true
   }
 
   private get reach() { return this.scale === 2 ? 14 : this.mode === 'survival' ? 4.8 : 6 }
@@ -476,7 +482,7 @@ export class Game {
   private pick() {
     const t = this.target, h = this.hit, make = this.mode === 'creative'
     if (t && (!h || t.dist < h.dist)) { if (t.kind === 'mob' && itemInfo('spawn_' + t.name)) this.inv.pick('spawn_' + t.name, make); return }
-    if (h) this.inv.pick(itemForState(h.state), make)
+    if (h) this.inv.pick(this.session.metaAt(h.x, h.y, h.z)?.flag ?? itemForState(h.state), make)
   }
   /** Left button: hit, dig or use a builder's tool. `fresh` is false for repeats while it is held. */
   private left(fresh: boolean) {
@@ -488,7 +494,7 @@ export class Game {
     if (this.mode === 'survival') { if (fresh) { this.swing(); if (!h) s.miss() } return } // digging happens every frame
     if (fresh || h) this.swing()
     if (!h) { if (fresh) s.miss(); return }
-    if (['chest', 'barrel', 'furnace', 'furnace_lit'].includes(defOf(h.state).key)) this.session.send({ t: 'spillbox', x: h.x, y: h.y, z: h.z })
+    if (BOXES.has(defOf(h.state).key)) this.session.send({ t: 'spillbox', x: h.x, y: h.y, z: h.z })
     this.set(breakCells(this.session.world, h.x, h.y, h.z), 'break')
   }
   /** Right button: use what is there, use what is held, or place it. */
@@ -519,17 +525,45 @@ export class Game {
   private useBlock(h: Hit): boolean {
     const d = defOf(h.state), at = { x: h.x, y: h.y, z: h.z }
     if (usable(h.state) && d.base !== 'lamp') { this.session.send({ t: 'use', ...at }); this.swing(); return true }
-    if (['chest', 'barrel', 'furnace', 'furnace_lit'].includes(d.key)) { this.session.send({ t: 'open', ...at }); return true }
+    if (BOXES.has(d.key)) { this.session.send({ t: 'open', ...at }); return true }
+    if (d.key === 'loom') { hud.loom = { x: h.x, y: h.y, z: h.z }; this.open('loom'); return true }
+    if (d.key === 'pot' && this.session.can) return this.potted(h)
+    if (d.key === 'flag' && this.session.can && !this.p.crouch) { const m = this.session.metaAt(h.x, h.y, h.z); if (!m?.flag) return false; this.commit(new Map(), 'turn flag', [[posKey(h.x, h.y, h.z), { ...m, turn: ((m.turn ?? 0) + 1) & 3 }]]); sound.block('cloth', 'place', at); this.swing(); return true }
     if (d.key === 'craft') { this.openTable(h.x, h.y, h.z); return true }
     if (d.shape === 'bed') { this.survive.lie(h.x, h.y, h.z); return true }
     if ((d.shape === 'sign' || d.shape === 'text') && this.session.can) { this.editSign(h.x, h.y, h.z, this.session.metaAt(h.x, h.y, h.z) ?? {}); return true }
     return false
   }
+  /** Puts the plant in hand into a pot, or takes out the one that is there. */
+  private potted(h: Hit): boolean {
+    const v = h.state & 63, id = this.inv.held?.id ?? '', n = POTTED.indexOf(id === 'berries' ? 'berry_bush' : id), free = this.mode === 'creative'
+    if (n > 0 && !v) { if (this.set([[h.x, h.y, h.z, B.pot | n]], 'plant in a pot') && !free) this.inv.use(this.inv.selected) }
+    else if (v) { if (this.set([[h.x, h.y, h.z, B.pot]], 'empty a pot') && !free) { const back = POTTED[v] === 'berry_bush' ? 'berries' : POTTED[v]; if (this.inv.give(back, 1)) this.throwItem(back, 1) } }
+    else return false
+    sound.block('plant', 'place', { x: h.x + 0.5, y: h.y + 0.5, z: h.z + 0.5 }); this.swing()
+    return true
+  }
+  /** Turns a design into a flag, for the dyes and wool it takes. */
+  weave(f: Flag, n: number): boolean {
+    const id = flagId(f)
+    if (this.mode !== 'creative') {
+      const cost = flagCost(f)
+      if (cost.some(([i, c]) => (i === '#wool' ? this.wools() : this.inv.count(i)) < c * n)) { toast('You do not have everything this flag needs'); return false }
+      for (const [i, c] of cost) if (i !== '#wool') this.inv.pay(i, c * n); else { let left = c * n; for (const w of ['wool', ...flagWools]) { const k = Math.min(left, this.inv.count(w)); if (k) this.inv.pay(w, k); left -= k } }
+    }
+    const left = this.inv.give(id, n)
+    if (left) this.throwItem(id, left)
+    sound.block('cloth', 'place', { x: this.p.body.x, y: this.p.body.y + 1, z: this.p.body.z })
+    return true
+  }
+  /** Wool and wool blocks carried. */
+  wools() { let n = this.inv.count('wool'); for (const w of flagWools) n += this.inv.count(w); return n }
   private place(slot: number, h: Hit): boolean {
     const w = this.session.world, it = this.inv.slots[slot]!, cells = placeCells(w, stateForItem(it.id), h, this.p.yaw, this.p.crouch)
     if (!cells || hitsBody(w, cells, this.p.body)) return false
     for (const m of this.cast.mobs.values()) if (m.gone < 0 && hitsBody(w, cells, { x: m.x, y: m.y, z: m.z, w: m.c.def.w, h: m.c.def.h })) return false
-    if (!this.set(cells, 'place ' + (itemInfo(it.id)?.name ?? ''))) return true
+    const meta: [number, Meta | null][] | undefined = isFlag(it.id) ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { flag: it.id }]] : undefined
+    if (!this.set(cells, 'place ' + (itemInfo(it.id)?.name ?? ''), meta)) return true
     this.swing()
     if (this.mode === 'survival') this.inv.use(slot)
     if (['sign', 'text'].includes(defOf(cells[0][3]).shape)) this.editSign(cells[0][0], cells[0][1], cells[0][2], {})
@@ -565,7 +599,7 @@ export class Game {
         const sh = defOf(h.state).shape, sw = sh === 'button' || sh === 'lever'
         if (sw) { if (this.linkFrom && this.linkFrom.x === h.x && this.linkFrom.y === h.y && this.linkFrom.z === h.z) { this.linkFrom = null; hud.link = null } else { this.linkFrom = { x: h.x, y: h.y, z: h.z }; hud.link = { count: this.session.metaAt(h.x, h.y, h.z)?.links?.length ?? 0 } } return true }
         if (!this.linkFrom) { toast('Click a button or lever first'); return true }
-        if (!usable(h.state)) { toast('Only doors, trapdoors and lamp panels can be linked'); return true }
+        if (!usable(h.state) && defOf(h.state).key !== 'tnt') { toast('Only doors, trapdoors, lamp panels and TNT can be linked'); return true }
         const f = this.linkFrom, m = this.session.metaAt(f.x, f.y, f.z) ?? {}
         const leaf = breakCells(w, h.x, h.y, h.z).map((c) => posKey(c[0], c[1], c[2])), had = (m.links ?? []).some((k) => leaf.includes(k))
         const links = had ? m.links!.filter((k) => !leaf.includes(k)) : [...(m.links ?? []), leaf[0]].slice(-32)
@@ -616,6 +650,7 @@ export class Game {
       case 'shot': return this.cast.shot(m)
       case 'land': return this.cast.land(m)
       case 'fall': return this.cast.fall(m.list)
+      case 'prime': return this.cast.prime(m)
       case 'say': return this.cast.speak(m.id, m.text)
       case 'hurt': s.hurt(m.n, m.kind, m); return
       case 'got': { const left = this.inv.give(m.id, m.n, m.w ?? 0); sound.ui('pop'); if (left) this.throwItem(m.id, left, m.w); return }
@@ -767,8 +802,8 @@ export class Game {
     this.dropsView.update(dt, this.session.drops, w, b, this.session.pid, (d) => !this.survive.dead && this.inv.canHold(d.id, d.w ?? 0), (d) => this.session.send({ t: 'take', d }))
     this.parts.update(dt, w)
     // Signs can only be written once the land they stand on is there.
-    if (this.signsT && (this.signsT = Math.max(0, this.signsT - dt)) === 0) this.signs.sync(this.session.meta, w)
-    this.signs.cull(eye)
+    if (this.signsT && (this.signsT = Math.max(0, this.signsT - dt)) === 0) { this.signs.sync(this.session.meta, w); this.flags.sync(this.session.meta, w) }
+    this.signs.cull(eye); this.flags.update(dt, eye, (x, y, z) => this.lightAt(x, y, z))
     this.air(dt)
     this.r.setTime(this.hour(), dt)
     sound.ear = { x: eye.x, y: eye.y, z: eye.z, yaw: P.yaw }

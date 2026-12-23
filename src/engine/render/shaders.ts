@@ -310,6 +310,43 @@ void main() {
   c = mix(c, vec3(c.r * 0.6 + 0.55, c.g * 0.3, c.b * 0.3), uFlash);
   outColor = vec4(applyFog(c, vWorld, uLight.x), 1.0);
 }`
+/** Flags in the wind: held at the pole, at the top, or lying still. */
+export const FLAG_VS = /* glsl */ `
+${COMMON}
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+uniform int uMode, uTurn; uniform vec2 uSpan; uniform float uSeed;
+in vec3 position; in vec2 uv;
+out vec2 vUv; out vec3 vN; out vec3 vWorld;
+float lift(vec2 q) {
+  float t = uTime + uSeed, w = 1.0 + uRain * 0.8;
+  if (uMode == 0) { float m = q.x * uSpan.x; return (sin(m * 2.6 - t * 3.2 * w + q.y * 1.3) * 0.11 + sin(m * 4.7 - t * 5.1 * w) * 0.035) * smoothstep(0.0, 0.6, m / uSpan.x) * sqrt(uSpan.x); }
+  if (uMode == 3) return 0.0;
+  float d = (1.0 - q.y) * uSpan.y, s = sin(q.x * uSpan.x * 1.9 + t * 1.1) * 0.03 + sin(d * 2.1 - t * 1.5) * 0.025;
+  return uMode == 1 ? 0.03 * d + (s + 0.055) * min(d, 1.0) : (s * 1.7 + sin(t * 0.9) * 0.03 * d) * min(d, 1.4);
+}
+void main() {
+  vec3 X = normalize(modelMatrix[0].xyz), Y = normalize(modelMatrix[1].xyz), Z = normalize(modelMatrix[2].xyz);
+  float z = lift(uv), dx = (lift(uv + vec2(0.02, 0.0)) - z) / (0.02 * uSpan.x), dy = (lift(uv + vec2(0.0, 0.02)) - z) / (0.02 * uSpan.y);
+  vN = normalize(Z - X * dx - Y * dy);
+  vec4 w = modelMatrix * vec4(position, 1.0); w.xyz += Z * z;
+  if (uMode == 0) w.y -= uv.x * uv.x * 0.07 * uSpan.x;
+  vWorld = w.xyz;
+  vec2 q = vec2(uv.x, 1.0 - uv.y) - 0.5; // the picture starts at the top left
+  for (int i = 0; i < uTurn; i++) q = vec2(q.y, -q.x);
+  vUv = q + 0.5;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`
+export const FLAG_FS = /* glsl */ `
+${COMMON}
+uniform sampler2D uMap; uniform vec2 uLight; uniform int uMode;
+${SKYFN}${LIGHTFN}
+in vec2 vUv; in vec3 vN; in vec3 vWorld; out vec4 outColor;
+void main() {
+  vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
+  vec3 a = texture(uMap, vUv).rgb;
+  vec3 c = lit(a, uMode == 3 ? n : normalize(n + vec3(0.0, 0.55, 0.0)), vWorld, uLight, 1.0);
+  outColor = vec4(applyFog(c, vWorld, uLight.x), 1.0);
+}`
 /** Name tags and speech bubbles: drawn after everything else, so light and fog leave them alone. */
 export const LABEL_VS = /* glsl */ `
 precision highp float;

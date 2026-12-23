@@ -1,4 +1,4 @@
-import { blocks, byKey, ENAMEL, WOODS } from '../content/blocks'
+import { bedOf, blocks, byKey, CLOTH, ENAMEL, woolOf, WOODS } from '../content/blocks'
 import { TIERS } from '../content/survival'
 import { ARMOR, itemInfo } from './items'
 
@@ -11,7 +11,8 @@ export const TAGS: Record<string, string[]> = {
   planks: WOODS.map((w) => w[0] + '_planks'), logs: WOODS.map((w) => w[0] + '_log'), slabs: WOODS.map((w) => w[0] + '_planks_slab'), cobble: ['cobble', 'deep_cobble', 'basalt', 'granite', 'andesite'], coal: ['coal', 'charcoal'],
   enamel: ENAMEL.map((e) => 'enamel_' + e[0]), sand: ['sand', 'redsand'], leaves: blocks.filter((b) => b.sound === 'leaves').map((b) => b.key), flower: ['poppy', 'bluebell', 'daisy', 'tulip', 'rose', 'lavender', 'orchid'], mushroom: ['mushroom_red', 'mushroom_brown'],
 }
-export const TAG_NAME: Record<string, string> = { planks: 'Any Planks', logs: 'Any Log', slabs: 'Any Wooden Slab', cobble: 'Any Rough Stone', coal: 'Coal or Charcoal', enamel: 'Any Enamel', sand: 'Any Sand', leaves: 'Any Leaves', flower: 'Any Flower', mushroom: 'Any Mushroom' }
+TAGS.wool = CLOTH.map((c) => woolOf(c[0])); TAGS.rug = CLOTH.map((c) => 'rug_' + c[0]); TAGS.bed = CLOTH.map((c) => bedOf(c[0]))
+export const TAG_NAME: Record<string, string> = { wool: 'Any Wool Block', rug: 'Any Carpet', bed: 'Any Bed', planks: 'Any Planks', logs: 'Any Log', slabs: 'Any Wooden Slab', cobble: 'Any Rough Stone', coal: 'Coal or Charcoal', enamel: 'Any Enamel', sand: 'Any Sand', leaves: 'Any Leaves', flower: 'Any Flower', mushroom: 'Any Mushroom' }
 export const accepts = (i: Ing, id: string) => (i[0] === '#' ? TAGS[i.slice(1)].includes(id) : i === id)
 export const options = (i: Ing) => (i[0] === '#' ? TAGS[i.slice(1)] : [i])
 
@@ -26,7 +27,7 @@ const loose = (out: string, n: number, ing: Ing[], group: Recipe['group'] = 'Oth
 for (const [w] of WOODS) loose(`${w}_planks`, 4, [`${w}_log`], 'Building')
 shaped('stick', 4, 'P/P', { P: '#planks' }); shaped('craft', 1, 'PP/PP', { P: '#planks' }, 'Tools'); shaped('furnace', 1, 'CCC/C C/CCC', { C: '#cobble' }, 'Tools'); shaped('chest', 1, 'PPP/P P/PPP', { P: '#planks' }, 'Tools')
 shaped('barrel', 1, 'PSP/P P/PSP', { P: '#planks', S: '#slabs' }, 'Tools'); shaped('crate', 2, 'PSP/S S/PSP', { P: '#planks', S: 'stick' }, 'Building'); shaped('ladder', 3, 'S S/SSS/S S', { S: 'stick' }, 'Tools'); shaped('sign', 3, 'PPP/PPP/ S ', { P: '#planks', S: 'stick' }, 'Tools')
-shaped('bed', 1, 'WWW/PPP', { W: 'wool', P: '#planks' }, 'Tools'); shaped('shelf', 1, 'PPP/BBB/PPP', { P: '#planks', B: 'book' }, 'Building'); shaped('bowl', 4, 'P P/ P ', { P: '#planks' }); shaped('raft', 1, 'LLL/SSS', { L: '#logs', S: 'string' }, 'Tools')
+shaped('bed', 1, 'WWW/PPP', { W: 'wool', P: '#planks' }, 'Tools'); shaped('loom', 1, 'SS/PP', { S: 'string', P: '#planks' }, 'Tools'); shaped('shelf', 1, 'PPP/BBB/PPP', { P: '#planks', B: 'book' }, 'Building'); shaped('bowl', 4, 'P P/ P ', { P: '#planks' }); shaped('raft', 1, 'LLL/SSS', { L: '#logs', S: 'string' }, 'Tools')
 shaped('timber_frame', 4, 'SPS/PSP/SPS', { S: 'stick', P: '#planks' }, 'Building')
 // Light
 shaped('torch', 4, 'C/S', { C: '#coal', S: 'stick' }, 'Tools'); shaped('hand_lantern', 1, 'NNN/NTN/NNN', { N: 'iron_nugget', T: 'torch' }, 'Building'); shaped('lantern', 2, 'NGN/GTG/NGN', { N: 'iron_nugget', G: 'glass', T: 'torch' }, 'Building'); shaped('campfire', 1, ' S /SCS/LLL', { S: 'stick', C: '#coal', L: '#logs' }, 'Tools')
@@ -52,6 +53,19 @@ loose('podzol', 1, ['dirt', '#leaves'], 'Building'); loose('grass', 1, ['dirt', 
 for (const [d, from] of [['white', 'daisy'], ['white', 'bone_meal'], ['black', '#coal'], ['red', 'poppy'], ['red', 'rose'], ['red', 'tulip'], ['yellow', 'sunflower'], ['blue', 'azurite'], ['blue', 'bluebell'], ['purple', 'lavender'], ['purple', 'orchid'], ['brown', 'mushroom_brown'], ['green', 'lily']]) loose('dye_' + d, d === 'yellow' ? 2 : 1, [from])
 shaped('enamel_white', 4, 'TW/WT', { T: 'terra', W: 'dye_white' }, 'Building')
 const MIX: Record<string, string> = { silver: 'wwk', gray: 'wk', charcoal: 'kkw', black: 'k', cream: 'wwy', tan: 'wn', caramel: 'ny', brown: 'n', umber: 'nk', blush: 'wwr', coral: 'wry', red: 'r', maroon: 'rk', peach: 'wwry', orange: 'ry', rust: 'rn', lemon: 'wy', yellow: 'y', lime: 'gy', green: 'g', forest: 'gk', seafoam: 'wgb', teal: 'gb', pine: 'gbk', sky: 'wb', blue: 'b', navy: 'bk', lilac: 'wp', purple: 'p', pink: 'wr', magenta: 'pr' }
+// Dyes that come from mixing others
+for (const [d, n, from] of [['orange', 2, 'red yellow'], ['pink', 2, 'red white'], ['sky', 2, 'blue white'], ['lime', 2, 'green white'], ['gray', 2, 'black white'], ['silver', 3, 'black white white'], ['silver', 2, 'gray white'], ['teal', 2, 'blue green'], ['magenta', 2, 'purple pink'], ['magenta', 3, 'blue red pink'], ['purple', 2, 'red blue']] as [string, number, string][]) loose('dye_' + d, n, from.split(' ').map((c) => 'dye_' + c))
+// Cloth: a dye changes the colour of whatever is already made
+for (const [c] of CLOTH) {
+  const w = woolOf(c), dye = 'dye_' + c
+  loose(w, 1, ['#wool', dye], 'Building'); shaped(w, 8, 'WWW/WDW/WWW', { W: '#wool', D: dye }, 'Building')
+  shaped('rug_' + c, 3, 'WW', { W: w }, 'Building'); shaped('rug_' + c, 8, 'RRR/RDR/RRR', { R: '#rug', D: dye }, 'Building')
+  shaped(bedOf(c), 1, 'WWW/PPP', { W: w, P: '#planks' }, 'Tools'); loose(bedOf(c), 1, ['#bed', dye], 'Tools')
+  if (c !== 'white') loose('wool', 4, [w])
+}
+shaped('tnt', 1, 'PSP/SPS/PSP', { P: 'blast_powder', S: '#sand' }, 'Tools'); shaped('candle', 2, 'S/G', { S: 'string', G: 'bog_gel' }, 'Building'); shaped('candle', 3, 'S/B', { S: 'string', B: 'bone_meal' }, 'Building')
+shaped('pot', 2, 'B B/ B ', { B: 'brick_item' }, 'Building'); shaped('chain', 3, 'N/I/N', { N: 'iron_nugget', I: 'iron_ingot' }, 'Building'); shaped('sponge', 1, 'SGS/GSG/SGS', { S: 'seagrass', G: 'dye_yellow' }, 'Building'); shaped('gel_block', 1, 'GG/GG', { G: 'bog_gel' }, 'Building'); loose('bog_gel', 4, ['gel_block'])
+shaped('polished_granite', 4, 'GG/GG', { G: 'granite' }, 'Building'); shaped('polished_andesite', 4, 'GG/GG', { G: 'andesite' }, 'Building'); loose('copper_old', 1, ['copper', 'water_bucket'], 'Building')
 const DYE: Record<string, string> = { w: 'dye_white', k: 'dye_black', r: 'dye_red', y: 'dye_yellow', b: 'dye_blue', g: 'dye_green', p: 'dye_purple', n: 'dye_brown' }
 for (const [k, m] of Object.entries(MIX)) loose('enamel_' + k, 4, ['#enamel', '#enamel', '#enamel', '#enamel', ...[...m].map((c) => DYE[c])], 'Building')
 for (const [g, c] of [['rose', 'r'], ['amber', 'y'], ['mint', 'g'], ['azure', 'b'], ['violet', 'p'], ['smoke', 'k']]) shaped('glass_' + g, 8, 'GGG/GDG/GGG', { G: 'glass', D: DYE[c] }, 'Building')

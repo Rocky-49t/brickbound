@@ -31,7 +31,7 @@ export class Player {
   private strokes = 0
   /** Set by the game: what the rules allow. */
   rule = { speed: 1, jump: 1, gravity: 1, sprint: true, autoJump: false, glider: false }
-  on: { land: (metres: number) => void; step: () => void; splash: (v: number) => void; stroke: () => void; jumped: () => void } = { land() {}, step() {}, splash() {}, stroke() {}, jumped() {} }
+  on: { land: (metres: number) => void; step: () => void; splash: (v: number) => void; stroke: () => void; jumped: () => void; bounce: () => void } = { bounce() {}, land() {}, step() {}, splash() {}, stroke() {}, jumped() {} }
 
   constructor(public world: World) {}
   get S() { return this.world.scale }
@@ -122,7 +122,9 @@ export class Player {
     for (let j = 0; j < n; j++) { const ax = b.vx, az = b.vz; moveBody(w, b, dt / n, step, this.crouch); if ((ax && !b.vx) || (az && !b.vz)) bx = true }
     this.blocked = bx || (Math.hypot(b.x - px, b.z - pz) < Math.hypot(wx, wz) * 0.35 && Math.hypot(wx, wz) > 0.004)
     if (this.flying && b.ground && up0 < -1.5 * S) this.flying = false
-    if (!stood && b.ground) { const fell = (this.peak - b.y) / S; if (fell > 0.9) { this.on.step(); this.smoothY -= Math.min(0.3 * S, fell * 0.09 * S) } if (fell > 0 && !this.wet) this.on.land(fell) }
+    const spring = !stood && b.ground && !this.crouch && !this.wet && (this.peak - b.y) / S > 0.3 && defOf(w.get(Math.floor(b.x), Math.floor(b.y - 0.1), Math.floor(b.z))).key === 'gel_block'
+    if (spring) { b.vy = Math.sqrt(2 * g * Math.min(60 * S, (this.peak - b.y) * (i.jump ? 1.02 : 0.72))); b.ground = false; this.peak = b.y; this.on.bounce() }
+    else if (!stood && b.ground) { const fell = (this.peak - b.y) / S; if (fell > 0.9) { this.on.step(); this.smoothY -= Math.min(0.3 * S, fell * 0.09 * S) } if (fell > 0 && !this.wet) this.on.land(fell) }
     if (b.ground || this.flying) this.peak = b.y; else this.peak = Math.max(this.peak, b.y)
     // ---- what the camera sees
     this.smoothY = b.ground && ((stood && Math.abs(b.y - y0) > 0.02) || Math.abs(this.smoothY - b.y) > 0.01) ? this.smoothY + (b.y - this.smoothY) * Math.min(1, dt * 16) : b.y

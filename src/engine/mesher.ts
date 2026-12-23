@@ -1,4 +1,4 @@
-import { blocks, boxesOf, connectMask, CUBE, defOf, FLUID, HIDE, OPAQUE, ROT_DIR, tile, variantOf, type BlockDef } from '../content/blocks'
+import { blocks, boxesOf, byKey, connectMask, CUBE, defOf, FLUID, HIDE, OPAQUE, POTTED, ROT_DIR, tile, variantOf, type BlockDef } from '../content/blocks'
 import { chunkKey, CS, uniform, VOL } from './world'
 
 /**
@@ -37,7 +37,7 @@ for (const k of ['grass_top', 'dirt', 'coarse', 'podzol_top', 'moss', 'mud', 'cl
 const hiBits = (n: number, t: number, light: number, d: BlockDef, turn = 0, tint: number = d.tint) =>
   n | (t << 4) | ((light & 31) << 14) | ((light >> 5) << 19) | (turn << 24) | ((d.pass === 0 ? d.sway || LOOSE[t] : d.sway) << 25) | ((d.emit > 14 && d.shape !== 'front' && d.shape !== 'campfire' && d.key !== 'emberite_block' ? 1 : 0) << 27) | (tint << 28)
 
-const T = { planks: tile('oak_planks'), pillow: tile('enamel_white'), cobble: tile('cobble'), latch: tile('gold'), ash: tile('ember') }
+const T = { planks: tile('oak_planks'), pillow: tile('enamel_white'), cobble: tile('cobble'), latch: tile('gold'), ash: tile('ember'), flame: tile('wick'), cactus: tile('cactus_side') }
 /** Tile and quarter-turn flag for one face of a block. */
 export function faceTile(s: number, dir: number, box = 0): [number, number] {
   const d = defOf(s), v = variantOf(s)
@@ -57,6 +57,8 @@ export function faceTile(s: number, dir: number, box = 0): [number, number] {
     case 'lever': return [box === 0 ? T.cobble : d.side, 0]
     case 'flat': return [d.side, d.key === 'rail' && v & 1 ? 1 : 0]
     case 'campfire': return [d.side, box < 2 ? (dir >> 1 === 1 ? 0 : 1) : 1]
+    case 'candle': return [box & 1 ? T.flame : d.side, 0]
+    case 'pot': return [box ? T.cactus : dir === 2 ? d.top : d.side, 0]
     default: return [dir === 2 ? d.top : dir === 3 ? d.bottom : d.side, 0]
   }
 }
@@ -334,7 +336,15 @@ export function shapeMesh(out: VertexBuf, s: number, x: number, y: number, z: nu
     return
   }
   if (sh === 'slope') return wedge(out, s, d, v, x, y, z, light, hidden)
-  if (sh === 'text') return
+  if (sh === 'text' || sh === 'flag') return
+  if (sh === 'chain') {
+    const both = (n: number, turn: number, a: number[], b: number[], c: number[], e: number[]) => { const h = hiBits(n, d.side, light, d, turn); for (const q of [[a, b, c, e], [b, a, e, c]]) for (const p of q) out.v(x + p[0], y + p[1], z + p[2], 3, h) }
+    if (v === 1) { both(4, 1, [0, 6, 8], [16, 6, 8], [16, 10, 8], [0, 10, 8]); both(2, 1, [0, 8, 6], [16, 8, 6], [16, 8, 10], [0, 8, 10]) }
+    else if (v === 2) { both(0, 1, [8, 6, 0], [8, 6, 16], [8, 10, 16], [8, 10, 0]); both(2, 0, [6, 8, 0], [10, 8, 0], [10, 8, 16], [6, 8, 16]) }
+    else { both(4, 0, [6, 0, 8], [10, 0, 8], [10, 16, 8], [6, 16, 8]); both(0, 0, [8, 0, 6], [8, 0, 10], [8, 16, 10], [8, 16, 6]) }
+    return
+  }
+  if (sh === 'pot' && v && POTTED[v] !== 'cactus' && byKey.has(POTTED[v])) { const p = byKey.get(POTTED[v])!, h = hiBits(4, p.side + p.frames - 1, light, { ...p, sway: 0, emit: 0 }); for (const [x0, z0, x1, z1] of [[2, 2, 14, 14], [14, 14, 2, 2], [2, 14, 14, 2], [14, 2, 2, 14]]) { out.v(x + x0, y + 5, z + z0, 3, h); out.v(x + x1, y + 5, z + z1, 3, h); out.v(x + x1, y + 16, z + z1, 3, h); out.v(x + x0, y + 16, z + z0, 3, h) } }
   if (sh === 'fluid') { // icons and items
     for (let dir = 0; dir < 6; dir++) quad(out, dir, x + (dir === 0 ? 16 : 0), y + (dir === 2 ? 14 : 0), z + (dir === 4 ? 16 : 0), 16, dir >> 1 === 1 ? 16 : 14, NONE, [light, light, light, light], hiBits(dir, d.side, 0, d))
     return
@@ -349,7 +359,7 @@ export function shapeMesh(out: VertexBuf, s: number, x: number, y: number, z: nu
       if (pos) o[na] += b[na + 3] - b[na]
       const [t, turn] = faceTile(s, dir, bi)
       L4.fill(edge || sh === 'farmland' ? max2(light, nl(dir)) : light)
-      quad(out, dir, o[0], o[1], o[2], b[ua + 3] - b[ua], b[va + 3] - b[va], NONE, L4, hiBits(dir, t, 0, d, turn))
+      quad(out, dir, o[0], o[1], o[2], b[ua + 3] - b[ua], b[va + 3] - b[va], NONE, L4, hiBits(dir, t, 0, d, turn) | (sh === 'candle' && bi & 1 ? 1 << 27 : 0))
     }
   })
   if (sh === 'campfire') { const h = hiBits(4, d.top, light, d) | (1 << 27); for (const [x0, z0, x1, z1] of [[2, 2, 14, 14], [14, 14, 2, 2], [2, 14, 14, 2], [14, 2, 2, 14]]) { out.v(x + x0, y, z + z0, 3, h); out.v(x + x1, y, z + z1, 3, h); out.v(x + x1, y + 16, z + z1, 3, h); out.v(x + x0, y + 16, z + z0, 3, h) } }

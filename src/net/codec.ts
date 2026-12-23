@@ -6,7 +6,7 @@ import { chunkKey, chunkPos, flatColumn, posKey, VOL, type Batch, type World } f
 export type Stack = [string, number, number?]
 export type Slots = (Stack | null)[]
 /** Extra data attached to a block: text, wiring, or what is inside it. */
-export type Meta = { text?: string; color?: string; size?: number; links?: number[]; items?: Slots; fire?: number; heat?: number; cook?: number; at?: number }
+export type Meta = { text?: string; color?: string; size?: number; links?: number[]; items?: Slots; fire?: number; heat?: number; cook?: number; at?: number; /** The design of a flag, and its quarter turns. */ flag?: string; turn?: number }
 export type MetaMap = Map<number, Meta>
 export interface Waypoint { id: number; name: string; x: number; y: number; z: number; color: string; from?: string }
 /** What a world remembers about each player. */

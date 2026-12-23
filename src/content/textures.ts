@@ -1,4 +1,4 @@
-import { ENAMEL, tiles } from './blocks'
+import { CLOTH, ENAMEL, tiles } from './blocks'
 
 // Every texture is drawn here in code: 16×16 pixels, row 0 at the top.
 type RGB = [number, number, number]
@@ -311,7 +311,6 @@ const R: Record<string, (t: Tex) => void> = {
   grate: (t) => t.each((x, y) => { const b = x % 5 === 0 || y % 5 === 0; return [mul([92, 98, 106], x % 5 === 0 ? 1.15 : 0.95), b ? 255 : 0] }),
   thatch: (t) => { const p = pal(['#8d6f34', '#a88642', '#bf9c52', '#d3b266']); const c = Array.from({ length: 16 }, t.r); t.each((x, y) => p(c[x] * 0.6 + t.r() * 0.4 - (y % 8 === 7 ? 0.4 : 0))) },
   asphalt: speckle(['#3b3d42', '#43454a', '#4b4d52', '#595b60'], 8, 0.8),
-  carpet: (t) => t.each((x, y) => mul([222, 214, 200], 0.92 + ((x + y) & 1) * 0.06 + ((x >> 1) + (y >> 1) & 1) * 0.04 + (t.r() - 0.5) * 0.04)),
   glass: (t) => t.each((x, y) => { const ex = Math.min(x, 15 - x), ey = Math.min(y, 15 - y), rim = Math.min(ex, ey) === 0 && Math.max(ex, ey) < 3, g = x + y; const sh = (g === 8 || g === 9) && x > 1 && y > 1 || g === 13 && x > 4 && y > 4; return [[214, 236, 244], rim || sh ? 255 : 0] }),
   frosted: glassTex('#dfeaf0', 178), glass_rose: glassTex('#e2607c', 120), glass_amber: glassTex('#eda53c', 120), glass_mint: glassTex('#54c990', 115), glass_azure: glassTex('#4a93e8', 118), glass_violet: glassTex('#9366e0', 122), glass_smoke: glassTex('#3c434d', 150),
   torch: (t) => { const p = pal(OAK); t.each((x, y) => (y < 6 ? hex('#ffd76a') : p(t.r()))); for (let x = 0; x < 16; x++) for (let y = 6; y < 9; y++) t.set(x, y, hex(y === 6 ? '#fff3bd' : y === 7 ? '#ffc545' : '#f08a2a')) },
@@ -322,6 +321,15 @@ const R: Record<string, (t: Tex) => void> = {
   lever: (t) => { const p = pal(OAK); t.each((_, y) => (y < 6 ? mul([196, 74, 58], 0.9 + t.r() * 0.2) : p(t.r()))) },
 }
 for (const [k, , c] of ENAMEL) R[`enamel_${k}`] = flat(c)
+// Wool: tufts lying this way and that, soft shadows between them.
+for (const [k] of CLOTH) {
+  const c = hex(ENAMEL.find((e) => e[0] === k)![2]), base = k === 'white' ? [236, 233, 226] as RGB : k === 'black' ? [38, 40, 47] as RGB : c
+  R[`wool_${k}`] = (t) => {
+    const n = t.noise(4), m = t.noise(2)
+    t.each((x, y) => { const v = Math.floor((n(x, y) * 0.5 + m(x, y) * 0.35 + t.r() * 0.25) * 5) / 4; return mul(base, 0.86 + v * 0.15) })
+    for (let i = 0; i < 13; i++) { const x = t.ri(16), y = t.ri(16), d = t.r() < 0.5 ? 1 : -1, l = 2 + t.ri(2); for (let q = 0; q < l; q++) { t.shade(x + q, y + q * d, 1.07); t.shade(x + q, y + q * d + 1, 0.9) } }
+  }
+}
 for (const [k, pl, bk, lf] of ENDWOOD) {
   R[`${k}_planks`] = planks(pl); R[`${k}_log`] = k === 'palm' ? (t) => { const p = pal(bk); t.each((x, y) => { const j = (y + ((x >> 1) % 2)) % 4; return p(j === 3 ? 0.05 : 0.45 + j * 0.12 + (t.r() - 0.5) * 0.25) }) } : bark(bk, k === 'cherry' ? '#8a6470' : undefined)
   R[`${k}_end`] = rings(pl, bk[1]); R[`${k}_leaves`] = leaves(lf); R[`${k}_sapling`] = sapling(lf, bk[2], k === 'pine' || k === 'redwood' ? 1 : k === 'palm' ? 2 : 0)
@@ -371,7 +379,16 @@ Object.assign(R, {
   sunflower_1: (t) => { clear(t, '#f4c02c'); const g = pal(['#3c7030', '#4f8a3e']); for (let y = 9; y < 16; y++) t.set(7, y, g(t.r())); t.each((x, y) => { const d = Math.hypot(x - 7.5, y - 6.5), a = t.d[(y * 16 + x) * 4 + 3]; if (d < 2.7) return mul(hex('#5a3618'), 0.85 + t.r() * 0.4); if (d < 5.6 && (d < 4.4 || (x + y) % 2)) return mul(hex('#f6c32e'), d > 4.4 ? 0.88 : 1.03); return [t.get(x, y), a] }) },
   reeds: (t) => { clear(t, '#8fbf6a'); const p = pal(['#6a9a4a', '#83b35c', '#9cc873', '#b3d98c']); for (const x of [2, 6, 10, 13]) for (let y = 0; y < 16; y++) { const j = (y + x * 3) % 6 === 0; t.set(x, y, p(j ? 0 : 0.45 + t.r() * 0.3)); t.set(x + 1, y, p(j ? 0 : 0.75 + t.r() * 0.25)); if (j) t.set(x + (x % 4 ? 2 : -1), y - 1, p(0.4)) } },
   cactus_side: (t) => { const p = pal(['#2c6a30', '#377c39', '#458f45', '#56a453']); t.each((x, y) => { const k = x % 4; return p((k === 0 ? 0.05 : k === 1 ? 0.6 : k === 2 ? 0.85 : 0.45) + (t.r() - 0.5) * 0.12 - (y === 15 ? 0.1 : 0)) }); for (let y = 1; y < 16; y += 4) for (let x = 2; x < 16; x += 4) t.set(x, y + (x % 8 === 2 ? 2 : 0), [236, 232, 200]) },
-  cactus_top: (t) => { const p = pal(['#2c6a30', '#377c39', '#458f45', '#6fb565']); t.each((x, y) => { const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)); return p(d > 7 ? 0.1 : d > 5 ? 0.45 + t.r() * 0.15 : 0.75 + t.r() * 0.2) }) },
+  cactus_top: (t) => { // ribs running in to a pale, spiny crown
+    const p = pal(['#285f2c', '#347636', '#43903f', '#58a950', '#7cc06a'])
+    t.each((x, y) => {
+      const dx = x - 7.5, dy = y - 7.5, d = Math.max(Math.abs(dx), Math.abs(dy)), along = Math.abs(dx) > Math.abs(dy) ? y : x
+      if (d > 6) return p((along % 4 === 0 ? 0.05 : 0.3) + t.r() * 0.08)
+      if (d > 2) return p((along % 4 === 0 || Math.abs(Math.abs(dx) - Math.abs(dy)) < 0.5 ? 0.22 : along % 4 === 2 ? 0.72 : 0.5) + (6 - d) * 0.02 + (t.r() - 0.5) * 0.1)
+      return p((d > 1 ? 0.62 : 0.88) + (t.r() - 0.5) * 0.12)
+    })
+    for (const [x, y] of [[2, 6], [2, 10], [13, 5], [13, 9], [6, 2], [10, 2], [5, 13], [9, 13], [7, 7], [8, 8], [5, 5], [10, 10], [10, 5], [5, 10]]) t.set(x, y, [226, 230, 196])
+  },
   vine: (t) => { clear(t, '#3f8a34'); const p = pal(['#2f6f28', '#3f8a34', '#54a344']); for (const x of [2, 5, 9, 13]) for (let y = 0; y < 16; y++) { const xx = x + Math.round(Math.sin(y * 0.7 + x) * 1.1); t.set(xx, y, p(t.r() * 0.6)); if ((y + x) % 3 === 0) { t.set(xx + 1, y, p(0.9)); t.set(xx + 1, y + 1, p(0.5)); t.set(xx - 1, y, p(0.6)) } } },
   lily: (t) => { clear(t, '#3b8437'); t.each((x, y) => { const d = Math.hypot(x - 7.5, y - 7.5), a = Math.atan2(y - 7.5, x - 7.5); if (d > 7 || (Math.abs(a - 0.7) < 0.28 && d > 1)) return [[59, 132, 55], 0]; return [mul([72, 150, 62], (d > 6 ? 0.8 : 1) * (Math.abs(Math.sin(a * 4)) < 0.16 ? 1.18 : 1) * (0.94 + t.r() * 0.1)), 255] }) },
   seagrass: blades(['#1d6a4a', '#2a8258', '#3b9b68', '#56b57c'], 7, 8, 16),
@@ -411,6 +428,34 @@ Object.assign(R, {
   barrel_top: (t) => { planks(PINE)(t); for (let i = 0; i < 16; i++) for (const [x, y] of [[i, 0], [i, 15], [0, i], [15, i]]) t.set(x, y, mul([92, 97, 104], x + y < 15 ? 1.15 : 0.85)); for (let x = 6; x < 10; x++) for (let y = 6; y < 10; y++) t.set(x, y, x === 6 || y === 6 ? [70, 46, 28] : [36, 24, 16]) },
   ladder: (t) => { clear(t, '#a47a45'); const p = pal(OAK); for (let y = 0; y < 16; y++) for (const x of [2, 3, 12, 13]) t.set(x, y, p(x % 2 ? 0.35 + t.r() * 0.2 : 0.7 + t.r() * 0.2)); for (const y of [2, 6, 10, 14]) for (let x = 1; x < 15; x++) { t.set(x, y, p(0.85 + t.r() * 0.1)); t.set(x, y + 1, p(0.15)) } },
   cage: (t) => t.each((x, y) => { const f = x < 2 || x > 13 || y < 2 || y > 13, b = x % 4 === 1 || (y % 6 === 1 && x > 1); return [mul([54, 60, 72], (x % 4 === 1 ? 1.2 : 0.95) + t.r() * 0.12), f || b ? 255 : 0] }),
+} as Record<string, (t: Tex) => void>)
+
+Object.assign(R, {
+  loom_top: (t) => { planks(OAK)(t); const d = hex('#5b3d20'); for (let i = 0; i < 16; i++) for (const [x, y] of [[i, 0], [i, 15], [0, i], [15, i]]) t.set(x, y, mul(d, 0.95 + t.r() * 0.15)); for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) t.set(x, y, mul(x & 1 ? [232, 226, 212] : [206, 199, 184], y === 3 ? 0.75 : 0.96 + t.r() * 0.06)) },
+  loom_side: (t) => { planks(OAK)(t); const d = hex('#5b3d20'); for (let i = 0; i < 16; i++) { for (const x of [0, 1, 14, 15]) t.set(x, i, mul(d, (x === 1 || x === 15 ? 0.85 : 1.1) + t.r() * 0.1)); t.set(i, 0, mul(d, 1.2)); t.set(i, 15, mul(d, 0.8)) } },
+  loom_front: (t) => {
+    R.loom_side(t)
+    for (let y = 2; y < 14; y++) for (let x = 3; x < 13; x++) t.set(x, y, y < 8 ? mul(x & 1 ? [226, 219, 204] : [92, 66, 40], 0.96 + t.r() * 0.06) : mul(y === 8 || y === 11 ? [207, 58, 51] : y === 9 || y === 12 ? [63, 127, 214] : [240, 236, 226], ((x + y) & 1 ? 0.92 : 1.02)))
+    for (let x = 2; x < 14; x++) { t.set(x, 7, hex('#8a6236')); t.set(x, 1, hex('#8a6236')); t.set(x, 14, hex('#6e4a27')) }
+  },
+  tnt_side: (t) => { // sticks of powder bound with a paper band
+    t.each((x, y) => { const k = x % 4; return mul([206, 58, 44], (k === 0 ? 0.68 : k === 1 ? 1.12 : k === 2 ? 1 : 0.86) * (y === 0 ? 1.12 : y === 15 ? 0.78 : 0.97 + t.r() * 0.06)) })
+    for (let y = 5; y < 11; y++) for (let x = 0; x < 16; x++) t.set(x, y, mul([238, 232, 214], y === 5 ? 1.02 : y === 10 ? 0.84 : 0.96 + t.r() * 0.04))
+    const ink = hex('#2b2320'), W = ['###.#..#.###', '.#..##.#..#.', '.#..#.##..#.', '.#..#..#..#.']
+    W.forEach((r, j) => [...r].forEach((c, i) => { if (c === '#') t.set(2 + i, 6 + j, ink) }))
+  },
+  tnt_top: (t) => { t.each((x, y) => { const cx = (x % 4) - 1.5, cy = (y % 4) - 1.5, e = Math.max(Math.abs(cx), Math.abs(cy)); return e > 1 && Math.min(Math.abs(cx), Math.abs(cy)) > 1 ? [92, 30, 24] : mul([206, 62, 48], (e > 1 ? 0.84 : 1.05) + t.r() * 0.06) }); for (const [x, y, c] of [[7, 7, '#3a322c'], [8, 7, '#57493d'], [7, 8, '#57493d'], [8, 8, '#d8cfb8'], [9, 8, '#d8cfb8'], [9, 9, '#efe8d2'], [10, 9, '#ffb347']] as [number, number, string][]) t.set(x, y, hex(c)) },
+  tnt_bottom: (t) => t.each((x, y) => { const cx = (x % 4) - 1.5, cy = (y % 4) - 1.5, e = Math.max(Math.abs(cx), Math.abs(cy)); return e > 1 && Math.min(Math.abs(cx), Math.abs(cy)) > 1 ? [80, 27, 22] : mul([176, 50, 40], (e > 1 ? 0.84 : 1) + t.r() * 0.06) }),
+  candle: (t) => t.each((x, y) => mul([238, 226, 196], 0.88 + (y > 9 ? 0.06 : 0) + ((x * 5 + y * 3) % 7 === 0 ? -0.08 : 0) + t.r() * 0.07)),
+  wick: (t) => t.each((x, y) => { const k = (x * 3 + y) % 4; return k ? [255, 210, 110] : [255, 244, 196] }),
+  pot_top: (t) => { R.terra(t); const p = pal(DIRT); for (let y = 6; y < 10; y++) for (let x = 6; x < 10; x++) t.set(x, y, mul(p(t.r()), 0.8)) },
+  chain: (t) => { t.each(() => [[92, 98, 108], 0]); const l = [168, 174, 184] as RGB, d = [92, 98, 108] as RGB; for (let k = 0; k < 2; k++) { const y = k * 8; for (let i = 0; i < 6; i++) { t.set(6, y + i, l); t.set(9, y + i, d) } for (const q of [0, 5]) { t.set(7, y + q, mul(l, 0.9)); t.set(8, y + q, mul(l, 0.75)) } for (let i = 5; i < 9; i++) { t.set(7, y + i, l); t.set(8, y + i, mul(d, 1.15)) } } },
+  sponge: (t) => { speckle(['#b89a2c', '#cdb03c', '#ddc24e', '#ead36a'], 4, 0.5)(t); for (let i = 0; i < 15; i++) { const x = t.ri(16), y = t.ri(16); t.set(x, y, hex('#7d6618')); if (t.r() < 0.6) t.set(x + 1, y, hex('#8d7520')); if (t.r() < 0.5) t.set(x, y + 1, hex('#8d7520')); t.shade(x, y - 1, 1.12) } },
+  gel_block: (t) => { const n = t.noise(8); t.each((x, y) => { const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)); return mul([96, 196, 118], (d > 7 ? 0.72 : d > 6 ? 1.18 : d > 3.6 ? 0.96 : 0.8) + n(x, y) * 0.12) }); for (const [x, y] of [[3, 3], [4, 3], [3, 4], [11, 5], [6, 11]]) t.set(x, y, [214, 250, 220]) },
+  smooth_stone: (t) => { speckle(['#9a9ea3', '#a2a6aa', '#a9adb1'], 8, 0.4)(t); for (let i = 0; i < 16; i++) { t.shade(i, 0, 1.1); t.shade(0, i, 1.06); t.shade(i, 15, 0.8); t.shade(15, i, 0.84) } },
+  polished_granite: (t) => { overlay(speckle(['#99685a', '#a57262', '#b07e6d'], 4, 0.5), ['#c99d8e', '#7a5145'], 0.1)(t); for (let i = 0; i < 16; i++) { t.shade(i, 0, 1.14); t.shade(0, i, 1.1); t.shade(i, 15, 0.76); t.shade(15, i, 0.8) } },
+  polished_andesite: (t) => { overlay(speckle(['#838687', '#8d9091', '#979a9a'], 4, 0.5), ['#adb0ae', '#6f7274'], 0.1)(t); for (let i = 0; i < 16; i++) { t.shade(i, 0, 1.14); t.shade(0, i, 1.1); t.shade(i, 15, 0.76); t.shade(15, i, 0.8) } },
+  copper_old: (t) => { plate('#5fae97')(t); const n = t.noise(4); for (let y = 1; y < 15; y++) for (let x = 1; x < 15; x++) if (n(x, y) + t.r() * 0.2 > 0.86) t.set(x, y, mul([186, 122, 88], 0.9 + t.r() * 0.15)); else if (n(x, y) < 0.3) t.shade(x, y, 0.92) },
 } as Record<string, (t: Tex) => void>)
 
 const shard = (t: Tex, x: number, y0: number, y1: number, w: number, p: (v: number) => RGB) => { const up = y1 < y0; for (let y = y0; up ? y >= y1 : y <= y1; y += up ? -1 : 1) { const k = Math.abs(y - y0) / Math.max(1, Math.abs(y1 - y0)), h = Math.max(0, (w / 2) * (1 - k)); for (let q = Math.ceil(x - h); q <= Math.floor(x + h + 0.01); q++) t.set(q, y, p(0.2 + (q - x + h) / (2 * h + 1) * 0.6 + t.r() * 0.2)) } }

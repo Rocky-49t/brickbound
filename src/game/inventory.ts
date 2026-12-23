@@ -4,10 +4,10 @@ import { craft, leftover, type Recipe, options, type Ing } from './recipes'
 
 /** `w` is wear: uses already spent on a tool. */
 export type Stack = { id: string; n: number; w?: number } | null
-export type BoxKind = 'chest' | 'barrel' | 'furnace'
+export type BoxKind = 'chest' | 'chest2' | 'barrel' | 'furnace'
 export const HOTBAR = 9
 export const SLOTS = 36 // 0–8 hotbar, 9–35 backpack
-export const ARMOR0 = 36, OFF = 40, GRID = 41, OUT = 50, BOX = 60, ALL = BOX + 27
+export const ARMOR0 = 36, OFF = 40, GRID = 41, OUT = 50, BOX = 60, ALL = BOX + 54
 
 const maxOf = (id: string) => itemInfo(id)?.max ?? STACK
 const st = (id: string, n: number, w?: number): Stack => (n > 0 ? (w ? { id, n, w } : { id, n }) : null)
@@ -130,7 +130,7 @@ export class Inventory {
     let left: Stack = s
     if (i >= SLOTS) left = this.insert(this.insert(s, HOTBAR, SLOTS), 0, HOTBAR)
     else if (this.box === 'furnace') { if (SMELT[s.id]) left = this.insert(left, BOX, BOX + 1); if (left && fuelOf(s.id)) left = this.insert(left, BOX + 1, BOX + 2); if (left === s) left = i < HOTBAR ? this.insert(s, HOTBAR, SLOTS) : this.insert(s, 0, HOTBAR); this.boxed() }
-    else if (this.box) { left = this.insert(s, BOX, BOX + 27); this.boxed() }
+    else if (this.box) { left = this.insert(s, BOX, BOX + this.room0); this.boxed() }
     else if (t?.kind === 'armor' && !this.slots[ARMOR0 + t.slot!]) { this.slots[ARMOR0 + t.slot!] = s; left = null }
     else if (t?.kind === 'shield' && !this.slots[OFF]) { this.slots[OFF] = s; left = null }
     else left = i < HOTBAR ? this.insert(s, HOTBAR, SLOTS) : this.insert(s, 0, HOTBAR)
@@ -271,8 +271,10 @@ export class Inventory {
     for (let i = BOX; i < ALL; i++) { const e = o.items?.[i - BOX]; this.slots[i] = e && itemInfo(e[0]) ? st(e[0], e[1], e[2]) : null }
     this.result(); this.changed()
   }
+  /** How many slots the open container has. */
+  private get room0() { return this.box === 'furnace' ? 3 : this.box === 'chest2' ? 54 : 27 }
   /** Contents of the open container, for saving. */
-  boxItems(): Slots { return this.slots.slice(BOX, BOX + (this.box === 'furnace' ? 3 : 27)).map(pack) }
+  boxItems(): Slots { return this.slots.slice(BOX, BOX + this.room0).map(pack) }
   /** Closing the window returns the cursor stack and the grid; whatever does not fit is returned for dropping. */
   close(): NonNullable<Stack>[] {
     const c = this.cursor, rest = this.emptyGrid()

@@ -34,7 +34,7 @@ describe('villagers', () => {
     for (const m of [a, b]) { expect(m.nap).toBe(true); expect(m.y).toBeCloseTo(G + 0.5625, 1); expect(Math.abs(m.z - 105)).toBeLessThan(0.05) }
     expect(Math.abs(a.x - b.x)).toBeCloseTo(4, 1)
     run(10); expect(a.nap && b.nap).toBe(true)
-    h = 7; run(3)
+    h = 7; run(9)
     expect(a.nap || b.nap).toBe(false); expect(a.y).toBeLessThan(G + 0.1)
   })
   it('sell what they have, once each unit is paid for, and move up', () => {

@@ -1,4 +1,4 @@
-import { AIR, aquatic, B, blockId, hanging, byKey, connectMask, defOf, DIR6, DIR_ROT, SOLID, stateOf, variantOf, boxesOf } from '../content/blocks'
+import { AIR, aquatic, B, blockId, byKey, hanging, connectMask, defOf, DIR6, DIR_ROT, SOLID, stateOf, variantOf, boxesOf } from '../content/blocks'
 import type { Hit } from '../engine/physics'
 import type { World } from '../engine/world'
 import { BED_HEAD, leafCells } from '../net/use'
@@ -22,6 +22,7 @@ export function placeCells(w: World, state: number, h: Hit, yaw: number, vertica
     const v = variantOf(h.state), open = [2, 3, 5, 0, 4, 1][v]
     if (h.dir === open) return [[h.x, h.y, h.z, stateOf(byKey.get(d.base)!.id)]]
   }
+  if (d.shape === 'candle' && hd.id === id && variantOf(h.state) < 3) return [[h.x, h.y, h.z, h.state + 1]]
   if (d.shape === 'layer' && hd.id === id && variantOf(h.state) < 7) return [[h.x, h.y, h.z, variantOf(h.state) === 6 && d.key === 'snow_layer' ? B.snow : h.state + 1]]
   const plant = d.shape === 'cross' || d.shape === 'tall' || d.shape === 'crop', into = soft(h.state) && !(plant && hd.shape === d.shape)
   const [x, y, z] = into ? [h.x, h.y, h.z] : [h.x + n[0], h.y + n[1], h.z + n[2]]
@@ -31,7 +32,23 @@ export function placeCells(w: World, state: number, h: Hit, yaw: number, vertica
   switch (d.shape) {
     case 'cube': if (d.key.includes('leaves')) v = 1; break // placed by hand, so it never withers
     case 'log': v = [1, 0, 2][h.dir >> 1]; break
-    case 'front': case 'chest': v = (f + 2) & 3; break
+    case 'front': v = (f + 2) & 3; break
+    case 'chest': {
+      v = (f + 2) & 3
+      // Next to another chest looking the same way: one big chest. Sneaking keeps them apart.
+      if (!vertical) for (const q of [1, -1]) {
+        const [i, k] = spin(q, 0, v), n = w.get(x + i, y, z + k)
+        if (n === (B.chest | v)) return [[x, y, z, B.chest2 | v | (q < 0 ? 4 : 0)], [x + i, y, z + k, B.chest2 | v | (q < 0 ? 0 : 4)]]
+      }
+      break
+    }
+    case 'chain': v = [1, 0, 2][h.dir >> 1]; break
+    case 'candle': case 'pot': if (!SOLID[w.get(x, y - 1, z)]) return null; break
+    case 'flag': {
+      const around = Math.round(-yaw / (Math.PI / 8)) & 15
+      if (h.dir === 2) { if (!SOLID[w.get(x, y - 1, z)] && hd.shape === 'fluid') return null; v = vertical ? 48 | (around & 12) : around } else if (h.dir === 3) v = 32 | around; else v = 16 | (DIR_ROT[h.dir] << 2)
+      break
+    }
     case 'gate': v = f; break
     case 'smalllamp': v = h.dir === 3 || (h.dir !== 2 && !SOLID[w.get(x, y - 1, z)] && SOLID[w.get(x, y + 1, z)]) ? 1 : 0; break
     case 'ladder': if (h.dir >> 1 === 1) { // from above or below: carry on the one that is there, or find a wall

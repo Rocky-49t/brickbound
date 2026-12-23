@@ -6,10 +6,11 @@ export type Shape =
   | 'button' | 'lever' | 'torch' | 'cross' | 'sign' | 'text'
   | 'fluid' | 'layer' | 'tall' | 'crop' | 'ladder' | 'bed' | 'chest' | 'front' | 'cactus' | 'farmland'
   | 'campfire' | 'flat' | 'smalllamp' | 'door1' | 'trapdoor1' | 'gate' | 'rocks'
+  | 'candle' | 'pot' | 'chain' | 'flag'
 export type Pass = 0 | 1 | 2 // solid, cut-out, translucent
 export type SoundKind = 'stone' | 'wood' | 'grass' | 'sand' | 'glass' | 'metal' | 'snow' | 'cloth'
   | 'dirt' | 'gravel' | 'plant' | 'leaves' | 'deep' | 'brick' | 'mud' | 'water' | 'crystal' | 'ceramic'
-export type Category = 'Natural' | 'Wood' | 'Stone' | 'Building' | 'Glass' | 'Enamel' | 'Lights' | 'Working'
+export type Category = 'Natural' | 'Wood' | 'Stone' | 'Building' | 'Glass' | 'Enamel' | 'Cloth' | 'Lights' | 'Working'
 
 export interface BlockDef {
   id: number
@@ -193,7 +194,7 @@ add('gold', 'Gold Plate', 'Building', { sound: 'metal', shapes: CUT })
 add('grate', 'Iron Grate', 'Building', { sound: 'metal', pass: 1, shapes: ['slab', 'pane'] })
 add('thatch', 'Thatch', 'Building', { sound: 'grass', shapes: CUT })
 add('asphalt', 'Asphalt', 'Building', { shapes: ['slab', 'slope'] })
-add('carpet', 'Woven Wool', 'Building', { sound: 'cloth', shapes: CUT })
+add('carpet', 'White Wool', 'Cloth', { s: 'wool_white', sound: 'cloth', shapes: CUT })
 
 add('glass', 'Clear Glass', 'Glass', { pass: 1, sound: 'glass', shapes: ['pane', 'slab'] })
 add('frosted', 'Frosted Glass', 'Glass', { pass: 2, sound: 'glass', shapes: ['pane', 'slab', 'slope'] })
@@ -242,7 +243,7 @@ add('furnace', 'Furnace', 'Working', { shape: 'front', t: 'furnace_top', s: 'fur
 add('furnace_lit', 'Furnace', 'Working', { shape: 'front', t: 'furnace_top', s: 'furnace_side', front: 'furnace_fire', emit: 24, base: 'furnace', hidden: true })
 add('chest', 'Chest', 'Working', { shape: 'chest', t: 'chest_top', s: 'chest_side', sound: 'wood' })
 add('barrel', 'Barrel', 'Working', { t: 'barrel_top', s: 'barrel_side', sound: 'wood' })
-add('bed', 'Bed', 'Working', { shape: 'bed', s: 'enamel_red', b: 'oak_planks', sound: 'cloth', only: 1 })
+add('bed', 'Red Bed', 'Cloth', { shape: 'bed', s: 'wool_red', b: 'oak_planks', sound: 'cloth', only: 1 })
 add('ladder', 'Ladder', 'Working', { shape: 'ladder', pass: 1, solid: false, sound: 'wood' })
 add('cage', 'Creature Cage', 'Working', { pass: 1, sound: 'metal' })
 add('wheat', 'Wheat', 'Natural', { ...PLANT, shape: 'crop', frames: 8, hidden: true })
@@ -271,10 +272,48 @@ add('crystal_block', 'Crystal Block', 'Stone', { sound: 'crystal', emit: 6, shap
 add('bone_block', 'Bone Block', 'Stone', { shape: 'log', t: 'bone_end', s: 'bone_side' })
 add('rail', 'Rails', 'Working', { shape: 'flat', pass: 1, solid: false, sound: 'metal' })
 
+/** The colours that cloth can be dyed. White wool is the block called `carpet`, from before there were others. */
+export const CLOTH: [string, string][] = [
+  ['white', 'White'], ['silver', 'Silver'], ['gray', 'Gray'], ['black', 'Black'], ['brown', 'Brown'], ['red', 'Red'], ['orange', 'Orange'], ['yellow', 'Yellow'],
+  ['lime', 'Lime'], ['green', 'Green'], ['teal', 'Teal'], ['sky', 'Sky'], ['blue', 'Blue'], ['purple', 'Purple'], ['magenta', 'Magenta'], ['pink', 'Pink'],
+]
+for (const [k, n] of CLOTH) {
+  if (k !== 'white') add(`wool_${k}`, `${n} Wool`, 'Cloth', { sound: 'cloth', shapes: CUT })
+  add(`rug_${k}`, `${n} Carpet`, 'Cloth', { shape: 'flat', s: `wool_${k}`, solid: false, sound: 'cloth' })
+  if (k !== 'red') add(`bed_${k}`, `${n} Bed`, 'Cloth', { shape: 'bed', s: `wool_${k}`, b: 'oak_planks', sound: 'cloth', only: 1 })
+}
+export const woolOf = (k: string) => (k === 'white' ? 'carpet' : `wool_${k}`)
+export const bedOf = (k: string) => (k === 'red' ? 'bed' : `bed_${k}`)
+add('flag', 'Flag', 'Cloth', { shape: 'flag', s: 'oak_planks', solid: false, sound: 'cloth', hidden: true })
+add('loom', 'Loom', 'Working', { shape: 'front', t: 'loom_top', s: 'loom_side', front: 'loom_front', sound: 'wood' })
+add('chest2', 'Chest', 'Working', { shape: 'chest', t: 'chest_top', s: 'chest_side', sound: 'wood', hidden: true })
+add('tnt', 'TNT', 'Working', { t: 'tnt_top', s: 'tnt_side', b: 'tnt_bottom', sound: 'grass' })
+add('candle', 'Candle', 'Lights', { shape: 'candle', solid: false, sound: 'mud', emit: 12 })
+add('pot', 'Flower Pot', 'Working', { shape: 'pot', s: 'terra', t: 'pot_top', b: 'terra', pass: 1, sound: 'ceramic', solid: false })
+add('chain', 'Chain', 'Building', { shape: 'chain', s: 'chain', sound: 'metal', solid: false, pass: 1 })
+add('sponge', 'Sponge', 'Natural', { sound: 'cloth' })
+add('gel_block', 'Bounce Block', 'Natural', { sound: 'mud' })
+add('smooth_stone', 'Smooth Stone', 'Stone', { shapes: CUT })
+add('polished_granite', 'Polished Granite', 'Stone', { shapes: CUT })
+add('polished_andesite', 'Polished Andesite', 'Stone', { shapes: CUT })
+add('copper_old', 'Weathered Copper', 'Building', { sound: 'metal', shapes: ALL })
+/** What can stand in a flower pot, by variant. */
+export const POTTED = ['', 'poppy', 'bluebell', 'daisy', 'tulip', 'rose', 'lavender', 'orchid', 'mushroom_red', 'mushroom_brown', 'fern', 'dead_bush', 'cactus', 'reeds', 'crystal', 'berry_bush', ...WOODS.map((w) => w[0] + '_sapling'), ...CORALS.map((c) => 'coral_' + c[0])]
+
 /** Lives in water and counts as water. */
 export const aquatic = (key: string) => key === 'seagrass' || key === 'kelp' || (key.startsWith('coral_') && !key.endsWith('_block'))
 /** Hangs from what is above it. */
 export const hanging = (key: string) => key === 'stalactite' || key === 'icicle' || key === 'glow_vine'
+
+/** Blocks with things inside them. */
+export const BOXES = new Set(['chest', 'chest2', 'barrel', 'furnace', 'furnace_lit'])
+/** The other half of a double chest, or null when it stands alone. */
+export function chestTwin(get: (x: number, y: number, z: number) => number, x: number, y: number, z: number): [number, number, number] | null {
+  const s = get(x, y, z), v = variantOf(s)
+  if (defOf(s).key !== 'chest2') return null
+  const [i, k] = [[1, 0], [0, 1], [-1, 0], [0, -1]][v & 3], q = v & 4 ? -1 : 1, n = get(x + i * q, y, z + k * q)
+  return n === (s ^ 4) ? [x + i * q, y, z + k * q] : null
+}
 
 export const B = Object.fromEntries(blocks.map((b) => [b.key, stateOf(b.id)])) as Record<string, number>
 /** A block by key with a variant. */
@@ -331,7 +370,18 @@ export function boxesOf(state: number, mask = 0): Box[] {
     case 'ladder': return [rotBox([0, 0, 0, 16, 16, 1], v & 3)]
     case 'cactus': return [[1, 0, 1, 15, 16, 15]]
     case 'farmland': return [[0, 0, 0, 16, 15, 16]]
-    case 'chest': return [[1, 0, 1, 15, 10, 15], [1, 10, 1, 15, 14, 15], rotBox([7, 7, 15, 9, 11, 16], v & 3)]
+    case 'chest': {
+      if (d.key !== 'chest2') return [[1, 0, 1, 15, 10, 15], [1, 10, 1, 15, 14, 15], rotBox([7, 7, 15, 9, 11, 16], v & 3)]
+      return ((v & 4 ? [[0, 0, 1, 15, 10, 15], [0, 10, 1, 15, 14, 15], [0, 7, 15, 1, 11, 16]] : [[1, 0, 1, 16, 10, 15], [1, 10, 1, 16, 14, 15], [15, 7, 15, 16, 11, 16]]) as Box[]).map((b) => rotBox(b, v & 3))
+    }
+    case 'candle': return ([[[7, 7, 7]], [[4, 7, 6], [9, 5, 9]], [[3, 5, 9], [7, 8, 4], [11, 6, 10]], [[3, 5, 10], [5, 8, 4], [11, 6, 5], [9, 4, 11]]])[v & 3] // each stick, then its flame
+      .flatMap(([x, h, z]) => [[x - 1, 0, z - 1, x + 2, h, z + 2], [x, h, z, x + 1, h + 3, z + 1]] as Box[])
+    case 'pot': return [[5, 0, 5, 11, 6, 11], ...(POTTED[v] === 'cactus' ? [[6, 6, 6, 10, 15, 10] as Box] : [])]
+    case 'chain': return v === 1 ? [[0, 7, 7, 16, 9, 9]] : v === 2 ? [[7, 7, 0, 9, 9, 16]] : [[7, 0, 7, 9, 16, 9]]
+    case 'flag': {
+      const m = v >> 4 // standing on a pole, on a wall, hanging from above, or lying flat
+      return m === 0 ? [[7, 0, 7, 9, 16, 9]] : m === 1 ? [rotBox([0, 13, 0, 16, 16, 1], (v >> 2) & 3)] : m === 2 ? [[4, 14, 4, 12, 16, 12]] : [[0, 0, 0, 16, 1, 16]]
+    }
     case 'bed': { const b: Box[] = [[0, 0, 0, 16, 3, 16], [0, 3, 0, 16, 9, 16]]; if (v & 4) b.push(rotBox([2, 9, 8, 14, 11, 15], v & 3)); return b }
     case 'smalllamp': return v & 1 ? [[5, 2, 5, 11, 9, 11], [7, 9, 7, 9, 16, 9]] : [[5, 0, 5, 11, 7, 11], [6, 7, 6, 10, 9, 10]]
     case 'campfire': return [[2, 0, 1, 6, 4, 15], [10, 0, 1, 14, 4, 15], [1, 3, 3, 15, 6, 6], [1, 3, 10, 15, 6, 13]]
@@ -413,7 +463,7 @@ for (const b of blocks) {
     const cube = b.shape === 'cube' || b.shape === 'log' || b.shape === 'front'
     CUBE[s] = cube && b.id !== 0 ? 1 : 0
     OPAQUE[s] = cube && b.pass === 0 && b.id !== 0 ? 1 : 0
-    EMIT[s] = b.emit
+    EMIT[s] = b.shape === 'candle' ? 11 + (v & 3) * 5 : b.emit
     DIM[s] = b.dim
     FLUID[s] = b.key === 'water' || aquatic(b.key) ? 1 : b.key === 'lava' ? 2 : 0
     SOLID[s] = b.solid || (b.shape === 'layer' && (v & 7) > 3) ? 1 : 0
@@ -465,7 +515,8 @@ const SLAB_DIR = [3, 2, 4, 1, 5, 0]
 export function rotateState(s: number): number {
   const d = defOf(s), v = variantOf(s), id = d.id
   switch (d.shape) {
-    case 'log': return stateOf(id, v === 1 ? 2 : v === 2 ? 1 : 0)
+    case 'log': case 'chain': return stateOf(id, v === 1 ? 2 : v === 2 ? 1 : 0)
+    case 'flag': return stateOf(id, (v & 48) | ((v + 4) & 15))
     case 'slab': return v < 2 ? s : stateOf(id, SLAB_DIR.indexOf(turnDir(SLAB_DIR[v])))
     case 'stairs': case 'slope': case 'door': case 'trapdoor': case 'sign': case 'door1': case 'trapdoor1': case 'gate': case 'chest': case 'front': case 'bed': case 'ladder': return stateOf(id, (v & ~3) | ((v + 1) & 3))
     case 'pane': return stateOf(id, v ^ 1)
@@ -486,7 +537,9 @@ export function mirrorState(s: number, axis: 0 | 1 | 2): number {
     case 'door': case 'trapdoor': return axis === 1 ? s : stateOf(id, ((v & ~3) | flipRot(v)) ^ 8)
     case 'door1': return axis === 1 ? s : stateOf(id, ((v & ~3) | flipRot(v)) ^ 8)
     case 'trapdoor1': return axis === 1 ? s ^ 8 : stateOf(id, (v & ~3) | flipRot(v))
-    case 'sign': case 'gate': case 'chest': case 'front': case 'bed': case 'ladder': return axis === 1 ? s : stateOf(id, (v & ~3) | flipRot(v))
+    case 'chest': return axis === 1 ? s : stateOf(id, ((v & ~3) | flipRot(v)) ^ (d.key === 'chest2' ? 4 : 0))
+    case 'flag': return axis === 1 ? s : stateOf(id, (v & 48) | ((axis === 0 ? 16 - (v & 15) : 24 - (v & 15)) & 15))
+    case 'sign': case 'gate': case 'front': case 'bed': case 'ladder': return axis === 1 ? s : stateOf(id, (v & ~3) | flipRot(v))
     case 'button': case 'lever': return stateOf(id, (v & 8) | flipDir(v & 7))
     case 'torch': return v && axis !== 1 ? stateOf(id, 1 + flipRot(v - 1)) : s
     default: return s

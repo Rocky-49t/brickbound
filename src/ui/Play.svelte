@@ -12,6 +12,7 @@
   import Logo from './Logo.svelte'
   import Bag from './play/Bag.svelte'
   import Trade from './play/Trade.svelte'
+  import Loom from './play/Loom.svelte'
   import Chat from './play/Chat.svelte'
   import EditorPanel from './play/EditorPanel.svelte'
   import Item from './play/Item.svelte'
@@ -74,6 +75,7 @@
       {#if hud.sleep > 0}<div class="night" style="opacity:{hud.sleep * 0.82}"></div><div class="wakeup"><button class="btn" onclick={() => game!.survive.wake()}>Leave bed</button></div>{/if}
       {#if hud.screen === 'inventory'}<Bag {game} {zoom} />{/if}
       {#if hud.screen === 'trade' && hud.trade}<Trade {game} t={hud.trade} />{/if}
+      {#if hud.screen === 'loom'}<Loom {game} />{/if}
       {#if hud.screen === 'map'}<MapView {game} />{/if}
       {#if hud.screen === 'dead'}<div class="veil dead"><h1>You died</h1><p>{hud.death}</p><button class="btn main" onclick={() => game!.survive.respawn()}>Respawn</button><button class="btn" onclick={() => game!.leave()}>Leave game</button></div>{/if}
       <Menus {game} {info} />
