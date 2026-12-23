@@ -21,7 +21,7 @@ Brickbound is a browser-based voxel platform for groups of friends: a game hub w
 | Art and sound | Original 16×16 pixel art and synthesised sound, all produced by code |
 | Input | Keyboard and mouse |
 
-**Not in this version, with room left for them:** experience and levels (a different upgrade system is planned), enchanting, potions, trading, signal logic, other dimensions, mountable animals, scripting, voice chat, touch and gamepad.
+**Not in this version, with room left for them:** experience and levels (a different upgrade system is planned), enchanting, potions, signal logic, other dimensions, scripting, player-made texture packs, voice chat, touch and gamepad.
 
 ---
 
@@ -48,8 +48,15 @@ Networks that block direct connections fall back to a Supabase Realtime relay at
 ### Light and meshes
 - Sky and lamp light flood through the world with 31 levels, two levels per metre. Light is worked out per column on arrival and joined at the edges.
 - Faces are merged where possible. Each chunk also records which of its sides can see each other; the renderer walks that graph from the camera, so caves under your feet are not drawn while you stand in a field.
+- Faces are sorted by direction, so only those that can face the camera are sent to the graphics card, and chunks hidden behind others are found with occlusion queries and left out.
 - A placed or broken block rebuilds its own chunk first and shows it at once. Chunks where only the light changed follow.
 - Grass, leaves and water take their colour from a map of the local climate, so biomes blend into one another.
+
+### Blocks of other sizes
+A cell can hold a grid of small blocks, down to a sixteenth of a metre, each with its own material and shape. Whole cells stay as cheap as before; only split cells carry extra data, which travels and saves with the world. Large blocks fill many cells and look like one.
+
+### Opening a world
+One database call asks for the room and brings the save along. The land starts to grow at the same time, around where the player last stood. The game opens as soon as the nearest land is drawn, and mist covers the rest until it has arrived.
 
 ### Fluids
 Water spreads 7 blocks, lava 3, both fall, and two water sources make a third. Lava touching water makes stone, cobble or obsidian. Flow is on by default and can be switched off per world or by command.
@@ -69,15 +76,18 @@ A world is fully determined by its seed and settings, so every player builds the
 
 | Climate | Biomes |
 |---|---|
+| Any | Lakes, coral reefs and kelp forests, mushroom isles, jagged peaks |
 | Cold | Snowy plains, snowy pines, snowy grove, glacier, snowy peaks, frozen sea and rivers, snowy beach |
 | Cool | Pine forest, redwoods, maple forest, lavender highlands, moorland, windswept hills, alpine meadow, stony peaks and shores |
 | Mild | Plains, flower fields, oak forest, birch forest, walnut wood, cherry grove, rivers and beaches |
 | Warm | Savanna, scrubland, jungle, swamp, palm beach, warm sea |
 | Hot | Desert, oasis, badlands, wooded mesa, ashlands |
 
-**Underground.** Large chambers, winding tunnels, flooded caves and ravines. Below y 48 stone gives way to deepslate, and the lowest levels hold lava lakes. Ores: coal, copper, iron, gold, azurite, diamond, and the original **Emberite**, which forms beside deep lava and makes tools that smelt what they mine.
+**Editions.** The generator has a version number that is stored with each world. Worlds made with an earlier edition keep using it, so their land never changes under what people built.
 
-**Structures**, each with its own switch: villages in five regional styles, ruins and watchtowers, desert and jungle temples, mineshafts and dungeons, shipwrecks, and camps.
+**Underground.** Large chambers, winding tunnels, passages that link them, flooded caves and ravines. Below y 48 stone gives way to deepslate, and the lowest levels hold lava lakes. Ores: coal, copper, iron, gold, azurite, diamond, and the original **Emberite**, which forms beside deep lava and makes tools that smelt what they mine.
+
+**Structures**, each with its own switch: villages in five regional styles, ruins and watchtowers, desert and jungle temples, mines with halls and galleries, seven kinds of dungeon, shipwrecks, camps, igloos, swamp huts, lighthouses, windmills, graveyards, stone circles, desert wells, sunken ruins, fossils and crystal geodes. Dungeons are only placed where solid rock surrounds them.
 
 **Controls at creation:** seed, world size, temperature, humidity, biome size, a frequency slider per biome, mountain height, hilliness, drama (cliffs and overhangs), sea level, rivers, caves, ore richness, tree density and structure rarity, with a live preview map.
 
@@ -89,6 +99,7 @@ A world is fully determined by its seed and settings, so every player builds the
 - **Crafting:** 2×2 by hand, 3×3 at a crafting table, furnace smelting, and a searchable recipe book that fills the grid.
 - **Tools and gear:** wood, stone, copper, iron, gold, diamond and Emberite tiers for pickaxe, axe, shovel, hoe and sword; bow and arrows; shield; four armour slots; shears, buckets, fishing rod, flint and steel.
 - **Living:** farming, bone meal, animal breeding, cooking, fishing, beds that skip the night and set your spawn, chests and barrels, repair by combining, and **rafts** and cloth gliders to get around.
+- **Trading:** villagers of eight professions buy and sell for Mosscoins, with better offers the more you trade.
 - **World settings and commands:** health, hunger, difficulty (Peaceful to Hard), keep inventory, player combat, mob spawning, day length, flowing fluids, combat style (modern cooldown or classic).
 - **Progress is saved with the world, per player**: position, health, hunger, inventory, armour, spawn point, waypoints and explored map.
 
@@ -99,7 +110,7 @@ Roughly twenty original blocky designs, simulated by the host.
 - **Neutral:** wolf, bear, goat, boar, moss golem.
 - **Hostile:** Rotter (shambles, burns in daylight), Rattler (archer), Fizzler (sneaks up and bursts), Skitter (climbs walls), Mirewight (swamps and rivers), Ashling (throws embers in the ashlands and deep caves), Hollow (rare; hates being looked at).
 
-They path around cliffs, water and lava, flee when hurt, call for help, seek shade, react to noise and held food, fight each other, and sleep at night where that fits.
+Horses and wolves can be tamed, and horses ridden. Villagers sleep in beds, and moss golems defend them. They all path around cliffs, water and lava, flee when hurt, call for help, seek shade, react to noise and held food, fight each other, and sleep at night where that fits.
 
 ---
 
@@ -108,6 +119,8 @@ They path around cliffs, water and lava, flee when hurt, call for help, seek sha
 - The editor works live with others in the room or alone, and every operation can be undone.
 - **New tools:** replace several blocks with several others, paths and roads that follow the ground, curved lines and arches, biome brushes, gradient fills, and air as a material for carving.
 - **Asset library:** more than a hundred built-in models at 1:1 scale: trees, plants, rocks and mountains, houses, shops, roads, towers, street furniture and vehicles. They can be rotated, mirrored, recoloured by replacing blocks, and scattered with random rotation and variation.
+- **Any size:** blocks from a quarter to sixteen times the usual size, a chisel for small pieces, tools that shrink or grow the player, and library models that can be scaled.
+- **Flags** are drawn by players at a loom, from free drawing and stacked patterns. A design is stored in the item itself, so it works in every game.
 - **Scale conversion:** owners can turn a 2:1 game into a 1:1 copy, either shrunk to keep its size in metres or kept block for block. The original is not touched.
 
 ---
@@ -120,16 +133,18 @@ A full-screen map and an optional minimap show the ground you have personally ex
 
 ## 8. Interface
 
-- **Five styles**, each in dark and light, applied to the site and the in-game interface alike: Standard (default), Pixelated, Glass, Blueprint and Toybox.
+- **Five styles**, each in dark and light, applied to the site and the in-game interface alike: Pixelated (default), Smooth, Glass, Blueprint and Toybox.
 - The inventory follows the familiar layout: icon tabs in one row, items above, hotbar below, delete slot at the bottom right, and a survival view with armour, avatar and crafting.
 - The interface scales to the window, so nothing is cut off outside full screen.
+- **Texture packs:** the built-in pixel art, and an ultra-realistic pack whose colours, relief and shine are drawn by code in the browser and kept there. It also dresses the in-game menus.
+- **Suggestions and bug reports** from players go to a list that only the admin can see.
 - **Players page:** everyone who has joined, with search, avatar and join date. Games, players and profiles have their own pages.
 
 ---
 
 ## 9. Rendering
 
-Low, Medium (default), High and Ultra presets, plus individual switches: shadows, clouds (blocky, layered or soft), bloom, ambient occlusion, light shafts, water quality, saturation, view distance and dynamic resolution. Every effect can be turned off.
+Low, Medium (default), High and Ultra presets, plus individual switches: shadows, clouds (blocky, layered or soft), bloom, ambient occlusion, light shafts, water quality, saturation, view distance and automatic easing, which measures whether the graphics card or the processor is behind and relieves that one. Every effect can be turned off.
 
 ---
 
@@ -155,4 +170,4 @@ An admin can open any game as two players at once, side by side or stacked. The 
 
 ## 13. Where it could go next
 
-An original upgrade system in place of experience levels, horses you can ride, more creatures and structures, and other dimensions.
+An original upgrade system in place of experience levels, texture packs made by players, more creatures and structures, and other dimensions.

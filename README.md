@@ -14,9 +14,10 @@ A multiplayer block world that runs in the browser. Make a game, share the link,
 ## What is in it
 
 - **Games that are always open.** Every game has a page with a picture, ratings and reviews, and a Play button that works even when its creator is away. Remixes credit the original.
-- **Generated worlds.** 44 biomes with caves, ores, rivers, mountains and structures, endless or with an edge you choose. Sliders set the climate, mountains, sea level, trees, ores and how common each biome is, and a map shows the result before you start.
-- **Survival.** Mining, crafting, smelting, farming, breeding, fishing, armour, bows and shields, with 21 creatures that react to what happens around them. Unique finds include Emberite, whose tools smelt what they mine, plus rafts and cloth gliders.
-- **Creative building.** A full editor inside the game: shapes, arches, paths, gradients, brushes for land and biomes, replace, symmetry, copy and paste, and a library of more than 100 ready-made models from trees to skyscrapers. Everything can be undone, and several people can edit at once.
+- **Generated worlds.** 44 biomes with lakes, linked caves, ores, rivers, jagged peaks and 18 kinds of structures, endless or with an edge you choose. Sliders set the climate, mountains, sea level, trees, ores and how common each biome is, and a map shows the result before you start.
+- **Survival.** Mining, crafting, smelting, farming, breeding, fishing, armour, bows and shields, with 21 creatures that react to what happens around them, villagers who trade, and horses to tame and ride. Unique finds include Emberite, whose tools smelt what they mine, plus rafts and cloth gliders.
+- **Creative building.** A full editor inside the game: shapes, arches, paths, gradients, brushes for land and biomes, replace, symmetry, copy and paste, and a library of more than 100 ready-made models from trees to skyscrapers. Everything can be undone, and several people can edit at once. Blocks come in every size from a quarter to sixteen times the usual, a chisel cuts them into tiny pieces, and you can shrink or grow yourself to match.
+- **Your own touch.** Flags you draw at a loom, 16 colors of wool and beds, and texture packs, including an ultra-realistic one.
 - **A community around it.** Avatars with an item shop, friends, messages, a lobby, player profiles and five interface styles, each dark and light.
 
 ## Controls
@@ -30,6 +31,7 @@ A multiplayer block world that runs in the browser. Make a game, share the link,
 | Left mouse | Break or attack | `P` | Player details |
 | Right mouse | Place or use | `T` or `/` | Chat or command |
 | `V` | Change camera | `Q` | Drop |
+| `[` `]` | Smaller or larger blocks (creative) | | |
 
 Every key can be changed under Settings → Controls. Type `/help` in a game for the commands you can use.
 

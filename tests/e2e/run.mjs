@@ -33,13 +33,15 @@ async function scenario(name, f) {
     p.rpc = (fn, a) => p.evaluate(async ([fn, a]) => (await import('/brickbound/src/backend/index.ts')).rpc(fn, a), [fn, a])
     p.play = async (id) => { await p.evaluate((id) => { location.hash = '#/play/' + id }, id); await p.ready() }
     p.ready = async () => { await p.waitForSelector('text=Click to play', { timeout: 45000 }); await p.mouse.click(550, 300); await p.waitForTimeout(250) }
+    // The browser refuses to capture the mouse again for a moment after Escape.
+    p.grab = async () => { for (let i = 0; i < 12 && !(await p.evaluate(() => !!document.pointerLockElement)); i++) { await p.mouse.click(550, 300); await p.waitForTimeout(400) } }
     p.at = (x, y, z) => p.evaluate(([x, y, z]) => __game.session.world.get(x, y, z), [x, y, z])
     p.put = (x, y, z, s) => p.evaluate(async ([x, y, z, s]) => { const w = await import('/brickbound/src/engine/world.ts'), b = new w.BatchBuilder(); b.set(x, y, z, s); return __game.commit(b.build(__game.session.world), 'test') }, [x, y, z, s])
     p.see = (x, y, z, s, m) => until(p, ([x, y, z, s]) => __game.session.world.get(x, y, z) === s, [x, y, z, s], m)
     return p
   }
   try { await f(user); if (errors.length) throw new Error('Page errors:\n' + errors.join('\n')); console.log(`ok    ${name} (${((Date.now() - t0) / 1000).toFixed(0)}s)`) } catch (e) { bad++; console.log(`FAIL  ${name}: ${e.message.slice(0, 1500)}`, errors.join('\n').slice(0, 1200))
-    for (const p of pages) console.log('      ', p.who, await p.evaluate(() => { const s = window.__game?.session, k = s?.conn ?? [...(s?.remotes.values() ?? [])][0]?.conn; return s ? JSON.stringify({ state: s.state, hosting: s.hosting, role: s.role, pid: s.pid, players: [...s.players.keys()], relayed: s.relayed, conn: k && { closed: k.closed, heard: Math.round(performance.now() - k.heard), out: k.out?.size, want: k.want, next: k.next, id: k.id }, edits: __game.history.past.length, cover: document.querySelector('.cover h2')?.textContent, chat: document.querySelector('.lines')?.textContent }) : 'not in a game' }).catch((x) => x.message.slice(0, 80)), p.log.join(' | ').slice(0, 500))
+    for (const p of pages) console.log('      ', p.who, await p.evaluate(() => { const s = window.__game?.session, k = s?.conn ?? [...(s?.remotes.values() ?? [])][0]?.conn; return s ? JSON.stringify({ trail: s.trail, state: s.state, hosting: s.hosting, role: s.role, pid: s.pid, players: [...s.players.keys()], relayed: s.relayed, conn: k && { closed: k.closed, heard: Math.round(performance.now() - k.heard), out: k.out?.size, want: k.want, next: k.next, id: k.id }, at: ['x', 'y', 'z'].map((k) => +window.__game.body[k].toFixed(1)), mouse: !!document.pointerLockElement, screen: window.__hud?.screen, hand: window.__game.inv.slots[window.__game.inv.sel ?? 0], lying: [...s.drops.values()].slice(0, 3).map((d) => [d.id, d.n, d.by]), seen: [...window.__game.dropsView.v.values()].slice(0, 3).map((d) => [d.rest, +d.t.toFixed(1), ...d.o.position.toArray().map((q) => +q.toFixed(1))]), edits: __game.history.past.length, cover: document.querySelector('.cover h2')?.textContent, chat: document.querySelector('.lines')?.textContent }) : 'not in a game' }).catch((x) => x.message.slice(0, 80)), p.log.join(' | ').slice(0, 500))
   }
   await b.close()
 }
@@ -100,7 +102,11 @@ const all = [
     const a = await user(), id = await make(a, { rules: { time: 10 } }); await a.play(id); await until(a, () => !!document.pointerLockElement, 0, 'the mouse is captured')
     const g = (f, x) => a.evaluate(f, x)
     // walk, jump, place, break
-    const z0 = await g(() => __game.body.z); await a.keyboard.down('w'); await a.waitForTimeout(700); await a.keyboard.up('w'); ok((await g(() => __game.body.z)) < z0 - 1, 'W walks forward')
+    ok(await g(() => __game.inv.slots.every((s) => !s)), 'nobody starts with blocks in creative')
+    await g(() => { const s = __game.inv.slots; s[0] = { id: 'stone_brick', n: 64 }; __game.inv.changed(); __game.select(0) })
+    const z0 = await g(() => __game.body.z); await a.keyboard.down('w'); await until(a, (z) => __game.body.z < z - 1, z0, 'W walks forward'); await a.keyboard.up('w')
+    // sprinting works whichever key comes first
+    const key = await g(() => __game.settings.keys.sprint); await a.keyboard.down(key); await a.keyboard.down('w'); await until(a, () => __game.p.sprint, 0, 'the sprint key first, then W'); await a.keyboard.up('w'); await a.keyboard.up(key); await g((z) => { __game.body.z = z }, z0)
     await g(() => { __game.pitch = -0.6 }); await a.waitForTimeout(300); const before = await g(() => __game.history.past.length)
     await a.mouse.click(550, 350, { button: 'right' }); await until(a, (n) => __game.history.past.length === n + 1, before, 'right-click places')
     await a.waitForTimeout(300); await a.mouse.click(550, 350); await until(a, (n) => __game.history.past.length === n + 2, before, 'left-click breaks')
@@ -117,17 +123,18 @@ const all = [
     await a.getByLabel('Search items').fill('blue enamel'); ok((await a.locator('[data-item]').count()) >= 1, 'search finds blocks'); await a.keyboard.press('Escape')
     await until(a, () => !document.querySelector('[aria-label="Inventory"]'), 0, 'Escape closes the inventory')
     // editor: an exact 20×20×20 cube and a drawn box
-    if (!(await g(() => !!document.pointerLockElement))) await a.mouse.click(550, 300)
+    await a.grab()
+    await g(() => { __game.p.yaw += Math.PI; __game.p.pitch = -0.6 }) // away from the block placed above, whose side would be built on
     await a.waitForTimeout(300); await a.keyboard.press('x'); await a.waitForSelector('[role=toolbar]')
     await a.keyboard.press('2'); await a.getByText('Exact size').click(); await a.mouse.move(500, 420); await a.waitForTimeout(500); await a.mouse.click(500, 420)
     await until(a, () => __game.history.past.at(-1)?.label.length && [...__game.history.past.at(-1).after.values()].length > 0, 0, 'the cube is built')
-    const count = await g(() => { let n = 0; const w = __game.session.world; for (let y = 64; y < 90; y++) for (let z = -60; z < 60; z++) for (let x = -60; x < 60; x++) if (w.get(x, y, z)) n++; return n }); ok(count >= 8000 && count < 8010, 'an exact 20×20×20 cube has 8,000 blocks, got ' + count)
+    const [count, where] = await g(() => { let n = 0; const w = __game.session.world, m = [99, 99, 99, -99, -99, -99]; for (let y = 64; y < 90; y++) for (let z = -60; z < 60; z++) for (let x = -60; x < 60; x++) if (w.get(x, y, z)) { n++;[x, y, z].forEach((v, i) => { m[i] = Math.min(m[i], v); m[i + 3] = Math.max(m[i + 3], v) }) } return [n, m.join() + ' from ' + [__game.body.x, __game.body.y, __game.body.z].map(Math.round)] }); ok(count >= 8000 && count < 8010, `an exact 20×20×20 cube has 8,000 blocks, got ${count} at ${where}`)
     await a.keyboard.press('Control+z'); await a.getByText('Exact size').click()
     const c2 = await g(() => __game.history.past.length); await a.mouse.move(420, 480); await a.mouse.down(); await a.mouse.move(520, 520, { steps: 6 }); await a.mouse.up(); await a.mouse.move(520, 430, { steps: 6 }); await a.waitForTimeout(400); await a.mouse.click(520, 430)
     await until(a, (n) => __game.history.past.length === n + 1, c2, 'drag then raise builds a box')
     await a.getByRole('button', { name: 'Close editor' }).click(); await until(a, () => !document.querySelector('[role=toolbar]'), 0, 'the editor closes')
     // chat and pause
-    if (!(await g(() => !!document.pointerLockElement))) await a.mouse.click(550, 300)
+    await a.grab()
     await a.waitForTimeout(300); await a.keyboard.press('/'); await a.keyboard.type('tim'); await a.keyboard.press('Tab'); ok((await a.getByLabel('Chat message').inputValue()) === '/time ', 'commands complete with Tab')
     await a.keyboard.type('night'); await a.keyboard.press('Enter'); await until(a, () => __game.hour() === 22, 0, '/time night works')
     await a.keyboard.down('Tab'); await a.waitForSelector('.roster'); await a.keyboard.up('Tab'); await until(a, () => !document.querySelector('.roster'), 0, 'the quick list goes away')
@@ -165,7 +172,7 @@ const all = [
     // Something one player drops, the other can pick up.
     const at = await g(a, () => [__game.body.x, __game.body.y, __game.body.z]); await g(b, ([x, y, z]) => { __game.teleport(x + 1.5, y + 0.5, z) }, at)
     await g(a, () => { const i = __game.inv.slots.findIndex((s) => s?.id === 'oak_planks'); [__game.inv.slots[0], __game.inv.slots[i]] = [__game.inv.slots[i], __game.inv.slots[0]]; __game.select(0); __game.inv.changed() }); await a.waitForTimeout(300)
-    if (!(await g(a, () => !!document.pointerLockElement))) await a.mouse.click(550, 300)
+    await a.grab()
     await a.waitForTimeout(400); await g(a, () => { __game.p.yaw = -Math.PI / 2; __game.p.pitch = 0 }); await a.keyboard.press('q'); await until(b, () => { const d = [...__game.dropsView.v.values()][0]; if (d?.rest) __game.teleport(d.o.position.x, d.o.position.y, d.o.position.z); return __game.inv.slots.some((s) => s?.id === 'oak_planks') }, 0, 'a dropped item reaches the other player')
     // A chest shows both of them the same things.
     const c = await g(a, async () => { const w = await import('/brickbound/src/engine/world.ts'), { S } = await import('/brickbound/src/content/blocks.ts'), b = new w.BatchBuilder(), p = [Math.floor(__game.body.x), Math.floor(__game.body.y) + 3, Math.floor(__game.body.z)]; b.set(...p, S('chest', 0)); __game.session.worldEdit(b.build(__game.session.world)); return p })

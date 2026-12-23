@@ -305,7 +305,7 @@ export class Survive {
     const f = fluidAt(this.w, b.x, b.y, b.z)
     if (f === 1) {
       if (!b.wet) { b.wet = true; b.t = 0; sound.fx('splash', b); g.session.send({ t: 'bob', x: b.x, y: b.y, z: b.z }) }
-      b.vx *= 0.9; b.vz *= 0.9
+      const slow = 0.9 ** (dt * 60); b.vx *= slow; b.vz *= slow
       const late = b.t - b.bite, dip = late > 0 && late < 1.1
       if (late > 0 && late - dt <= 0) { sound.fx('splash', b); g.parts.emit(b.x, b.y + 0.1, b.z, [190, 220, 255], 10, 0.15, 3, 0.07) }
       if (late > 1.1) b.bite = b.t + 4 + Math.random() * 15

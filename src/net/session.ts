@@ -6,10 +6,10 @@ import { BatchBuilder, batchSize, forBatch, keyPos, LEGACY, Mod, posKey, World, 
 import { Sim } from '../sim/sim'
 import type { Spawn } from '../engine/gen/structures'
 import { b64, decodeBatch, decodeWorld, diffWorld, encodeBatch, encodeWorld, unb64, type Extras, type Meta, type MetaMap, type MobSave, type Person, type Said } from './codec'
-import { Link, type Conn } from './transport'
+import { Link, patience, type Conn } from './transport'
 import { tapFine, useBlock } from './use'
 
-export const PROTOCOL = 2
+export const PROTOCOL = 3
 export const RANK: Record<Role, number> = { visitor: 0, builder: 1, coowner: 2, owner: 3 }
 export const F = { crouch: 1, fly: 2, ground: 4, sprint: 8, editor: 16, hidden: 32, swim: 64, sleep: 128, guard: 256, using: 512, raft: 1024, dead: 2048, glide: 4096, survival: 8192, fire: 16384 }
 /** `hp` is 0–40, twice the half-hearts shown, so that it fits a byte. */
@@ -121,7 +121,10 @@ export class Session {
   }
   private opened: Promise<void> = Promise.resolve()
   private applyRules() { const r = this.game.rules; this.env = { ...this.env, fixed: r.time ?? null, weather: r.weather ?? this.env.weather, locked: !!r.locked, speed: speedOf(r) } }
-  private set(s: State, d?: string) { this.state = s; this.on.state(s, d) }
+  private set(s: State, d?: string) { this.state = s; this.mark(s + (this.hosting ? ' as host' : '')); this.on.state(s, d) }
+  /** The last things that happened to the connection, for finding out why a room behaved oddly. */
+  readonly trail: string[] = []
+  private mark(s: string) { this.trail.push(`${(performance.now() / 1000).toFixed(1)} ${s}`); if (this.trail.length > 40) this.trail.shift() }
 
   /** Take the room if it is free, otherwise join whoever runs it. */
   private async seek(first = true, given?: { host: boolean; token: string; peer: string; world?: string | null }) {
@@ -134,11 +137,13 @@ export class Session {
         if (this.ended) break
         if (c.host) { await this.host(c.token, world); break }
         await this.opened
-        if (c.peer === this.link.me || !(await this.link.probe(c.peer))) { await wait(500); continue }
+        if (c.peer === this.link.me || !(await this.link.probe(c.peer))) { this.mark('no sign of the host'); await wait(500); continue }
+        this.mark('host answers')
         await this.join(c.peer); break
       } catch (e) {
         if (this.ended) break
         const m = (e as Error).message
+        this.mark('failed: ' + m)
         if (/banned|private|no longer|Kicked|sign in|not set up/i.test(m) || (first && ++fails > 6) || ++fails > 30) { this.busy = false; this.end(m); if (first) throw e; return }
         await wait(900)
       }
@@ -400,13 +405,13 @@ export class Session {
     const c = await this.link.connect(peer, this.forceRelay)
     if (this.ended) { c.close(); return }
     await new Promise<void>((ok, no) => {
-      const t = setTimeout(() => { c.onclose = () => {}; c.close(); no(new Error('The room did not answer')) }, 12000)
+      const stop = patience(12000, () => { c.onclose = () => {}; c.close(); no(new Error('The room did not answer')) })
       let welcome: any
-      c.onclose = () => { clearTimeout(t); no(new Error('Connection lost')) }
+      c.onclose = () => { stop(); no(new Error('Connection lost')) }
       c.onmsg = (d) => {
-        if (d[0] === 0) { const m = JSON.parse(strFromU8(d.subarray(1))); if (m.t === 'welcome') welcome = m; else if (m.t === 'kicked') { clearTimeout(t); c.onclose = () => {}; c.close(); no(new Error('Kicked: ' + m.why)) } }
+        if (d[0] === 0) { const m = JSON.parse(strFromU8(d.subarray(1))); if (m.t === 'welcome') welcome = m; else if (m.t === 'kicked') { stop(); c.onclose = () => {}; c.close(); no(new Error('Kicked: ' + m.why)) } }
         else if (d[0] === 4 && welcome) {
-          clearTimeout(t)
+          stop()
           this.hosting = false; this.conn = c; this.relayed = c.relayed; this.pending.clear()
           this.pid = welcome.pid; this.role = welcome.role; this.env = welcome.env; this.game = { ...welcome.game, role: welcome.role }; this.def = worldOf(this.game.rules)
           this.players.clear(); for (const p of welcome.players) this.players.set(p.pid, this.mk(p))
@@ -437,8 +442,9 @@ export class Session {
     this.on.meta()
     return w?.time
   }
-  private lost(to?: number) {
+  private lost(to?: number, why = 'connection closed') {
     if (!this.conn || this.ended) return
+    this.mark(to === undefined ? why : 'handed over to ' + to)
     this.conn.onclose = () => {}; this.conn.close(); this.conn = null
     this.set('moving')
     // Chosen successor first, then builders, then visitors.
@@ -535,8 +541,14 @@ export class Session {
   private hiddenFor = 0
   private simAt = 0
   private stepAt = 0
+  private renewed = 0
+  private lastHeard = 0
+  private silent = 0
   private step() {
-    const n = this.tick++, now = performance.now(), me = this.players.get(this.pid)
+    const now = performance.now()
+    // Ticks that queued up while the page was busy are dropped. Working through them would only make it slower.
+    if (now - this.stepAt < 30) return
+    const n = this.tick++, me = this.players.get(this.pid)
     // If this page itself froze, silence says nothing about the others.
     if (now - this.stepAt > 1500) { if (this.conn) this.conn.heard = now; for (const r of this.remotes.values()) r.conn.heard = now }
     this.stepAt = now
@@ -545,7 +557,8 @@ export class Session {
     this.simAt = now
     if (this.hosting) {
       if (n % 450 === 449) { const best = [...this.remotes.values()].sort((a, b) => RANK[b.player!.role] - RANK[a.player!.role])[0]; if (best) { const x = this.extras(); best.conn.send(json({ t: 'backup', people: x.people, mobs: x.mobs, pop: x.pop })) } }
-      if (n % 45 === 0) void rpc('bb_renew', { p_game: this.gid, p_token: this.token }).then((ok) => { if (!ok && this.hosting) { this.stopSim(); this.hosting = false; this.link.onconn = null; for (const r of this.remotes.values()) r.conn.close(); this.remotes.clear(); this.set('moving'); void this.seek(false) } }).catch(() => {})
+      // By the clock, not by ticks: the room is given away nine seconds after the last call.
+      if (now - this.renewed > 2800) { this.renewed = now; void rpc('bb_renew', { p_game: this.gid, p_token: this.token }).then((ok) => { if (!ok && this.hosting) { this.stopSim(); this.hosting = false; this.link.onconn = null; for (const r of this.remotes.values()) r.conn.close(); this.remotes.clear(); this.set('moving'); void this.seek(false) } }).catch(() => {}) }
       const ps = [...this.players.values()], d = new Uint8Array(2 + ps.length * (PB + 1)), v = new DataView(d.buffer)
       d[0] = 3; d[1] = ps.length
       ps.forEach((p, i) => { d[2 + i * (PB + 1)] = p.pid; putPose(v, 3 + i * (PB + 1), p) })
@@ -559,7 +572,9 @@ export class Session {
     } else if (this.conn) {
       if (!this.conn.relayed || n % 5 === 0) { const d = new Uint8Array(PB + 1); d[0] = 2; putPose(new DataView(d.buffer), 1, this.pose); this.conn.send(d, false) }
       if (n % 45 === 0) this.conn.send(json({ t: 'ping', at: now, rtt: me?.ping }))
-      if (now - this.conn.heard > 5500) this.lost()
+      // Silence only counts when this page had time to listen.
+      if (this.conn.heard !== this.lastHeard) { this.lastHeard = this.conn.heard; this.silent = 0 } else this.silent++
+      if (now - this.conn.heard > 5500 && this.silent > 40) this.lost(undefined, 'silence')
     }
   }
   /** The page is closing: free the room at once, with a last save if it is small enough to send. */

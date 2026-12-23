@@ -53,6 +53,15 @@ class RtcConn extends Conn {
   }
   protected shut() { this.pc.close() }
 }
+/**
+ * A timeout that only counts time in which this page could have heard an answer. While shaders compile or land is
+ * built, replies wait in line for seconds, and an ordinary timer would give up on someone who had long answered.
+ */
+export function patience(ms: number, over: () => void) {
+  let left = ms, last = performance.now()
+  const t = setInterval(() => { const now = performance.now(); left -= Math.min(now - last, 1100 /* hidden pages are only woken once a second */); last = now; if (left <= 0) { clearInterval(t); over() } }, 100)
+  return () => clearInterval(t)
+}
 /** Fallback through the realtime service for networks that block direct connections. */
 export class RelayConn extends Conn {
   relayed = true
@@ -136,7 +145,7 @@ export class Link {
   private wake: (() => void) | null = null
   private pong: (() => void) | null = null
   /** Is that player still there and hosting? */
-  probe(host: string) { return new Promise<boolean>((ok) => { this.pong = () => ok(true); this.post(host, 'probe', 0); setTimeout(() => ok(false), 1600) }) }
+  probe(host: string) { return new Promise<boolean>((ok) => { const stop = patience(2600, () => ok(false)); this.pong = () => { stop(); ok(true) }; this.post(host, 'probe', 0) }) }
 
   /** Direct first; through the relay if that takes too long. */
   async connect(host: string, forceRelay = false): Promise<Conn> {
@@ -145,14 +154,15 @@ export class Link {
       const c = new RtcConn(host, e.pc, r, u)
       const open = Promise.all([r, u].map((d) => new Promise<void>((ok) => (d.onopen = () => ok()))))
       await e.pc.setLocalDescription(await e.pc.createOffer()); this.post(host, 'offer', e.pc.localDescription)
-      await Promise.race([open, new Promise((_, no) => { setTimeout(() => no(new Error('timeout')), 9000); e.pc.oniceconnectionstatechange = () => { if (e.pc.iceConnectionState === 'failed') no(new Error('blocked')) } })])
+      await Promise.race([open, new Promise((_, no) => { void open.then(patience(9000, () => no(new Error('timeout')))); e.pc.oniceconnectionstatechange = () => { if (e.pc.iceConnectionState === 'failed') no(new Error('blocked')) } })])
       return c
     } catch { this.pcs.get(host)?.pc.close(); this.pcs.delete(host) }
     const c = new RelayConn(host, this, crypto.randomUUID().slice(0, 8))
     this.relays.set(host, c)
     await new Promise<void>((ok, no) => {
-      this.wake = ok; this.post(host, 'relay', c.id)
-      setTimeout(() => { if (this.wake === ok) this.wake = null; no(new Error('No answer from the room')) }, 4000)
+      const stop = patience(5000, () => { this.wake = null; no(new Error('No answer from the room')) })
+      this.wake = () => { this.wake = null; stop(); ok() }
+      this.post(host, 'relay', c.id)
     }).catch((e) => { c.end(); this.relays.delete(host); throw e })
     return c
   }

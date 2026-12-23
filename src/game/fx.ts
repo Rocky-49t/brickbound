@@ -204,9 +204,10 @@ export function itemMesh(id: string, block: THREE.Material, model: THREE.Materia
 }
 export function freeMesh(o: THREE.Object3D | null) { if (!o) return; o.removeFromParent(); o.traverse((m) => { const g = (m as THREE.Mesh).geometry; if (g && !g.userData.shared) g.dispose() }) }
 
+const STEP = 1 / 60
 /** Items lying in the world. Everyone simulates the same throw. */
 export class DropsView {
-  private v = new Map<number, { o: THREE.Object3D; d: Drop; y: number; rest: boolean; t: number }>()
+  private v = new Map<number, { o: THREE.Object3D; d: Drop; from: [number, number, number]; rest: boolean; t: number; due: number }>()
   constructor(private r: Renderer, private block: THREE.Material, private model: THREE.Material) {}
   /** Builds every model anew, after the texture pack changed. */
   redo() { for (const e of this.v.values()) freeMesh(e.o); this.v.clear() }
@@ -216,19 +217,28 @@ export class DropsView {
     for (const [k, d] of drops) {
       if (Date.now() - d.at > 300000) { drops.delete(k); continue }
       let e = this.v.get(k)
-      if (!e) { const o = itemMesh(d.id, this.block, this.model); if (!o) { drops.delete(k); continue } o.scale.setScalar((o.userData.flat ? 0.4 : 0.25) * S); this.r.models.add(o); this.v.set(k, (e = { o, d: { ...d }, y: d.y, rest: false, t: 0 })) }
+      if (!e) { const o = itemMesh(d.id, this.block, this.model); if (!o) { drops.delete(k); continue } o.scale.setScalar((o.userData.flat ? 0.4 : 0.25) * S); this.r.models.add(o); this.v.set(k, (e = { o, d: { ...d }, from: [d.x, d.y, d.z], rest: false, t: 0, due: 0 })) }
       e.t += dt
       const q = e.d
       if (!e.rest) {
         if (!w.has(Math.floor(q.x), Math.floor(q.z))) continue
-        const wet = fluidAt(w, q.x, q.y + 0.1 * S, q.z)
-        if (wet) { const [fx, fz] = flowAt(w, q.x, q.y + 0.1, q.z); q.vy += ((fluidAt(w, q.x, q.y + 0.3 * S, q.z) ? 1.6 : 0) * S - q.vy) * Math.min(1, dt * 4); q.vx += (fx * 1.4 * S - q.vx) * Math.min(1, dt * 2); q.vz += (fz * 1.4 * S - q.vz) * Math.min(1, dt * 2) } else q.vy -= 20 * S * dt
-        for (const a of ['x', 'z', 'y'] as const) { const n = { x: q.x, y: q.y, z: q.z }; n[a] += (a === 'x' ? q.vx : a === 'y' ? q.vy : q.vz) * dt; if (!overlaps(w, n.x, n.y, n.z, 0.1 * S, 0.2 * S)) q[a] = n[a]; else if (a === 'y') { if (q.vy < 0) { q.vx *= 0.8; q.vz *= 0.8; if (Math.hypot(q.vx, q.vz) < 0.3) e.rest = true } q.vy = 0 } else if (a === 'x') q.vx = 0; else q.vz = 0 }
+        // Steps of equal length: an item has to come to rest at the same spot for everyone, however fast their computer draws.
+        for (e.due = Math.min(e.due + dt, 0.5); e.due >= STEP && !e.rest; e.due -= STEP) { e.from = [q.x, q.y, q.z]; e.rest = this.slide(q, w, S) }
       } else if (!overlaps(w, q.x, q.y - 0.05, q.z, 0.1 * S, 0.2 * S)) e.rest = false
-      e.o.position.set(q.x, q.y + (0.2 + Math.sin(e.t * 2.4) * 0.04) * S, q.z); e.o.rotation.y = e.t * 1.4
+      const k1 = e.rest ? 1 : e.due / STEP, at = (a: number, b: number) => a + (b - a) * k1
+      e.o.position.set(at(e.from[0], q.x), at(e.from[1], q.y) + (0.2 + Math.sin(e.t * 2.4) * 0.04) * S, at(e.from[2], q.z)); e.o.rotation.y = e.t * 1.4
       const dist = Math.hypot(q.x - me.x, q.y - me.y - 0.6 * S, q.z - me.z)
       if (e.t > (d.by === pid ? 1.6 : 0.5) && dist < 1.5 * S && wants(d)) { e.t = -1; take(k) }
     }
+  }
+  /** One step of a thrown item. Returns whether it has come to rest. */
+  private slide(q: Drop, w: World, S: number) {
+    const dt = STEP
+    let rest = false
+    const wet = fluidAt(w, q.x, q.y + 0.1 * S, q.z)
+    if (wet) { const [fx, fz] = flowAt(w, q.x, q.y + 0.1, q.z); q.vy += ((fluidAt(w, q.x, q.y + 0.3 * S, q.z) ? 1.6 : 0) * S - q.vy) * Math.min(1, dt * 4); q.vx += (fx * 1.4 * S - q.vx) * Math.min(1, dt * 2); q.vz += (fz * 1.4 * S - q.vz) * Math.min(1, dt * 2) } else q.vy -= 20 * S * dt
+    for (const a of ['x', 'z', 'y'] as const) { const n = { x: q.x, y: q.y, z: q.z }; n[a] += (a === 'x' ? q.vx : a === 'y' ? q.vy : q.vz) * dt; if (!overlaps(w, n.x, n.y, n.z, 0.1 * S, 0.2 * S)) q[a] = n[a]; else if (a === 'y') { if (q.vy < 0) { q.vx *= 0.8; q.vz *= 0.8; if (Math.hypot(q.vx, q.vz) < 0.3) rest = true } q.vy = 0 } else if (a === 'x') q.vx = 0; else q.vz = 0 }
+    return rest
   }
 }
 /** Wireframe around the block under the crosshair, following its real shape. */
