@@ -17,7 +17,7 @@ if (!up) { console.log(`Nothing answers at ${URL}. If a dev server is already ru
 const args = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-features=WebRtcHideLocalIpsWithMdns']
 let bad = 0, n = 0
 const ok = (v, m) => { if (!v) throw new Error('Expected: ' + m) }
-const until = async (p, f, arg, m, t = 25000) => { try { await p.waitForFunction(f, arg, { timeout: t, polling: 100 }) } catch { throw new Error('Timed out: ' + m) } }
+const until = async (p, f, arg, m, t = 25000) => { try { await p.waitForFunction(f, arg, { timeout: t, polling: 100 }) } catch (e) { throw new Error((/Timeout/.test(e.message) ? 'Timed out: ' : e.message.split('\n')[0] + ': ') + m) } }
 
 async function scenario(name, f) {
   if (only.length && !only.includes(name)) return
@@ -41,7 +41,7 @@ async function scenario(name, f) {
     return p
   }
   try { await f(user); if (errors.length) throw new Error('Page errors:\n' + errors.join('\n')); console.log(`ok    ${name} (${((Date.now() - t0) / 1000).toFixed(0)}s)`) } catch (e) { bad++; console.log(`FAIL  ${name}: ${e.message.slice(0, 1500)}`, errors.join('\n').slice(0, 1200))
-    for (const p of pages) console.log('      ', p.who, await p.evaluate(() => { const s = window.__game?.session, k = s?.conn ?? [...(s?.remotes.values() ?? [])][0]?.conn; return s ? JSON.stringify({ trail: s.trail, state: s.state, hosting: s.hosting, role: s.role, pid: s.pid, players: [...s.players.keys()], relayed: s.relayed, conn: k && { closed: k.closed, heard: Math.round(performance.now() - k.heard), out: k.out?.size, want: k.want, next: k.next, id: k.id }, at: ['x', 'y', 'z'].map((k) => +window.__game.body[k].toFixed(1)), mouse: !!document.pointerLockElement, screen: window.__hud?.screen, hand: window.__game.inv.slots[window.__game.inv.sel ?? 0], lying: [...s.drops.values()].slice(0, 3).map((d) => [d.id, d.n, d.by]), seen: [...window.__game.dropsView.v.values()].slice(0, 3).map((d) => [d.rest, +d.t.toFixed(1), ...d.o.position.toArray().map((q) => +q.toFixed(1))]), edits: __game.history.past.length, cover: document.querySelector('.cover h2')?.textContent, chat: document.querySelector('.lines')?.textContent }) : 'not in a game' }).catch((x) => x.message.slice(0, 80)), p.log.join(' | ').slice(0, 500))
+    for (const p of pages) console.log('      ', p.who, await p.evaluate(() => { const s = window.__game?.session, k = s?.conn ?? [...(s?.remotes.values() ?? [])][0]?.conn; return s ? JSON.stringify({ trail: s.trail, state: s.state, hosting: s.hosting, role: s.role, pid: s.pid, players: [...s.players.keys()], relayed: s.relayed, conn: k && { closed: k.closed, heard: Math.round(performance.now() - k.heard), out: k.out?.size, want: k.want, next: k.next, id: k.id }, at: ['x', 'y', 'z'].map((k) => +window.__game.body[k].toFixed(1)), mouse: !!document.pointerLockElement, screen: window.__hud?.screen, hand: window.__game.inv.slots[window.__game.inv.sel ?? 0], lying: [...s.drops.values()].slice(0, 3).map((d) => [d.id, d.n, d.by]), seen: [...window.__game.dropsView.v.values()].slice(0, 3).map((d) => [d.rest, +d.t.toFixed(1), ...d.o.position.toArray().map((q) => +q.toFixed(1))]), edits: __game.history.past.map((e) => e.label).join() + ' | undone ' + __game.history.future.map((e) => e.label).join(), cover: document.querySelector('.cover h2')?.textContent, chat: document.querySelector('.lines')?.textContent }) : 'not in a game' }).catch((x) => x.message.slice(0, 80)), p.log.join(' | ').slice(0, 500))
   }
   await b.close()
 }

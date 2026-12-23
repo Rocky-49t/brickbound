@@ -109,6 +109,8 @@ describe('animals', () => {
 })
 it('nights are dangerous, not crowded', () => {
   const count = (horde: number) => { const { c, player, run } = realm({ hour: () => 23, light: () => 0, spawning: () => true, horde: () => horde }); player(128, 128); run(240); return [...c.list.values()].filter((m) => m.def.mood === 'hostile').length }
-  const few = count(0.4), some = count(1), many = count(2)
+  // One night can be livelier than the next, so this looks at the average of a few.
+  const nights = (horde: number) => [1, 2, 3, 4, 5].reduce((n) => n + count(horde), 0) / 5
+  const few = nights(0.4), some = nights(1), many = nights(2)
   expect(some).toBeGreaterThan(3); expect(some).toBeLessThanOrEqual(10); expect(few).toBeLessThan(some); expect(many).toBeGreaterThan(some)
 })
