@@ -1,5 +1,6 @@
 import { defOf, FLUID, isLava, variantOf } from '../content/blocks'
 import { tileColor } from '../content/textures'
+import { isBits, mainOf } from '../engine/fine'
 import { biomes } from '../engine/gen/biomes'
 import type { Streamer } from '../engine/stream'
 import { chunkKey, colPos, CS, CY, uniformOf, type Batch, type World } from '../engine/world'
@@ -110,7 +111,7 @@ export class WorldMap {
           const D = defOf(s)
           if (D.shape === 'cross' && D.key !== 'web' || D.shape === 'torch' || D.key === 'tall_grass' || D.key === 'tall_fern') { if (D.tint) continue }
           if (FLUID[s] && !isLava(s)) { if (!water) fluid = cy * CS + y; water++; if (water > 24) return [s, fluid, water]; continue }
-          return [s, water ? fluid : cy * CS + y, water]
+          return [isBits(s) ? mainOf(w.fineAt(cx * CS + x, cy * CS + y, cz * CS + z)) : s, water ? fluid : cy * CS + y, water]
         }
       }
       return [0, 0, water]

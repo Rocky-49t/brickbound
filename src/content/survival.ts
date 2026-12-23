@@ -68,7 +68,7 @@ const PLANTED: Record<string, string> = { wheat: 'wheat_seeds', carrots: 'carrot
 export function dropsOf(s: number, h: Holding, R: () => number = Math.random): Loot {
   const d = defOf(s), k = d.key, v = variantOf(s), n = (a: number, b: number) => a + Math.floor(R() * (b - a + 1)), out: Loot = []
   const add = (id: string, c = 1) => { if (c > 0) out.push([id, c]) }
-  if (!s || d.shape === 'fluid' || !harvests(d, h)) return out
+  if (!s || d.shape === 'fluid' || d.shape === 'bits' || !harvests(d, h)) return out
   if (d.shape === 'bed' && v & 4) return out
   if (d.shape === 'door1' && v & 16) return out
   if (d.shape === 'tall' && v & 1) return out

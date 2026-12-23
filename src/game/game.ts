@@ -7,7 +7,7 @@ import { flagCost, flagId, flagWools, type Flag } from '../content/flags'
 import { emojify } from '../content/emoji'
 import { MOB } from '../content/mobs'
 import { biomes } from '../engine/gen/biomes'
-import { fluidAt, isFluid, overlaps, raycast, type Hit } from '../engine/physics'
+import { shapeAt, fluidAt, isFluid, overlaps, raycast, type Hit } from '../engine/physics'
 import { PRESETS, Renderer, type Quality } from '../engine/render/renderer'
 import { iconSheet } from '../engine/render/studio'
 import { Streamer } from '../engine/stream'
@@ -654,7 +654,7 @@ export class Game {
   /** First block in view. `through` looks past water and lava; otherwise it stops at still fluids too. */
   aim(max: number, through: boolean) { const f = this.p.forward(), b = this.p.body; return raycast(this.session.world, b.x, this.p.eye, b.z, f.x, f.y, f.z, max, through ? isFluid : (s) => isFluid(s) && !((isWater(s) || isLava(s)) && !(s & 63))) }
   /** One box around everything a block is made of, in sixteenths. */
-  boxOf(x: number, y: number, z: number, s: number): number[] | null { const l = boxesOf(s, connectMask(this.session.world.get, x, y, z, s)); if (!l.length) return null; const o = [16, 16, 16, 0, 0, 0]; for (const b of l) for (let i = 0; i < 3; i++) { o[i] = Math.min(o[i], b[i]); o[i + 3] = Math.max(o[i + 3], b[i + 3]) } return o }
+  boxOf(x: number, y: number, z: number, s: number): number[] | null { const l = shapeAt(this.session.world, x, y, z, s, false); if (!l.length) return null; const o = [16, 16, 16, 0, 0, 0]; for (const b of l) for (let i = 0; i < 3; i++) { o[i] = Math.min(o[i], b[i]); o[i + 3] = Math.max(o[i + 3], b[i + 3]) } return o }
 
   // ------------------------------------------------------------ chat and news from the host
   say(text: string) { text = emojify(text.trim()); if (!text) return; if (text[0] === '/') void runCommand(this, text); else this.session.send({ t: 'chat', text }) }

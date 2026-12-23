@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { B, BOXES, defOf, isLava, isWater, SOLID, variantOf } from '../content/blocks'
 import { breakTime, dropsOf, mineOf } from '../content/survival'
+import { isBits } from '../engine/fine'
 import { fluidAt, overlaps, type Hit } from '../engine/physics'
 import { BatchBuilder } from '../engine/world'
 import type { Person } from '../net/codec'
@@ -172,25 +173,25 @@ export class Survive {
     const id = g.inv.held?.id ?? ''
     if (this.rest0 > 0) { this.rest0 -= dt; return }
     if (!this.dig || this.dig.x !== h.x || this.dig.y !== h.y || this.dig.z !== h.z || this.dig.s !== h.state || this.dig.id !== id) { this.dig = { x: h.x, y: h.y, z: h.z, s: h.state, at: 0, id }; this.chipT = 0.2 }
-    const d = defOf(h.state), T = breakTime(d, this.holding(), { water: g.p.wet === 3, air: !g.p.body.ground && !g.p.flying && !g.p.wet && !g.p.climb })
+    const d = defOf(this.g.tiny.material(h)), T = breakTime(d, this.holding(), { water: g.p.wet === 3, air: !g.p.body.ground && !g.p.flying && !g.p.wet && !g.p.climb })
     if (T === Infinity) { this.dig.at = 0; g.swing(); return }
     g.swing()
     this.dig.at += T ? dt / T : 1
     this.chipT += dt
-    if (this.chipT > 0.22) { this.chipT = 0; sound.block(d.sound, 'dig', { x: h.x + 0.5, y: h.y + 0.5, z: h.z + 0.5 }); g.parts.chip(h.x, h.y, h.z, h.dir, h.state, Math.max(0.25, g.lightAt(h.px, h.py + 0.1, h.pz)[0])) }
+    if (this.chipT > 0.22) { this.chipT = 0; sound.block(d.sound, 'dig', { x: h.x + 0.5, y: h.y + 0.5, z: h.z + 0.5 }); g.parts.chip(h.x, h.y, h.z, h.dir, d.shape === defOf(h.state).shape ? h.state : g.tiny.material(h), Math.max(0.25, g.lightAt(h.px, h.py + 0.1, h.pz)[0])) }
     if (this.dig.at >= 1) { this.finish(h); this.stopDig(); if (T > 0.05) this.rest0 = 0.25 }
   }
   private rest0 = 0
   stopDig() { this.dig = null }
   private finish(h: Hit) {
-    const g = this.g, w = this.w, hold = this.holding(), d = defOf(h.state), cells = breakCells(w, h.x, h.y, h.z), hot = hold.tier === 'emberite' && hold.kind !== 'hoe' && hold.kind !== 'sword'
+    const g = this.g, w = this.w, hold = this.holding(), d = defOf(g.tiny.material(h)), cells = breakCells(w, h.x, h.y, h.z), hot = hold.tier === 'emberite' && hold.kind !== 'hoe' && hold.kind !== 'sword'
     const q = new BatchBuilder(w); for (const c of cells) q.set(...c)
     const list: { id: string; n: number; w?: number; x: number; y: number; z: number; vx: number; vy: number; vz: number }[] = [], add = (id: string, n: number, x: number, y: number, z: number, wear?: number) => list.push({ id, n, w: wear, x: x + 0.5, y: y + 0.35, z: z + 0.5, vx: (Math.random() - 0.5) * 2.4, vy: 2.2, vz: (Math.random() - 0.5) * 2.4 })
     let one = false
     for (const [x, y, z] of cells) {
       const s = w.get(x, y, z)
       if (cells.length > 1 && one) continue
-      const got = dropsOf(cells.length > 1 ? h.state & ~(['bed'].includes(d.shape) ? 4 : ['door1', 'tall'].includes(d.shape) ? (d.shape === 'tall' ? 1 : 16) : 0) : s, hold)
+      const got = isBits(s) ? g.tiny.loot(x, y, z, hold) : dropsOf(cells.length > 1 ? h.state & ~(['bed'].includes(d.shape) ? 4 : ['door1', 'tall'].includes(d.shape) ? (d.shape === 'tall' ? 1 : 16) : 0) : s, hold)
       for (const [id, n] of got) { const sm = hot && SMELT[id] && !['charcoal'].includes(SMELT[id]) ? SMELT[id] : id; add(sm, n, h.x, h.y, h.z) }
       if (cells.length > 1) one = true
     }

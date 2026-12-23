@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { B, boxesOf, connectMask, CUBE, defOf, DIR6, SOLID } from '../content/blocks'
+import { dropsOf } from '../content/survival'
 import { carvable, emptyFine, fineBoxes, isBits, mainOf, Mini, packFine, pal, propsOf, readFine, rotateFine, Sculpt, shrinks, sizeOf, type Fine, type Pal } from '../engine/fine'
 import { isFluid, overlaps, raycast, type Hit } from '../engine/physics'
 import { keyPos, type World } from '../engine/world'
@@ -104,6 +105,14 @@ export class Tiny {
     if (!p?.s) return null
     const l = Math.max(0, p.l), n = sizeOf(l)
     return { p, x: (h.x << l) + Math.floor(i / n), y: (h.y << l) + Math.floor(j / n), z: (h.z << l) + Math.floor(k / n) }
+  }
+  /** What a block is made of, which for split blocks is what fills most of them. */
+  material(h: Hit): number { return isBits(h.state) ? mainOf(this.w.fineAt(h.x, h.y, h.z)) : h.state }
+  /** What is left of a split block in survival: its material, if at least half of it was there. */
+  loot(x: number, y: number, z: number, hold: Parameters<typeof dropsOf>[1]) {
+    const f = this.w.fineAt(x, y, z), s = mainOf(f); if (!f || !carvable(s)) return []
+    let n = 0; for (const v of f.vox) if (v && f.pal[v].s === s) n++
+    return n < 2048 ? [] : dropsOf(s, hold)
   }
   /** The block's name and size, for the hint above the hotbar. */
   name(h: Hit) { const t = this.thing(h); if (!t) return defOf(h.state).name; return `${defOf(t.p.s).name}${t.p.l ? ` ${levelName(t.p.l)}` : ''}` }
