@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { cleanAvatar, PART, SLOTS_A, type ABox, type Avatar, type Limb } from '../../content/avatar'
+import { cleanAvatar, MAT, PART, SLOTS_A, type ABox, type Avatar, type Limb } from '../../content/avatar'
 
 export const PX = 3.6 / 32
 const BASE: Record<Limb, ABox> = {
@@ -7,53 +7,98 @@ const BASE: Record<Limb, ABox> = {
   armU: [-2, -5, -2, 2, 0.9, 2, 'skin'], armL: [-1.9, -5, -1.9, 1.9, 0, 1.9, 'skin'],
   legU: [-2.2, -5.6, -2.2, 2.2, 0, 2.2, 'skin'], legL: [-2.2, -5.5, -2.2, 2.2, 0, 2.2, 'skin'],
 }
-/** Armour worn over clothes: [bone, boxes], thicker than any shirt. `a` is the main colour, `b` the trim. */
+/**
+ * Armour worn over clothes: helmet, chestplate, leggings, boots, as boxes on each bone, thicker than any shirt.
+ * `a` is the main colour, `b` the trim, `d` the lining and straps; a number at the end overrides the material.
+ */
+const both = (b: ABox): ABox[] => [b, [-b[3], b[1], b[2], -b[0], b[4], b[5], b[6], b[7]]]
+const L5 = 5
 const WORN: Partial<Record<Limb, ABox[]>>[] = [
-  { head: [[-5.3, 6.5, -5.3, 5.3, 10, 5.3, 'a'], [-5.3, 0.8, -5.3, 5.3, 6.6, -3, 'a'], [-5.35, 1.6, -3.2, -4.4, 6.6, 2.2, 'a'], [4.4, 1.6, -3.2, 5.35, 6.6, 2.2, 'a'], [-5.5, 6.2, -5.5, 5.5, 7.5, 5.6, 'b'], [-0.7, 3.2, 4.4, 0.7, 7, 5.5, 'b']] },
-  { torso: [[-5.2, 2.2, -3.5, 5.2, 11.3, 3.7, 'a'], [-5.35, 2, -3.65, 5.35, 3.3, 3.85, 'b'], [-0.6, 3, 3.5, 0.6, 11, 4, 'b']], armU: [[-2.8, -2.8, -2.8, 2.8, 1.5, 2.8, 'a'], [-2.95, -3, -2.95, 2.95, -2.1, 2.95, 'b']] },
-  { torso: [[-5, -0.4, -3.2, 5, 2.1, 3.4, 'b']], legU: [[-2.75, -5.6, -2.75, 2.75, 0.4, 2.75, 'a']], legL: [[-2.7, -1.4, -2.7, 2.7, 0.2, 2.85, 'b']] },
-  { legL: [[-2.85, -5.6, -2.85, 2.85, -2.2, 2.85, 'a'], [-2.85, -5.6, 2.5, 2.85, -3.6, 4, 'a'], [-2.95, -2.9, -2.95, 2.95, -2, 2.95, 'b']] },
+  { head: [
+    [-5.2, 7, -5.2, 5.2, 10.1, 5.2, 'a'], [-3.6, 10, -4, 3.6, 10.9, 4, 'a'], // skull, domed on top
+    [-5.25, 1, -5.3, 5.25, 7.1, -2.4, 'a'], [-4.6, -0.6, -5.5, 4.6, 1.2, -3, 'b'], // back of the head and neck guard
+    ...both([4.35, 2.2, -2.6, 5.35, 7.1, 3.4, 'a']), ...both([4.4, 0.4, 0.6, 5.5, 3.2, 4.4, 'a']), ...both([3.2, 0.4, 4.4, 5.4, 3.2, 5.45, 'a']), // cheek plates
+    [-5.5, 6.4, 3.6, 5.5, 7.8, 5.7, 'b'], [-5.45, 6.5, -5.45, -5.05, 7.7, 3.8, 'b'], [5.05, 6.5, -5.45, 5.45, 7.7, 3.8, 'b'], // brow band
+    [-0.75, 3.4, 4.5, 0.75, 7, 5.75, 'b'], // nose guard
+    [-0.7, 9.6, -5.5, 0.7, 11.9, 5.3, 'b'], ...both([5.2, 7.8, -0.9, 5.9, 9.6, 0.9, 'b']), // crest and studs
+  ] },
+  { torso: [
+    [-5.1, 5.2, -3.5, 5.1, 11.3, 3.5, 'a'], [-4.9, 2.2, -3.2, 4.9, 5.4, 3.2, 'a'], // chest and belly
+    ...both([0.35, 6, 3.3, 4.5, 10.4, 4.15, 'a']), ...both([0.3, 3.4, 3, 2.6, 5.7, 3.7, 'a']), // breast and belly plates
+    [-0.45, 2.6, 3.2, 0.45, 11, 4.4, 'b'], [-3.4, 10.3, 2.6, 3.4, 11.7, 4, 'b'], // ridge and collar
+    [-5.25, 1.6, -3.4, 5.25, 3, 3.4, 'd', L5], [-1.2, 1.3, 3.2, 1.2, 3.3, 4, 'b'], // belt and buckle
+    ...both([0.5, 5.6, -4, 4.4, 10.6, -3.3, 'a']), [-0.45, 3, -4.2, 0.45, 11, -3.3, 'b'], ...both([2.6, 10.9, -3.4, 4.2, 11.8, 3.4, 'd', L5]), // back plates and shoulder straps
+  ], armU: [[-3, -1.2, -3, 3, 1.9, 3, 'a'], [-2.75, -2.6, -2.75, 2.75, -0.9, 2.75, 'a'], [-3.15, -1.5, -3.15, 3.15, -0.8, 3.15, 'b'], [-2.9, -3.1, -2.9, 2.9, -2.4, 2.9, 'b'], [-1, 1.7, -1, 1, 2.6, 1, 'b']],
+    armL: [[-2.35, -3.6, -2.35, 2.35, -0.6, 2.35, 'a'], [-2.5, -3.9, -2.5, 2.5, -3.2, 2.5, 'b'], [-2.5, -1.2, -2.5, 2.5, -0.5, 2.5, 'b']] },
+  { torso: [[-5, -0.6, -3.1, 5, 1.8, 3.1, 'a'], [-1.4, -1.6, 2.7, 1.4, 1.4, 3.5, 'b']],
+    legU: [[-2.7, -3.1, -2.7, 2.7, 0.5, 2.7, 'a'], [-2.6, -5.6, -2.6, 2.6, -2.9, 2.6, 'a'], [-2.85, -3.4, -2.85, 2.85, -2.7, 2.85, 'b'], [-1.7, -2.2, 2.5, 1.7, 0.2, 3.2, 'a']],
+    legL: [[-2.5, -3.4, -2.5, 2.5, 0.1, 2.5, 'a'], [-2, -1.3, 2.2, 2, 1.3, 3.5, 'b'], [-1.1, -0.7, 3.3, 1.1, 0.7, 3.9, 'a']] },
+  { legL: [[-2.75, -5.6, -2.75, 2.75, -2.4, 2.75, 'a'], [-2.7, -5.6, 2.5, 2.7, -4, 4.1, 'a'], [-2.8, -5.6, 3.6, 2.8, -4.4, 4.4, 'b'], [-2.95, -3, -2.95, 2.95, -2, 2.95, 'b'], [-2.9, -4.3, -2.9, 2.9, -3.7, 2.9, 'd', L5], [-2.85, -5.62, -2.9, 2.85, -5.1, 4.2, 'd', L5]] },
 ]
-const METAL: Record<string, [string, string]> = { leather: ['#8a5a36', '#5f3a21'], copper: ['#cc7a4e', '#8f4c2c'], iron: ['#cfd5dc', '#98a1ab'], gold: ['#f2cd4c', '#c4932a'], diamond: ['#63dcd6', '#2f9ba3'], emberite: ['#4a3b3f', '!#ff7a2e'] }
+/** Main colour, trim, material, lining. */
+const METAL: Record<string, [string, string, number, string]> = {
+  leather: ['#9a6640', '#6b4327', MAT.leather, '#4a2f1d'], copper: ['#d08056', '#94502f', MAT.metal, '#5a3a28'], iron: ['#c9cfd7', '#8b95a1', MAT.metal, '#4d4238'],
+  gold: ['#f2cb45', '#c08a22', MAT.metal, '#7a3b2c'], diamond: ['#5fdad3', '#2f98a2', MAT.gem, '#2c4a63'], emberite: ['#4d3c42', '#6d5058', MAT.ember, '#2a2024'],
+}
 
 const FACE_INK: Record<string, string> = { '#': '#2a2024', w: '#ffffff', m: '#c9484f', b: '#f08a86', g: '!#58f0c8', s: '#1d2028', r: '!#ff4a3c', k: '#b9805a' }
 
 /** Builds one mesh from coloured boxes, in blocks. */
 export function boxGeometry(bs: { b: ABox; c: [string, string]; skin?: string }[]): THREE.BufferGeometry {
-  const pos: number[] = [], nor: number[] = [], col: number[] = [], t = new THREE.Color()
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], cell: number[] = [], t = new THREE.Color()
+  let seed = 0
   for (const { b, c, skin } of bs) {
+    // Every face gets its own little grid of pixels, for the pattern of what it is made of.
+    const size = [b[3] - b[0], b[4] - b[1], b[5] - b[2]].map((v) => Math.max(1, Math.round(v))), mat = b[7] ?? 0; seed = (seed + 7) % 61
     let k = b[6]
     if (k === 'c1') k = c[0]; else if (k === 'c2') k = c[1]; else if (k === 'skin') k = skin ?? '#fff'
     const glow = k[0] === '!'
     t.set(glow ? k.slice(1) : k)
     const rgb = glow ? [t.r + 2, t.g + 2, t.b + 2] : [t.r, t.g, t.b]
     const [x0, y0, z0, x1, y1, z1] = b.slice(0, 6).map((v) => (v as number) * PX)
-    const f = (n: number[], ...p: number[][]) => { for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...p[i]); nor.push(...n); col.push(...rgb) } }
+    const f = (n: number[], ...p: number[][]) => {
+      const [w, h] = n[0] ? [size[2], size[1]] : n[1] ? [size[0], size[2]] : [size[0], size[1]], uv = [[0, 0], [w, 0], [w, h], [0, h]]
+      for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...p[i]); nor.push(...n); col.push(...rgb); cell.push(uv[i][0], uv[i][1], w + 64 * mat, h + 64 * seed) }
+    }
     f([1, 0, 0], [x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]); f([-1, 0, 0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0])
     f([0, 1, 0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]); f([0, -1, 0], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1])
     f([0, 0, 1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]); f([0, 0, -1], [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0])
   }
   const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('cell', new THREE.Float32BufferAttribute(cell, 4))
   return g
 }
+const STUFF: Record<string, number> = { hair: MAT.hair, hat: MAT.knit, shirt: MAT.cloth, pants: MAT.cloth, shoes: MAT.leather, back: MAT.cloth }
+const HARD = /armor|astro|space|crown|hard|phones|jet|halo|guitar|roller/
 function limb(a: Avatar, l: Limb, gear: string[] = []) {
   const out: { b: ABox; c: [string, string]; skin: string }[] = []
-  let base = 'skin', bc: [string, string] = ['#fff', '#fff']
+  let base = 'skin', bc: [string, string] = ['#fff', '#fff'], bm: number = MAT.skin
   for (const s of SLOTS_A) {
     const p = PART.get(a.parts[s]!), c = a.colors[s]!
     if (!p || (s === 'hat' && gear[0])) continue
-    if (p.tint?.[l]) { base = p.tint[l]!; bc = c }
+    const stuff = HARD.test(p.id) ? MAT.metal : STUFF[s] ?? 0
+    if (p.tint?.[l]) { base = p.tint[l]!; bc = c; bm = stuff }
     // Hats squash hair that would poke through.
     const hat = s === 'hair' && (!!gear[0] || (a.parts.hat !== 'hat_none' && !['hat_ears', 'hat_halo', 'hat_phones', 'hat_flower', 'hat_horns'].includes(a.parts.hat!)))
     let j = 0
     // Every garment sits a hair further out than the one below, so that no two surfaces ever share a plane.
-    const lift = (b: ABox): ABox => { const e = SLOTS_A.indexOf(s) * 0.05 + j++ * 0.012; return [b[0] - e, b[1] - e * 0.4, b[2] - e, b[3] + e, b[4] + e * 0.4, b[5] + e, b[6]] }
-    for (const b of p.boxes?.[l] ?? []) { if (hat && b[1] >= 8.8) continue; out.push({ b: lift(hat ? ([b[0], b[1], b[2], b[3], Math.min(b[4], 9.1), b[5], b[6]] as ABox) : b), c, skin: a.skin }) }
+    const lift = (b: ABox): ABox => { const e = SLOTS_A.indexOf(s) * 0.05 + j++ * 0.012; return [b[0] - e, b[1] - e * 0.4, b[2] - e, b[3] + e, b[4] + e * 0.4, b[5] + e, b[6], b[7] ?? (b[6][0] === '!' ? 0 : stuff)] }
+    // What armour covers stays under it.
+    if ((s === 'shirt' && gear[1] && l !== 'armL') || (s === 'pants' && gear[2]) || (s === 'shoes' && gear[3])) continue
+    for (const b of p.boxes?.[l] ?? []) {
+      if (s === 'back' && gear[1] && b[5] > 0) continue
+      if (s === 'hair' && gear[0]) { if (b[1] < 0.6 && !b[6].startsWith('!')) out.push({ b: lift([b[0], b[1], b[2], b[3], Math.min(b[4], 1), b[5], b[6]]), c, skin: a.skin }); continue }
+      if (hat && b[1] >= 8.8) continue; out.push({ b: lift(hat ? ([b[0], b[1], b[2], b[3], Math.min(b[4], 9.1), b[5], b[6]] as ABox) : b), c, skin: a.skin }) }
     if (l === 'head' && p.face) p.face.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') out.push({ b: [x - 4.5, 8 - y, 4.45, x - 3.5, 9 - y, 4.56, FACE_INK[ch] ?? '#000'], c, skin: a.skin }) }))
   }
-  for (let i = 0; i < 4; i++) { const m = METAL[(gear[i] ?? '').split('_')[0]]; if (m) for (const b of WORN[i][l] ?? []) out.push({ b: [...b.slice(0, 6), b[6] === 'a' ? m[0] : m[1]] as ABox, c: m, skin: a.skin }) }
-  const b = [...BASE[l]] as ABox; b[6] = base
+  if (l === 'torso' && !gear[1]) {
+    const top = a.parts.shirt!, low = a.parts.pants!
+    if (/tee|long|stripe|jersey|flannel/.test(top)) out.push({ b: [-1.5, 10.1, 2.3, 1.5, 11.06, 2.68, 'skin', MAT.skin], c: bc, skin: a.skin }, { b: [-0.5, 9.2, 2.3, 0.5, 10.2, 2.66, 'skin', MAT.skin], c: bc, skin: a.skin })
+    if (/tee|stripe|jersey|flannel/.test(top) && /plain|jeans|cargo|shorts/.test(low)) out.push({ b: [-4.72, -0.05, -2.72, 4.72, 0.95, 2.72, '#4a3222', MAT.leather], c: bc, skin: a.skin }, { b: [-0.9, -0.1, 2.6, 0.9, 1.05, 2.95, '#cdb36a', MAT.metal], c: bc, skin: a.skin })
+  }
+  if (l === 'armL' && bm !== MAT.skin) out.push({ b: [-1.96, -5.1, -1.96, 1.96, -3.9, 1.96, /astro/.test(a.parts.shirt!) ? 'c1' : 'skin', MAT.skin], c: bc, skin: a.skin }) // hands stick out of long sleeves
+  for (let i = 0; i < 4; i++) { const m = METAL[(gear[i] ?? '').split('_')[0]]; if (m) for (const b of WORN[i][l] ?? []) { const q = b[6] === 'a' ? m[0] : b[6] === 'b' ? m[1] : b[6] === 'd' ? m[3] : b[6]; out.push({ b: [b[0], b[1], b[2], b[3], b[4], b[5], q, q[0] === '!' ? 0 : b[7] ?? m[2]], c: ['#fff', '#fff'], skin: a.skin }) } }
+  const b = [...BASE[l]] as ABox; b[6] = base; b[7] = bm
   out.unshift({ b, c: bc, skin: a.skin })
   return boxGeometry(out)
 }
@@ -61,8 +106,8 @@ function limb(a: Avatar, l: Limb, gear: string[] = []) {
 import { EMOTES_LIST } from '../../content/emotes'
 export const EMOTES = EMOTES_LIST
 export type Emote = (typeof EMOTES)[number]
-/** What a figure is doing. `guard`: 1 other hand, 2 main hand. `use`: 1 at the mouth, 2 with both hands. */
-export interface Pose { speed: number; pitch?: number; crouch?: boolean; fly?: boolean; ground?: boolean; holding?: boolean; swim?: boolean; lie?: boolean; sit?: boolean; astride?: boolean; turn?: number; glide?: boolean; guard?: 0 | 1 | 2; use?: 0 | 1 | 2; dead?: boolean }
+/** What a figure is doing. `guard`: 1 shield in the other hand, 2 in the main hand, 3 with a sword. `use`: 1 at the mouth, 2 with both hands. */
+export interface Pose { speed: number; pitch?: number; crouch?: boolean; fly?: boolean; ground?: boolean; holding?: boolean; swim?: boolean; lie?: boolean; sit?: boolean; astride?: boolean; turn?: number; glide?: boolean; guard?: 0 | 1 | 2 | 3; use?: 0 | 1 | 2; dead?: boolean }
 let wings: THREE.BufferGeometry | null = null
 /** A cloth wing on a light frame, held above the shoulders. */
 function gliderGeometry() {
@@ -72,6 +117,9 @@ function gliderGeometry() {
   for (const m of [-1, 1]) b.push([m * 6 - 0.35, 11, -9, m * 6 + 0.35, 11.7, -1.6, '#6d4b2a'])
   return (wings = boxGeometry(b.map((q) => ({ b: q, c: ['#fff', '#fff'] as [string, string] }))))
 }
+
+/** How upper arm and forearm are bent while blocking. */
+export const GUARD = { right: [[-0.75, 0, 0.32], [-0.85, 0, 0.25]], left: [[-0.75, 0, -0.32], [-0.85, 0, -0.25]], sword: [[-0.85, 0, 0.3], [-0.8, 0, 0.35]] } as const
 
 /** A posed, animated player model. Its front faces +z at rotation 0. */
 export class Figure {
@@ -95,6 +143,7 @@ export class Figure {
   private crouch = 0
   private t = Math.random() * 10
   private key = ''
+  private shield: (typeof GUARD)[keyof typeof GUARD] = GUARD.right
   constructor(public material: THREE.Material, avatar: Avatar) {
     const at = (p: THREE.Object3D, x: number, y: number, z = 0) => { const g = new THREE.Group(); g.position.set(x * PX, y * PX, z * PX); p.add(g); return g }
     const mesh = (p: THREE.Object3D, l: Limb) => { const m = new THREE.Mesh(new THREE.BufferGeometry(), material); m.frustumCulled = false; p.add(m); this.meshes.push([m, l]) }
@@ -155,7 +204,7 @@ export class Figure {
       // On a horse the legs hang down its sides, in a raft they are stretched out.
       mix(rh, k, A ? -0.95 : -1.5, 0, A ? -0.62 : -0.16); mix(lh, k, A ? -0.95 : -1.5, 0, A ? 0.62 : 0.16); mix(rk, k, A ? 1 : 0.35); mix(lk, k, A ? 1 : 0.35); mix(ru, k, -0.75 + Math.sin(this.t * 3) * 0.2 * run, 0, 0.1); mix(lu, k, -0.75 + Math.sin(this.t * 3) * 0.2 * run, 0, -0.1) }
     if (Q.lie > 0.01) { const k = Q.lie, y = this.body.position; this.body.rotation.x = -k * Math.PI / 2; y.y += (2.6 * PX - y.y) * k; y.z = 1.05 * k; mix(ru, k, -0.12, 0, -0.12); mix(lu, k, -0.12, 0, 0.12); mix(rh, k, 0); mix(lh, k, 0); mix(rk, k, 0); mix(lk, k, 0); mix(this.head, k, 0.05) }
-    if (Q.guard > 0.01) { const k = Q.guard; mix(o.guard === 2 ? ru : lu, k, -1.05, 0, o.guard === 2 ? 0.35 : -0.35); mix(o.guard === 2 ? rl : ll, k, -0.5) }
+    if (Q.guard > 0.01) { const k = Q.guard; if (o.guard) this.shield = o.guard === 3 ? GUARD.sword : o.guard === 2 ? GUARD.right : GUARD.left; const [u, f] = this.shield, R = this.shield !== GUARD.left; mix(R ? ru : lu, k, u[0], u[1], u[2]); mix(R ? rl : ll, k, f[0], f[1], f[2]) }
     if (Q.use > 0.01) { const k = Q.use; mix(ru, k, -1.45 - (o.pitch ?? 0) * 0.6, 0, 0.32); mix(rl, k, -0.55 + Math.sin(this.t * 14) * 0.05) ; if (o.use === 2) { mix(lu, k, -1.45 - (o.pitch ?? 0) * 0.6, 0, -0.55); mix(ll, k, -0.1); mix(rl, k, -0.2) } }
     if (this.swingT < 1) { this.swingT = Math.min(1, this.swingT + dt * 4.5); const k = Math.sin(Math.sqrt(this.swingT) * Math.PI); ru.rotation.x -= k * 1.5; this.torso.rotation.y = k * 0.25; rl.rotation.x -= k * 0.3 }
     if (Q.dead) { const k = Q.dead * Q.dead; this.body.rotation.z = k * Math.PI / 2; this.body.position.y += (2.6 * PX - this.body.position.y) * k; this.emote = null }

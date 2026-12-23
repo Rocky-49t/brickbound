@@ -2,7 +2,7 @@ import type { SoundKind } from '../content/blocks'
 import type { Settings } from './settings'
 type Bus = 'effects' | 'ambience' | 'music' | 'ui'
 
-export type Fx = 'boing' | 'hurt' | 'die' | 'thud' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'page'
+export type Fx = 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'page'
 
 /** Every sound is synthesised, so there is nothing to download or license. */
 class Sound {
@@ -116,6 +116,7 @@ class Sound {
       case 'equip': B('bandpass', 2300, 1.4, 0.05, 0.45); T('triangle', 520, 680, 0.07, 0.2, 0.04); break
       case 'grow': for (let i = 0; i < 3; i++) T('sine', [660, 880, 1100][i], [700, 930, 1180][i], 0.12, 0.12, i * 0.06); break
       case 'spark': B('highpass', 4200, 0.7, 0.05, 0.8); B('highpass', 3000, 0.7, 0.12, 0.4, 0.05); break
+      case 'parry': T('triangle', 1450, 1380, 0.22, 0.3); T('sine', 2350, 2290, 0.3, 0.16); T('square', 620, 520, 0.05, 0.16); B('highpass', 4200, 0.8, 0.07, 0.5); break
       case 'boing': T('sine', 150, 420, 0.13, 0.35); T('sine', 420, 230, 0.2, 0.22, 0.12); T('triangle', 90, 60, 0.12, 0.3); break
       case 'fuse': B('highpass', 4000, 0.5, 1.4, 0.4); B('bandpass', 6000, 1, 1.4, 0.2); break
       case 'boom': T('sine', 95, 24, 1.1, 1.1); T('triangle', 60, 22, 1.4, 0.8); B('lowpass', 900, 0.5, 0.9, 1.4); B('lowpass', 260, 0.7, 1.6, 1.2, 0.05); this.grains(to, 9, 900, 1.2, 0.08, 0.4 * g, 0.9); break

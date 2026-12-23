@@ -4,7 +4,7 @@ import { M, MOB, SEATS } from '../content/mobs'
 import { blockMesh } from '../engine/mesher'
 import { fallBody, fluidAt } from '../engine/physics'
 import { Creature } from '../engine/render/creature'
-import { Figure } from '../engine/render/figure'
+import { Figure, GUARD } from '../engine/render/figure'
 import { quadGeometry } from '../engine/render/renderer'
 import { batchSize, BatchBuilder, forBatch, posKey, type Batch } from '../engine/world'
 import { F, type Player, type Pose } from '../net/session'
@@ -13,6 +13,7 @@ import { unpackMobs, type Seen } from '../sim/creatures'
 import { sound } from './audio'
 import { bubble, freeMesh, freeSprite, itemMesh, nameTag, type Label } from './fx'
 import type { Game } from './game'
+import { SLIM } from './hand'
 import { hud } from './hud.svelte'
 import { hasArt, itemInfo } from './items'
 
@@ -27,6 +28,17 @@ const HANDLE = new Set(['pick', 'axe', 'shovel', 'hoe', 'sword', 'rod', 'bow'])
 const turn = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k
 
 /** Everyone and everything that moves, apart from the player's own body: others, creatures, rafts, arrows and falling sand. */
+/** Where a blocking hand holds its thing: worked out from how the arm is bent, so that shields stand upright and blades lie across the body. */
+function braced(up: readonly number[], low: readonly number[], u: THREE.Vector3, n: THREE.Vector3, diagonal: boolean, grip: THREE.Vector3, off: THREE.Vector3) {
+  const E = (a: readonly number[]) => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(a[0], a[1], a[2])), hand = E(up).multiply(E(low)).invert()
+  u.normalize(); n.addScaledVector(u, -n.dot(u)).normalize()
+  const w = n.clone().cross(u), R = new THREE.Matrix4().makeBasis(w.clone().negate(), u, n) // `u` is where the picture's up goes
+  if (diagonal) R.multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 4)) // tools are drawn from corner to corner
+  R.premultiply(hand)
+  return { q: new THREE.Quaternion().setFromRotationMatrix(R), p: grip.applyMatrix4(R).negate().add(off.applyMatrix4(hand)) }
+}
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
+const TURN = { shield: [GUARD.right, GUARD.left].map((g, i) => braced(g[0], g[1], V(0, 1, 0), V(0, 0, 1), false, V(0, 0, 0), V(i ? -0.1 : 0.1, 0.02, 0.16))), sword: braced(GUARD.sword[0], GUARD.sword[1], V(0.85, 0.75, 0.15), V(0, 0, 1), true, V(-0.36, -0.36, 0), V(0, 0, 0.1)) }
 export class Cast {
   others = new Map<number, Other>()
   mobs = new Map<number, Actor>()
@@ -85,13 +97,26 @@ export class Cast {
   private hold(o: Other, id: string, left: boolean) {
     const m = itemMesh(id, o.item, o.mat), i = itemInfo(id)
     if (!m || !i) return null
+    const s = left ? -1 : 1
     if (i.tool) { m.scale.setScalar(1); m.position.set(0, -0.12, 0.22); m.rotation.x = 1.3 }
-    else if (i.kind === 'shield') { m.scale.setScalar(1.5); m.position.set(left ? 0.24 : -0.24, 0.12, 0.12); m.rotation.set(0, left ? Math.PI / 2 : -Math.PI / 2, 0) }
-    else if (i.kind && HANDLE.has(i.kind)) { const u = i.kind === 'bow' ? 0.05 : 0.42; m.scale.setScalar(1.35); m.rotation.set(0, -Math.PI / 2, i.kind === 'bow' ? 0 : 0.5, 'YXZ'); m.position.set(0, u * 0.55, u * 1.05) }
-    else if (hasArt(id) || m.userData.flat) { m.scale.setScalar(0.8); m.rotation.set(0.3, -Math.PI / 2, 0); m.position.set(0, 0, 0.26) }
-    else { m.scale.setScalar(0.5); m.position.set(0, -0.12, 0.24); m.rotation.y = 0.75 }
+    else if (i.kind === 'shield') { m.scale.setScalar(1.25); m.position.set(-0.3 * s, 0.2, 0.02); m.rotation.set(0.1, -Math.PI / 2 * s, 0, 'YXZ') } // strapped to the outside of the arm
+    else if (i.kind === 'bow') { m.scale.setScalar(1.05); m.rotation.set(0, -Math.PI / 2, Math.PI * 0.75, 'YXZ'); m.position.set(0, 0, 0.12) }
+    else if (i.kind && HANDLE.has(i.kind)) { m.scale.setScalar(1.3); m.rotation.set(0, -Math.PI / 2, -Math.PI / 4 + 0.2, 'YXZ'); m.position.set(0, 0.07, 0.44) } // the fist closes round the lower end of the handle
+    else if (hasArt(id) || m.userData.flat) { m.scale.setScalar(0.62); m.rotation.set(0, -Math.PI / 2, 0); m.position.set(0, 0.02, 0.2) }
+    else { m.scale.setScalar(0.42 * Math.min(1.7, SLIM[defOf(i.state).shape] ?? 1)); m.position.set(0, -0.06, 0.2); m.rotation.set(0.5, 0.75, 0, 'XYZ') }
+    m.userData.p = m.position.clone(); m.userData.q = m.quaternion.clone(); m.userData.k = 0
     ;(left ? o.fig.hand2 : o.fig.hand).add(m)
     return m
+  }
+  /** Shields swing round to the front and swords lie across the body while blocking. */
+  grip(o: Pick<Other, 'heldObj' | 'offObj'>, held: string, off: string, guard: number, dt: number) {
+    for (const [m, id, on, s] of [[o.heldObj, held, guard >= 2, 1], [o.offObj, off, guard === 1, -1]] as const) {
+      if (!m?.userData.q) continue
+      const kind = itemInfo(id)?.kind, k = (m.userData.k += ((on ? 1 : 0) - m.userData.k) * Math.min(1, dt * 16))
+      if (kind !== 'shield' && kind !== 'sword') continue
+      const t = kind === 'shield' ? TURN.shield[s > 0 ? 0 : 1] : TURN.sword
+      m.quaternion.slerpQuaternions(m.userData.q, t.q, k); m.position.lerpVectors(m.userData.p, t.p, k)
+    }
   }
   private players(dt: number, now: number) {
     const g = this.g, cam = g.r.camera.position, S = this.S, tall = 1.8 * S
@@ -117,12 +142,13 @@ export class Cast {
       root.position.set(q.x, q.y, q.z); root.rotation.y = on ? on.yaw + Math.PI : turn(root.rotation.y, q.yaw + Math.PI, Math.min(1, dt * 16))
       const L = g.lightAt(q.x, q.y + tall / 2, q.z); (o.mat.uniforms.uLight.value as THREE.Vector2).set(L[0], L[1]); (o.item.uniforms.uHeldLight.value as THREE.Vector2).set(L[0], L[1])
       o.red = Math.max(0, o.red - dt * 3); o.mat.uniforms.uFlash.value = o.red * 0.7
-      const kind = itemInfo(p.held)?.kind, guard = fl & F.guard ? (kind === 'shield' ? 2 : 1) : 0, use = fl & F.using ? (kind === 'bow' ? 2 : 1) : 0
-      o.fig.update(dt, { speed: o.speed, pitch: q.pitch, crouch: !!(fl & F.crouch), fly: !!(fl & (F.fly | F.editor)), ground: !!(fl & F.ground), holding: !!p.held, swim: !!(fl & F.swim), lie: !!(fl & F.sleep), sit: !!(fl & F.raft), astride: !!on, turn: on ? Math.max(-1.2, Math.min(1.2, Math.atan2(Math.sin(q.yaw - on.yaw), Math.cos(q.yaw - on.yaw)))) : 0, glide: !!(fl & F.glide), guard: guard as 0 | 1 | 2, use: use as 0 | 1 | 2, dead: !!(fl & F.dead) })
+      const kind = itemInfo(p.held)?.kind, guard = fl & F.guard ? (kind === 'shield' ? 2 : itemInfo(p.gear[4] ?? '')?.kind === 'shield' ? 1 : 3) : 0, use = fl & F.using ? (kind === 'bow' ? 2 : 1) : 0
+      o.fig.update(dt, { speed: o.speed, pitch: q.pitch, crouch: !!(fl & F.crouch), fly: !!(fl & (F.fly | F.editor)), ground: !!(fl & F.ground), holding: !!p.held, swim: !!(fl & F.swim), lie: !!(fl & F.sleep), sit: !!(fl & F.raft), astride: !!on, turn: on ? Math.max(-1.2, Math.min(1.2, Math.atan2(Math.sin(q.yaw - on.yaw), Math.cos(q.yaw - on.yaw)))) : 0, glide: !!(fl & F.glide), guard: guard as 0 | 1 | 2 | 3, use: use as 0 | 1 | 2, dead: !!(fl & F.dead) })
       if (!mine && fl & F.ground && !(fl & (F.fly | F.crouch | F.raft))) { o.step += sp * dt; if (o.step > 2.1) { o.step = 0; g.footstep(q.x, q.y, q.z) } }
       if (fl & F.fire && this.dust <= 0) g.parts.flame(q.x, q.y + Math.random() * tall * 0.8, q.z, 0.3 * S)
       const top = q.y + (low ? 0.8 : fl & F.crouch ? 1.55 : fl & F.raft ? 1.35 : 1.8) * S + 0.2 * S, d = cam.distanceTo(root.position), k = Math.max(1, d / (6 * S)) * Math.min(1, d / (3 * S))
       o.tag.size(0.0034 * S * k); o.tag.position.set(q.x, top + (k - 1) * 0.08 * S, q.z); if (d > 80 * S || (fl & F.crouch && d > 12 * S)) o.tag.visible = false
+      this.grip(o, p.held, off, guard, dt)
       if (o.heldObj) o.heldObj.visible = !(fl & F.glide && p.held === 'glider')
       if (o.bubble) {
         { o.bubble.visible = !hud.hidden && d < 70 * S; o.bubble.size(0.0031 * S * k); const tagTop = o.tag.visible ? o.tag.position.y + o.tag.scale.y * 0.5 + 0.015 * S * k : top - 0.1 * S; o.bubble.position.set(q.x, tagTop + o.bubble.scale.y / 2, q.z); o.bubble.opacity = Math.min(1, o.bubbleT * 2) }

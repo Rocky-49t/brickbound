@@ -2,7 +2,9 @@
 export type Slot = 'hair' | 'hat' | 'face' | 'shirt' | 'pants' | 'shoes' | 'back'
 export const SLOTS_A: Slot[] = ['hair', 'hat', 'face', 'shirt', 'pants', 'shoes', 'back']
 /** x0,y0,z0,x1,y1,z1,colour. Colours: #hex, c1, c2, skin, or !#hex for glowing. Front is +z. */
-export type ABox = [number, number, number, number, number, number, string]
+export type ABox = [number, number, number, number, number, number, string, number?]
+/** What a box is made of: decides how its pixels vary. 0 is plain. */
+export const MAT = { skin: 1, cloth: 2, hair: 3, metal: 4, leather: 5, gem: 6, ember: 7, knit: 8 } as const
 export type Limb = 'head' | 'torso' | 'armU' | 'armL' | 'legU' | 'legL'
 export interface Part {
   id: string; slot: Slot; name: string; price: number

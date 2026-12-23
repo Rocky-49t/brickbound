@@ -273,12 +273,13 @@ void main() {
 export const MODEL_VS = /* glsl */ `
 ${COMMON}
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
-in vec3 position; in vec3 normal; in vec3 color;
+in vec3 position; in vec3 normal; in vec3 color; in vec4 cell;
 #ifdef BONES
 in float part; uniform mat4 uBones[BONES];
 #endif
-out vec3 vC; out vec3 vN; out vec3 vWorld; out vec3 vLocal;
+out vec3 vC; out vec3 vN; out vec3 vWorld; out vec3 vLocal; out vec2 vCell; flat out vec4 vStuff;
 void main() {
+  vCell = cell.xy; vStuff = vec4(mod(cell.z, 64.0), mod(cell.w, 64.0), floor(cell.z / 64.0), floor(cell.w / 64.0)); // size, material, seed
   vC = color; vLocal = position - normal * 0.02;
   vec4 p = vec4(position, 1.0); vec3 nn = normal;
   #ifdef BONES
@@ -302,11 +303,38 @@ export const MODEL_FS = /* glsl */ `
 ${COMMON}
 uniform vec2 uLight; uniform float uFlash, uGrain;
 ${SKYFN}${LIGHTFN}
-in vec3 vC; in vec3 vN; in vec3 vWorld; in vec3 vLocal; out vec4 outColor;
+in vec3 vC; in vec3 vN; in vec3 vWorld; in vec3 vLocal; in vec2 vCell; flat in vec4 vStuff; out vec4 outColor;
+float h2(vec2 p) { p += vStuff.w * 3.71; return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+/** Colours one pixel of skin, cloth, hair, metal, leather or gem. */
+vec3 stuff(vec3 c, int m, out float glow) {
+  glow = 0.0;
+  vec2 q = floor(vCell + 0.001), s = vStuff.xy, e = min(q, s - 1.0 - q); // pixel, size, distance to the edge
+  q = clamp(q, vec2(0.0), s - 1.0);
+  float a = h2(q), b = h2(floor(q * 0.5) + 17.0), up = (q.y + 0.5) / s.y, k = 1.0;
+  if (m == 1) k = 0.93 + (floor(a * 5.0) / 4.0) * 0.105 + (b - 0.5) * 0.05 + (up - 0.5) * 0.07 - (e.x < 0.5 ? 0.05 : 0.0);
+  else if (m == 2 || m == 8) {
+    k = 0.86 + floor(a * 5.0) * 0.058 + (b - 0.5) * 0.17 + (up - 0.5) * 0.14;
+    if (q.y < 0.5) k -= 0.15; else if (q.y > s.y - 1.5) k += 0.06; // hem and shoulder
+    if (e.x < 0.5) k -= 0.08;
+    if (m == 8) k += mod(q.x + q.y, 2.0) * 0.07 - 0.035;
+  } else if (m == 3) { k = 0.80 + h2(vec2(q.x, 3.0)) * 0.26 + a * 0.12 + smoothstep(0.25, 0.0, abs(up - 0.68)) * 0.13 - (q.y < 0.5 ? 0.10 : 0.0); }
+  else if (m == 4) {
+    float d = mod(q.x + q.y * 0.7 + vStuff.w, 7.0);
+    k = 0.93 + a * 0.08 + (d < 1.6 ? 0.16 : d < 2.6 ? 0.07 : 0.0) + (up - 0.5) * 0.14;
+    if (s.x > 2.5 && s.y > 2.5) { if (q.y > s.y - 1.5) k += 0.17; if (q.y < 0.5) k -= 0.24; if (q.x < 0.5) k += 0.06; if (q.x > s.x - 1.5) k -= 0.12; if (min(s.x, s.y) > 4.5 && e.x > 0.5 && e.x < 1.5 && e.y > 0.5 && e.y < 1.5) k *= 0.68; }
+  } else if (m == 5) { k = 0.86 + a * 0.22 + (b - 0.5) * 0.12; if (min(s.x, s.y) > 3.5 && min(e.x, e.y) < 0.5) k -= 0.14; else if (min(s.x, s.y) > 4.5 && min(e.x, e.y) < 1.5 && mod(q.x + q.y, 2.0) < 0.5) k += 0.22; }
+  else if (m == 6) { vec2 f = mod(q + vec2(vStuff.w, 0.0), 4.0); k = 0.82 + (f.x > f.y ? 0.22 : 0.0) + a * 0.14 + (f.x + f.y < 1.5 ? 0.34 : 0.0); if (q.y < 0.5) k -= 0.16; }
+  else if (m == 7) { k = 0.76 + a * 0.34 + (b - 0.5) * 0.2; if (h2(floor(vec2(q.x * 0.34 + q.y * 0.5, q.y * 0.34)) + 41.0) > 0.8 && a > 0.62) glow = 1.0; if (q.y > s.y - 1.5) k += 0.3; if (q.y < 0.5) k -= 0.2; }
+  // Hues drift a little as well, so that no two pixels are quite the same.
+  return c * k * (vec3(1.0) + (vec3(h2(q + 5.0), h2(q + 9.0), h2(q + 13.0)) - 0.5) * 0.075);
+}
 void main() {
   vec3 n = normalize(vN), base = vC;
+  float glow = 0.0; int mat = int(vStuff.z + 0.5);
+  if (mat > 0 && vC.r < 1.5) { vec2 fw = fwidth(vCell); float near = clamp(1.7 - max(fw.x, fw.y) * 1.6, 0.0, 1.0); vec3 d = stuff(vC, mat, glow); base = mix(vC * 0.97, d, near); glow *= near; }
   if (uGrain > 0.0) { vec3 g = floor(vLocal * 8.8889 + 0.01); float h = fract(sin(dot(g, vec3(12.989, 78.233, 37.719))) * 43758.5453); base *= 1.0 + (floor(h * 4.0) / 3.0 - 0.5) * uGrain; }
   vec3 c = vC.r > 1.5 ? (vC - 2.0) * 2.2 : lit(base, n, vWorld, uLight, 1.0);
+  c = mix(c, vec3(2.4, 0.75, 0.12), glow * (0.75 + 0.25 * sin(uTime * 2.0 + vStuff.w + vCell.x)));
   c = mix(c, vec3(c.r * 0.6 + 0.55, c.g * 0.3, c.b * 0.3), uFlash);
   outColor = vec4(applyFog(c, vWorld, uLight.x), 1.0);
 }`

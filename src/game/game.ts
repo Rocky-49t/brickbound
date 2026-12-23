@@ -509,10 +509,11 @@ export class Game {
       const it = this.inv.slots[slot], i = itemInfo(it?.id ?? '')
       if (!it || !i || i.tool) continue
       if (s.apply(slot, near ? null : h, fresh)) return
-      if (fresh && s.begin(slot)) return
+      if (fresh && i.kind !== 'sword' && s.begin(slot)) return // swords wait for what the other hand can do
       const at = i.id === 'lily' ? this.aim(this.reach, false) : h // lily pads go on the water, not on the ground below it
       if (at && !near && i.state && !i.kind && this.place(slot, at)) return
     }
+    if (fresh && itemInfo(held?.id ?? '')?.kind === 'sword') s.begin(this.inv.selected)
   }
   private pet(t: Target, item: string): boolean {
     const d = MOB.get(t.name)

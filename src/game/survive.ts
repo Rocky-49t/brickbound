@@ -17,6 +17,8 @@ const HOSTILE = new Set(['mob', 'arrow', 'blast', 'ember'])
 const CAUSE: Record<string, string> = { fall: 'fell from a high place', drown: 'drowned', lava: 'tried to swim in lava', fire: 'burned to a crisp', cactus: 'hugged a cactus', wall: 'was squeezed into a wall', hunger: 'starved', blast: 'was blown up', void: 'fell out of the world', campfire: 'stood in a campfire', kill: 'gave up' }
 
 /** Health, hunger and everything a player does with their hands in survival. Each player's own game decides about their own body. */
+/** Sparks where a blow meets the blade. */
+const g0 = (g: Game, f: { x: number; y: number; z: number }) => g.parts.emit(g.p.body.x + f.x * 0.7, g.p.eye - 0.25, g.p.body.z + f.z * 0.7, [255, 226, 150], 7, 0.12, 2, 0.06, 2.2)
 export class Survive {
   hp = 20; food = 20; sat = 5; air = 15
   private tired = 0; private regenT = 0; private starveT = 0; private fireT = 0; private burnT = 0; private airT = 0; private safeT = 0; private lastHit = 0
@@ -65,7 +67,9 @@ export class Survive {
     // A raised shield stops what comes from the front.
     if (this.using?.kind === 'guard' && this.using.t > 0.15 && o.from) {
       const dx = o.from[0] - b.x, dz = o.from[1] - b.z, f = this.g.p.forward(), l = Math.hypot(dx, dz) || 1
-      if ((dx * f.x + dz * f.z) / l > 0.1) { if (n >= 3) this.wearSlot(this.using.slot, 1 + Math.floor(n)); sound.fx('shield'); if (o.kb) { b.vx += (o.kx ?? 0) * 2; b.vz += (o.kz ?? 0) * 2 } return false }
+      const sword = itemInfo(this.using.id)?.kind === 'sword'
+      if (sword && (dx * f.x + dz * f.z) / l > 0.1) { n = Math.max(0.5, n * 0.5); if (o.kb) o = { ...o, kb: o.kb * 0.5 }; this.wearSlot(this.using.slot, 1); sound.fx('parry'); g0(this.g, f) }
+      else if ((dx * f.x + dz * f.z) / l > 0.1) { if (n >= 3) this.wearSlot(this.using.slot, 1 + Math.floor(n)); sound.fx('shield'); if (o.kb) { b.vx += (o.kx ?? 0) * 2; b.vz += (o.kz ?? 0) * 2 } return false }
     }
     if (now - this.hurtAt < 0.5) { if (n <= this.lastHit) return false; const x = n; n -= this.lastHit; this.lastHit = x } else { this.lastHit = n; this.hurtAt = now }
     if (!['fall', 'drown', 'hunger', 'void', 'fire', 'wall', 'kill'].includes(kind)) {
@@ -240,6 +244,7 @@ export class Survive {
     if (i.kind === 'food') { if (this.on && this.food >= 20 && !i.effect && g.rules.hunger !== false) return false; if (!this.on && !i.effect) return false; return go('eat') }
     if (i.kind === 'bow') { if (this.on && g.inv.has('arrow') < 0) { toast('You need arrows'); return true } return go('bow') }
     if (i.kind === 'shield') return go('guard')
+    if (i.kind === 'sword' && g.rules.block !== false && slot === g.inv.selected) return go('guard')
     if (i.kind === 'spyglass') return go('spy')
     return false
   }
