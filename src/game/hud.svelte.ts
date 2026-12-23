@@ -1,10 +1,11 @@
 import type { Role } from '../backend'
 import type { Avatar } from '../content/avatar'
+import type { TradeView } from '../content/trades'
 import type { Stack } from './inventory'
 import type { Clip, Mask, Region } from './editor/ops'
 import type { Meta, Waypoint } from '../net/codec'
 
-export type Screen = 'none' | 'pause' | 'inventory' | 'chat' | 'emotes' | 'players' | 'map' | 'sign' | 'options' | 'game' | 'prefabs' | 'dead' | 'sleep' | 'feedback'
+export type Screen = 'none' | 'pause' | 'inventory' | 'chat' | 'emotes' | 'players' | 'map' | 'sign' | 'options' | 'game' | 'prefabs' | 'dead' | 'sleep' | 'feedback' | 'trade'
 export type Bench = '' | 'table' | 'chest' | 'barrel' | 'furnace'
 export interface ChatLine { id: number; from: string; text: string; kind: 'chat' | 'info' | 'announce' | 'whisper'; role?: Role; to?: string; sent?: boolean; at: number }
 export interface Seat { pid: number; name: string; role: Role; admin: boolean; ping: number; host: boolean; me: boolean; relayed: boolean; avatar: Avatar }
@@ -25,6 +26,7 @@ const START = {
   toast: '', toastAt: 0, earned: 0, earnedAt: 0,
   sign: null as null | { x: number; y: number; z: number; meta: Meta; floating: boolean },
   link: null as null | { count: number },
+  trade: null as null | TradeView, charge: 0,
   ways: [] as Waypoint[], points: [] as { name: string; color: string; dist: number; angle: number }[],
   icons: null as null | { url: string; index: Map<string, number>; rows: number },
   // Survival

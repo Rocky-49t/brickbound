@@ -32,7 +32,8 @@ export class Creature {
   private at: THREE.Vector3[] = []
   private bones = Array.from({ length: BONES }, () => new THREE.Matrix4())
   private key = ''
-  private t = Math.random() * 20; private phase = Math.random() * 6; private move = 0; private calm = 0; private anger = 0; private nap = 0
+  private t = Math.random() * 20; private phase = Math.random() * 6; private move = 0; private calm = 0; private anger = 0; private nap = 0; private sit = 0
+  private hops = 0
   flash = 0; swing = 1; dying = -1
   constructor(r: Renderer, public kind: string, v: number, bare = false) {
     this.def = MOB.get(kind)!
@@ -57,7 +58,7 @@ export class Creature {
     this.swing = Math.min(1, this.swing + dt * 3.4); this.flash = Math.max(0, this.flash - dt * 3)
     const s = Math.sin(this.phase), c = Math.cos(this.phase), m = this.move, R = this.root, sw = this.swing < 1 ? Math.sin(Math.sqrt(this.swing) * Math.PI) : 0, br = Math.sin(t * 1.7)
     this.nodes.forEach((n, i) => { n.position.copy(this.at[i]); n.rotation.set(0, 0, 0); n.scale.setScalar(1) })
-    R.position.set(0, 0, 0); R.rotation.set(0, 0, 0); R.scale.setScalar(0.5 * (baby ? 0.52 : 1))
+    R.position.set(0, 0, 0); R.rotation.set(0, 0, 0); R.scale.setScalar(0.5 * (d.grow ?? 1) * (baby ? 0.52 : 1))
     const head = P('head'), body = P('body')!
     if (head) { head.rotation.set(-o.pitch, o.head, 0, 'YXZ'); if (baby) head.scale.setScalar(1.45) }
     const amp = 0.62 * m * Math.min(1.35, 0.7 + o.speed * 0.12)
@@ -67,6 +68,8 @@ export class Creature {
         for (let i = 0; i < 4; i++) P('leg' + i)!.rotation.x = Math.sin(this.phase + off[i]) * amp
         body.position.y += (Math.abs(c) * 0.4 * m + br * 0.12) * PX
         if (gallop) { body.rotation.x = s * 0.05 }
+        this.sit = damp(this.sit, f & M.sit ? 1 : 0, 7)
+        if (this.sit > 0.01) { const q = this.sit; R.rotation.x = -0.6 * q; R.position.y -= 1.05 * PX * q; P('leg0')!.rotation.x = P('leg1')!.rotation.x = 0.05 * q; P('leg2')!.rotation.x = P('leg3')!.rotation.x = -0.9 * q; if (head) head.rotation.x += 0.6 * q }
         const tail = P('tail'); if (tail) tail.rotation.set(0.16 + m * 0.35 + (d.key === 'wolf' ? 0.7 - this.anger * 0.5 : 0), 0, Math.sin(t * 2.3) * 0.22)
         const neck = P('neck'); if (neck) { neck.rotation.x = 0.55 + this.calm * 1.05 + s * 0.06 * m; if (head) head.rotation.x += 0.2 - this.calm * 0.5 }
         else if (head) { head.position.y -= this.calm * 6 * PX; head.position.z += this.calm * 1.5 * PX; head.rotation.x += this.calm * (0.85 + Math.sin(t * 7) * 0.08) }
@@ -87,7 +90,7 @@ export class Creature {
         else if (d.key === 'villager') { const idle = (1 - m) * 0.55; aL.rotation.x -= idle; aR.rotation.x -= idle; aL.rotation.y -= idle * 0.7; aR.rotation.y += idle * 0.7 }
         if (sw) { aR.rotation.x -= sw * 1.4; if (d.key === 'golem' || d.key === 'mirewight' || d.key === 'rotter') aL.rotation.x -= sw * 1.4; body.rotation.x += sw * 0.12 }
         if (body.rotation.x) for (const n of [head, aL, aR]) if (n) { const y = n.position.y - 11 * PX * (d.h / 1.8); n.position.z += Math.sin(body.rotation.x) * y }
-        if (this.nap > 0.02) { R.rotation.x = -Math.PI / 2 * this.nap; R.position.set(0, 0.14 * this.nap, 0.9 * this.nap) }
+        if (this.nap > 0.02) { for (const a of [aL, aR]) { a.rotation.x *= 1 - this.nap; a.rotation.y *= 1 - this.nap } R.rotation.x = -Math.PI / 2 * this.nap; R.position.set(0, 0.14 * this.nap, 0.9 * this.nap) }
         break
       }
       case 'bird': {
@@ -99,8 +102,10 @@ export class Creature {
         break
       }
       case 'hop': {
-        const k = (this.phase * 0.5) % 1, up = m > 0.1 ? Math.sin(Math.min(1, k * 1.25) * Math.PI) : 0, w = Math.max(0, up)
-        R.position.y += w * 0.2 * m; R.rotation.x = Math.cos(Math.min(1, k * 1.25) * Math.PI) * -0.3 * m
+        // One hop after another: quicker and higher the faster it runs.
+        this.hops = (this.hops + dt * (m > 0.05 ? 1.9 + o.speed * 0.42 : 0)) % 1
+        const k = this.hops, up = m > 0.1 ? Math.sin(Math.min(1, k * 1.25) * Math.PI) : 0, w = Math.max(0, up)
+        R.position.y += w * (0.14 + Math.min(0.2, o.speed * 0.035)) * m; R.rotation.x = Math.cos(Math.min(1, k * 1.25) * Math.PI) * -0.3 * m
         P('leg0')!.rotation.x = P('leg1')!.rotation.x = -w * 0.9 * m; P('leg2')!.rotation.x = P('leg3')!.rotation.x = w * 1.1 * m
         const tw = Math.sin(t * 0.9) > 0.93 ? 0.3 : 0; P('earL')!.rotation.set(-0.12 - w * 0.6, 0, -0.1 - tw); P('earR')!.rotation.set(-0.12 - w * 0.6, 0, 0.1)
         if (head) { head.position.y -= this.calm * 2 * PX; head.rotation.x += this.calm * 0.7; P('earL')!.position.y -= this.calm * 1.4 * PX; P('earR')!.position.y -= this.calm * 1.4 * PX }

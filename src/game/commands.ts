@@ -140,6 +140,22 @@ export const COMMANDS: Cmd[] = [
   { name: 'save', args: '[note]', help: 'Save a named version now', rank: 2, run: (g, _, r) => g.session.send({ t: 'save', note: r }) },
   { name: 'rollback', args: '[steps back]', help: 'Return to an earlier save', rank: 2, run: async (g, a) => { const v = await rpc<any[]>('bb_versions', { p_game: g.gid }), t = v[Math.max(1, +a[0] || 1)]; if (!t) throw new Error('There is no earlier version'); await rpc('bb_restore', { p_game: g.gid, p_version: t.id }); g.session.send({ t: 'reload' }) } },
 ]
+/** An old map leads to the nearest forgotten place that is not on the player's own map yet. */
+export async function oldMap(g: Game): Promise<{ name: string; x: number; y: number; z: number } | null> {
+  const s = g.stream.generator()?.structures, x = g.body.x, z = g.body.z; if (!s) return null
+  const off = (g.session.def.gen?.structures ?? {}) as Record<string, boolean>, keys = PLACES.filter((p) => !['villages', 'dungeons', 'camps', 'wells', 'fossils', 'graveyards', 'ruins'].includes(p.key) && off[p.key] !== false)
+  let best: { name: string; x: number; y: number; z: number } | null = null, bd = Infinity
+  for (const p of keys) {
+    for (let r = 0; r < 4; r++) {
+      const l = s.list(p.key, x, z, r).filter((q) => Math.hypot(q.x - x, q.z - z) > 90 && !g.ways.some((w) => Math.hypot(w.x - q.x, w.z - q.z) < 40))
+      if (!l.length) continue
+      const d = Math.hypot(l[0].x - x, l[0].z - z); if (d < bd) { bd = d; best = { name: p.name, x: l[0].x, y: l[0].y, z: l[0].z } }
+      break
+    }
+    await pause()
+  }
+  return best
+}
 export async function runCommand(g: Game, line: string) {
   const [n, ...a] = line.slice(1).trim().split(/\s+/), c = COMMANDS.find((x) => x.name === n.toLowerCase())
   try {

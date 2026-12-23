@@ -11,6 +11,7 @@
   import Icon from './Icon.svelte'
   import Logo from './Logo.svelte'
   import Bag from './play/Bag.svelte'
+  import Trade from './play/Trade.svelte'
   import Chat from './play/Chat.svelte'
   import EditorPanel from './play/EditorPanel.svelte'
   import Item from './play/Item.svelte'
@@ -53,7 +54,7 @@
       {#if !hud.hidden}
         {#if alive}<div class="hurt" class:low={hud.hp <= 4 && hud.hp > 0} style="opacity:{hud.hp <= 4 ? 0.55 : flash * 0.8}"></div>{#if hud.burning}<div class="burn"></div>{/if}{/if}
         {#if !ed.on && hud.screen !== 'inventory' && hud.screen !== 'map'}
-          {#if hud.screen === 'none' && hud.locked}<div class="x {St.crosshair}" class:aim={hud.aim}></div>{#if alive && hud.combat && hud.cool < 1}<div class="cool"><i style="width:{hud.cool * 100}%"></i></div>{/if}{/if}
+          {#if hud.screen === 'none' && hud.locked}<div class="x {St.crosshair}" class:aim={hud.aim}></div>{#if alive && hud.combat && hud.cool < 1}<div class="cool"><i style="width:{hud.cool * 100}%"></i></div>{/if}{#if hud.charge > 0}<div class="wind"><i style="width:{hud.charge * 100}%"></i></div>{/if}{/if}
           <div class="low"><div class="under">{#if hud.link}<span class="pr">Linking {hud.link.count} {hud.link.count === 1 ? 'thing' : 'things'}. Click doors and lamps.</span>{/if}{#if hud.heldName && now - hud.heldAt < 1800}<span class="nm">{hud.heldName}</span>{/if}</div>
             {#if alive}<div class="vitals"><div class:shake={hud.hp <= 4}>{#if hud.armor}<span class="pips">{#each row(hud.armor) as v}<img src={pip('armor', v)} alt="" />{/each}</span>{/if}<span class="pips" role="img" aria-label="Health {hud.hp} of 20">{#each row(Math.ceil(hud.hp)) as v}<img src={pip('heart', v, tone)} alt="" />{/each}</span></div>
               <div class="r">{#if hud.air < 15}<span class="pips">{#each Array(10) as _, i}<img src={pip('air', 1)} alt="" style="visibility:{hud.air > (9 - i) * 1.5 ? 'visible' : 'hidden'}" />{/each}</span>{/if}{#if hud.hunger}<span class="pips" role="img" aria-label="Hunger {hud.food} of 20">{#each row(Math.ceil(hud.food)).toReversed() as v}<img src={pip('food', v)} alt="" />{/each}</span>{/if}</div></div>{/if}
@@ -72,6 +73,7 @@
       {#if hud.roster}<div class="roster"><b>{hud.players.length} here</b><div class:many={hud.players.length > 8}>{#each hud.players as p (p.pid)}<span class:me={p.me}><Face avatar={p.avatar} size={26} />{p.name}</span>{/each}</div></div>{/if}
       {#if hud.sleep > 0}<div class="night" style="opacity:{hud.sleep * 0.82}"></div><div class="wakeup"><button class="btn" onclick={() => game!.survive.wake()}>Leave bed</button></div>{/if}
       {#if hud.screen === 'inventory'}<Bag {game} {zoom} />{/if}
+      {#if hud.screen === 'trade' && hud.trade}<Trade {game} t={hud.trade} />{/if}
       {#if hud.screen === 'map'}<MapView {game} />{/if}
       {#if hud.screen === 'dead'}<div class="veil dead"><h1>You died</h1><p>{hud.death}</p><button class="btn main" onclick={() => game!.survive.respawn()}>Respawn</button><button class="btn" onclick={() => game!.leave()}>Leave game</button></div>{/if}
       <Menus {game} {info} />
@@ -84,6 +86,7 @@
 <style>
   .play { position: fixed; inset: 0; background: #0d0f15; overflow: hidden; user-select: none; } canvas { width: 100%; height: 100%; display: block; outline: none; } .hud { position: absolute; inset: 0; pointer-events: none; } .hud > :global(*) { pointer-events: auto; }
   .x { position: absolute; left: 50%; top: 50%; pointer-events: none !important; mix-blend-mode: difference; } .cross { width: 18px; height: 18px; margin: -9px; background: linear-gradient(#fff, #fff) center / 18px 2px no-repeat, linear-gradient(#fff, #fff) center / 2px 18px no-repeat; } .dot { width: 6px; height: 6px; margin: -3px; background: #fff; border-radius: 50%; } .ring { width: 16px; height: 16px; margin: -8px; border: 2px solid #fff; border-radius: 50%; }
+  .wind { position: absolute; left: 50%; bottom: 126px; width: 180px; margin-left: -90px; height: 9px; background: rgba(0, 0, 0, 0.5); border: 2px solid rgba(255, 255, 255, 0.85); border-radius: var(--r-s); } .wind i { display: block; height: 100%; background: linear-gradient(90deg, #6fd35c, #ffd34a 70%, #ff7a3a); background-size: 176px 100%; }
   .cool { position: absolute; left: 50%; top: calc(50% + 17px); width: 26px; margin-left: -13px; height: 4px; background: rgba(0, 0, 0, 0.45); border-radius: 2px; } .cool i { display: block; height: 100%; background: #fff; border-radius: 2px; } .x.aim { filter: drop-shadow(0 0 2px #f44); }
   .low { position: absolute; left: 0; right: 0; bottom: 12px; display: grid; justify-items: center; gap: 6px; pointer-events: none !important; } .under { display: grid; justify-items: center; gap: 6px; min-height: 22px; } .nm, .pr { color: #fff; font-weight: 650; text-shadow: 0 1px 3px #000, 0 0 2px #000; } .pr { background: rgba(13, 15, 21, 0.7); padding: 4px 12px; border-radius: var(--r-s); font-weight: 500; font-size: 0.92rem; text-shadow: none; }
   .belt { display: flex; position: relative; } .bar { display: flex; gap: 3px; padding: 5px; background: var(--hud, rgba(13, 15, 21, 0.68)); border-radius: var(--r); pointer-events: auto; backdrop-filter: var(--hud-blur, none); } .off { position: absolute; right: calc(100% + 8px); } .sl { width: 50px; height: 50px; border-radius: var(--r-s); display: grid; place-items: center; background: rgba(255, 255, 255, 0.07); border: 3px solid transparent; } .bar .on { border-color: var(--brand); background: rgba(255, 255, 255, 0.17); }

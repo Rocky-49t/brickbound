@@ -6,7 +6,7 @@ import { boxesOf, connectMask, defOf, isLava, isWater, SOLID } from '../content/
 import { emojify } from '../content/emoji'
 import { MOB } from '../content/mobs'
 import { biomes } from '../engine/gen/biomes'
-import { fluidAt, isFluid, raycast, type Hit } from '../engine/physics'
+import { fluidAt, isFluid, overlaps, raycast, type Hit } from '../engine/physics'
 import { PRESETS, Renderer, type Quality } from '../engine/render/renderer'
 import { iconSheet } from '../engine/render/studio'
 import { Streamer } from '../engine/stream'
@@ -18,7 +18,7 @@ import { LEAF, usable } from '../net/use'
 import { smelt } from '../sim/furnace'
 import { sound } from './audio'
 import { Cast, type Target } from './cast'
-import { runCommand } from './commands'
+import { oldMap, runCommand } from './commands'
 import { Editor } from './editor/editor'
 import { History } from './editor/ops'
 import { DropsView, outlineFor, Particles, Signs } from './fx'
@@ -30,7 +30,7 @@ import { EFFECTS } from './survive'
 import { WorldMap, type Mark } from './map'
 import { breakCells, hitsBody, placeCells, repaint, type Cell } from './placing'
 import { Player, type Input } from './player'
-import type { Action, Settings } from './settings'
+import { keyName, type Action, type Settings } from './settings'
 import { Survive } from './survive'
 import { censor } from './words'
 
@@ -88,7 +88,7 @@ export class Game {
   private linkFrom: { x: number; y: number; z: number } | null = null
   private box: OpenBox | null = null
   private bench: [number, number, number] | null = null
-  private ways: Waypoint[] = []
+  ways: Waypoint[] = []
   private active = 0
   private pulseT = 0
   private slow = 0
@@ -273,6 +273,7 @@ export class Game {
   open(s: Screen) {
     this.keys.clear(); this.mouse = [false, false]
     if (hud.screen === 'inventory' && s !== 'inventory') this.closeInv()
+    if (hud.screen === 'trade' && s !== 'trade') this.session.send({ t: 'bye' })
     if (hud.screen === 'map' && s !== 'map') void this.map.store()
     if (s === 'inventory' && hud.screen !== 'inventory' && !this.box && !this.bench) this.inv.open({ grid: 2 })
     hud.screen = s
@@ -283,6 +284,7 @@ export class Game {
   resume() {
     if (hud.screen === 'dead' && this.survive.dead) return
     if (hud.screen === 'inventory') this.closeInv()
+    if (hud.screen === 'trade') this.session.send({ t: 'bye' })
     if (hud.screen !== 'chat' && hud.screen !== 'none') sound.ui('close')
     hud.screen = 'none'; hud.sign = null
     if (!ed.on) this.lock()
@@ -509,7 +511,7 @@ export class Game {
   private pet(t: Target, item: string): boolean {
     const d = MOB.get(t.name)
     if (!d) return false
-    if (!(t.name === 'raft' || t.name === 'villager' || d.food.includes(item) || (item === 'bucket' && (t.name === 'cow' || t.name === 'goat')) || (item === 'shears' && t.name === 'sheep') || item === 'flint_steel')) return false
+    if (!(t.name === 'raft' || t.name === 'villager' || (t.name === 'horse' && (d.food.includes(item) || item === 'saddle' || !this.p.crouch || !item)) || (t.name === 'wolf' && !this.p.crouch) || d.food.includes(item) || (item === 'bucket' && (t.name === 'cow' || t.name === 'goat')) || (item === 'shears' && t.name === 'sheep') || item === 'flint_steel')) return false
     this.session.send({ t: 'touch', id: t.id, item }); this.swing()
     return true
   }
@@ -637,6 +639,10 @@ export class Game {
       case 'ride': if (m.id) { if (m.seats?.length) this.cast.riders.set(m.id, m.seats); else this.cast.riders.delete(m.id) } return this.ride(m)
       case 'order': return this.order(m)
       case 'did': return this.did(m)
+      case 'note': return toast(String(m.text).slice(0, 160))
+      case 'thrown': { const b = this.p.body, a = Math.random() * 6.28; b.vx = Math.cos(a) * 4; b.vz = Math.sin(a) * 4; b.vy = 7.5; b.ground = false; this.shake = 0.5; sound.fx('hurt'); toast('It threw you off. Try again, or feed it first'); return }
+      case 'trade': hud.trade = m.view; this.open('trade'); return
+      case 'dealt': return this.dealt(m)
       case 'way': this.addWay(m.way.name, m.way.x, m.way.y, m.way.z, m.way.color, m.from); toast(`${m.from} shared ${m.way.name} with you`); sound.ui('chat'); return
       case 'mode': return this.setMode(m.mode)
       case 'morning': s.wake(); toast('Good morning'); return
@@ -653,16 +659,53 @@ export class Game {
     else if (m.what === 'kill') s.end()
   }
   private ride(m: any) {
-    const P = this.p, seat = (m.seats ?? []).indexOf(this.session.pid)
-    if (seat >= 0) { if (!P.ride || P.ride.id !== m.id) { P.body.vx = P.body.vz = 0; toast(`Press ${this.settings.keys.crouch.replace('Left', '').replace('Right', '')} to get off`) } P.ride = { id: m.id, seat, x: m.x, y: m.y, z: m.z, yaw: m.yaw } }
-    else if (P.ride && (m.id === P.ride.id || m.id === 0)) { const r = P.ride; P.ride = null; P.fit(); P.put(r.x, r.y + 0.7, r.z); P.free() }
+    const P = this.p, seat = (m.seats ?? []).indexOf(this.session.pid), key = (a: 'crouch' | 'jump') => keyName(this.settings.keys[a])
+    if (seat >= 0) {
+      const same = P.ride?.id === m.id ? P.ride : null
+      if (!same) { P.body.vx = P.body.vz = 0; toast(m.kind !== 'horse' ? `Press ${key('crouch')} to get off` : m.drive ? `Hold ${key('jump')} and let go to jump. Press ${key('crouch')} to get off` : m.tame ? 'Without a saddle it goes where it wants' : 'Hold on!') }
+      // Whoever steers knows better than anyone where they are.
+      P.ride = same?.drive && m.drive ? same : { id: m.id, seat, x: m.x, y: m.y, z: m.z, yaw: m.yaw, kind: m.kind ?? 'raft', drive: !!m.drive, pace: +m.pace || 9, leap: +m.leap || 2, charge: 0, lift: 0, fell: 0, peak: m.y }
+      P.ride.seat = seat
+    } else if (P.ride && (m.id === P.ride.id || m.id === 0)) {
+      const r = P.ride; P.ride = null; P.fit()
+      // Off to the side, where there is room.
+      const spots = r.kind === 'horse' ? [[1.05, 0], [-1.05, 0], [0, 1.4], [0, -1.4]].map(([a, b]) => [r.x + Math.cos(r.yaw) * a + Math.sin(r.yaw) * b, r.y + 0.05, r.z - Math.sin(r.yaw) * a + Math.cos(r.yaw) * b]) : [], q = spots.find((s) => !overlaps(this.session.world, s[0], s[1], s[2], 0.3, 1.8)) ?? [r.x, r.y + 0.7, r.z]
+      P.put(q[0], q[1], q[2]); P.free()
+    }
+  }
+  private reading = false
+  async readMap(done: () => void) {
+    if (this.reading) return
+    this.reading = true; sound.fx('page')
+    const q = await oldMap(this).catch(() => null); this.reading = false
+    if (!q) return toast('The lines on this map do not match this land')
+    done(); this.addWay(`Old map: ${q.name}`.slice(0, 30), q.x, q.y, q.z, '#e0b060'); toast(`The map shows the way to: ${q.name}, ${Math.round(Math.hypot(q.x - this.p.body.x, q.z - this.p.body.z))} m from here. It is marked on your map now`)
+  }
+  /** Trades with the villager whose window is open. */
+  deal(i: number, all: boolean) {
+    const o = hud.trade?.offers[i], v = this.inv, on = this.mode === 'survival'
+    if (!o || !o.left || this.dealing) return
+    const n = Math.min(all ? o.left : 1, on ? Math.min(...[o.a, o.b].filter((p) => !!p).map(([id, k]) => Math.floor(v.count(id) / k))) : 99)
+    if (n < 1) return
+    this.dealing = { a: o.a, b: o.b, c: o.c }; setTimeout(() => (this.dealing = null), 2500)
+    this.session.send({ t: 'deal', id: hud.trade!.id, i, n })
+  }
+  private dealing: { a: [string, number]; b?: [string, number]; c: [string, number] } | null = null
+  private dealt(m: any) {
+    const d = this.dealing; this.dealing = null
+    if (d && m.n) {
+      if (this.mode === 'survival') for (const p of [d.a, d.b]) if (p) this.inv.pay(p[0], p[1] * m.n)
+      const left = this.inv.give(d.c[0], d.c[1] * m.n); if (left) this.throwItem(d.c[0], left)
+      sound.ui('coin')
+    }
+    if (m.view && hud.trade) hud.trade = { ...m.view, tip: hud.trade.tip }
   }
   private did(m: any) {
     const v = this.inv, on = this.mode === 'survival', slot = v.held?.id === m.item ? v.selected : v.has(m.item)
     if (m.what === 'milk') { sound.fx('milk'); if (on && slot >= 0) { const r = v.turn(slot, 'milk_bucket'); if (r) this.throwItem(r.id, r.n) } }
     else if (m.what === 'shear') { sound.fx('shear'); if (on && slot >= 0 && v.wear(slot)) sound.fx('snap') }
     else if (m.what === 'light') { sound.fx('spark'); if (on && slot >= 0) v.wear(slot) }
-    else if (m.what === 'feed' && on && slot >= 0) v.use(slot)
+    else if ((m.what === 'feed' || m.what === 'spend') && on && slot >= 0) v.use(slot)
   }
   private boom(x: number, y: number, z: number, p: number) {
     const d = Math.hypot(x - this.p.body.x, y - this.p.body.y, z - this.p.body.z)
@@ -718,6 +761,8 @@ export class Game {
     if (ed.on) this.editor.update(dt)
     else this.interact(dt)
     this.survive.tick(dt); this.boxTick(dt)
+    const wind = P.ride?.charge ?? 0; if (Math.abs(wind - hud.charge) > 0.02 || (!wind && hud.charge)) hud.charge = wind
+    if (hud.screen === 'trade') { const a = this.cast.mobs.get(hud.trade?.id ?? -1); if (!a || a.gone >= 0 || Math.hypot(a.x - b.x, a.z - b.z) > 7) this.resume() }
     this.cast.update(dt, now)
     this.dropsView.update(dt, this.session.drops, w, b, this.session.pid, (d) => !this.survive.dead && this.inv.canHold(d.id, d.w ?? 0), (d) => this.session.send({ t: 'take', d }))
     this.parts.update(dt, w)
@@ -727,8 +772,8 @@ export class Game {
     this.air(dt)
     this.r.setTime(this.hour(), dt)
     sound.ear = { x: eye.x, y: eye.y, z: eye.z, yaw: P.yaw }
-    if (P.ride?.seat === 0 && (this.rowT += dt) > 0.066) { this.rowT = 0; const r = P.ride; this.session.send({ t: 'row', id: r.id, x: r.x, y: r.y, z: r.z, yaw: r.yaw }) }
-    else if (P.ride && P.ride.seat) { const a = this.cast.mobs.get(P.ride.id); if (a) Object.assign(P.ride, { x: a.x, y: a.y, z: a.z, yaw: a.yaw }) }
+    if (P.ride?.seat === 0 && P.ride.drive && (this.rowT += dt) > 0.066) { this.rowT = 0; const r = P.ride; this.session.send({ t: 'row', id: r.id, x: r.x, y: r.y, z: r.z, yaw: r.yaw, ...(r.fell > 6 ? { fell: r.fell } : {}) }); r.fell = 0 }
+    else if (P.ride && !(P.ride.drive && P.ride.seat === 0)) { const a = this.cast.mobs.get(P.ride.id); if (a) Object.assign(P.ride, { x: a.x, y: a.y, z: a.z, yaw: a.yaw }) }
     this.shake = Math.max(0, this.shake - dt * 2.2)
     this.glow()
     this.r.render(this.time)

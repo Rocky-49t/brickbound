@@ -13,7 +13,7 @@ export const TOOLS: ToolDef[] = [
   { id: 'tool:stamp', name: 'Prefab Stamp', hint: 'Right-click to place a saved prefab', icon: 'stamp' },
 ]
 export type ItemCat = Category | 'Materials' | 'Food' | 'Gear' | 'Creatures' | 'Tools'
-export type Kind = 'pick' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'bow' | 'shears' | 'rod' | 'shield' | 'armor' | 'food' | 'bucket' | 'steel' | 'egg' | 'throw' | 'raft' | 'glider' | 'spyglass' | 'seed' | 'meal' | 'dye'
+export type Kind = 'pick' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'bow' | 'shears' | 'rod' | 'shield' | 'armor' | 'food' | 'bucket' | 'steel' | 'egg' | 'throw' | 'raft' | 'glider' | 'spyglass' | 'seed' | 'meal' | 'dye' | 'saddle' | 'map'
 export interface ItemInfo {
   id: string; name: string; cat: ItemCat; max: number
   /** Block this places, or 0. */
@@ -42,6 +42,7 @@ mat('diamond', 'Diamond', 'gem', 'diamond'); mat('azurite', 'Azurite', 'gem', 'a
 mat('clay_ball', 'Clay Ball', 'ball', 'clay'); mat('brick_item', 'Brick', 'brickitem', 'brick'); mat('paper', 'Paper', 'paper', 'white'); mat('book', 'Book', 'book', 'red')
 mat('string', 'String', 'string', 'white'); mat('feather', 'Feather', 'feather', 'white'); mat('leather', 'Leather', 'leather', 'leather'); mat('wool', 'Wool', 'ball', 'white'); mat('bone', 'Bone', 'bone', 'white')
 mat('bone_meal', 'Bone Meal', 'powder', 'white', { kind: 'meal', hint: 'Right-click a plant to make it grow' }); mat('blast_powder', 'Blast Powder', 'powder', 'black'); mat('ember_dust', 'Ember Dust', 'powder', 'emberite'); mat('bog_gel', 'Bog Gel', 'gel', 'green')
+mat('mosscoin', 'Mosscoin', 'coin', 'gold', { hint: 'What villagers trade with. They pay it for crops, coal, wool and more' }, 'green')
 mat('wheat', 'Wheat', 'wheat', 'yellow'); mat('sugar', 'Sugar', 'powder', 'white'); mat('bowl', 'Bowl', 'bowl', 'wood')
 const seed = (id: string, name: string, block: string, ramp: string) => mat(id, name, 'seeds', ramp, { kind: 'seed', state: byKey.get(block)!.id << 6, hint: 'Plant on farmland made with a hoe' })
 seed('wheat_seeds', 'Wheat Seeds', 'wheat', 'green'); seed('melon_seeds', 'Melon Seeds', 'melon_stem', 'black'); seed('pumpkin_seeds', 'Pumpkin Seeds', 'pumpkin_stem', 'white')
@@ -80,6 +81,7 @@ for (const [m, a] of Object.entries(ARMOR)) PIECES.forEach(([p, n, k], i) => gea
 gear('bow', 'Bow', 'bow', 'wood', { kind: 'bow', dur: 384, hint: 'Hold right-click to draw, let go to shoot' }); gear('arrow', 'Arrow', 'arrow', 'black', { max: STACK }); gear('shield', 'Shield', 'shield', 'iron', { kind: 'shield', dur: 336, hint: 'Hold right-click to block' })
 gear('fishing_rod', 'Fishing Rod', 'rod', 'wood', { kind: 'rod', dur: 64, hint: 'Right-click to cast, and again when something bites' }); gear('shears', 'Shears', 'shears', 'iron', { kind: 'shears', dur: 238 }); gear('flint_steel', 'Flint and Steel', 'steel', 'iron', { kind: 'steel', dur: 64, hint: 'Lights campfires and sets creatures alight' })
 gear('bucket', 'Bucket', 'bucket', 'iron', { kind: 'bucket', max: 16 }); gear('water_bucket', 'Water Bucket', 'bucketfull', 'iron', { kind: 'bucket' }, 'blue'); gear('lava_bucket', 'Lava Bucket', 'bucketfull', 'iron', { kind: 'bucket' }, 'emberite'); gear('milk_bucket', 'Milk Bucket', 'bucketfull', 'iron', { kind: 'food', food: [0, 0], after: 'bucket', effect: ['cure', 0], hint: 'Cures whatever ails you' }, 'white')
+gear('saddle', 'Saddle', 'saddle', 'leather', { kind: 'saddle', hint: 'Put it on a tamed horse to steer it' }); gear('old_map', 'Old Map', 'oldmap', 'clay', { kind: 'map', max: 16, hint: 'Right-click to read it. It shows the way to a forgotten place' }, 'azurite')
 gear('raft', 'Raft', 'raft', 'wood', { kind: 'raft', hint: 'Right-click water to launch it, then right-click it to climb aboard' }); gear('glider', 'Cloth Glider', 'glider', 'red', { kind: 'glider', dur: 420, hint: 'Hold it and press jump while falling to glide' }); gear('spyglass', 'Spyglass', 'spyglass', 'gold', { kind: 'spyglass', hint: 'Hold right-click to look into the distance' })
 gear('egg', 'Egg', 'egg', 'white', { kind: 'throw', max: 16 }); gear('snowball', 'Snowball', 'ball', 'white', { kind: 'throw', max: 16 }); gear('charge', 'Blast Charge', 'charge', 'black', { kind: 'throw', max: 16, hint: 'Throw it and stand back. Good for mining' }); gear('blink_shard', 'Blink Shard', 'shard', 'shard', { kind: 'throw', max: 16, hint: 'Takes you to wherever it lands' })
 

@@ -58,6 +58,7 @@ export class Sim {
     })
     this.mobs = new Creatures({
       world: s.world, light: (x, y, z) => s.lightAt(x, y, z), biome: (x, z) => s.biomeAt(x, z), hour: () => hourOf(s.env), wet: () => s.env.weather !== 'clear', diff: () => (this.rules.mode === 'survival' || this.rules.diff !== undefined ? this.rules.diff ?? 2 : 2),
+      horde: () => ([0.4, 1, 2][this.rules.horde ?? 1] ?? 1),
       spawning: () => this.creatures && this.rules.mode === 'survival' || (this.creatures && this.players.some((p) => p.flags & F.survival)),
       players: () => this.players, all: (m) => s.all(m), tell: (p, m) => s.tell(p, m), spill: (id, n, x, y, z) => s.spill(id, n, x, y, z, (R() - 0.5) * 2, 2.6, (R() - 0.5) * 2),
       boom: (x, y, z, p, by) => this.explode(x, y, z, p, by, this.rules.grief !== false), shoot: (k, m, x, y, z, vx, vy, vz, n) => this.fire(k, x, y, z, vx, vy, vz, n, null, m), door: (x, y, z, open) => this.door(x, y, z, open),
@@ -423,8 +424,10 @@ export class Sim {
         return this.s.tell(q, { t: 'hurt', n, kind: 'sword', by: p.name, kx, kz, kb, from: [p.x, p.z] })
       }
       case 'touch': return this.mobs.touch(p, m.id | 0, String(m.item ?? ''))
-      case 'row': return this.mobs.row(p, m.id | 0, x, y, z, +m.yaw || 0)
+      case 'row': return this.mobs.row(p, m.id | 0, x, y, z, +m.yaw || 0, +m.fell || 0)
       case 'off': return this.mobs.off(p)
+      case 'deal': return this.mobs.deal(p, m.id | 0, m.i | 0, Math.max(1, Math.min(64, m.n | 0)))
+      case 'bye': return this.mobs.bye(p)
       case 'shoot': { if (Math.hypot(+m.vx, +m.vy, +m.vz) > 90 || !this.near(p, x, y, z, 6)) return; return this.fire(String(m.k), x, y, z, +m.vx, +m.vy, +m.vz, Math.min(12, +m.n || 0), p, null, !!m.keep) }
       case 'spawn': { const k = String(m.k); if (!MOB.has(k) || !this.near(p, x, y, z, 12) || this.s.world.scale !== 1 || (k !== 'raft' && rank < 1)) return; const q = this.mobs.add(k, x, y, z, { kept: k !== 'raft', yaw: +m.yaw || 0 }); if (q && k === 'raft') q.kept = true; this.s.touchSave(); return }
       case 'meal': return this.meal(p, x | 0, y | 0, z | 0)

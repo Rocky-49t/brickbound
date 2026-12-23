@@ -62,11 +62,13 @@ export class Cast {
   dress(pid: number) { const o = this.others.get(pid); if (o) o.look = '' }
   /** Who sits on what, by creature number. */
   riders = new Map<number, number[]>()
+  private mount = ''; private saddle: { kind: string; yaw: number } | null = null
   /** Others who ride are drawn on what they ride, however late their own news arrives. */
   private seated(pid: number, q: Pose): Pose {
     let a: Actor | undefined, seat = 0
     for (const [id, l] of this.riders) if (l.includes(pid)) { a = this.mobs.get(id); seat = l.indexOf(pid) }
     if (!a) { let bd = 5; for (const m of this.mobs.values()) if (SEATS[m.c.kind]) { const d = Math.hypot(m.x - q.x, m.y - q.y, m.z - q.z); if (d < bd) { bd = d; a = m } } }
+    this.mount = a?.c.kind ?? ''; this.saddle = a ? { kind: a.c.kind, yaw: a.yaw } : null
     const s = a && SEATS[a.c.kind]?.[seat]
     return a && s ? { ...q, x: a.x + Math.sin(a.yaw) * s[0], y: a.y + s[1], z: a.z + Math.cos(a.yaw) * s[0] } : q
   }
@@ -110,11 +112,13 @@ export class Cast {
       if (p.held !== o.held) { freeMesh(o.heldObj); o.held = p.held; o.heldObj = this.hold(o, p.held, false) }
       const off = p.gear[4] ?? ''; if (off !== o.off) { freeMesh(o.offObj); o.off = off; o.offObj = this.hold(o, off, true) }
       const root = o.fig.root
-      root.position.set(q.x, q.y, q.z); root.rotation.y = turn(root.rotation.y, q.yaw + Math.PI, Math.min(1, dt * 16))
+      // Riders face the way their horse goes and turn only their heads.
+      const mount = !(fl & F.raft) ? null : mine ? me.ride : this.mount === 'horse' ? this.saddle : null, on = mount?.kind === 'horse' ? mount : null
+      root.position.set(q.x, q.y, q.z); root.rotation.y = on ? on.yaw + Math.PI : turn(root.rotation.y, q.yaw + Math.PI, Math.min(1, dt * 16))
       const L = g.lightAt(q.x, q.y + tall / 2, q.z); (o.mat.uniforms.uLight.value as THREE.Vector2).set(L[0], L[1]); (o.item.uniforms.uHeldLight.value as THREE.Vector2).set(L[0], L[1])
       o.red = Math.max(0, o.red - dt * 3); o.mat.uniforms.uFlash.value = o.red * 0.7
       const kind = itemInfo(p.held)?.kind, guard = fl & F.guard ? (kind === 'shield' ? 2 : 1) : 0, use = fl & F.using ? (kind === 'bow' ? 2 : 1) : 0
-      o.fig.update(dt, { speed: o.speed, pitch: q.pitch, crouch: !!(fl & F.crouch), fly: !!(fl & (F.fly | F.editor)), ground: !!(fl & F.ground), holding: !!p.held, swim: !!(fl & F.swim), lie: !!(fl & F.sleep), sit: !!(fl & F.raft), glide: !!(fl & F.glide), guard: guard as 0 | 1 | 2, use: use as 0 | 1 | 2, dead: !!(fl & F.dead) })
+      o.fig.update(dt, { speed: o.speed, pitch: q.pitch, crouch: !!(fl & F.crouch), fly: !!(fl & (F.fly | F.editor)), ground: !!(fl & F.ground), holding: !!p.held, swim: !!(fl & F.swim), lie: !!(fl & F.sleep), sit: !!(fl & F.raft), astride: !!on, turn: on ? Math.max(-1.2, Math.min(1.2, Math.atan2(Math.sin(q.yaw - on.yaw), Math.cos(q.yaw - on.yaw)))) : 0, glide: !!(fl & F.glide), guard: guard as 0 | 1 | 2, use: use as 0 | 1 | 2, dead: !!(fl & F.dead) })
       if (!mine && fl & F.ground && !(fl & (F.fly | F.crouch | F.raft))) { o.step += sp * dt; if (o.step > 2.1) { o.step = 0; g.footstep(q.x, q.y, q.z) } }
       if (fl & F.fire && this.dust <= 0) g.parts.flame(q.x, q.y + Math.random() * tall * 0.8, q.z, 0.3 * S)
       const top = q.y + (low ? 0.8 : fl & F.crouch ? 1.55 : fl & F.raft ? 1.35 : 1.8) * S + 0.2 * S, d = cam.distanceTo(root.position), k = Math.max(1, d / (6 * S)) * Math.min(1, d / (3 * S))
@@ -169,6 +173,9 @@ export class Cast {
       case 'love': case 'born': g.parts.emit(at.x, a.y + h + 0.2, at.z, [240, 90, 120], 7, 0.35, 1.8, 0.1, 1.6); if (m.e === 'born') sound.mob(v, 'idle', at, true); break
       case 'shear': sound.fx('shear', at); g.parts.emit(at.x, at.y, at.z, [240, 240, 235], 12, 0.4, 2, 0.1); break
       case 'wool': sound.block('cloth', 'place', at); break
+      case 'no': g.parts.emit(at.x, a.y + h + 0.1, at.z, [120, 120, 126], 7, 0.3, 1, 0.1); break
+      case 'buck': sound.mob(v, 'call', at); g.parts.emit(at.x, a.y + 0.3, at.z, [180, 160, 130], 10, 0.6, 1.4, 0.12); break
+      case 'rank': sound.fx('grow', at); sound.mob(v, 'idle', at); g.parts.emit(at.x, a.y + h * 0.7, at.z, [120, 230, 110], 22, 0.45, 1.8, 0.09, 1.8); break
       case 'lay': sound.fx('tap', at); sound.mob(v, 'idle', at); break
     }
   }
@@ -185,7 +192,7 @@ export class Cast {
       const c = b[i].s, p = b[Math.max(0, i - 1)], k = p.s === c ? 1 : Math.max(0, Math.min(1, (t - p.t) / Math.max(1, b[i].t - p.t))), far2 = Math.hypot(p.s.x - c.x, p.s.z - c.z) > 5, l = (u: number, v: number) => (far2 ? v : u + (v - u) * k)
       a.x = l(p.s.x, c.x); a.y = l(p.s.y, c.y); a.z = l(p.s.z, c.z); a.yaw = turn(p.s.yaw, c.yaw, k); a.flags = c.flags
       let yaw = a.yaw, sp = c.speed
-      if (me && me.id === id) { if (me.seat === 0) { a.x = me.x; a.y = me.y; a.z = me.z; yaw = me.yaw; sp = g.p.speed } else { me.x = a.x; me.y = a.y; me.z = a.z; me.yaw = yaw } }
+      if (me && me.id === id) { if (me.seat === 0 && me.drive) { a.x = me.x; a.y = me.y + me.lift; a.z = me.z; yaw = me.yaw; sp = g.p.speed } else { me.x = a.x; me.y = a.y; me.z = a.z; me.yaw = yaw } }
       const m = a.c.mesh, dx = a.x - cam.x, dy = a.y - cam.y, dz = a.z - cam.z, d = Math.hypot(dx, dy, dz)
       a.voice -= dt; if (a.voice < 0) { a.voice = a.c.def.voice.every * (0.6 + Math.random()); if (d < 26 && a.gone < 0 && !(c.flags & M.sleep)) sound.mob(a.c.def.voice, 'idle', { x: a.x, y: a.y + a.c.def.h, z: a.z }, !!(c.flags & M.baby)) }
       m.visible = d < far && (d < 9 || dx * f.x + dy * f.y + dz * f.z > d * 0.3)

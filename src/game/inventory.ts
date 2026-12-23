@@ -224,6 +224,10 @@ export class Inventory {
     if (s.n > 1) { this.slots[i] = st(s.id, s.n - 1); const rest = this.insertAny({ id, n: 1 }); this.changed(); return rest }
     this.slots[i] = { id, n: 1 }; this.changed(); return null
   }
+  /** How many of something are carried. */
+  count(id: string) { let n = 0; for (let i = 0; i < SLOTS; i++) if (this.slots[i]?.id === id) n += this.slots[i]!.n; if (this.slots[OFF]?.id === id) n += this.slots[OFF]!.n; return n }
+  /** Takes that many away, from wherever they are. */
+  pay(id: string, n: number) { for (let i = OFF; i >= 0 && n > 0; i--) { const s = this.slots[i]; if (!s || s.id !== id || (i >= SLOTS && i !== OFF)) continue; const k = Math.min(n, s.n); this.slots[i] = st(s.id, s.n - k, s.w); n -= k } this.changed() }
   has(id: string) { return this.slots.findIndex((s, i) => i <= OFF && s?.id === id) }
   takeCursor(all: boolean): Stack {
     const c = this.cursor

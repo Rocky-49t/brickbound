@@ -1,9 +1,9 @@
 <script lang="ts" module>
   import type { Rules } from '../backend'
-  export const blankRules = () => ({ mode: 'creative' as 'creative' | 'survival', diff: 2, hunger: true, keepInv: false, pvp: true as boolean | null, combat: 'modern' as 'modern' | 'classic', mobs: true, grief: true, falls: true, flow: true, physics: null as boolean | null, growth: 1, decay: null as boolean | null, block: true, map: true, mapPlayers: true, daySpeed: 1, fixed: false, time: 12, weather: 'auto' as 'auto' | 'clear' | 'rain' | 'snow', gravity: 1, speed: 1, jump: 1, fly: true, locked: false, hotbar: [] as string[] })
+  export const blankRules = () => ({ mode: 'creative' as 'creative' | 'survival', diff: 2, hunger: true, keepInv: false, pvp: true as boolean | null, combat: 'modern' as 'modern' | 'classic', horde: 1, mobs: true, grief: true, falls: true, flow: true, physics: null as boolean | null, growth: 1, decay: null as boolean | null, block: true, map: true, mapPlayers: true, daySpeed: 1, fixed: false, time: 12, weather: 'auto' as 'auto' | 'clear' | 'rain' | 'snow', gravity: 1, speed: 1, jump: 1, fly: true, locked: false, hotbar: [] as string[] })
   export type RuleForm = ReturnType<typeof blankRules>
   export const readRules = (r: Rules): RuleForm => { const b = { ...blankRules(), pvp: null }, o = { ...b, ...Object.fromEntries(Object.entries(r).filter(([k, v]) => k in b && v != null)) } as RuleForm; o.fixed = r.time != null; o.time = r.time ?? 12; o.hotbar = [...(r.hotbar ?? [])]; return o }
-  export const writeRules = (f: RuleForm): Rules => { const { fixed, pvp, physics, decay, weather, ...o } = f; return { ...o, weather: weather === 'auto' ? null : weather, diff: f.diff as 0, hotbar: [...f.hotbar], time: fixed ? f.time : null, ...(pvp === null ? {} : { pvp }), ...(physics === null ? {} : { physics }), ...(decay === null ? {} : { decay }) } }
+  export const writeRules = (f: RuleForm): Rules => { const { fixed, pvp, physics, decay, weather, ...o } = f; return { ...o, horde: f.horde as 0, weather: weather === 'auto' ? null : weather, diff: f.diff as 0, hotbar: [...f.hotbar], time: fixed ? f.time : null, ...(pvp === null ? {} : { pvp }), ...(physics === null ? {} : { physics }), ...(decay === null ? {} : { decay }) } }
 </script>
 <script lang="ts">
   import { ALL_ITEMS } from '../game/items'
@@ -15,6 +15,7 @@
 {#if !half}<section class="card pad stack"><h2>How people play</h2>
   <div class="field">Newcomers start in<div class="seg">{#each [['creative', 'Creative'], ['survival', 'Survival']] as [k, l]}<button type="button" class:on={f.mode === k} aria-pressed={f.mode === k} onclick={() => (f.mode = k as 'creative')}>{l}</button>{/each}</div><small>{f.mode === 'survival' ? 'Gather, craft, eat and stay alive.' : 'Every block, no danger, and flight.'} Owners can switch anyone with /gamemode.</small></div>
   <div class="field">Difficulty<div class="seg">{#each ['Peaceful', 'Easy', 'Normal', 'Hard'] as l, i}<button type="button" class:on={f.diff === i} aria-pressed={f.diff === i} onclick={() => (f.diff = i)}>{l}</button>{/each}</div></div>
+  <div class="field">Monsters at night<div class="seg">{#each ['Few', 'Some', 'Many'] as l, i}<button type="button" class:on={f.horde === i} aria-pressed={f.horde === i} onclick={() => (f.horde = i)}>{l}</button>{/each}</div></div>
   <div class="field">Combat<div class="seg">{#each [['modern', 'Timed swings'], ['classic', 'Fast clicks']] as [k, l]}<button type="button" class:on={f.combat === k} aria-pressed={f.combat === k} onclick={() => (f.combat = k as 'modern')}>{l}</button>{/each}</div></div>
   <div class="cols">{@render sw('hunger', 'Hunger')}{@render sw('pvp', 'Players can hurt each other', '', f.mode === 'survival')}{@render sw('keepInv', 'Keep items after dying')}{@render sw('mobs', 'Creatures')}{@render sw('falls', 'Fall damage')}{@render sw('grief', 'Explosions break blocks')}{@render sw('block', 'Swords can block')}</div>
 </section>{/if}

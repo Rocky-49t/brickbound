@@ -322,6 +322,7 @@ export class Survive {
     switch (i.kind) {
       case 'food': if (i.state && h && defOf(h.state).key === 'farmland' && h.dir === 2) return this.sow(i.state, h, spend); return i.id === 'berries' && h && h.dir === 2 && ['grass', 'dirt', 'podzol', 'coarse', 'snowy_grass', 'moss'].includes(defOf(h.state).key) && g.p.crouch ? this.sow(i.state, h, spend) : false
       case 'seed': return !!h && this.sow(i.state, h, spend)
+      case 'map': if (fresh) void g.readMap(spend); return true
       case 'rod': if (fresh) this.cast(); return true
       case 'armor': if (fresh) { const at = ARMOR0 + i.slot!, had = g.inv.slots[at]; g.inv.slots[at] = s; g.inv.slots[slot] = had; g.inv.changed(); sound.fx('equip') } return true
       case 'throw': if (!fresh) return true; g.session.send({ t: 'shoot', k: i.id, x: b.x + f.x * 0.3, y: g.p.eye - 0.1, z: b.z + f.z * 0.3, vx: f.x * 24 + b.vx, vy: f.y * 24 + 2, vz: f.z * 24 + b.vz, n: 0 }); spend(); sound.fx('throw'); return true

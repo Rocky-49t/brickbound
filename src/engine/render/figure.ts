@@ -62,7 +62,7 @@ import { EMOTES_LIST } from '../../content/emotes'
 export const EMOTES = EMOTES_LIST
 export type Emote = (typeof EMOTES)[number]
 /** What a figure is doing. `guard`: 1 other hand, 2 main hand. `use`: 1 at the mouth, 2 with both hands. */
-export interface Pose { speed: number; pitch?: number; crouch?: boolean; fly?: boolean; ground?: boolean; holding?: boolean; swim?: boolean; lie?: boolean; sit?: boolean; glide?: boolean; guard?: 0 | 1 | 2; use?: 0 | 1 | 2; dead?: boolean }
+export interface Pose { speed: number; pitch?: number; crouch?: boolean; fly?: boolean; ground?: boolean; holding?: boolean; swim?: boolean; lie?: boolean; sit?: boolean; astride?: boolean; turn?: number; glide?: boolean; guard?: 0 | 1 | 2; use?: 0 | 1 | 2; dead?: boolean }
 let wings: THREE.BufferGeometry | null = null
 /** A cloth wing on a light frame, held above the shoulders. */
 function gliderGeometry() {
@@ -132,7 +132,7 @@ export class Figure {
     const s = Math.sin(this.phase), c = Math.cos(this.phase), M = this.move * (1 - Q.swim), C = this.crouch, br = Math.sin(this.t * 1.8) * 0.02
     const [[ru, rl], [lu, ll]] = this.arms, [[rh, rk], [lh, lk]] = this.legs
     const set = (g: THREE.Object3D, x: number, y = 0, z = 0) => g.rotation.set(x, y, z)
-    set(this.torso, M * 0.08 + C * 0.35 + (o.fly ? run * 0.5 : 0), 0, 0); set(this.head, -(o.pitch ?? 0) - this.torso.rotation.x)
+    set(this.torso, M * 0.08 + C * 0.35 + (o.fly ? run * 0.5 : 0), 0, 0); set(this.head, -(o.pitch ?? 0) - this.torso.rotation.x, o.turn ?? 0)
     set(ru, s * 0.85 * M + br, 0, -0.06 - br); set(lu, -s * 0.85 * M + br, 0, 0.06 + br)
     set(rl, -0.35 * M - 0.08); set(ll, -0.35 * M - 0.08)
     set(rh, -s * 0.9 * M - C * 0.55); set(lh, s * 0.9 * M - C * 0.55)
@@ -150,7 +150,10 @@ export class Figure {
       mix(rh, k, Math.sin(w * 2.2) * 0.32); mix(lh, k, -Math.sin(w * 2.2) * 0.32); mix(rk, k, 0.22); mix(lk, k, 0.22); mix(this.head, k, -1.05)
     }
     if (Q.glide > 0.01) { const k = Q.glide; this.body.rotation.x = k * (0.95 - (o.pitch ?? 0) * 0.5); mix(ru, k, -2.75, 0, -0.42); mix(lu, k, -2.75, 0, 0.42); mix(rh, k, 0.3 + Math.sin(this.t * 2) * 0.08); mix(lh, k, 0.42 - Math.sin(this.t * 2) * 0.08); mix(this.head, k, -0.7) }
-    if (Q.sit > 0.01) { const k = Q.sit, y = this.body.position; y.y += (2.3 * PX - y.y) * k; mix(rh, k, -1.5, 0, -0.16); mix(lh, k, -1.5, 0, 0.16); mix(rk, k, 0.35); mix(lk, k, 0.35); mix(ru, k, -0.75 + Math.sin(this.t * 3) * 0.2 * run, 0, 0.1); mix(lu, k, -0.75 + Math.sin(this.t * 3) * 0.2 * run, 0, -0.1) }
+    if (Q.sit > 0.01) {
+      const k = Q.sit, y = this.body.position, A = o.astride; y.y += (2.3 * PX - y.y) * k
+      // On a horse the legs hang down its sides, in a raft they are stretched out.
+      mix(rh, k, A ? -0.95 : -1.5, 0, A ? -0.62 : -0.16); mix(lh, k, A ? -0.95 : -1.5, 0, A ? 0.62 : 0.16); mix(rk, k, A ? 1 : 0.35); mix(lk, k, A ? 1 : 0.35); mix(ru, k, -0.75 + Math.sin(this.t * 3) * 0.2 * run, 0, 0.1); mix(lu, k, -0.75 + Math.sin(this.t * 3) * 0.2 * run, 0, -0.1) }
     if (Q.lie > 0.01) { const k = Q.lie, y = this.body.position; this.body.rotation.x = -k * Math.PI / 2; y.y += (2.6 * PX - y.y) * k; y.z = 1.05 * k; mix(ru, k, -0.12, 0, -0.12); mix(lu, k, -0.12, 0, 0.12); mix(rh, k, 0); mix(lh, k, 0); mix(rk, k, 0); mix(lk, k, 0); mix(this.head, k, 0.05) }
     if (Q.guard > 0.01) { const k = Q.guard; mix(o.guard === 2 ? ru : lu, k, -1.05, 0, o.guard === 2 ? 0.35 : -0.35); mix(o.guard === 2 ? rl : ll, k, -0.5) }
     if (Q.use > 0.01) { const k = Q.use; mix(ru, k, -1.45 - (o.pitch ?? 0) * 0.6, 0, 0.32); mix(rl, k, -0.55 + Math.sin(this.t * 14) * 0.05) ; if (o.use === 2) { mix(lu, k, -1.45 - (o.pitch ?? 0) * 0.6, 0, -0.55); mix(ll, k, -0.1); mix(rl, k, -0.2) } }

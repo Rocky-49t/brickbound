@@ -2,7 +2,7 @@ import type { SoundKind } from '../content/blocks'
 import type { Settings } from './settings'
 type Bus = 'effects' | 'ambience' | 'music' | 'ui'
 
-export type Fx = 'hurt' | 'die' | 'thud' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide'
+export type Fx = 'hurt' | 'die' | 'thud' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'page'
 
 /** Every sound is synthesised, so there is nothing to download or license. */
 class Sound {
@@ -112,6 +112,7 @@ class Sound {
       case 'pour': for (let i = 0; i < 5; i++) T('sine', 760 - i * 90, 480 - i * 50, 0.07, 0.14, i * 0.05); B('lowpass', 1100, 0.7, 0.3, 0.4); break
       case 'lava': T('sine', 110, 170, 0.18, 0.5); T('sine', 90, 140, 0.16, 0.4, 0.16); B('lowpass', 380, 1.6, 0.4, 0.6); break
       case 'bubble': T('sine', 240 + Math.random() * 200, 620, 0.06, 0.12); break
+      case 'page': for (const [d, q] of [[0, 2600], [0.09, 3400], [0.2, 2100]]) B('bandpass', q, 0.9, 0.11, 0.3, d); break
       case 'equip': B('bandpass', 2300, 1.4, 0.05, 0.45); T('triangle', 520, 680, 0.07, 0.2, 0.04); break
       case 'grow': for (let i = 0; i < 3; i++) T('sine', [660, 880, 1100][i], [700, 930, 1180][i], 0.12, 0.12, i * 0.06); break
       case 'spark': B('highpass', 4200, 0.7, 0.05, 0.8); B('highpass', 3000, 0.7, 0.12, 0.4, 0.05); break
@@ -135,19 +136,37 @@ class Sound {
     const to = this.at('effects', p); if (!to) return
     const c = this.c!, t0 = c.currentTime, up = (baby ? 1.7 : 1) * (0.93 + Math.random() * 0.14) * (act === 'hurt' ? 1.3 : act === 'die' ? 0.85 : 1), f = v.f * up, L = act === 'hurt' ? 0.5 : act === 'die' ? 1.3 : act === 'call' ? 1.4 : 1, V = act === 'idle' ? 0.26 : 0.42
     // A voice is a buzz through one or two throat-like filters.
-    const say = (o: { wave?: OscillatorType; pitch: [number, number][]; len: number; form: [number, number]; q?: number; vol?: number; vib?: [number, number]; at?: number; breath?: number }) => {
+    const say = (o: { wave?: OscillatorType; pitch: [number, number][]; len: number; form: [number, number]; q?: number; vol?: number; vib?: [number, number]; at?: number; breath?: number; also?: [number, number, number][]; trem?: [number, number] }) => {
       const at = t0 + (o.at ?? 0), len = o.len * L, s = c.createOscillator(), g = c.createGain(), b = c.createBiquadFilter()
       s.type = o.wave ?? 'sawtooth'; o.pitch.forEach(([k, m], i) => (i ? s.frequency.linearRampToValueAtTime(f * m, at + len * k) : s.frequency.setValueAtTime(f * m, at)))
       b.type = 'bandpass'; b.Q.value = o.q ?? 2.2; b.frequency.setValueAtTime(o.form[0], at); b.frequency.linearRampToValueAtTime(o.form[1], at + len)
       if (o.vib) { const l = c.createOscillator(), lg = c.createGain(); l.frequency.value = o.vib[0]; lg.gain.value = f * o.vib[1]; l.connect(lg).connect(s.frequency); l.start(at); l.stop(at + len + 0.1) }
       const vol = (o.vol ?? 1) * V * 1.7
       g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + Math.min(0.05, len * 0.2)); g.gain.setValueAtTime(vol, at + len * 0.6); g.gain.exponentialRampToValueAtTime(0.0006, at + len)
-      s.connect(b).connect(g).connect(to); s.start(at); s.stop(at + len + 0.05)
+      // More resonances make it sound like a throat and not like a horn; a tremble makes it bleat.
+      let end: AudioNode = g
+      if (o.trem) { const m = c.createGain(), l = c.createOscillator(), lg = c.createGain(); m.gain.value = 1 - o.trem[1] / 2; l.type = 'triangle'; l.frequency.setValueAtTime(o.trem[0] * 0.8, at); l.frequency.linearRampToValueAtTime(o.trem[0] * 1.15, at + len); lg.gain.value = o.trem[1] / 2; l.connect(lg).connect(m.gain); l.start(at); l.stop(at + len + 0.1); g.connect(m); end = m }
+      s.connect(b).connect(g); end.connect(to); s.start(at); s.stop(at + len + 0.05)
+      for (const [hz, q, k] of o.also ?? []) { const b2 = c.createBiquadFilter(), g2 = c.createGain(); b2.type = 'bandpass'; b2.frequency.value = hz * (0.95 + Math.random() * 0.1); b2.Q.value = q; g2.gain.value = k; s.connect(b2).connect(g2).connect(g) }
       if (o.breath) this.burst(to, 'bandpass', o.form[0] * 1.6, 0.8, len * 0.8, vol * o.breath, o.at ?? 0)
     }
     switch (v.kind) {
       case 'low': say({ pitch: [[0, 0.85], [0.25, 1.05], [0.7, 1], [1, 0.8]], len: 1.1, form: [320, 560], vol: 1.3 }); break
       case 'bleat': say({ pitch: [[0, 1], [0.3, 1.12], [1, 0.9]], len: 0.65, form: [900, 1300], vib: [9, 0.09] }); break
+      case 'maa': {
+        // A closed "m" that opens into a trembling "aah".
+        const n = act === 'idle' && Math.random() < 0.3 ? 2 : 1, long = act === 'idle' ? 0.55 + Math.random() * 0.35 : 0.6
+        for (let i = 0; i < n; i++) {
+          const at = i * (long + 0.12)
+          say({ wave: 'triangle', pitch: [[0, 0.82], [1, 0.95]], len: 0.11, form: [260, 420], q: 1.2, at, vol: 0.9 })
+          say({ pitch: [[0, 0.92], [0.15, 1.1], [0.6, 1.02], [1, 0.8]], len: long * (i ? 0.7 : 1), form: [640, 820], q: 3.2, at: at + 0.07, vol: 1.15, vib: [10.5, 0.035], trem: [10.5, 0.75], also: [[1250, 5, 0.75], [2450, 7, 0.42], [3300, 8, 0.2]], breath: 0.16 })
+        }
+        break
+      }
+      case 'neigh':
+        if (act === 'idle' && Math.random() < 0.6) { for (let i = 0; i < 7; i++) this.burst(to, 'bandpass', 420 - i * 26, 1.1, 0.05, V * (1.5 - i * 0.16), i * 0.052); break } // a snort
+        say({ pitch: [[0, 1.5], [0.12, 2.5], [0.4, 2.2], [1, 0.95]], len: act === 'hurt' ? 0.8 : 1.35, form: [1250, 760], q: 2.4, vib: [12, 0.1], trem: [12, 0.5], also: [[2300, 5, 0.6], [3400, 6, 0.25]], breath: 0.22 })
+        break
       case 'squeal': { const n = act === 'idle' ? 2 : 1; for (let i = 0; i < n; i++) say({ pitch: [[0, 0.8], [0.4, act === 'idle' ? 1 : 2.6], [1, 0.7]], len: act === 'idle' ? 0.2 : 0.4, form: [500, act === 'idle' ? 700 : 1900], at: i * 0.27, breath: 0.4 }); break }
       case 'cluck': { const n = act === 'idle' ? 2 + Math.floor(Math.random() * 3) : 1; for (let i = 0; i < n; i++) say({ wave: 'square', pitch: [[0, 0.8], [0.4, i === n - 1 ? 1.5 : 1.1], [1, 0.8]], len: i === n - 1 ? 0.18 : 0.08, form: [1300, 1700], at: i * 0.16, vol: 0.6 }); break }
       case 'chirp': for (let i = 0; i < 3; i++) say({ wave: 'sine', pitch: [[0, 1], [0.5, 1.4], [1, 1.1]], len: 0.08, form: [2400, 3000], q: 0.6, at: i * 0.12 }); break

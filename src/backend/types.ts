@@ -6,7 +6,7 @@ export interface Card { id: string; name: string; owner: string; tags: string[];
 /** World settings. Anything left out has a sensible default. */
 export interface Rules {
   world?: WorldDef
-  mode?: 'creative' | 'survival'; diff?: 0 | 1 | 2 | 3; hunger?: boolean; keepInv?: boolean; pvp?: boolean; combat?: 'modern' | 'classic'
+  mode?: 'creative' | 'survival'; diff?: 0 | 1 | 2 | 3; hunger?: boolean; keepInv?: boolean; pvp?: boolean; combat?: 'modern' | 'classic'; horde?: 0 | 1 | 2
   mobs?: boolean; grief?: boolean; falls?: boolean; flow?: boolean; physics?: boolean; growth?: number; decay?: boolean; block?: boolean
   map?: boolean; mapPlayers?: boolean
   time?: number | null; daySpeed?: number; weather?: 'clear' | 'rain' | 'snow' | null; spawn?: [number, number, number, number]
