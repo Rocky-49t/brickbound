@@ -38,7 +38,7 @@ export class Hand {
   swing() { if (this.swingT > 0.35) this.swingT = 0 }
   get swinging() { return this.swingT < 1 }
   /** `cool` is how ready the next blow is, 0–1. */
-  update(dt: number, o: { ids: [string, string]; bob: number; amp: number; light: [number, number]; use: Use; pull: number; cool: number; show: boolean }) {
+  update(dt: number, o: { ids: [string, string]; bob: number; amp: number; light: [number, number]; use: Use; pull: number; cool: number; show: boolean; shrunk?: number }) {
     this.group.visible = o.show
     this.swingT = Math.min(1, this.swingT + dt * 3.9)
     this.useT += ((o.use ? 1 : 0) - this.useT) * Math.min(1, dt * 12)
@@ -52,6 +52,7 @@ export class Hand {
       }
       this.raise[h] = Math.min(1, this.raise[h] + dt * 6)
     }
+    for (const m of this.obj) if (m?.userData.z) { const to = m.userData.z * (o.shrunk ?? 1), k = m.scale.x + (to - m.scale.x) * Math.min(1, dt * 14); m.scale.setScalar(k) }
     const q = Math.sin(this.swingT * Math.PI), sw = Math.sin(Math.sqrt(this.swingT) * Math.PI), a = o.amp, bx = Math.sin(o.bob * 0.74) * 0.022 * a, by = -Math.abs(Math.cos(o.bob * 0.74)) * 0.024 * a, t = performance.now() / 1000
     const low = (1 - this.raise[0]) * 0.5 + (1 - o.cool) * 0.16
     this.right.position.set(-sw * 0.3 + bx, by + sw * 0.1 - low + Math.sin(t * 1.4) * 0.004, -q * 0.24); this.right.rotation.set(-sw * 0.55, sw * 0.26, -sw * 0.08)
@@ -74,7 +75,7 @@ export class Hand {
     else if (i.kind === 'shield') { m.scale.setScalar(0.5); m.position.set(0.66 * s, -0.5, -0.88); m.rotation.set(0.05, -0.25 * s, 0) }
     else if (i.kind && HANDLE.has(i.kind)) { m.scale.setScalar(0.6); m.position.set(0.72 * s, -0.36, -1.02); m.rotation.set(0.12, (left ? 0.55 : -1.15), 0.42, 'YXZ') }
     else if (hasArt(id)) { m.scale.setScalar(0.4); m.position.set(0.52 * s, -0.36, -0.85); m.rotation.set(0, left ? 0.5 : -0.5, 0.05) }
-    else { const big = SLIM[defOf(i.state).shape] ?? 1; m.scale.setScalar(m.userData.flat ? 0.42 : 0.19 * big); m.position.set((big > 1 ? 0.62 : 0.72) * s, big > 1 ? -0.36 : left ? -0.42 : -0.5, -0.95); m.rotation.set(0, m.userData.flat ? -0.5 : 0.72 * s, 0) }
+    else { const big = SLIM[defOf(i.state).shape] ?? 1; m.scale.setScalar(m.userData.z = m.userData.flat ? 0.42 : 0.19 * big); m.position.set((big > 1 ? 0.62 : 0.72) * s, big > 1 ? -0.36 : left ? -0.42 : -0.5, -0.95); m.rotation.set(0, m.userData.flat ? -0.5 : 0.72 * s, 0) }
   }
   dispose() { this.sleeve.dispose(); freeMesh(this.obj[0]); freeMesh(this.obj[1]) }
 }

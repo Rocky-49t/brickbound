@@ -34,6 +34,17 @@ export function quadGeometry(data: Uint32Array) {
   return g
 }
 
+/** The same for small blocks, whose vertices are twice as long. */
+export function fineGeometry(data: Uint32Array) {
+  const g = new THREE.BufferGeometry(), at = new THREE.BufferAttribute(data, 4)
+  at.onUpload(function (this: THREE.BufferAttribute) { this.array = NO_ARRAY })
+  g.setAttribute('fine', at)
+  g.setIndex(quadIndex(data.length / 16))
+  g.setDrawRange(0, (data.length / 16) * 6)
+  g.boundingSphere = new THREE.Sphere(v3(16, 16, 16), 30)
+  return g
+}
+
 export class Renderer {
   gl: THREE.WebGLRenderer
   scene = new THREE.Scene()
@@ -75,7 +86,7 @@ export class Renderer {
     uCascades: { value: 0 }, uShadowTexel: { value: 1 / 2048 }, uBright: { value: 0.03 }, uLamps: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uLampCount: { value: 0 }, uAlpha: { value: 1 }, uHeldLight: { value: new THREE.Vector2(1, 0) },
     uTint: { value: null as THREE.Texture | null }, uOrigin: { value: v3() }, uMedium: { value: new THREE.Vector4() }, uDeep: { value: 0 }, uPhase: { value: 0 }, uCloudH: { value: 230 }, uInvVP: { value: new THREE.Matrix4() }, uClouds: { value: 1 }, uScale: { value: 500 }, uSnow: { value: 0 }, uSceneDepth: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2(1, 1) },
   }
-  mat!: { solid: THREE.RawShaderMaterial; cut: THREE.RawShaderMaterial; blend: THREE.RawShaderMaterial; dSolid: THREE.RawShaderMaterial; dCut: THREE.RawShaderMaterial }
+  mat!: Record<'solid' | 'cut' | 'blend' | 'dSolid' | 'dCut' | 'fSolid' | 'fCut' | 'fBlend' | 'dFine', THREE.RawShaderMaterial>
   private sky: THREE.Mesh
   private rain: THREE.LineSegments
   private rt!: THREE.WebGLRenderTarget
@@ -150,8 +161,11 @@ export class Renderer {
   }
   boneDepth(bones: THREE.Matrix4[], n: number) { return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: S.BONE_DEPTH_VS, fragmentShader: S.BONE_DEPTH_FS, defines: { BONES: n }, uniforms: { uBones: { value: bones } }, side: THREE.DoubleSide }) }
   /** Loose blocks: in a hand, dropped, or as a ghost. */
-  itemMaterial(held = false, ghost = false, fresh = false) {
-    return this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { ITEM: 1, ...(held ? { HELD: 1 } : {}), ...(fresh ? { FRESH: 1 } : {}), ...(ghost ? {} : { CUT: 1 }) } as Record<string, unknown>, transparent: ghost }, { uHeldLight: { value: new THREE.Vector2(1, 0) }, uAlpha: { value: ghost ? 0.6 : 1 } })
+  itemMaterial(held = false, ghost = false, fresh = false, fine = false) {
+    const m = this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { ITEM: 1, ...(fine ? { FINE: 1 } : {}), ...(held ? { HELD: 1 } : {}), ...(fresh ? { FRESH: 1 } : {}), ...(ghost ? {} : { CUT: 1 }) } as Record<string, unknown>, transparent: ghost }, { uHeldLight: { value: new THREE.Vector2(1, 0) }, uAlpha: { value: ghost ? 0.6 : 1 } })
+    // The same for blocks made of small pieces, sharing the light.
+    if (!fine) m.userData.twin = () => { const f = this.itemMaterial(held, ghost, fresh, true); f.uniforms = m.uniforms; return f }
+    return m
   }
   private makeMaterials() {
     const sw = { ...(this.q.sway ? { SWAY: 1 } : {}), ...(this.q.shadows > 1 ? { SOFT: 1 } : {}) }
@@ -162,10 +176,14 @@ export class Renderer {
       blend: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { BLEND: 1, ...sw } as Record<string, unknown>, transparent: true, depthWrite: true }),
       dSolid: this.raw(S.DEPTH_VS, S.DEPTH_FS, { side: THREE.DoubleSide }),
       dCut: this.raw(S.DEPTH_VS, S.DEPTH_FS, { defines: { CUT: 1, ...sw } as Record<string, unknown>, side: THREE.DoubleSide }),
+      fSolid: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { FINE: 1, ...sw } as Record<string, unknown> }),
+      fCut: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { FINE: 1, CUT: 1, ...sw } as Record<string, unknown> }),
+      fBlend: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { FINE: 1, BLEND: 1, ...sw } as Record<string, unknown>, transparent: true, depthWrite: true }),
+      dFine: this.raw(S.DEPTH_VS, S.DEPTH_FS, { defines: { FINE: 1, CUT: 1, ...sw } as Record<string, unknown>, side: THREE.DoubleSide }),
     }
     if (old) { for (const c of this.chunks.values()) this.paint(c); for (const m of Object.values(old)) m.dispose() }
   }
-  private paint(c: ChunkView) { const M = [this.mat.solid, this.mat.cut, this.mat.blend, this.mat.cut]; c.parts.forEach((p, i) => { if (p) p.material = M[i] }) }
+  private paint(c: ChunkView) { const m = this.mat, M = [m.solid, m.cut, m.blend, m.cut, m.fSolid, m.fCut, m.fBlend]; c.parts.forEach((p, i) => { if (p) p.material = p.userData.own = M[i] }) }
 
   setQuality(q: Quality) {
     const sway = q.sway !== this.q.sway || q.shadows > 1 !== this.q.shadows > 1
@@ -220,10 +238,10 @@ export class Renderer {
       const old = c.parts[i]
       old?.geometry.dispose()
       if (!d.length) { c.parts[i] = undefined; return }
-      const g = quadGeometry(d)
+      const g = i > 3 ? fineGeometry(d) : quadGeometry(d)
       if (old) { old.geometry = g; return }
       const n = (c.parts[i] = new THREE.Mesh(g)) as Part
-      n.frustumCulled = false; n.matrixAutoUpdate = n.matrixWorldAutoUpdate = false; n.renderOrder = i === 2 ? 10 : Math.min(1, i)
+      n.frustumCulled = false; n.matrixAutoUpdate = n.matrixWorldAutoUpdate = false; n.renderOrder = i === 2 || i === 6 ? 10 : Math.min(1, i & 3)
       n.matrixWorld.makeTranslation(c.x - this.origin.x, c.y, c.z - this.origin.z)
     })
     this.paint(c)
@@ -335,7 +353,7 @@ export class Renderer {
     const armVis = cam.children.map((c) => c.visible); for (const c of cam.children) c.visible = false
     const eye = v3().copy(cam.position)
     const swap: [THREE.Mesh, THREE.Material | THREE.Material[]][] = []
-    this.models.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { swap.push([m, m.material]); m.material = m.userData.noShadow ? m.material : m.userData.depth ? m.userData.depth : this.isData(m) ? this.mat.dCut : this.modelDepth; if (m.userData.noShadow) { m.layers.disable(0); m.layers.enable(3) } } })
+    this.models.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { swap.push([m, m.material]); m.material = m.userData.noShadow ? m.material : m.userData.depth ? m.userData.depth : this.isData(m) ? this.mat.dCut : m.geometry.getAttribute('fine') ? this.mat.dFine : this.modelDepth; if (m.userData.noShadow) { m.layers.disable(0); m.layers.enable(3) } } })
     for (let i = 0; i < n; i++) {
       const r = splits[i] * 1.08, c = eye.clone().applyMatrix4(inv), step = (2 * r) / ts
       c.x = Math.round(c.x / step) * step; c.y = Math.round(c.y / step) * step; c.applyMatrix4(look)
@@ -353,15 +371,16 @@ export class Renderer {
         if (!ch.sky) continue
         s.center.set(ch.x + 16 - this.origin.x, ch.y + 16, ch.z + 16 - this.origin.z)
         if (!this.frustum.intersectsSphere(s)) continue
-        const [a, b, , g] = ch.parts
+        const [a, b, , g, e, h] = ch.parts
         if (a) { a.material = this.mat.dSolid; list.push(a) }
         if (b && (i < 2 || n === 1)) { b.material = this.mat.dCut; list.push(b) }
         if (g && i === 0 && n > 1) { g.material = this.mat.dCut; list.push(g) }
+        for (const m of [e, h]) if (m) { m.material = this.mat.dFine; list.push(m) }
       }
       this.chunkRoot.children = list
       this.gl.setRenderTarget(this.shadow)
       this.gl.render(this.scene, L)
-      for (const m of list as Part[]) m.material = m.material === this.mat.dSolid ? this.mat.solid : this.mat.cut
+      for (const m of list as Part[]) m.material = m.userData.own
     }
     this.shadow.viewport.set(0, 0, size, size); this.shadow.scissorTest = false
     for (const [m, x] of swap) { m.material = x; if (m.userData.noShadow) { m.layers.enable(0); m.layers.disable(3) } }
@@ -406,7 +425,10 @@ export class Renderer {
       const d = Math.hypot(s.center.x - eye.x, s.center.z - eye.z)
       if (d > far + 24 || !this.frustum.intersectsSphere(s)) continue
       seen++
-      const [a, b, w, g] = c.parts
+      const [a, b, w, g, e, h, k] = c.parts
+      if (e) { e.renderOrder = 0.5 + d / 4000; list.push(e) }
+      if (h) { h.renderOrder = 1.2 + d / 4000; list.push(h) }
+      if (k) { k.renderOrder = 10 + (1 - Math.min(1, s.center.distanceTo(eye) / 1000)); list.push(k) }
       if (a) { a.renderOrder = d / 4000; list.push(a) } // front to back
       if (b) { b.renderOrder = 1 + d / 4000; list.push(b) }
       if (g && d < herbs) { g.renderOrder = 1.5 + d / 4000; list.push(g) }

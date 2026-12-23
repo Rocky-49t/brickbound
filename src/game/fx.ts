@@ -9,7 +9,8 @@ import * as S from '../engine/render/shaders'
 import { keyPos, type World } from '../engine/world'
 import type { MetaMap } from '../net/codec'
 import type { Drop } from '../net/session'
-import { flatTile, hasArt, itemInfo } from './items'
+import { carvedMesh } from './carved'
+import { flatTile, hasArt, isCarved, itemInfo } from './items'
 import { toolGeometry } from './toolmodels'
 
 /** The chosen interface style's font and corners, for names and speech bubbles. */
@@ -100,11 +101,11 @@ export class Particles {
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); this.geo.setAttribute('color', new THREE.BufferAttribute(this.col, 4))
     this.pts = new THREE.Points(this.geo, r.raw(S.POINT_VS, S.POINT_FS)); this.pts.frustumCulled = false; this.pts.renderOrder = 6; r.root.add(this.pts)
   }
-  emit(x: number, y: number, z: number, rgb: number[], n: number, spread = 0.4, up = 3, size = 0.13, light = 1) {
+  emit(x: number, y: number, z: number, rgb: number[], n: number, spread = 0.4, up = 3, size = 0.13, light = 1, side = 3) {
     for (let i = 0; i < n; i++) {
       const k = this.head; this.head = (this.head + 1) % this.N
       const j = () => (Math.random() - 0.5) * 2, t = (0.75 + Math.random() * 0.4) * light
-      this.pos.set([x + j() * spread, y + j() * spread, z + j() * spread], k * 3); this.vel.set([j() * 3, up * (0.4 + Math.random()), j() * 3], k * 3)
+      this.pos.set([x + j() * spread, y + j() * spread, z + j() * spread], k * 3); this.vel.set([j() * side, up * (0.4 + Math.random()), j() * side], k * 3)
       this.col.set([(rgb[0] / 255) ** 2.2 * t, (rgb[1] / 255) ** 2.2 * t, (rgb[2] / 255) ** 2.2 * t, size * (0.6 + Math.random() * 0.8)], k * 4); this.life[k] = 0.5 + Math.random() * 0.5
     }
     this.live = 1.2
@@ -114,7 +115,8 @@ export class Particles {
   /** Bits flying off the face being dug into. */
   chip(x: number, y: number, z: number, dir: number, s: number, light: number) { const n = DIR6[dir], c = this.colors(s); const p = [x + 0.5 + n[0] * 0.55, y + 0.5 + n[1] * 0.55, z + 0.5 + n[2] * 0.55]; this.emit(p[0], p[1], p[2], c, 2, 0.32, 1.4, 0.07, light) }
   private colors(s: number) { return tileColor(defOf(s).side) }
-  block(x: number, y: number, z: number, s: number, light: number) { this.emit(x + 0.5, y + 0.5, z + 0.5, tileColor(defOf(s).side), 14, 0.4, 3.4, 0.13, light) }
+  /** Bits of a broken block, `n` blocks wide. */
+  block(x: number, y: number, z: number, s: number, light: number, n = 1) { const k = Math.sqrt(n); this.emit(x + n / 2, y + n / 2, z + n / 2, tileColor(defOf(s).side), n < 1 ? 7 : 14 * n, 0.4 * n, 3.4 * k, 0.13 * k, light, 3 * k) }
   update(dt: number, w: World) {
     this.pts.visible = this.live > 0
     if (this.live <= 0) return
@@ -159,6 +161,7 @@ function pixelGeometry(key: string, px: Uint8Array | Uint8ClampedArray) {
 export function itemMesh(id: string, block: THREE.Material, model: THREE.Material): THREE.Object3D | null {
   const i = itemInfo(id); if (!i) return null
   if (i.tool) return new THREE.Mesh(toolGeometry(i.tool.icon), model)
+  if (isCarved(id)) return carvedMesh(id, block)
   const ft = flatTile(i), art = hasArt(id)
   if (art || ft >= 0) { const m = new THREE.Mesh(pixelGeometry(id, art ? paintSprite(id) : paintTiles()[ft]), model), o = new THREE.Group(); o.add(m); o.userData.flat = true; return o }
   const g = new THREE.Group(), d = defOf(i.state), put = (s: number, x: number, y: number, z: number) => { const m = new THREE.Mesh(quadGeometry(blockMesh(s)), block); m.position.set(x, y, z); m.frustumCulled = false; g.add(m) }
@@ -198,14 +201,16 @@ export class DropsView {
   }
 }
 /** Wireframe around the block under the crosshair, following its real shape. */
-export function outlineFor(s: number, mask: number, color: number, wide: boolean) {
+export const outlineFor = (s: number, mask: number, color: number, wide: boolean) => outlineBoxes(boxesOf(s, mask), color, wide ? 1 : 0.55)
+/** A frame around each box, given in sixteenths. */
+export function outlineBoxes(boxes: readonly (readonly number[])[], color: number, opacity: number) {
   const p: number[] = [], e = 0.004
-  for (const b of boxesOf(s, mask)) {
+  for (const b of boxes) {
     const [x0, y0, z0, x1, y1, z1] = [b[0] / 16 - e, b[1] / 16 - e, b[2] / 16 - e, b[3] / 16 + e, b[4] / 16 + e, b[5] / 16 + e]
     const c = [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]]
     for (const [a, d] of [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]]) p.push(...c[a], ...c[d])
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3))
-  const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity: wide ? 1 : 0.55, depthWrite: false })); l.renderOrder = 8
+  const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false })); l.renderOrder = 8
   return l
 }

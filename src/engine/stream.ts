@@ -49,7 +49,7 @@ export class Streamer {
     this.stop()
     const mods = this.world.changes()
     this.world.setup(def)
-    this.post({ t: 'init', def, mods })
+    this.post({ t: 'init', def, mods, fine: this.fine() })
     this.r?.setBorder(def.size && !def.legacy ? boundsOf(def) : null)
     if (def.type === 'standard') {
       const n = (navigator.hardwareConcurrency || 2) >= 4 ? 2 : 1
@@ -119,6 +119,10 @@ export class Streamer {
     this.drawn.add(k)
     this.r?.setTint(cx, cz, this.raw.get(k)?.tint ?? null)
   }
+  /** Everything known about cells of small blocks; filled in by the game. */
+  fine: () => [number, string][] = () => []
+  /** Passes on what cells of small blocks hold. */
+  sculpt(list: [number, number, number, string | null][]) { if (list.length) this.post({ t: 'fine', list }) }
   /** Tells the worker about a change already made to the world. */
   edit(b: Batch) { this.post({ t: 'edit', batch: b, n: ++this.edits }); return this.edits }
   /** Sky and lamp light, 0–15 each, packed the way chunks store them. */

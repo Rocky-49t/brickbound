@@ -112,24 +112,38 @@ vec3 swayed(vec3 w, vec3 p, uint kind) {
 export const CHUNK_VS = /* glsl */ `
 ${COMMON}
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+#ifdef FINE
+in uvec4 fine;
+#define data uvec2(0u, fine.w)
+#else
 in uvec2 data;
+#endif
 out vec3 vUv; out vec3 vWorld; out vec3 vLight; flat out vec3 vN; flat out uint vFlag;
 ${NORMALS}${SWAY}
 const float D8 = 0.7071;
 const vec2 DIR8[8] = vec2[8](vec2(1,0),vec2(D8,D8),vec2(0,1),vec2(-D8,D8),vec2(-1,0),vec2(-D8,-D8),vec2(0,-1),vec2(D8,-D8));
 void main() {
+  #ifdef FINE
+  vec3 p = vec3(float(fine.x & 65535u), float(fine.x >> 16), float(fine.y & 65535u)) / 256.0;
+  #else
   vec3 p = vec3(float(data.x & 1023u), float((data.x >> 10) & 1023u), float((data.x >> 20) & 1023u)) / 16.0;
+  #endif
   uint n = data.y & 15u;
   vN = NRM[n];
   #ifdef ITEM
   vN = normalize(mat3(modelMatrix) * vN);
   #endif
+  #ifdef FINE
+  vec2 uv = vec2(float(fine.z & 65535u), float(fine.z >> 16)) / 64.0;
+  uint turn = (data.y >> 24) & 1u, ao = (fine.y >> 16) & 3u;
+  #else
   vec2 uv = n < 2u ? p.zy : (n < 4u || n > 5u) ? p.xz : p.xy;
+  uint turn = (data.y >> 24) & 1u, ao = data.x >> 30;
+  #endif
   #ifdef FRESH
   vec3 at = floor(mod(modelMatrix[3].xyz + uOrigin + 0.5, 32.0)); // where this block will be in its chunk
   uv += n < 2u ? at.zy : (n < 4u || n > 5u) ? at.xz : at.xy;
   #endif
-  uint turn = (data.y >> 24) & 1u, ao = data.x >> 30;
   bool flow = ((data.y >> 30) & 1u) == 1u;
   if (flow) { // moving fluid: slide the texture along
     vec2 dir = n == 2u ? DIR8[turn * 4u + ao] : vec2(0.0, -1.0);
@@ -170,7 +184,7 @@ in vec3 vUv; in vec3 vWorld; in vec3 vLight; flat in vec3 vN; flat in uint vFlag
 out vec4 outColor;
 void main() {
   uint kind = vFlag & 3u, tint = (vFlag >> 3) & 3u;
-  #if (defined(CUT) || defined(BLEND) || defined(ITEM)) && !defined(FRESH)
+  #if (defined(CUT) || defined(BLEND) || defined(ITEM)) && !defined(FRESH) && !defined(FINE)
   vec4 t = texture(uTiles, vUv);
   #else
   vec4 t;
@@ -248,13 +262,23 @@ void main() {
 export const DEPTH_VS = /* glsl */ `
 ${COMMON}
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+#ifdef FINE
+in uvec4 fine;
+#define data uvec2(0u, fine.w)
+#else
 in uvec2 data;
+#endif
 out vec3 vUv;
 ${SWAY}
 void main() {
+  #ifdef FINE
+  vec3 p = vec3(float(fine.x & 65535u), float(fine.x >> 16), float(fine.y & 65535u)) / 256.0;
+  vUv = vec3(float(fine.z & 65535u) / 64.0, float(fine.z >> 16) / 64.0, float((data.y >> 4) & 1023u));
+  #else
   vec3 p = vec3(float(data.x & 1023u), float((data.x >> 10) & 1023u), float((data.x >> 20) & 1023u)) / 16.0;
   uint n = data.y & 15u;
   vUv = vec3(n < 2u ? p.zy : (n < 4u || n > 5u) ? p.xz : p.xy, float((data.y >> 4) & 1023u));
+  #endif
   vec4 w = modelMatrix * vec4(p, 1.0);
   w.xyz = swayed(w.xyz, p, (data.y >> 25) & 3u);
   gl_Position = projectionMatrix * viewMatrix * w;

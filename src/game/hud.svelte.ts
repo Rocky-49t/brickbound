@@ -20,6 +20,7 @@ const START = {
   fps: 0,
   slots: [] as Stack[], cursor: null as Stack, selected: 0, heldName: '', heldAt: 0,
   chat: [] as ChatLine[], draft: '',
+  level: 0, size: 1, // of the blocks being built with, and of the player
   pos: [0, 0, 0] as number[], heading: 0, look: '', place: '',
   players: [] as Seat[], roster: false, // the quick list while its key is held
   role: 'visitor' as Role, canBuild: false, saved: '' as '' | 'saving' | 'saved' | 'failed', unsaved: false,

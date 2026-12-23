@@ -1,9 +1,16 @@
 import { B, boxesOf, connectMask, defOf, SOLID, CUBE, FLUID, fluidTop, variantOf } from '../content/blocks'
+import { fineBoxes, isBits } from './fine'
 import { WY, type World } from './world'
 
 export interface Body { x: number; y: number; z: number; vx: number; vy: number; vz: number; w: number; h: number; ground: boolean }
 export type AABB = [number, number, number, number, number, number]
 
+/** Boxes that make up what stands in a cell, in sixteenths. */
+export function shapeAt(w: World, x: number, y: number, z: number, s: number, solid: boolean): readonly number[][] {
+  if (!isBits(s)) return boxesOf(s, connectMask(w.get, x, y, z, s))
+  const f = w.fineAt(x, y, z)
+  return f ? fineBoxes(w, f, x, y, z, solid) : []
+}
 /** World-space collision boxes touching a region. */
 export function solidsIn(w: World, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): AABB[] {
   const out: AABB[] = [], q = w.bounds
@@ -13,7 +20,7 @@ export function solidsIn(w: World, x0: number, y0: number, z0: number, x1: numbe
     const s = w.get(x, y, z)
     if (!SOLID[s]) continue
     if (CUBE[s]) { out.push([x, y, z, x + 1, y + 1, z + 1]); continue }
-    for (const b of boxesOf(s, connectMask(w.get, x, y, z, s))) out.push([x + b[0] / 16, y + b[1] / 16, z + b[2] / 16, x + b[3] / 16, y + b[4] / 16, z + b[5] / 16])
+    for (const b of shapeAt(w, x, y, z, s, true)) out.push([x + b[0] / 16, y + b[1] / 16, z + b[2] / 16, x + b[3] / 16, y + b[4] / 16, z + b[5] / 16])
   }
   return out
 }
@@ -46,7 +53,7 @@ export function moveBody(w: World, b: Body, dt: number, step: number, sneak = fa
   const dy = b.vy * dt, r = b.w / 2
   const near = (up: number) => solidsIn(w, b.x - r - Math.abs(dx), b.y + Math.min(0, dy) - 0.1, b.z - r - Math.abs(dz), b.x + r + Math.abs(dx), b.y + b.h + Math.max(0, dy) + up, b.z + r + Math.abs(dz))
   if (sneak && b.ground) { // hold back from ledges
-    const safe = (x: number, z: number) => overlaps(w, x, b.y - 1.02, z, r, 1)
+    const k = Math.max(0.05, step / 0.6), safe = (x: number, z: number) => overlaps(w, x, b.y - 1.02 * k, z, r, k)
     while (dx && !safe(b.x + dx, b.z)) dx = Math.abs(dx) < 0.03 ? 0 : dx * 0.6
     while (dz && !safe(b.x + dx, b.z + dz)) dz = Math.abs(dz) < 0.03 ? 0 : dz * 0.6
   }
@@ -70,8 +77,8 @@ export function moveBody(w: World, b: Body, dt: number, step: number, sneak = fa
   } else if (blocked) { if (Math.abs(mx - dx) > E) b.vx = 0; if (Math.abs(mz - dz) > E) b.vz = 0 }
   // Stay glued to stairs and slopes going down.
   if (was && !b.ground && b.vy <= 0 && step) {
-    const m = sweep(b, near(step).concat(solidsIn(w, b.x - r, b.y - 0.7, b.z - r, b.x + r, b.y, b.z + r)), 1, -0.62)
-    if (m > -0.62 + E) { b.y += m; b.ground = true; b.vy = 0 }
+    const drop = step > 0.6 && step < 1.2 ? 0.62 : step + 0.02, m = sweep(b, near(step).concat(solidsIn(w, b.x - r, b.y - drop - 0.08, b.z - r, b.x + r, b.y, b.z + r)), 1, -drop)
+    if (m > -drop + E) { b.y += m; b.ground = true; b.vy = 0 }
   }
   const q = w.bounds
   b.x = Math.max(q.x0 + r, Math.min(q.x1 - r, b.x)); b.z = Math.max(q.z0 + r, Math.min(q.z1 - r, b.z)); b.y = Math.max(0, Math.min(WY + 200, b.y))
@@ -89,7 +96,7 @@ export function raycast(w: World, ox: number, oy: number, oz: number, dx: number
     const s = w.get(x, y, z)
     if (s && !skip?.(s)) {
       let best = Infinity, dir = 0
-      for (const b of boxesOf(s, connectMask(w.get, x, y, z, s))) {
+      for (const b of shapeAt(w, x, y, z, s, false)) {
         const o = [ox - x, oy - y, oz - z], d = [dx, dy, dz]
         let n = -Infinity, f = Infinity, nd = 0
         for (let a = 0; a < 3; a++) {

@@ -1,4 +1,5 @@
-import { blocks, byKey, defOf, type Category } from '../content/blocks'
+import { B, blocks, byKey, defOf, EMIT, type Category } from '../content/blocks'
+import { mainOf, readFine } from '../engine/fine'
 import { TIERS } from '../content/survival'
 import { EXAMPLES, flagId, readFlag, SIZES } from '../content/flags'
 import { sprite, SPRITE } from '../content/sprites'
@@ -11,6 +12,9 @@ export const TOOLS: ToolDef[] = [
   { id: 'tool:teleport', name: 'Blink Wand', hint: 'Right-click to jump to where you are looking', icon: 'blink' },
   { id: 'tool:link', name: 'Link Tool', hint: 'Click a button or lever, then the doors and lamps it should work', icon: 'link' },
   { id: 'tool:camera', name: 'Camera', hint: 'Right-click to take the game thumbnail', icon: 'camera' },
+  { id: 'tool:grow', name: 'Growing Wand', hint: 'Right-click to grow a step, left-click to shrink a step. Sneak and click for your usual size', icon: 'grow' },
+  { id: 'tool:shrink', name: 'Shrinking Wand', hint: 'Right-click to shrink a step, left-click to grow a step. Sneak and click for your usual size', icon: 'shrink' },
+  { id: 'tool:chisel', name: 'Chisel', hint: 'Left-click cuts a small piece out of a block, right-click fills in a piece of the block in the next slot. Change its size with [ and ]', icon: 'chisel' },
   { id: 'tool:stamp', name: 'Prefab Stamp', hint: 'Right-click to place a saved prefab', icon: 'stamp' },
 ]
 export type ItemCat = Category | 'Materials' | 'Food' | 'Gear' | 'Creatures' | 'Tools'
@@ -101,7 +105,17 @@ function flagInfo(id: string): ItemInfo | undefined {
 const flags = new Map<string, ItemInfo>()
 for (const f of EXAMPLES) { const i = flagInfo(flagId(f)); if (i) info.set(i.id, i) }
 export const isFlag = (id: string) => id.startsWith('flag:')
-export const itemInfo = (id: string) => info.get(id) ?? (isFlag(id) ? flags.get(id) ?? flagInfo(id) : undefined)
+/** A whole split block carried as an item: its contents are its name. */
+export const isCarved = (id: string) => id.startsWith('bits:')
+const carved = new Map<string, ItemInfo | undefined>()
+function carvedInfo(id: string): ItemInfo | undefined {
+  if (carved.has(id)) return carved.get(id)
+  if (carved.size > 300) carved.clear()
+  const f = readFine(id.slice(5)), i: ItemInfo | undefined = f ? { id, name: `Carved ${defOf(mainOf(f)).name}`, cat: 'Building', max: 64, state: B.bits, only: 0, hint: 'A copy of a block made of small pieces' } : undefined
+  carved.set(id, i)
+  return i
+}
+export const itemInfo = (id: string) => info.get(id) ?? (isFlag(id) ? flags.get(id) ?? flagInfo(id) : isCarved(id) ? carvedInfo(id) : undefined)
 export const ALL_ITEMS = [...info.values()]
 /** Items that make sense in a world of this scale. */
 export const itemsFor = (scale: 1 | 2) => ALL_ITEMS.filter((i) => (!i.only || i.only === scale) && (scale === 1 || !['Materials', 'Food', 'Gear', 'Creatures'].includes(i.cat)))
@@ -110,10 +124,10 @@ export const CAT_ICON: Record<string, string> = { Natural: 'grass', Wood: 'oak_p
 const FROM: Record<string, string> = { chest2: 'chest', lamp_off: 'lamp', furnace_lit: 'furnace', farmland: 'dirt', wheat: 'wheat_seeds', carrots: 'carrot', potatoes: 'potato', melon_stem: 'melon_seeds', pumpkin_stem: 'pumpkin_seeds' }
 export const itemForState = (s: number) => { const k = blocks[s >> 6].key; return FROM[k] ?? k }
 /** How brightly something shines in the hand, 0–31. */
-export const lightOf = (id?: string) => { const i = id ? info.get(id) : undefined; return !i ? 0 : i.id === 'lava_bucket' ? 26 : i.state ? blocks[i.state >> 6].emit : 0 }
-export const stateForItem = (id: string) => info.get(id)?.state ?? 0
+export const lightOf = (id?: string) => { const i = id ? itemInfo(id) : undefined; return !i ? 0 : isCarved(i.id) ? Math.max(0, ...readFine(i.id.slice(5))!.pal.map((p) => EMIT[p.s])) : i.id === 'lava_bucket' ? 26 : i.state ? blocks[i.state >> 6].emit : 0 }
+export const stateForItem = (id: string) => itemInfo(id)?.state ?? 0
 /** Name for the editor, where empty space is a material too. */
-export const partName = (id: string) => (id === 'air' ? 'Air' : info.get(id)?.name ?? id)
+export const partName = (id: string) => (id === 'air' ? 'Air' : itemInfo(id)?.name ?? id)
 /** Blocks shown as a flat picture rather than a small model. */
 const FLAT = new Set(['cross', 'tall', 'ladder', 'flat', 'crop', 'chain'])
 export const flatTile = (i: ItemInfo) => (i.state && !SPRITE[i.id] && FLAT.has(defOf(i.state).shape) && !i.id.startsWith('rug_') ? defOf(i.state).side : -1)

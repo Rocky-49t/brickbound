@@ -19,7 +19,7 @@ import { hasArt, itemInfo } from './items'
 
 /** Something that can be hit or touched. */
 export interface Target { kind: 'mob' | 'player'; id: number; x: number; y: number; z: number; dist: number; name: string }
-interface Other { who: string; fig: Figure; tag: Label; bubble: Label | null; bubbleT: number; said: string; held: string; heldObj: THREE.Object3D | null; off: string; offObj: THREE.Object3D | null; mat: THREE.RawShaderMaterial; item: THREE.RawShaderMaterial; x: number; y: number; z: number; speed: number; step: number; dead: number; look: string; cork: { m: THREE.Mesh; l: THREE.Line } | null; bob: [number, number, number] | null; red: number }
+interface Other { who: string; size: number; fig: Figure; tag: Label; bubble: Label | null; bubbleT: number; said: string; held: string; heldObj: THREE.Object3D | null; off: string; offObj: THREE.Object3D | null; mat: THREE.RawShaderMaterial; item: THREE.RawShaderMaterial; x: number; y: number; z: number; speed: number; step: number; dead: number; look: string; cork: { m: THREE.Mesh; l: THREE.Line } | null; bob: [number, number, number] | null; red: number }
 interface Actor { c: Creature; buf: { t: number; s: Seen }[]; seen: number; x: number; y: number; z: number; yaw: number; flags: number; voice: number; bubble: Label | null; bubbleT: number; gone: number; pop: number }
 interface Shot { k: string; o: THREE.Object3D; x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; stuck: number }
 interface Fall { m: THREE.Mesh; x: number; z: number; y: number; to: number; v: number; states: number[] }
@@ -60,7 +60,7 @@ export class Cast {
     for (const p of ps.values()) if (!this.others.has(p.pid)) {
       const mat = this.g.r.modelMaterial(), item = this.g.r.itemMaterial(), fig = new Figure(mat, p.avatar), tag = nameTag(this.g.r, p.name, 0.0034 * S, p.admin ? '#ffc56b' : '#fff')
       fig.root.scale.setScalar(S / 2); this.g.r.models.add(fig.root); tag.visible = false; fig.root.visible = false
-      this.others.set(p.pid, { who: `${p.id}|${p.name}|${p.admin}`, fig, tag, bubble: null, bubbleT: 0, said: '', held: '-', heldObj: null, off: '-', offObj: null, mat, item, x: p.x, y: p.y, z: p.z, speed: 0, step: 0, dead: 0, look: '', cork: null, bob: null, red: 0 })
+      this.others.set(p.pid, { who: `${p.id}|${p.name}|${p.admin}`, fig, tag, bubble: null, bubbleT: 0, said: '', held: '-', heldObj: null, off: '-', offObj: null, mat, item, x: p.x, y: p.y, z: p.z, speed: 0, step: 0, dead: 0, look: '', cork: null, bob: null, red: 0, size: p.size })
     }
   }
   private free(o: Other) { o.fig.dispose(); o.fig.root.removeFromParent(); freeMesh(o.heldObj); freeMesh(o.offObj); freeSprite(o.tag); freeSprite(o.bubble); this.uncork(o) }
@@ -91,7 +91,7 @@ export class Cast {
     const c = b[i], a = b[Math.max(0, i - 1)]
     if (a === c || t >= c.t) return c.p
     const k = Math.max(0, (t - a.t) / Math.max(1, c.t - a.t)), l = (u: number, v: number) => u + (v - u) * k
-    if (Math.hypot(a.p.x - c.p.x, a.p.y - c.p.y, a.p.z - c.p.z) > 6 * this.S) return c.p
+    if (Math.hypot(a.p.x - c.p.x, a.p.y - c.p.y, a.p.z - c.p.z) > 6 * this.S * Math.max(1, p.size)) return c.p
     return { x: l(a.p.x, c.p.x), y: l(a.p.y, c.p.y), z: l(a.p.z, c.p.z), yaw: turn(a.p.yaw, c.p.yaw, k), pitch: l(a.p.pitch, c.p.pitch), flags: c.p.flags, hp: c.p.hp }
   }
   private hold(o: Other, id: string, left: boolean) {
@@ -119,9 +119,11 @@ export class Cast {
     }
   }
   private players(dt: number, now: number) {
-    const g = this.g, cam = g.r.camera.position, S = this.S, tall = 1.8 * S
+    const g = this.g, cam = g.r.camera.position
     for (const [pid, o] of this.others) {
       const p = g.session.players.get(pid)!, mine = pid === g.session.pid, me = g.p
+      if (mine) o.size = me.size; else if (o.size !== p.size) { o.size *= (p.size / o.size) ** Math.min(1, dt * 7); if (Math.abs(o.size / p.size - 1) < 0.01) o.size = p.size }
+      const S = this.S * o.size, tall = 1.8 * S; o.fig.root.scale.setScalar(S / 2)
       const q = mine ? { x: me.body.x, y: me.smoothY, z: me.body.z, yaw: me.yaw, pitch: me.pitch, flags: g.session.pose.flags } : p.flags & F.raft ? this.seated(pid, this.pose(p, now)) : this.pose(p, now), fl = q.flags
       const sp = Math.hypot(q.x - o.x, q.z - o.z) / Math.max(dt, 0.001) / S; o.speed += (Math.min(sp, 16) - o.speed) * Math.min(1, dt * 14)
       o.x = q.x; o.y = q.y; o.z = q.z
@@ -144,7 +146,7 @@ export class Cast {
       o.red = Math.max(0, o.red - dt * 3); o.mat.uniforms.uFlash.value = o.red * 0.7
       const kind = itemInfo(p.held)?.kind, guard = fl & F.guard ? (kind === 'shield' ? 2 : itemInfo(p.gear[4] ?? '')?.kind === 'shield' ? 1 : 3) : 0, use = fl & F.using ? (kind === 'bow' ? 2 : 1) : 0
       o.fig.update(dt, { speed: o.speed, pitch: q.pitch, crouch: !!(fl & F.crouch), fly: !!(fl & (F.fly | F.editor)), ground: !!(fl & F.ground), holding: !!p.held, swim: !!(fl & F.swim), lie: !!(fl & F.sleep), sit: !!(fl & F.raft), astride: !!on, turn: on ? Math.max(-1.2, Math.min(1.2, Math.atan2(Math.sin(q.yaw - on.yaw), Math.cos(q.yaw - on.yaw)))) : 0, glide: !!(fl & F.glide), guard: guard as 0 | 1 | 2 | 3, use: use as 0 | 1 | 2, dead: !!(fl & F.dead) })
-      if (!mine && fl & F.ground && !(fl & (F.fly | F.crouch | F.raft))) { o.step += sp * dt; if (o.step > 2.1) { o.step = 0; g.footstep(q.x, q.y, q.z) } }
+      if (!mine && fl & F.ground && !(fl & (F.fly | F.crouch | F.raft))) { o.step += sp * dt; if (o.step > 2.1) { o.step = 0; g.footstep(q.x, q.y, q.z, o.size) } }
       if (fl & F.fire && this.dust <= 0) g.parts.flame(q.x, q.y + Math.random() * tall * 0.8, q.z, 0.3 * S)
       const top = q.y + (low ? 0.8 : fl & F.crouch ? 1.55 : fl & F.raft ? 1.35 : 1.8) * S + 0.2 * S, d = cam.distanceTo(root.position), k = Math.max(1, d / (6 * S)) * Math.min(1, d / (3 * S))
       o.tag.size(0.0034 * S * k); o.tag.position.set(q.x, top + (k - 1) * 0.08 * S, q.z); if (d > 80 * S || (fl & F.crouch && d > 12 * S)) o.tag.visible = false
@@ -351,7 +353,7 @@ export class Cast {
   }
   /** The creature or player under the crosshair, no further than `max` blocks. */
   target(max: number): Target | null {
-    const g = this.g, f = g.p.forward(), o = [g.p.body.x, g.p.eye, g.p.body.z], d = [f.x, f.y, f.z], S = this.S
+    const g = this.g, f = g.p.forward(), o = [g.p.body.x, g.p.eye, g.p.body.z], d = [f.x, f.y, f.z]
     let best: Target | null = null
     const test = (x: number, y: number, z: number, r: number, h: number, make: () => Omit<Target, 'dist' | 'x' | 'y' | 'z'>) => {
       let a = 0, b = best?.dist ?? max
@@ -359,7 +361,7 @@ export class Cast {
       best = { ...make(), x: o[0] + d[0] * a, y: o[1] + d[1] * a, z: o[2] + d[2] * a, dist: a }
     }
     for (const [id, a] of this.mobs) if (a.gone < 0 && id !== g.p.ride?.id) { const k = a.flags & M.baby ? 0.55 : 1, D = a.c.def; test(a.x, a.y, a.z, (D.w / 2) * k + 0.08, D.h * k + 0.08, () => ({ kind: 'mob', id, name: a.c.kind })) }
-    for (const [pid, q] of this.others) if (pid !== g.session.pid && q.fig.root.visible && !q.dead) test(q.x, q.y, q.z, 0.34 * S, 1.8 * S, () => ({ kind: 'player', id: pid, name: g.session.players.get(pid)?.name ?? '' }))
+    for (const [pid, q] of this.others) if (pid !== g.session.pid && q.fig.root.visible && !q.dead) test(q.x, q.y, q.z, 0.34 * this.S * q.size, 1.8 * this.S * q.size, () => ({ kind: 'player', id: pid, name: g.session.players.get(pid)?.name ?? '' }))
     return best
   }
   /** Is something hostile this close? */

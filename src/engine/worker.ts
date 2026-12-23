@@ -1,11 +1,14 @@
 /// <reference lib="webworker" />
 import { Light } from './light'
 import { meshChunk } from './mesher'
-import { batchSize, chunkKey, chunkPos, colKey, colPos, CS, CY, isShared, unpack, uniformOf, VOL, World, type Batch, type Packed, type WorldDef } from './world'
+import { isBits, readFine } from './fine'
+import { batchSize, posKey, chunkKey, chunkPos, colKey, colPos, CS, CY, isShared, unpack, uniformOf, VOL, World, type Batch, type Packed, type WorldDef } from './world'
 
 // Keeps its own copy of the loaded world and its light, and turns columns and edits into meshes.
 export type ToWorker =
-  | { t: 'init'; def: WorldDef; mods: Batch }
+  | { t: 'init'; def: WorldDef; mods: Batch; fine: [number, string][] }
+  /** What cells of small blocks hold, sent before the edit that puts them there. */
+  | { t: 'fine'; list: [number, number, number, string | null][] }
   | { t: 'edit'; batch: Batch; n: number }
   | { t: 'cam'; x: number; y: number; z: number; r: number }
   | { t: 'col'; cx: number; cz: number; chunks: Packed[] | null }
@@ -17,7 +20,8 @@ export type FromWorker =
   | { t: 'done'; n: number } // an edit is on screen
   | { t: 'near'; done: number; all: number }
 
-const world = new World()
+const world = new World(), fine = new Map<number, string>()
+world.fineAt = (x, y, z) => readFine(fine.get(posKey(x, y, z)))
 const dirty = new Map<number, number>() // column → chunks to rebuild
 const lit = new Set<number>()
 const queue = new Map<number, Packed[] | null>() // columns waiting for their first light
@@ -48,7 +52,7 @@ function mesh(cx: number, cy: number, cz: number): MeshMsg {
   const c = colKey(cx, cz), left = (dirty.get(c) ?? 0) & ~(1 << cy)
   if (left) dirty.set(c, left); else dirty.delete(c)
   lastTouch = -1
-  const k = chunkKey(cx, cy, cz), m = meshChunk(world.chunks, light.chunks, cx, cy, cz), l = light.chunks.get(k)
+  const k = chunkKey(cx, cy, cz), m = meshChunk(world.chunks, light.chunks, cx, cy, cz, world), l = light.chunks.get(k)
   return { k, passes: m.passes, vis: m.vis, sky: !!l && uniformOf(l) !== 0 }
 }
 function flush(list: MeshMsg[]) {
@@ -117,7 +121,20 @@ function near() {
 onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data
   if (m.t === 'cam') { if (Math.hypot(m.x - cam.x, m.z - cam.z) > 64) told = -1; cam.x = Math.floor(m.x); cam.y = Math.floor(m.y); cam.z = Math.floor(m.z); cam.r = m.r; if (dirty.size || queue.size || told < 0) kick() }
-  else if (m.t === 'init') { world.setup(m.def); light.step = m.def.scale === 2 ? 1 : 2; world.mods.clear(); world.apply(m.mods) }
+  else if (m.t === 'init') { world.setup(m.def); light.step = m.def.scale === 2 ? 1 : 2; world.mods.clear(); world.apply(m.mods); fine.clear(); for (const [k, v] of m.fine) fine.set(k, v) }
+  else if (m.t === 'fine') {
+    const now = new Set<number>()
+    lastTouch = -1
+    for (const [x, y, z, v] of m.list) {
+      const k = posKey(x, y, z)
+      if (v) fine.set(k, v); else fine.delete(k)
+      if (!isBits(world.get(x, y, z))) continue
+      touch(x, y, z)
+      if (now.size < 6) { now.add(chunkKey(x >> 5, y >> 5, z >> 5)); for (const [i, j, l] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) if (y + j >= 0 && y + j < CY * CS && isBits(world.get(x + i, y + j, z + l))) now.add(chunkKey((x + i) >> 5, (y + j) >> 5, (z + l) >> 5)) }
+    }
+    if (m.list.length < 200 && now.size) { const list: MeshMsg[] = []; for (const k of now) { const [cx, cy, cz] = chunkPos(k); if (ready(cx, cz) && far(cx, cz) < cam.r + 40) list.push(mesh(cx, cy, cz)) } flush(list) }
+    kick()
+  }
   else if (m.t === 'col') { queue.set(colKey(m.cx, m.cz), m.chunks); kick() }
   else if (m.t === 'drop') for (const k of m.list) { const [cx, cz] = colPos(k); queue.delete(k); dirty.delete(k); if (world.cols.has(k)) { world.unload(cx, cz); light.unload(cx, cz) } }
   else {

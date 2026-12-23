@@ -6,11 +6,11 @@ import { chunkKey, chunkPos, flatColumn, posKey, VOL, type Batch, type World } f
 export type Stack = [string, number, number?]
 export type Slots = (Stack | null)[]
 /** Extra data attached to a block: text, wiring, or what is inside it. */
-export type Meta = { text?: string; color?: string; size?: number; links?: number[]; items?: Slots; fire?: number; heat?: number; cook?: number; at?: number; /** The design of a flag, and its quarter turns. */ flag?: string; turn?: number }
+export type Meta = { text?: string; color?: string; size?: number; links?: number[]; items?: Slots; fire?: number; heat?: number; cook?: number; at?: number; /** The design of a flag, and its quarter turns. */ flag?: string; turn?: number; /** Smaller blocks inside this one; see engine/fine.ts. */ bits?: string }
 export type MetaMap = Map<number, Meta>
 export interface Waypoint { id: number; name: string; x: number; y: number; z: number; color: string; from?: string }
 /** What a world remembers about each player. */
-export interface Person { name: string; mode?: 'creative' | 'survival'; inv?: Slots; armor?: Slots; off?: Stack | null; hp?: number; food?: number; sat?: number; pos?: [number, number, number, number]; spawn?: [number, number, number]; ways?: Waypoint[]; seen?: string }
+export interface Person { name: string; size?: number; mode?: 'creative' | 'survival'; inv?: Slots; armor?: Slots; off?: Stack | null; hp?: number; food?: number; sat?: number; pos?: [number, number, number, number]; spawn?: [number, number, number]; ways?: Waypoint[]; seen?: string }
 export interface MobSave { k: string; x: number; y: number; z: number; h?: number; d?: Record<string, unknown> }
 /** Everything in a save apart from the blocks. */
 export interface Extras { meta: MetaMap; people: Record<string, Person>; mobs: MobSave[]; pop: string[]; time?: number }
@@ -115,5 +115,4 @@ export function diffWorld(w: World, mods: Batch): Batch {
   return out
 }
 const pristine = (w: World, k: number) => { const [cx, cy, cz] = chunkPos(k); return w.source ? w.source(cx, cz)[cy] : new Uint16Array(VOL) }
-export const b64 = (d: Uint8Array) => { let s = ''; for (let i = 0; i < d.length; i += 32768) s += String.fromCharCode(...d.subarray(i, i + 32768)); return btoa(s) }
-export const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
+export { b64, unb64 } from './b64'

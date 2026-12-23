@@ -1,4 +1,5 @@
 import { B } from '../content/blocks'
+import type { Fine } from './fine'
 
 // The world is a set of columns, each 32×32 blocks and twelve 32³ chunks tall.
 export const CS = 32
@@ -122,6 +123,8 @@ export class Mod {
 }
 
 export class World {
+  /** What a cell of small blocks holds. Kept by whoever owns the world. */
+  fineAt: (x: number, y: number, z: number) => Fine | null = () => null
   chunks = new Map<number, Uint16Array>()
   mods = new Map<number, Mod>()
   cols = new Set<number>()

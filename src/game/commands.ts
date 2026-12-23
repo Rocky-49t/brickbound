@@ -100,6 +100,12 @@ export const COMMANDS: Cmd[] = [
   { name: 'heal', args: '[player | @all]', help: 'Restore health and hunger', rank: 1, hints: whom, run: (g, a) => { if (order(g, a[0], { what: 'heal' })) return; g.survive.hp = 20; g.survive.food = 20; g.survive.sat = 10; g.survive.show(); return 'All better' } },
   { name: 'effect', args: '<effect> [seconds] [player | @all]', help: 'Give a status effect', rank: 2, hints: (g, i) => (i === 0 ? Object.keys(EFFECTS) : i === 2 ? whom(g) : []), run: (g, a) => { const k = a[0] as keyof typeof EFFECTS; if (!EFFECTS[k]) throw new Error(`Choose ${Object.keys(EFFECTS).join(', ')}`); const sec = +a[1] || 30, who = isNaN(+a[1]) ? a[1] : a[2]; if (order(g, who, { what: 'effect', id: k, sec })) return; g.survive.effect(k, sec); return EFFECTS[k] } },
   { name: 'kill', args: '[player | @all]', help: 'Return someone in survival to their bed or the spawn', rank: 2, hints: whom, run: (g, a) => { if (order(g, a[0], { what: 'kill' })) return; if (g.mode !== 'survival') throw new Error('Only players in survival can die'); g.survive.end() } },
+  { name: 'size', args: '<0.1-4 | reset> [player | @all]', help: 'Grow or shrink, yourself or others in creative', rank: 0, hints: (g, i) => (i ? (g.rank > 1 ? whom(g) : []) : ['reset', '0.1', '0.25', '0.5', '0.75', '1.5', '2', '3', '4']), run: (g, a) => {
+    need(a[0], 'Usage: /size 0.5')
+    const v = /^(reset|normal|off)$/i.test(a[0] ?? '') ? 1 : +a[0].replace(/x$/i, ''); if (!(v >= 0.1 && v <= 4)) throw new Error('Choose a size from 0.1 to 4. 1 is the usual size')
+    if (order(g, a[1], { what: 'size', v })) return
+    if (g.mode !== 'creative') throw new Error('You can only change size in creative mode')
+    const no = g.tiny.resize(v); if (no) throw new Error(no); return v === 1 ? 'Back to your usual size' : `You are now ${v}× your usual size` } },
   { name: 'fill', args: '<block>', help: 'Fill the editor selection', rank: 1, hints: blocks, run: (g, a) => { g.editor.fill(a[0]) } },
   { name: 'replace', args: '<from> <to>', help: 'Swap one block for another in the selection', rank: 1, hints: blocks, run: (g, a) => { need(a[1], 'Usage: /replace from to'); g.editor.replace(a[0], a[1]) } },
   { name: 'undo', args: '[count]', help: 'Undo your last edits', rank: 1, run: (g, a) => { for (let i = 0; i < Math.min(50, +a[0] || 1); i++) g.undo() } },

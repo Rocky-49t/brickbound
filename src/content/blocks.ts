@@ -6,7 +6,7 @@ export type Shape =
   | 'button' | 'lever' | 'torch' | 'cross' | 'sign' | 'text'
   | 'fluid' | 'layer' | 'tall' | 'crop' | 'ladder' | 'bed' | 'chest' | 'front' | 'cactus' | 'farmland'
   | 'campfire' | 'flat' | 'smalllamp' | 'door1' | 'trapdoor1' | 'gate' | 'rocks'
-  | 'candle' | 'pot' | 'chain' | 'flag'
+  | 'candle' | 'pot' | 'chain' | 'flag' | 'bits'
 export type Pass = 0 | 1 | 2 // solid, cut-out, translucent
 export type SoundKind = 'stone' | 'wood' | 'grass' | 'sand' | 'glass' | 'metal' | 'snow' | 'cloth'
   | 'dirt' | 'gravel' | 'plant' | 'leaves' | 'deep' | 'brick' | 'mud' | 'water' | 'crystal' | 'ceramic'
@@ -297,6 +297,8 @@ add('smooth_stone', 'Smooth Stone', 'Stone', { shapes: CUT })
 add('polished_granite', 'Polished Granite', 'Stone', { shapes: CUT })
 add('polished_andesite', 'Polished Andesite', 'Stone', { shapes: CUT })
 add('copper_old', 'Weathered Copper', 'Building', { sound: 'metal', shapes: ALL })
+/** A cell shared by blocks smaller or larger than itself; what it holds is kept outside the block (see engine/fine.ts). */
+add('bits', 'Small Blocks', 'Building', { shape: 'bits', s: 'stone', hidden: true })
 /** What can stand in a flower pot, by variant. */
 export const POTTED = ['', 'poppy', 'bluebell', 'daisy', 'tulip', 'rose', 'lavender', 'orchid', 'mushroom_red', 'mushroom_brown', 'fern', 'dead_bush', 'cactus', 'reeds', 'crystal', 'berry_bush', ...WOODS.map((w) => w[0] + '_sapling'), ...CORALS.map((c) => 'coral_' + c[0])]
 
@@ -444,6 +446,7 @@ export function boxesOf(state: number, mask = 0): Box[] {
     case 'cross': return [[2, 0, 2, 14, 13, 14]]
     case 'sign': return v & 4 ? [rotBox([0, 3, 0, 16, 13, 1], v & 3)] : [rotBox([0, 6, 7, 16, 16, 8], v & 3), [7, 0, 7, 9, 6, 9]]
     case 'text': return [[2, 4, 2, 14, 12, 14]]
+    case 'bits': return [[0, 0, 0, 16, 16, 16]]
   }
 }
 
@@ -457,6 +460,8 @@ export const SOLID = new Uint8Array(N)
 export const CUBE = new Uint8Array(N)
 export const DIM = new Uint8Array(N)
 export const FLUID = new Uint8Array(N) // 1 water, 2 lava
+/** Light given off by a cell of small blocks, by the low three bits of its variant. The other three say which ways light cannot pass: up and down, along x, along z. */
+export const GLOW = [0, 6, 10, 14, 18, 22, 26, 31]
 for (const b of blocks) {
   for (let v = 0; v < 64; v++) {
     const s = stateOf(b.id, v)
@@ -469,6 +474,7 @@ for (const b of blocks) {
     SOLID[s] = b.solid || (b.shape === 'layer' && (v & 7) > 3) ? 1 : 0
     let m = 0, h = 0
     if (OPAQUE[s]) m = h = 63
+    else if (b.shape === 'bits') { EMIT[s] = GLOW[v & 7]; m = v >> 3 === 7 ? 63 : (v & 8 ? 8 : 0) | (v & 16 ? 1 : 0) | (v & 32 ? 16 : 0) }
     else if (b.shape === 'farmland') m = h = 8
     else if (b.shape === 'layer') { h = (v & 7) === 7 ? 63 : 8; m = (v & 7) === 7 ? 63 : 0 }
     else if (b.pass === 0 && b.solid && (b.shape === 'slab' || b.shape === 'stairs' || b.shape === 'slope')) {

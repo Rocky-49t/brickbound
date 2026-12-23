@@ -2,7 +2,7 @@ import type { SoundKind } from '../content/blocks'
 import type { Settings } from './settings'
 type Bus = 'effects' | 'ambience' | 'music' | 'ui'
 
-export type Fx = 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'page'
+export type Fx = 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'page'
 
 /** Every sound is synthesised, so there is nothing to download or license. */
 class Sound {
@@ -44,15 +44,17 @@ class Sound {
     g.gain.value = 1 / (1 + (d / 9) ** 2); n.pan.value = d < 1.5 ? 0 : Math.max(-0.8, Math.min(0.8, (dx * Math.cos(this.ear.yaw) - dz * Math.sin(this.ear.yaw)) / d))
     g.connect(n).connect(this.bus[bus]); return g
   }
+  /** Small things sound higher and large ones lower. */
+  private pitch = 1
   private burst(to: AudioNode, type: BiquadFilterType, f: number, q: number, len: number, vol: number, delay = 0) {
     const c = this.c!, t = c.currentTime + delay, s = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain()
-    s.buffer = this.noise; b.type = type; b.frequency.value = f * (0.88 + Math.random() * 0.24); b.Q.value = q
+    s.buffer = this.noise; b.type = type; b.frequency.value = f * this.pitch * (0.88 + Math.random() * 0.24); b.Q.value = q
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0008, t + len)
     s.connect(b).connect(g).connect(to); s.start(t, Math.random() * 1.5, len + 0.05)
   }
   private tone(to: AudioNode, type: OscillatorType, f0: number, f1: number, len: number, vol: number, delay = 0, attack = 0.004) {
     const c = this.c!, t = c.currentTime + delay, o = c.createOscillator(), g = c.createGain()
-    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len)
+    o.type = type; o.frequency.setValueAtTime(f0 * this.pitch, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1 * this.pitch), t + len)
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0005, t + len)
     o.connect(g).connect(to); o.start(t); o.stop(t + len + 0.05)
   }
@@ -60,7 +62,10 @@ class Sound {
   private grains(to: AudioNode, n: number, f: number, spread: number, len: number, vol: number, over: number, type: BiquadFilterType = 'bandpass', q = 0.9) {
     for (let i = 0; i < n; i++) this.burst(to, type, f * (1 + (Math.random() - 0.5) * spread), q, len * (0.6 + Math.random() * 0.8), vol * (1 - (i / n) * 0.55) * (0.6 + Math.random() * 0.6), (i / n) * over * (0.8 + Math.random() * 0.4))
   }
-  block(k: SoundKind, act: 'place' | 'break' | 'step' | 'dig', p?: { x: number; y: number; z: number }) {
+  block(k: SoundKind, act: 'place' | 'break' | 'step' | 'dig', p?: { x: number; y: number; z: number }, pitch = 1) {
+    this.pitch = pitch; try { this.hit(k, act, p) } finally { this.pitch = 1 }
+  }
+  private hit(k: SoundKind, act: 'place' | 'break' | 'step' | 'dig', p?: { x: number; y: number; z: number }) {
     const to = this.at('effects', p); if (!to) return
     const brk = act === 'break', step = act === 'step', v = step ? 0.15 : act === 'dig' ? 0.26 : act === 'place' ? 0.48 : 0.58, L = brk ? 1.7 : step || act === 'dig' ? 0.75 : 1, r = 0.9 + Math.random() * 0.2
     const N = (n: number) => Math.max(1, Math.round(brk ? n * 1.9 : step || act === 'dig' ? n * 0.6 : n))
@@ -117,6 +122,8 @@ class Sound {
       case 'grow': for (let i = 0; i < 3; i++) T('sine', [660, 880, 1100][i], [700, 930, 1180][i], 0.12, 0.12, i * 0.06); break
       case 'spark': B('highpass', 4200, 0.7, 0.05, 0.8); B('highpass', 3000, 0.7, 0.12, 0.4, 0.05); break
       case 'parry': T('triangle', 1450, 1380, 0.22, 0.3); T('sine', 2350, 2290, 0.3, 0.16); T('square', 620, 520, 0.05, 0.16); B('highpass', 4200, 0.8, 0.07, 0.5); break
+      case 'grown': T('sine', 210, 640, 0.42, 0.24); T('triangle', 105, 330, 0.42, 0.18, 0.05); B('bandpass', 900, 1.2, 0.3, 0.12, 0.1); break
+      case 'shrunk': T('sine', 700, 230, 0.38, 0.24); T('triangle', 1400, 520, 0.3, 0.09, 0.04); B('highpass', 3000, 0.8, 0.22, 0.1, 0.05); break
       case 'boing': T('sine', 150, 420, 0.13, 0.35); T('sine', 420, 230, 0.2, 0.22, 0.12); T('triangle', 90, 60, 0.12, 0.3); break
       case 'fuse': B('highpass', 4000, 0.5, 1.4, 0.4); B('bandpass', 6000, 1, 1.4, 0.2); break
       case 'boom': T('sine', 95, 24, 1.1, 1.1); T('triangle', 60, 22, 1.4, 0.8); B('lowpass', 900, 0.5, 0.9, 1.4); B('lowpass', 260, 0.7, 1.6, 1.2, 0.05); this.grains(to, 9, 900, 1.2, 0.08, 0.4 * g, 0.9); break

@@ -1,4 +1,6 @@
 import { blocks, boxesOf, byKey, connectMask, CUBE, defOf, FLUID, HIDE, OPAQUE, POTTED, ROT_DIR, tile, variantOf, type BlockDef } from '../content/blocks'
+import type { Space } from './fine'
+import { FineBuf, fineMesh } from './finemesh'
 import { chunkKey, CS, uniform, VOL } from './world'
 
 /**
@@ -20,7 +22,7 @@ export class VertexBuf {
   done() { return this.a.slice(0, this.n) }
 }
 /** `vis` holds, for each pair of chunk sides, whether open space connects them. */
-export interface ChunkMesh { /** Solid, cut-out, see-through, and small plants that need not be drawn far away. */ passes: Uint32Array[]; vis: number }
+export interface ChunkMesh { /** Solid, cut-out, see-through, small plants that need not be drawn far away, and small blocks: solid, cut-out, see-through. */ passes: Uint32Array[]; vis: number }
 export const ALL_VIS = 0x7fff
 /** Bit for a pair of sides in `vis`. */
 export const PAIR = Array.from({ length: 6 }, (_, a) => Array.from({ length: 6 }, (_, b) => { if (a === b) return 0; const [i, j] = a < b ? [a, b] : [b, a]; return 1 << ((i * (11 - i)) / 2 + j - i - 1) }))
@@ -34,7 +36,7 @@ const at = (x: number, y: number, z: number) => ((y + 1) * P + (z + 1)) * P + (x
 const LOOSE = new Uint8Array(1024)
 for (const k of ['grass_top', 'dirt', 'coarse', 'podzol_top', 'moss', 'mud', 'clay', 'sand', 'redsand', 'gravel', 'snow', 'ash', 'stone', 'granite', 'andesite', 'bedrock']) LOOSE[tile(k)] = 2
 
-const hiBits = (n: number, t: number, light: number, d: BlockDef, turn = 0, tint: number = d.tint) =>
+export const hiBits = (n: number, t: number, light: number, d: BlockDef, turn = 0, tint: number = d.tint) =>
   n | (t << 4) | ((light & 31) << 14) | ((light >> 5) << 19) | (turn << 24) | ((d.pass === 0 ? d.sway || LOOSE[t] : d.sway) << 25) | ((d.emit > 14 && d.shape !== 'front' && d.shape !== 'campfire' && d.key !== 'emberite_block' ? 1 : 0) << 27) | (tint << 28)
 
 const T = { planks: tile('oak_planks'), pillow: tile('enamel_white'), cobble: tile('cobble'), latch: tile('gold'), ash: tile('ember'), flame: tile('wick'), cactus: tile('cactus_side') }
@@ -64,10 +66,10 @@ export function faceTile(s: number, dir: number, box = 0): [number, number] {
 }
 
 // Per direction: the axis (0 x, 1 y, 2 z) of normal, u and v. Quads are wound counter-clockwise from outside.
-const AX = [[0, 2, 1], [0, 2, 1], [1, 0, 2], [1, 0, 2], [2, 0, 1], [2, 0, 1]]
-const STEP = [1, P2, P] // index step for x, y, z in the padded arrays
-const FLIP = [true, false, true, false, false, true]
-const CU = [0, 1, 1, 0], CV = [0, 0, 1, 1]
+export const AX = [[0, 2, 1], [0, 2, 1], [1, 0, 2], [1, 0, 2], [2, 0, 1], [2, 0, 1]]
+export const STEP = [1, P2, P] // index step for x, y, z in the padded arrays
+export const FLIP = [true, false, true, false, false, true]
+export const CU = [0, 1, 1, 0], CV = [0, 0, 1, 1]
 
 const pt = [0, 0, 0]
 function quad(out: VertexBuf, dir: number, ox: number, oy: number, oz: number, du: number, dv: number, ao: number[], lt: number[], hi: number) {
@@ -126,11 +128,11 @@ function visibility(): number {
 
 const EMPTY = new Uint32Array(0)
 const keyT = new Int32Array(CS * CS), keyL = new Int32Array(CS * CS), pass = new Uint8Array(CS * CS)
-const bufs = [new VertexBuf(), new VertexBuf(), new VertexBuf(), new VertexBuf()]
+const bufs = [new VertexBuf(), new VertexBuf(), new VertexBuf(), new VertexBuf()], fine = [new FineBuf(), new FineBuf(), new FineBuf()]
 
-export function meshChunk(world: Map<number, Uint16Array>, light: Map<number, Uint16Array>, cx: number, cy: number, cz: number): ChunkMesh {
+export function meshChunk(world: Map<number, Uint16Array>, light: Map<number, Uint16Array>, cx: number, cy: number, cz: number, space?: Space): ChunkMesh {
   const self = world.get(chunkKey(cx, cy, cz))
-  const none = (vis: number): ChunkMesh => ({ passes: [EMPTY, EMPTY, EMPTY, EMPTY], vis })
+  const none = (vis: number): ChunkMesh => ({ passes: [EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY], vis })
   if (!self || self === uniform(0)) return none(ALL_VIS)
   pad(world, cx, cy, cz, st, 0, 64 * 2)
   let allOpaque = true
@@ -138,6 +140,7 @@ export function meshChunk(world: Map<number, Uint16Array>, light: Map<number, Ui
   if (allOpaque) return none(0)
   pad(light, cx, cy, cz, li, 31, 0)
   for (const b of bufs) b.n = 0
+  for (const b of fine) b.n = 0
 
   // Full cubes: greedy merged faces.
   const lt = [0, 0, 0, 0], ao = [3, 3, 3, 3], o = [0, 0, 0], base0 = at(0, 0, 0)
@@ -219,6 +222,7 @@ export function meshChunk(world: Map<number, Uint16Array>, light: Map<number, Ui
     const s = st[i]
     if (!s || CUBE[s]) continue
     const d = blocks[s >> 6]
+    if (d.shape === 'bits') { const f = space?.fineAt(cx * CS + x, cy * CS + y, cz * CS + z); if (f) fineMesh(fine, f, x, y, z, [cx * CS, cy * CS, cz * CS], space!, li[i], (dir) => li[i + STEP[dir >> 1] * (dir & 1 ? -1 : 1)]); continue }
     if (FLUID[s]) { fluid = true; if (d.shape === 'fluid') { if (variantOf(s) || !calm(i)) flowMesh(i, s, d, x, y, z); continue } }
     // Only the rim cells of the padding are missing neighbours of their own; corner stairs need none beyond it.
     shapeMesh(bufs[d.shape === 'cross' && d.emit < 5 || d.shape === 'crop' || d.shape === 'tall' ? 3 : d.pass], s, x * 16, y * 16, z * 16, connectMask(g, x, y, z, s), li[i], (dir) => {
@@ -227,7 +231,7 @@ export function meshChunk(world: Map<number, Uint16Array>, light: Map<number, Ui
     }, (dir) => li[i + STEP[dir >> 1] * (dir & 1 ? -1 : 1)])
   }
   if (fluid) seaMesh()
-  return { passes: [bufs[0].done(), bufs[1].done(), bufs[2].done(), bufs[3].done()], vis: visibility() }
+  return { passes: [...bufs.map((b) => b.done()), ...fine.map((b) => b.done())], vis: visibility() }
 }
 
 // ------------------------------------------------------------ fluids
