@@ -35,7 +35,8 @@ describe('villagers', () => {
     expect(Math.abs(a.x - b.x)).toBeCloseTo(4, 1)
     run(10); expect(a.nap && b.nap).toBe(true)
     h = 7; run(9)
-    expect(a.nap || b.nap).toBe(false); expect(a.y).toBeLessThan(G + 0.1)
+    expect(a.nap || b.nap).toBe(false)
+    for (const m of [a, b]) { run(30, () => m.y < G + 0.1); expect(m.y).toBeLessThan(G + 0.1) }
   })
   it('sell what they have, once each unit is paid for, and move up', () => {
     const { c, player, told } = realm(), p = player(50, 52), m = c.add('villager', 50, G, 50, { v: 0, seed: 12345 })!

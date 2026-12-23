@@ -1,3 +1,4 @@
+import { VERSION } from '../content/changelog'
 import { guest, seat } from './seat'
 import * as THREE from 'three'
 import { rpc, type Rules } from '../backend'
@@ -76,6 +77,8 @@ export class Game {
   private ready = false
   private dead = false
   private settling = false
+  /** Whether there is anything to see yet. Drawing behind the loading screen would only hold up the land. */
+  private shown = false
   private mouse = [false, false]
   private repeat = [0, 0]
   private lastSpace = 0
@@ -121,6 +124,10 @@ export class Game {
       state: (s, d) => { if (s === 'ended') { hud.ended = d ?? 'The game ended'; hud.status = ''; this.unlock() } else hud.status = s === 'moving' ? 'Switching host. You can keep playing.' : '' },
       act: (m) => this.act(m),
       saved: (ok, msg) => { hud.saved = ok ? 'saved' : 'failed'; if (!ok) toast(`Could not save: ${msg}`); else if (this.ready) void this.autoThumb() },
+      ahead: (def) => this.stream.warm(def, () => {
+        try { const a = JSON.parse(localStorage.getItem('bb-at-' + gid) ?? '[]'); if (a.length === 2) return a } catch { /* unreadable */ }
+        const h = this.home(); return [h[0], h[2]]
+      }),
       world: (def) => this.arrive(def),
     }, guest)
     const w = this.session.world
@@ -155,19 +162,24 @@ export class Game {
   /** Where newcomers and those without a bed appear. */
   home(): [number, number, number, number] {
     const g = this.session.game
-    if (!g.rules.spawn && this.session.def.type === 'standard') return [...this.stream.generator()!.spawn(), 0]
-    return spawnOf(g)
+    if (g.rules.spawn || this.session.def.type !== 'standard') return spawnOf(g)
+    // Finding a good place takes a while, and it is always the same one.
+    const key = `bb-spawn|${VERSION}|${JSON.stringify(this.session.def)}`, old = localStorage.getItem(key)?.split(',').map(Number)
+    if (old?.length === 3 && old.every(Number.isFinite)) return [old[0], old[1], old[2], 0]
+    const s = this.stream.generator()!.spawn(); try { localStorage.setItem(key, s.join()) } catch { /* no room */ }
+    return [...s, 0]
   }
   /** The saved changes are in; the land can be made. */
   private arrive(def: WorldDef) {
     this.stream.start(def); this.p.fit() // the size of a player depends on the world's scale
     this.r.u.uCloudH.value = def.type === 'standard' ? 236 : 150 * def.scale
-    const [x, y, z, yaw] = this.home()
+    const was = def.type === 'standard' ? this.session.people[this.me.id]?.pos : undefined, [x, y, z, yaw] = was ?? this.home()
     this.p.put(x, y, z); this.p.yaw = yaw ?? 0
-    this.settling = true
+    this.settling = true; this.r.haze = 28
   }
 
   async start() {
+    this.r.warm(); if (!hud.icons || (hud.icons.pack && !this.packSize)) this.drawIcons(null)
     hud.loading = 'Opening the room…'; hud.progress = 0.02
     await this.session.start()
     if (this.dead) return
@@ -183,14 +195,16 @@ export class Game {
     this.ready = true; this.inv.changed(); this.refreshRole(); this.showMode()
     this.session.pose = { ...this.session.pose, x: this.p.body.x, y: this.p.body.y, z: this.p.body.z }
     this.last = this.began = performance.now(); this.raf = requestAnimationFrame(this.frame)
-    if (!hud.icons || (hud.icons.pack && !this.packSize)) this.drawIcons(null)
-    const t0 = performance.now(), b = this.p.body
+    const t0 = performance.now()
     while (!this.dead && performance.now() - t0 < 45000) {
       const here = this.p.landed()
       hud.progress = here ? Math.max(0.1, this.stream.ready) : 0.06
-      if (here && !this.settling && (this.stream.ready > 0.92 || (performance.now() - t0 > 9000 && this.stream.ready > 0.35))) break
-      await new Promise((r) => setTimeout(r, 50))
+      // The nearest land is enough to begin with. Mist hides the rest until it is there too.
+      if (here && !this.settling && (this.stream.reach >= 30 || this.stream.ready > 0.92 || (performance.now() - t0 > 6000 && this.stream.ready > 0.35))) break
+      await new Promise((r) => setTimeout(r, 25))
     }
+    if (this.dead) return
+    this.shown = true; await new Promise((r) => requestAnimationFrame(r)); await this.r.settled()
     hud.loading = ''; hud.screen = 'none'; void S
     void this.pulse()
   }
@@ -443,6 +457,7 @@ export class Game {
     const now = performance.now()
     if (!this.ready || (!force && (!this.mine || now - this.keepT < 5000))) return
     this.keepT = now; this.mine = false
+    try { localStorage.setItem('bb-at-' + this.gid, JSON.stringify([Math.round(this.p.body.x), Math.round(this.p.body.z)])) } catch { /* no room */ }
     const s = this.survive, b = this.p.body, r = (v: number) => Math.round(v * 100) / 100
     if (this.map.fresh) this.map.fresh = false
     this.session.saveMe({
@@ -863,10 +878,18 @@ export class Game {
     if (P.ride?.seat === 0 && P.ride.drive && (this.rowT += dt) > 0.066) { this.rowT = 0; const r = P.ride; this.session.send({ t: 'row', id: r.id, x: r.x, y: r.y, z: r.z, yaw: r.yaw, ...(r.fell > 6 ? { fell: r.fell } : {}) }); r.fell = 0 }
     else if (P.ride && !(P.ride.drive && P.ride.seat === 0)) { const a = this.cast.mobs.get(P.ride.id); if (a) Object.assign(P.ride, { x: a.x, y: a.y, z: a.z, yaw: a.yaw }) }
     this.shake = Math.max(0, this.shake - dt * 2.2)
-    this.glow()
-    this.r.render(this.time)
+    this.glow(); this.mist(dt)
+    if (this.shown) this.r.render(this.time)
     if ((this.mapT += dt) > 0.12) { this.mapT = 0; if (this.rules.map !== false && !ed.on) this.map.update(b.x, b.z, this.r.q.viewDistance); if (this.map.sketching) this.map.sketch() }
     if (now - this.uiT > 180) { this.uiT = now; this.ui(now) }
+  }
+  /** Lifts the mist as the land around grows, and lets it fall again after a jump to somewhere else. */
+  private lost = false
+  private mist(dt: number) {
+    const r = this.r, far = r.q.viewDistance, to = Math.min(this.stream.reach, far)
+    if (to < 0) { this.lost = true; return }
+    if (this.lost) { this.lost = false; if (to < far) r.haze = Math.max(28, to) }
+    if (r.haze < far) { if (this.shown && to > r.haze) r.haze = Math.min(to, r.haze + dt * (16 + (to - r.haze) * 1.8)) } else r.haze = Infinity
   }
   /** Coming into a world from above: stand on the ground rather than fall to it. */
   private land() {
@@ -1018,12 +1041,12 @@ export class Game {
   screenshot() { const a = document.createElement('a'); a.href = this.snap(1920, 1080); a.download = `brickbound-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.jpg`; a.click(); sound.ui('shutter'); toast('Screenshot saved') }
   async thumbnail() { if (this.rank < 2) return toast('Only owners can set the thumbnail'); sound.ui('shutter'); try { await rpc('bb_set_thumb', { p_game: this.gid, p_data: this.snap(640, 360) }); toast('This is now the game thumbnail') } catch (e) { toast((e as Error).message) } }
   /** The first save of a game without a picture takes one. It then stays until an owner replaces it. */
-  private async autoThumb() { const g = this.session.game; if (seat || this.rank < 1 || g.thumb_rev || document.hidden) return; g.thumb_rev = 1; await rpc('bb_set_thumb', { p_game: this.gid, p_data: this.snap(640, 360), p_auto: true }).catch(() => {}) }
+  private async autoThumb() { const g = this.session.game; if (seat || this.rank < 1 || g.thumb_rev || document.hidden || this.dead || !this.shown || this.r.haze < this.r.q.viewDistance * 0.5) return; g.thumb_rev = 1; await rpc('bb_set_thumb', { p_game: this.gid, p_data: this.snap(640, 360), p_auto: true }).catch(() => {}) }
 
   async leave() { if (hud.screen === 'inventory') this.closeInv(); this.keep(true); this.unlock(); hud.loading = 'Saving…'; void this.map.store(); await Promise.race([this.session.leave(), new Promise((r) => setTimeout(r, 8000))]).catch(() => {}); this.onLeave() }
   dispose() {
     if (this.dead) return
-    if (this.ready) this.keep(true)
+    if (this.ready) { this.keep(true); void this.autoThumb() }
     this.dead = true; cancelAnimationFrame(this.raf); this.off.forEach((f) => f()); this.unlock(); void this.session.leave().catch(() => {})
     this.map.dispose(); this.editor.dispose(); this.survive.dispose(); this.cast.dispose(); this.hand.dispose(); this.stream.stop(); this.worker.terminate(); this.r.dispose(); sound.quiet()
     if (!guest) void rpc('bb_pulse', { p_game: null }).catch(() => {})

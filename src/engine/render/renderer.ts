@@ -452,6 +452,22 @@ export class Renderer {
     p.x = x; p.z = z; this.camera.updateMatrixWorld()
   }
   private at = v3()
+  /** Has the shaders built while something else is being waited for. */
+  warm() {
+    const was = this.chunkRoot.children; this.chunkRoot.children = [...this.bearers, this.asker]
+    for (const depth of [true, false]) { this.wear(depth); this.gl.compile(this.scene, this.camera) }
+    this.chunkRoot.children = was
+    for (const m of Object.values(this.pass)) { this.quad.material = m; this.gl.compile(this.qscene, this.qcam) }
+  }
+  /** Resolves once the graphics card has finished what it was given. */
+  async settled(limit = 4000) {
+    const gl = this.gl.getContext() as WebGL2RenderingContext, s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), t = performance.now()
+    gl.flush(); if (!s) return
+    while (performance.now() - t < limit) { await new Promise((r) => setTimeout(r, 12)); const a = gl.clientWaitSync(s, 0, 0); if (a === gl.ALREADY_SIGNALED || a === gl.CONDITION_SATISFIED) break }
+    gl.deleteSync(s)
+  }
+  /** Mist that hides where land is still missing, as a distance in blocks. */
+  haze = Infinity
   /** How long the graphics card takes for a picture, in milliseconds; 0 where the browser does not tell. */
   gpuMs = 0
   private timer: { ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null; q: WebGLQuery | null; busy: boolean; n: number } | null = null
@@ -477,7 +493,7 @@ export class Renderer {
     U.uDeep.value = this.deep
     U.uLampCount.value = Math.min(6, this.lamps.length)
     for (let i = 0; i < U.uLampCount.value; i++) { const l = this.lamps[i]; U.uLamps.value[i].set(l[0] - this.origin.x, l[1], l[2] - this.origin.z, l[3]) }
-    U.uFog.value.set(q.viewDistance * 0.62, q.viewDistance * 0.98)
+    const seeing = Math.min(q.viewDistance, this.haze); U.uFog.value.set(seeing * 0.62, seeing * 0.98)
     U.uScale.value = this.rt.height * cam.projectionMatrix.elements[5] * 0.5
     // The single cascade of the lighter presets is redrawn every other frame.
     if (q.shadows > 1 || this.frame++ % 2 === 0) { if (this.deep < 0.99) this.shadowPass() }
@@ -485,7 +501,7 @@ export class Renderer {
     U.uInvVP.value.copy(vp).invert()
     this.frustum.setFromProjectionMatrix(vp)
     this.findOpen()
-    const list: THREE.Object3D[] = [], far = this.medium ? Math.min(q.viewDistance, 4 / this.medium[3]) : q.viewDistance
+    const list: THREE.Object3D[] = [], far = this.medium ? Math.min(seeing, 4 / this.medium[3]) : seeing
     let seen = 0
     const herbs = Math.max(56, q.viewDistance * 0.5)
     const view: ChunkView[] = (this.view = []), all = this.shooting; this.viewVP.copy(vp)

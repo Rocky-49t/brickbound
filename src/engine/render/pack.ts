@@ -6,12 +6,12 @@ export interface Pack { size: number; color: Uint8Array; bump: Uint8Array }
 
 // Drawing the pack takes some seconds, so the result is kept in the browser for the next visit.
 const KEY = (size: number) => `real-1-${VERSION}-${tiles.length}-${size}`
-const open = () => new Promise<IDBDatabase>((ok, no) => { const q = indexedDB.open('bb-packs', 1); q.onupgradeneeded = () => q.result.createObjectStore('p'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error) })
+export const open = () => new Promise<IDBDatabase>((ok, no) => { const q = indexedDB.open('bb-packs', 1); q.onupgradeneeded = () => q.result.createObjectStore('p'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error) })
 async function stored(size: number): Promise<Pack | null> {
   try { const db = await open(); return await new Promise((ok) => { const q = db.transaction('p').objectStore('p').get(KEY(size)); q.onsuccess = () => { db.close(); ok(q.result ?? null) }; q.onerror = () => { db.close(); ok(null) } }) } catch { return null }
 }
 async function store(p: Pack) {
-  try { const db = await open(), t = db.transaction('p', 'readwrite'), s = t.objectStore('p'); s.clear(); s.put(p, KEY(p.size)); t.oncomplete = () => db.close(); t.onerror = () => db.close() } catch { /* no room, or a private window: it is drawn again next time */ }
+  try { const db = await open(), t = db.transaction('p', 'readwrite'), s = t.objectStore('p'); s.delete(IDBKeyRange.bound('real', 'real~')); s.put(p, KEY(p.size)); t.oncomplete = () => db.close(); t.onerror = () => db.close() } catch { /* no room, or a private window: it is drawn again next time */ }
 }
 let made: Pack | null = null, job: { size: number; p: Promise<Pack> } | null = null
 /** The realistic pack at `size` pixels a block. `tell` hears how far along it is, from 0 to 1. */

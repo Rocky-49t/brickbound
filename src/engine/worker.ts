@@ -18,7 +18,7 @@ export type FromWorker =
   | { t: 'mesh'; list: MeshMsg[] }
   | { t: 'light'; list: { k: number; data: Uint8Array | number }[] }
   | { t: 'done'; n: number } // an edit is on screen
-  | { t: 'near'; done: number; all: number }
+  | { t: 'near'; done: number; all: number; reach: number }
 
 const world = new World(), fine = new Map<number, string>()
 world.fineAt = (x, y, z) => readFine(fine.get(posKey(x, y, z)))
@@ -79,15 +79,21 @@ function install(k: number) {
   for (let cy = 0; cy < CY; cy++) lit.add(chunkKey(cx, cy, cz))
   dirty.set(k, (1 << CY) - 1)
 }
-/** Next chunk worth drawing: nearest column first, then nearest height. */
+/** Next chunk worth drawing: the nearest, where depths far above or below count as further away than they are. */
 function next(): [number, number, number] | null {
-  let best = -1, bd = cam.r + 40
-  for (const k of dirty.keys()) { const [cx, cz] = colPos(k), d = far(cx, cz); if (d < bd && ready(cx, cz)) { bd = d; best = k } }
+  let best = -1, by = 0, bd = Infinity
+  const y = cam.y >> 5
+  for (const [k, m] of dirty) {
+    const [cx, cz] = colPos(k), d = far(cx, cz)
+    if (d >= bd || d >= cam.r + 40) continue
+    let cy = -1
+    for (let i = 0; i < CY; i++) if (m & (1 << i) && (cy < 0 || Math.abs(i - y) < Math.abs(cy - y))) cy = i
+    const s = d + Math.max(0, Math.abs(cy - y) - 1) * 48
+    if (s < bd && ready(cx, cz)) { bd = s; best = k; by = cy }
+  }
   if (best < 0) return null
-  const [cx, cz] = colPos(best), m = dirty.get(best)!, y = cam.y >> 5
-  let cy = -1
-  for (let i = 0; i < CY; i++) if (m & (1 << i) && (cy < 0 || Math.abs(i - y) < Math.abs(cy - y))) cy = i
-  return [cx, cy, cz]
+  const [cx, cz] = colPos(best)
+  return [cx, by, cz]
 }
 
 const chan = new MessageChannel()
@@ -109,18 +115,23 @@ chan.port1.onmessage = () => {
   running = false
   if (!idle) kick()
 }
-/** Tells the loading screen how much of the surroundings is ready. */
+/** Tells how much of the surroundings is ready, and how far one can look without seeing a gap. Deep caves can wait. */
 function near() {
-  if (told === 25) return
-  let done = 0
-  const cx = cam.x >> 5, cz = cam.z >> 5
-  for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) { const k = colKey(cx + x, cz + z); if (light.cols.has(k) && !dirty.has(k)) done++ }
-  if (done !== told) { told = done; postMessage({ t: 'near', done, all: 25 }) }
+  if (told === 25 && toldReach > cam.r) return
+  let done = 0, reach = 1e9
+  const cx = cam.x >> 5, cz = cam.z >> 5, y = cam.y >> 5, R = Math.ceil(cam.r / CS); let layers = 0
+  for (let i = Math.max(0, y - 1); i < CY; i++) layers |= 1 << i
+  for (let x = -R; x <= R; x++) for (let z = -R; z <= R; z++) {
+    const k = colKey(cx + x, cz + z), ok = light.cols.has(k) && !((dirty.get(k) ?? 0) & layers), n = Math.max(Math.abs(x), Math.abs(z))
+    if (ok) { if (n < 3) done++ } else reach = Math.min(reach, Math.hypot(Math.max(0, (cx + x) * CS - cam.x, cam.x - (cx + x + 1) * CS), Math.max(0, (cz + z) * CS - cam.z, cam.z - (cz + z + 1) * CS)))
+  }
+  if (done !== told || Math.abs(reach - toldReach) > 4) { told = done; toldReach = reach; postMessage({ t: 'near', done, all: 25, reach }) }
 }
+let toldReach = -1
 
 onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data
-  if (m.t === 'cam') { if (Math.hypot(m.x - cam.x, m.z - cam.z) > 64) told = -1; cam.x = Math.floor(m.x); cam.y = Math.floor(m.y); cam.z = Math.floor(m.z); cam.r = m.r; if (dirty.size || queue.size || told < 0) kick() }
+  if (m.t === 'cam') { if (Math.hypot(m.x - cam.x, m.z - cam.z) > 64) { told = -1; toldReach = -1 } cam.x = Math.floor(m.x); cam.y = Math.floor(m.y); cam.z = Math.floor(m.z); cam.r = m.r; if (dirty.size || queue.size || told < 0) kick() }
   else if (m.t === 'init') { world.setup(m.def); light.step = m.def.scale === 2 ? 1 : 2; world.mods.clear(); world.apply(m.mods); fine.clear(); for (const [k, v] of m.fine) fine.set(k, v) }
   else if (m.t === 'fine') {
     const now = new Set<number>()

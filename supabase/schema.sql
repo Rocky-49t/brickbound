@@ -438,10 +438,26 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ rooms and saves
+/** One atomic step: take a free room, or learn who runs it. An empty name only looks. */
+create or replace function public.bb_claim(p_game uuid, p_peer text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u uuid := bb.me(); m bb.rooms; t uuid := gen_random_uuid();
+begin
+  perform bb.need(p_game, u, '{owner,coowner,builder,visitor}');
+  insert into bb.rooms (game) values (p_game) on conflict do nothing;
+  update bb.rooms set host = u, peer = left(p_peer, 64), token = t, expires = now() + interval '9 seconds', epoch = epoch + 1
+    where game = p_game and p_peer <> '' and (token is null or expires < now()) returning * into m;
+  if m.token is not null then return jsonb_build_object('host', true, 'token', t, 'epoch', m.epoch); end if;
+  select * into m from bb.rooms where game = p_game;
+  return jsonb_build_object('host', false, 'peer', m.peer, 'epoch', m.epoch);
+end $$;
 drop function if exists public.bb_enter(uuid);
-/** `p_guest` is the role of a pretend second player. Only the admin can bring one. */
-create or replace function public.bb_enter(p_game uuid, p_guest text default null) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare u uuid := bb.me(); g bb.games := bb.game(p_game); r text := bb.role(g, u); t uuid;
+drop function if exists public.bb_enter(uuid, text);
+/**
+ * `p_guest` is the role of a pretend second player. Only the admin can bring one.
+ * With `p_peer` the room is asked for as well, and whoever gets it receives the world: one trip instead of three.
+ */
+create or replace function public.bb_enter(p_game uuid, p_guest text default null, p_peer text default null) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u uuid := bb.me(); g bb.games := bb.game(p_game); r text := bb.role(g, u); t uuid; c jsonb;
 begin
   if r is null then perform bb.fail(case when exists (select 1 from bb.members where game = p_game and member = u and role = 'banned') then 'You are banned from this game' else 'This game is private' end); end if;
   if p_guest is not null then
@@ -457,19 +473,11 @@ begin
   update bb.profiles set playing = p_game, last_seen = now(), coin_at = case when playing is distinct from p_game then now() else coin_at end where id = u;
   delete from bb.tickets where created < now() - interval '1 day' or (who = u and game = p_game and guest is null);
   insert into bb.tickets (game, who) values (p_game, u) returning token into t;
-  return jsonb_build_object('ticket', t, 'role', r, 'game', public.bb_game(p_game));
-end $$;
-/** One atomic step: take a free room, or learn who runs it. An empty name only looks. */
-create or replace function public.bb_claim(p_game uuid, p_peer text) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare u uuid := bb.me(); m bb.rooms; t uuid := gen_random_uuid();
-begin
-  perform bb.need(p_game, u, '{owner,coowner,builder,visitor}');
-  insert into bb.rooms (game) values (p_game) on conflict do nothing;
-  update bb.rooms set host = u, peer = left(p_peer, 64), token = t, expires = now() + interval '9 seconds', epoch = epoch + 1
-    where game = p_game and p_peer <> '' and (token is null or expires < now()) returning * into m;
-  if m.token is not null then return jsonb_build_object('host', true, 'token', t, 'epoch', m.epoch); end if;
-  select * into m from bb.rooms where game = p_game;
-  return jsonb_build_object('host', false, 'peer', m.peer, 'epoch', m.epoch);
+  if p_peer is not null then
+    c := public.bb_claim(p_game, p_peer);
+    if (c->>'host')::boolean then c := c || jsonb_build_object('world', public.bb_load_world(p_game)); end if;
+  end if;
+  return jsonb_build_object('ticket', t, 'role', r, 'game', public.bb_game(p_game)) || case when c is null then '{}'::jsonb else jsonb_build_object('claim', c) end;
 end $$;
 create or replace function public.bb_renew(p_game uuid, p_token uuid) returns boolean language plpgsql security definer set search_path = '' as $$
 begin update bb.rooms set expires = now() + interval '9 seconds' where game = p_game and token = p_token and host = bb.me(); return found; end $$;

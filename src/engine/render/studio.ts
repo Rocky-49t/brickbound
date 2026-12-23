@@ -9,6 +9,7 @@ import { ALL_ITEMS, flatTile, hasArt, type ItemInfo } from '../../game/items'
 import { blockMesh } from '../mesher'
 import { Figure } from './figure'
 import { quadGeometry } from './renderer'
+import { open } from './pack'
 
 const material = () => new THREE.RawShaderMaterial({
   glslVersion: THREE.GLSL3, side: THREE.DoubleSide,
@@ -85,7 +86,19 @@ export async function dressMenus(p: Pack | null) {
  * One sheet with a picture for every item: small isometric models for blocks, plain pixel art for the rest.
  * It lives behind a short blob address: hundreds of slots repeating a megabyte-long data address once froze the page.
  */
+interface Sheet { blob: Blob; index: Map<string, number>; rows: number }
+// Built files are named after what is in them, so a sheet kept from an earlier version is never taken for the current one.
+const KEEP = import.meta.env.DEV ? '' : `icons|${new URL(import.meta.url).pathname}|`
 export async function iconSheet(pack: Pack | null = null): Promise<{ url: string; index: Map<string, number>; rows: number }> {
+  const key = KEEP + (pack?.size ?? 0), use = (s: Sheet) => ({ url: URL.createObjectURL(s.blob), index: s.index, rows: s.rows })
+  if (KEEP) try { const db = await open(), s = await new Promise<Sheet | undefined>((ok, no) => { const q = db.transaction('p').objectStore('p').get(key); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error) }); db.close(); if (s?.blob?.size) return use(s) } catch { /* a private window */ }
+  const s = await drawSheet(pack)
+  if (KEEP) try { const db = await open(), t = db.transaction('p', 'readwrite'), o = t.objectStore('p'), all = o.getAllKeys(); all.onsuccess = () => { for (const k of all.result) if (String(k).startsWith('icons|') && !String(k).startsWith(KEEP)) o.delete(k); o.put(s, key) }; t.oncomplete = () => db.close() } catch { /* drawn again next time */ }
+  return use(s)
+}
+/** Lets the page breathe between pieces of a longer job. */
+const breath = () => new Promise<void>((r) => setTimeout(r, 0))
+async function drawSheet(pack: Pack | null): Promise<Sheet> {
   const ICON = pack ? 80 : 48
   const items = ALL_ITEMS.filter((i) => !i.tool), rows = Math.ceil(items.length / ICON_COLS), W = ICON * ICON_COLS, H = ICON * rows
   const out = document.createElement('canvas'), g2 = out.getContext('2d')!; out.width = W; out.height = H; g2.imageSmoothingEnabled = false
@@ -120,8 +133,10 @@ export async function iconSheet(pack: Pack | null = null): Promise<{ url: string
   const cam = new THREE.OrthographicCamera(-0.86, 0.86, 0.86, -0.86, 0.1, 10); cam.position.set(-2.5, 2.35, -2.5); cam.lookAt(0, 0, 0)
   const scene = new THREE.Scene(), at: [number, number][] = []
   gl.setScissorTest(true)
-  models.forEach(([it], i) => {
-    const d = defOf(it.state), g = new THREE.Group()
+  let due = performance.now() + 10
+  for (let i = 0; i < models.length; i++) {
+    if (performance.now() > due) { await breath(); due = performance.now() + 10 }
+    const it = models[i][0], d = defOf(it.state), g = new THREE.Group()
     const put = (s: number, x: number, y: number, z: number) => { const m = new THREE.Mesh(quadGeometry(blockMesh(s)), mat); m.position.set(x, y, z); m.frustumCulled = false; g.add(m) }
     let k = 1
     if (d.shape === 'door') { for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) put(it.state | (c << 3) | (r << 4), c - 1, r - 2, 0); k = 0.36 }
@@ -137,9 +152,9 @@ export async function iconSheet(pack: Pack | null = null): Promise<{ url: string
     const x = (i % ICON_COLS) * ICON, y = Math.floor(i / ICON_COLS) * ICON; at.push([x, y])
     gl.setViewport(x, ICON * R - y - ICON, ICON, ICON); gl.setScissor(x, ICON * R - y - ICON, ICON, ICON); gl.render(scene, cam)
     scene.remove(g); g.children.forEach((m) => (m as THREE.Mesh).geometry.dispose())
-  })
+  }
   models.forEach(([, x, y], i) => g2.drawImage(gl.domElement, at[i][0], at[i][1], ICON, ICON, x, y, ICON, ICON))
   t.dispose(); gl.dispose(); gl.forceContextLoss()
   const blob = await new Promise<Blob | null>((r) => out.toBlob(r)); out.width = small.width = 0
-  return { url: blob ? URL.createObjectURL(blob) : '', index, rows }
+  return { blob: blob ?? new Blob(), index, rows }
 }

@@ -96,7 +96,7 @@ export class Link {
   onconn: ((c: Conn) => void) | null = null // set while hosting
   private ch!: Channel
   private pcs = new Map<string, { pc: RTCPeerConnection; ice: RTCIceCandidateInit[]; ready: boolean }>()
-  static async open(room: string) { const l = new Link(); l.ch = await api.channel('room:' + room, (m) => void l.recv(m)); return l }
+  async open(room: string) { this.ch = await api.channel('room:' + room, (m) => void this.recv(m)) }
   post(to: string, k: string, v: unknown) { this.ch.send({ to, from: this.me, k, v }) }
 
   private peer(id: string) {

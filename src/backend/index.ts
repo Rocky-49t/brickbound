@@ -5,6 +5,8 @@ export const rpc = api.rpc
 
 // Thumbnails are immutable per revision, so they are cached on disk.
 const mem = new Map<string, Promise<string | null>>()
+/** Pictures already at hand, by game. */
+export const pictures = new Map<string, string>()
 export function thumb(g: Pick<Card | Game, 'id' | 'thumb_rev'>): Promise<string | null> {
   if (!g.thumb_rev) return Promise.resolve(null)
   const k = `${g.id}-${g.thumb_rev}`
@@ -16,5 +18,6 @@ export function thumb(g: Pick<Card | Game, 'id' | 'thumb_rev'>): Promise<string 
     if (d) void c?.put(url, new Response(d)).catch(() => {})
     return d
   })().catch(() => { mem.delete(k); return null }))
+  void mem.get(k)!.then((d) => { if (d) pictures.set(g.id, d) })
   return mem.get(k)!
 }

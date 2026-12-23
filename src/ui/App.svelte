@@ -11,6 +11,8 @@
   async function boot() { app.error = ''; try { if (await api.restore()) await loadMe() } catch (e) { const m = (e as Error).message; if (/sign in|JWT/i.test(m)) await api.signOut(); else app.error = m } app.ready = true }
   onMount(() => { paint(); void boot(); const w = () => sound.wake(); addEventListener('pointerdown', w); return () => removeEventListener('pointerdown', w) })
   const p = $derived(parts())
+  // Fetched while someone looks around on the site, so that pressing Play opens the world right away.
+  $effect(() => { if (app.me) { const t = setTimeout(() => (window.requestIdleCallback ?? setTimeout)(() => void import('./Play.svelte').catch(() => {})), 1200); return () => clearTimeout(t) } })
 </script>
 {#if !app.ready}<div class="mid"><Logo size={44} /></div>
 {:else if app.error}<div class="mid"><Logo size={36} /><p class="soft">{app.error}</p><div class="row"><button class="btn main" onclick={boot}>Try again</button><button class="btn" onclick={async () => { await api.signOut(); app.error = '' }}>Log out</button></div></div>

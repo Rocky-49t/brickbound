@@ -22,10 +22,12 @@
   import MiniMap from './play/MiniMap.svelte'
   import { pip, row } from './play/pips'
   import Face from './Face.svelte'
+  import { fade } from 'svelte/transition'
+  import { pictures } from '../backend'
   let { id }: { id: string } = $props()
   let round = $state(0), canvas = $state<HTMLCanvasElement>(), game = $state.raw<Game | null>(null), info = $state.raw<Info | null>(null), now = $state(Date.now()), fail = $state(''), attemptNo = 0
   const TIPS = ['Double-tap Space to fly.', 'Middle-click a block to pick it.', 'The Editor Wand opens tools that build whole shapes at once.', 'Crouch while placing to put blocks on doors and buttons.', 'Copy a building in the editor and save it as a prefab.', 'Link a lever to lamps and doors with the Link Tool.', 'Press X to switch the editor on and off.', 'Hold Tab to see who is here.', 'Press M for the map, and right-click it to mark a place.', 'Emberite hides deep down, beside lava. Its tools smelt what they mine.', 'Plank floors beat cave floors: creatures of the dark only appear where it is dark.', 'Sheep, cows and pigs follow anyone holding their favorite food.', 'A cloth glider turns a mountain into a shortcut.', 'Remixing a game keeps a credit to the original.']
-  const tip = TIPS[Math.floor(Math.random() * TIPS.length)]
+  const pic = pictures.get(id), tip = TIPS[Math.floor(Math.random() * TIPS.length)]
   async function start() {
     const n = ++attemptNo
     game?.dispose(); game = null; round++; await tick(); if (n !== attemptNo) return; fail = ''; hud.ended = ''; hud.loading = 'Loading…'
@@ -85,7 +87,7 @@
     {/if}
   </div>
   {#if fail || hud.ended}<div class="cover"><Logo size={34} /><h2>{fail || hud.ended}</h2><div class="row"><button class="btn main" onclick={start}>Try again</button><button class="btn" onclick={() => go('/game/' + id)}>Leave</button></div></div>
-  {:else if hud.loading || !info}<div class="cover"><div class="stackb" aria-hidden="true">{#each Array(6) as _, i}<i style="--i:{i}"></i>{/each}</div><h2 role="status">{hud.loading || 'Loading…'}</h2><p class="dim">{tip}</p><button class="btn small" onclick={() => go('/game/' + id)}><Icon name="back" size={15} />Back</button></div>{/if}
+  {:else if hud.loading || !info}<div class="cover" class:pic={!!pic} out:fade={{ duration: 320 }}>{#if pic}<img class="back" src={pic} alt="" />{/if}<div class="stackb" aria-hidden="true">{#each Array(6) as _, i}<i style="--i:{i}"></i>{/each}</div><h2 role="status">{hud.loading || 'Loading…'}</h2><p class="dim">{tip}</p><button class="btn small" onclick={() => go('/game/' + id)}><Icon name="back" size={15} />Back</button></div>{/if}
 </div>
 <style>
   .play { position: fixed; inset: 0; background: #0d0f15; overflow: hidden; user-select: none; } canvas { width: 100%; height: 100%; display: block; outline: none; } .hud { position: absolute; inset: 0; pointer-events: none; } .hud > :global(*) { pointer-events: auto; }
@@ -105,5 +107,6 @@
   .coin { color: #ffd77a; font-weight: 700; display: flex; align-items: center; gap: 8px; background: var(--hud, rgba(13, 15, 21, 0.7)); padding: 6px 12px; border-radius: var(--r-s); }
   .debug { position: absolute; left: 14px; top: 10px; margin: 0; color: #fff; font: 500 13px/1.5 var(--font); background: rgba(13, 15, 21, 0.62); padding: 9px 13px; border-radius: 8px; pointer-events: none !important; font-variant-numeric: tabular-nums; }
   .toast { position: absolute; left: 50%; top: 66px; transform: translateX(-50%); background: rgba(13, 15, 21, 0.86); color: #fff; padding: 8px 16px; border-radius: 9px; font-weight: 550; z-index: 30; pointer-events: none !important; max-width: 60%; } .status { position: absolute; left: 50%; top: 110px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; background: #f5c04f; color: #231a05; padding: 8px 16px; border-radius: 9px; font-weight: 650; z-index: 30; } .spin { width: 14px; height: 14px; border: 3px solid rgba(35, 26, 5, 0.3); border-top-color: #231a05; border-radius: 50%; animation: sp 0.9s linear infinite; } @keyframes sp { to { transform: rotate(1turn); } }
+  .back { position: absolute; inset: -24px; width: calc(100% + 48px); height: calc(100% + 48px); object-fit: cover; filter: blur(9px) brightness(0.42) saturate(1.1); z-index: -1; } .pic { isolation: isolate; overflow: hidden; color: #fff; background: #10131b; } .pic .dim { color: #dfe5ef; } .pic h2 { text-shadow: 0 2px 6px #0009; } .pic .btn { color: var(--text); }
   .cover { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; background: var(--bg); text-align: center; z-index: 60; padding: 20px; } .stackb { display: grid; grid-template-columns: 34px 34px 34px; gap: 5px; } .stackb i { height: 18px; border-radius: 4px; background: var(--brand); box-shadow: 0 4px 0 var(--brand-deep); animation: drop 1.8s calc(var(--i) * 0.13s) infinite; } @keyframes drop { 0%, 100% { opacity: 0.25; transform: translateY(-8px); } 30%, 75% { opacity: 1; transform: none; } }
 </style>

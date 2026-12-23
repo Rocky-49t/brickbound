@@ -31,6 +31,8 @@ export interface Hooks {
   env(): void
   act(m: { t: string; [k: string]: any }): void // emote, swing, tp, give, drops
   saved(ok: boolean, msg?: string): void
+  /** It is known what kind of world this is, but not yet what was built in it. */
+  ahead(def: WorldDef): void
   /** The saved changes are in `world.mods`; the land can be loaded now. */
   world(def: WorldDef): void
 }
@@ -105,28 +107,33 @@ export class Session {
   get names() { return [...this.players.values()].map((p) => p.name) }
 
   async start() {
-    const e = await rpc('bb_enter', { p_game: this.gid, ...(this.guest ? { p_guest: this.guest } : {}) })
+    // Everything that can happen at once does: the channel opens while the room is asked for.
+    this.link = new Link(); this.opened = this.link.open(this.gid); this.opened.catch(() => {})
+    const ask = (more: object) => rpc('bb_enter', { p_game: this.gid, ...more })
+    const e = await (this.guest ? ask({ p_guest: this.guest }) : ask({ p_peer: this.link.me }).catch((x: Error) => { if (/find the function|does not exist/i.test(x.message)) return ask({}); throw x })) // a database from before this version knows less
     if (this.guest) this.me.id = e.id
     this.ticket = e.ticket; this.role = e.role; this.game = e.game
     this.def = worldOf(this.game.rules)
     const sp = spawnOf(this.game); this.pose = { ...this.pose, x: sp[0], y: sp[1], z: sp[2] }
     this.applyRules()
-    this.link = await Link.open(this.gid)
-    await this.seek()
+    this.on.ahead(this.def)
+    await this.seek(true, e.claim)
   }
+  private opened: Promise<void> = Promise.resolve()
   private applyRules() { const r = this.game.rules; this.env = { ...this.env, fixed: r.time ?? null, weather: r.weather ?? this.env.weather, locked: !!r.locked, speed: speedOf(r) } }
   private set(s: State, d?: string) { this.state = s; this.on.state(s, d) }
 
   /** Take the room if it is free, otherwise join whoever runs it. */
-  private async seek(first = true) {
+  private async seek(first = true, given?: { host: boolean; token: string; peer: string; world?: string | null }) {
     if (this.busy) return
     this.busy = true
     let fails = 0
     while (this.state !== 'ended') {
       try {
-        const c = await rpc('bb_claim', { p_game: this.gid, p_peer: this.guest ? '' : this.link.me })
+        const c: { host: boolean; token: string; peer: string; world?: string | null } = given ?? (await rpc('bb_claim', { p_game: this.gid, p_peer: this.guest ? '' : this.link.me })), world = c.world; given = undefined
         if (this.ended) break
-        if (c.host) { await this.host(c.token); break }
+        if (c.host) { await this.host(c.token, world); break }
+        await this.opened
         if (c.peer === this.link.me || !(await this.link.probe(c.peer))) { await wait(500); continue }
         await this.join(c.peer); break
       } catch (e) {
@@ -141,10 +148,10 @@ export class Session {
   private get ended() { return this.state === 'ended' }
 
   // ------------------------------------------------------------ hosting
-  private async host(token: string) {
+  private async host(token: string, world?: string | null) {
     this.token = token
     if (!this.loaded) {
-      const d = await rpc<string | null>('bb_load_world', { p_game: this.gid })
+      const d = world !== undefined ? world : await rpc<string | null>('bb_load_world', { p_game: this.gid })
       const time = this.adopt(d ? unb64(d) : null)
       // A fresh room opens in the morning; survival worlds go on from where they stopped.
       this.env.off = (this.game.rules.mode === 'survival' ? time ?? 7.5 : 9) - ((Date.now() / 50000) * this.env.speed) % 24
@@ -422,6 +429,7 @@ export class Session {
     else {
       this.world.mods.clear()
       if (w) for (const [k, c] of w.mods) { const m = new Mod(); for (let i = 0; i < c.idx.length; i++) m.set(c.idx[i], c.val[i]); this.world.mods.set(k, m) }
+      this.people = w?.people ?? {}
       this.on.world(this.def)
     }
     this.people = w?.people ?? {}; this.mobs = w?.mobs ?? []; this.pop = w?.pop ?? []

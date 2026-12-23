@@ -26,6 +26,8 @@ export class Streamer {
   private local: Generator | null = null
   /** Share of the nearest surroundings that is lit and built, 0–1. */
   ready = 0
+  /** How far one can look, in blocks, before the first gap in the land. Below zero while that is unknown. */
+  reach = 0
   onColumn: (cx: number, cz: number, spawns: Spawn[]) => void = () => {}
   onDrop: (cx: number, cz: number) => void = () => {}
   /** Called when the meshes for an edit have arrived. */
@@ -37,23 +39,41 @@ export class Streamer {
       const m = e.data
       if (m.t === 'light') { for (const l of m.list) this.light.set(l.k, l.data) }
       else if (m.t === 'done') this.onDone(m.n)
-      else if (m.t === 'near') this.ready = m.done / m.all
+      else if (m.t === 'near') { this.ready = m.done / m.all; this.reach = m.reach }
       else for (const c of m.list) if (this.drawn.has(this.colOf(c.k))) this.r?.setChunk(c)
     })
   }
   private colOf(k: number) { return k >> 4 }
   private post(m: ToWorker, t: Transferable[] = []) { this.worker.postMessage(m, t) }
 
+  private warmed = ''
+  private kept = false
+  /** Starts growing the land around a place before it is known what players changed there. */
+  warm(def: WorldDef, place: () => [number, number]) {
+    if (def.type !== 'standard' || this.last) return
+    this.stop(); this.world.setup(def); this.warmed = JSON.stringify(def); this.spin(def)
+    const [x, z] = place(), cx = Math.floor(x) >> 5, cz = Math.floor(z) >> 5, list: [number, number, number][] = []
+    for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) list.push([cx + i, cz + j, Math.hypot(i, j)])
+    list.sort((p, q) => p[2] - q[2]); this.seam = cx
+    this.gens.forEach((g, i) => g.postMessage({ t: 'want', list: list.filter((c) => this.share(c[0]) === i).flat() } satisfies ToGen))
+  }
+  /** Which generator a column belongs to. */
+  private share(cx: number) { return this.gens.length > 1 ? ((cx - this.seam) >> 3) & 1 : 0 }
+  private spin(def: WorldDef) {
+    const n = (navigator.hardwareConcurrency || 2) >= 4 ? 2 : 1
+    for (let i = 0; i < n; i++) { const g = new GenWorker(); g.postMessage({ t: 'init', def } satisfies ToGen); g.onmessage = (e: MessageEvent<GenColumn>) => this.inbox.push(e.data); this.gens.push(g) }
+  }
   /** Begins a new world. Saved changes must already be in `world.mods`. */
   start(def: WorldDef) {
+    const ahead = this.warmed === JSON.stringify(def) && this.gens.length ? { gens: this.gens, inbox: this.inbox, local: this.local } : null
+    if (ahead) this.gens = []
     this.stop()
     const mods = this.world.changes()
     this.world.setup(def)
     this.post({ t: 'init', def, mods, fine: this.fine() })
     this.r?.setBorder(def.size && !def.legacy ? boundsOf(def) : null)
     if (def.type === 'standard') {
-      const n = (navigator.hardwareConcurrency || 2) >= 4 ? 2 : 1
-      for (let i = 0; i < n; i++) { const g = new GenWorker(); g.postMessage({ t: 'init', def } satisfies ToGen); g.onmessage = (e: MessageEvent<GenColumn>) => this.inbox.push(e.data); this.gens.push(g) }
+      if (ahead) { this.gens = ahead.gens; this.inbox = ahead.inbox; this.local = ahead.local; this.kept = true; for (const g of this.gens) g.onmessage = (e: MessageEvent<GenColumn>) => this.inbox.push(e.data) } else this.spin(def)
       this.world.source = (cx, cz) => this.generator()!.column(cx, cz).chunks
     }
   }
@@ -61,7 +81,7 @@ export class Streamer {
   generator() { return this.world.def.type === 'standard' ? (this.local ??= makeGenerator(this.world.def)) : null }
   stop() {
     for (const g of this.gens) g.terminate()
-    this.gens = []; this.asked.clear(); this.inbox = []; this.raw.clear(); this.last = ''; this.local = null; this.ready = 0
+    this.gens = []; this.warmed = ''; this.reach = 0; this.asked.clear(); this.inbox = []; this.raw.clear(); this.last = ''; this.local = null; this.ready = 0
     if (this.world.cols.size) this.post({ t: 'drop', list: [...this.world.cols] })
     this.light.clear(); this.biomes.clear(); this.drawn.clear(); this.r?.clearChunks()
     this.world.chunks.clear(); this.world.cols.clear()
@@ -69,7 +89,7 @@ export class Streamer {
 
   /** `eye` is what the player looks from; `others` need land around them without it being drawn here. */
   update(eye: { x: number; y: number; z: number }, view: number, others: { x: number; z: number }[] = []) {
-    if (Math.hypot(eye.x - this.eye[0], eye.z - this.eye[1]) > 64) this.ready = 0 // jumped somewhere else
+    if (Math.hypot(eye.x - this.eye[0], eye.z - this.eye[1]) > 64) { this.ready = 0; if (this.reach) this.reach = -1 } // jumped somewhere else
     this.eye = [eye.x, eye.z]
     this.post({ t: 'cam', x: eye.x, y: eye.y, z: eye.z, r: view })
     const until = performance.now() + 3
@@ -77,7 +97,8 @@ export class Streamer {
     const R = Math.ceil(view / CS) + 1, ex = Math.floor(eye.x) >> 5, ez = Math.floor(eye.z) >> 5
     const key = [ex, ez, R, ...others.map((o) => `${Math.floor(o.x) >> 5},${Math.floor(o.z) >> 5}`)].join('|')
     if (key === this.last) return
-    if (!this.last) this.seam = ex
+    if (!this.last && !this.kept) this.seam = ex
+    this.kept = false
     this.last = key
     const want = new Map<number, number>(), b = this.world.bounds
     const need = (cx: number, cz: number, d: number) => { const k = colKey(cx, cz); if (cx * CS < b.x0 - 640 || cx * CS > b.x1 + 640 || cz * CS < b.z0 - 640 || cz * CS > b.z1 + 640) return; want.set(k, Math.min(d, want.get(k) ?? Infinity)) }
@@ -98,7 +119,7 @@ export class Streamer {
     else {
       const per: number[][] = this.gens.map(() => [])
       this.asked.clear()
-      for (const [k, d] of list) { if (this.inbox.some((c) => colKey(c.cx, c.cz) === k)) continue; const [cx, cz] = colPos(k); this.asked.add(k); per[this.gens.length > 1 ? ((cx - this.seam) >> 3) & 1 : 0].push(cx, cz, d) }
+      for (const [k, d] of list) { if (this.inbox.some((c) => colKey(c.cx, c.cz) === k)) continue; const [cx, cz] = colPos(k); this.asked.add(k); per[this.share(cx)].push(cx, cz, d) }
       this.gens.forEach((g, i) => g.postMessage({ t: 'want', list: per[i] } satisfies ToGen))
     }
     // Columns loaded for someone else earlier may now be in view.
