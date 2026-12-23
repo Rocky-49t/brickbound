@@ -25,7 +25,7 @@
   <div class="opt"><span>{label}</span><span class="seg">{#each list as [k, l]}<button type="button" class:on={String(get()) === String(k)} aria-pressed={String(get()) === String(k)} onclick={() => put(String(k))}>{l}</button>{/each}</span></div>
 {/snippet}
 <div class="o">
-  {#if !only}<div class="tabs" role="tablist">{#each ['Graphics', 'Controls', 'Sound', 'Look', 'Accessibility'] as t}<button role="tab" aria-selected={tab === t} class:on={tab === t} onclick={() => (picked = t)}>{t}</button>{/each}</div>{/if}
+  {#if !only}<div class="tabs" role="tablist">{#each ['Graphics', 'Texture Packs', 'Controls', 'Sound', 'Look', 'Accessibility'] as t}<button role="tab" aria-selected={tab === t} class:on={tab === t} onclick={() => (picked = t)}>{t}</button>{/each}</div>{/if}
   <div class="list">
     {#if tab === 'Graphics'}
       {@render choose('Quality', () => s.preset, (v) => preset(v as Preset), [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']])}
@@ -45,6 +45,14 @@
       {@render slide('Color strength', () => s.quality.saturation, (v) => { app.settings.quality.saturation = v; set() }, 0.5, 1.6, 0.05, pct)}
       {@render slide('Field of view', () => s.fov, (v) => { app.settings.fov = v; set() }, 55, 110, 1, (v) => v + '°')}
       {@render choose('Frame limit', () => s.fpsLimit, (v) => { app.settings.fpsLimit = +v; set() }, [[0, 'Screen'], [30, '30'], [60, '60'], [120, '120']])}
+    {:else if tab === 'Texture Packs'}
+      <div class="packs" role="radiogroup" aria-label="Texture pack">
+        {#each [['default', 'Classic', 'The hand-made pixel textures Brickbound is built with.'], ['real', 'Ultra-Realistic', 'Every block, item and creature in high definition, with relief, shine and wet ground in the rain. Needs a stronger graphics card, and a few seconds to load the first time.']] as [k, l, t]}
+          <button type="button" role="radio" aria-checked={s.pack === k} class="pack" class:on={s.pack === k} onclick={() => { app.settings.pack = k as 'real'; set() }}><img src="{import.meta.env.BASE_URL}packs/{k}.webp" alt="" width="132" height="88" /><span><b>{l}</b>{t}</span></button>
+        {/each}
+      </div>
+      {#if s.pack === 'real'}{@render flag('Realistic menus while playing', () => s.packUi, (v) => { app.settings.packUi = v; set() }, 'Wood, steel and slate instead of the look you chose for the site')}{/if}
+      <p class="soon">These two are built in. Packs made by players may be tried out in a future update.</p>
     {:else if tab === 'Controls'}
       {@render slide('Mouse sensitivity', () => s.sensitivity, (v) => { app.settings.sensitivity = v; set() }, 0.1, 3, 0.05, pct)}
       {@render flag('Invert vertical look', () => s.invert, (v) => { app.settings.invert = v; set() })}
@@ -83,6 +91,8 @@
   </div>
 </div>
 <style>
+  .packs { display: grid; gap: 10px; padding: 8px 0 14px; } .pack { display: flex; gap: 14px; align-items: center; text-align: left; padding: 10px; border-radius: var(--r-s); background: var(--bg-2); box-shadow: inset 0 0 0 2px transparent; } .pack:hover { background: var(--card-2); } .pack.on { box-shadow: inset 0 0 0 3px var(--brand); } .pack img { border-radius: var(--r-s); flex: none; object-fit: cover; } .pack span { display: grid; gap: 3px; color: var(--soft); font-size: 0.9rem; } .pack b { color: var(--text); font-size: 1.05rem; } .soon { color: var(--dim); padding: 6px 0; font-size: 0.9rem; }
+  @media (max-width: 560px) { .pack img { width: 88px; height: 60px; } }
   .tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; } .tabs button { padding: 7px 13px; border-radius: 8px; font-weight: 600; color: var(--soft); } .tabs button:hover { background: var(--card-2); } .tabs .on { background: var(--card-2); color: var(--text); }
   .list { display: grid; } .opt { display: flex; justify-content: space-between; align-items: center; gap: 18px; min-height: 48px; border-bottom: 1px solid var(--line); padding: 5px 0; font-weight: 500; flex-wrap: wrap; } .opt > span:first-child { flex: 1 1 200px; min-width: 0; } .opt small { display: block; font-weight: 400; color: var(--dim); font-size: 0.83rem; }
   .ctl { display: flex; align-items: center; gap: 12px; width: 260px; } output { width: 52px; text-align: right; color: var(--soft); flex: none; } h3 { margin: 20px 0 4px; } .kb { min-width: 92px; } .clash { color: var(--bad); }

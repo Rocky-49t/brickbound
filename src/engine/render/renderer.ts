@@ -1,5 +1,7 @@
 import * as THREE from 'three'
-import { tileData, TS } from '../../content/textures'
+import { GREEN_SIDES, tileData, TS } from '../../content/textures'
+import { tiles as TILES } from '../../content/blocks'
+import type { Pack } from './pack'
 import { chunkKey, chunkPos, CS, CY, WY, type Bounds } from '../world'
 import { ALL_VIS, PAIR } from '../mesher'
 import type { MeshMsg } from '../worker'
@@ -45,6 +47,12 @@ export function fineGeometry(data: Uint32Array) {
   return g
 }
 
+/** The pack with ground blocks whose sides look like their tops. */
+function greenPack(p: Pack): [Uint8Array, Uint8Array] {
+  const c = p.color.slice(), b = p.bump.slice(), B = p.size * p.size * 4
+  for (const [side, top, k] of GREEN_SIDES) { const i = TILES.indexOf(side) * B, j = TILES.indexOf(top) * B; c.copyWithin(i, j, j + B); b.copyWithin(i, j, j + B); for (let q = i; q < i + B; q += 4) { c[q] *= k; c[q + 1] *= k; c[q + 2] *= k } }
+  return [c, b]
+}
 export class Renderer {
   gl: THREE.WebGLRenderer
   scene = new THREE.Scene()
@@ -81,7 +89,7 @@ export class Renderer {
   u = {
     uCam: { value: v3() }, uTime: { value: 0 }, uSunDir: { value: v3(0, 1, 0) }, uSunCol: { value: v3(1, 1, 1) }, uRealSun: { value: v3(0, 1, 0) },
     uZenith: { value: v3() }, uHorizon: { value: v3() }, uGlow: { value: v3() }, uAmb: { value: v3(1, 1, 1) }, uNight: { value: 0 }, uRain: { value: 0 },
-    uFog: { value: new THREE.Vector2(100, 256) }, uTiles: { value: null as THREE.Texture | null },
+    uFog: { value: new THREE.Vector2(100, 256) }, uTiles: { value: null as THREE.Texture | null }, uBumps: { value: null as THREE.Texture | null },
     uShadow: { value: null as THREE.Texture | null }, uShadowMat: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) }, uCascade: { value: new THREE.Vector4() },
     uCascades: { value: 0 }, uShadowTexel: { value: 1 / 2048 }, uBright: { value: 0.03 }, uLamps: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uLampCount: { value: 0 }, uAlpha: { value: 1 }, uHeldLight: { value: new THREE.Vector2(1, 0) },
     uTint: { value: null as THREE.Texture | null }, uOrigin: { value: v3() }, uMedium: { value: new THREE.Vector4() }, uDeep: { value: 0 }, uPhase: { value: 0 }, uCloudH: { value: 230 }, uInvVP: { value: new THREE.Matrix4() }, uClouds: { value: 1 }, uScale: { value: 500 }, uSnow: { value: 0 }, uSceneDepth: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2(1, 1) },
@@ -152,9 +160,32 @@ export class Renderer {
   greenSides(on: boolean) {
     if (on === this.green) return
     this.green = on; (this.tiles.image.data as Uint8Array).set(tileData(on)); this.tiles.needsUpdate = true
+    if (this.pack) this.setPack(this.pack)
+  }
+  /** The realistic texture pack while it is in use. */
+  pack: Pack | null = null
+  private hd: THREE.DataArrayTexture[] = []
+  /** Everything that looks different with the realistic pack. */
+  private skins = new Set<THREE.RawShaderMaterial>()
+  setPack(p: Pack | null) {
+    const was = !!this.pack; this.pack = p
+    for (const t of this.hd) t.dispose()
+    this.hd = []
+    if (p) {
+      const n = p.color.length / (p.size * p.size * 4), make = (d: Uint8Array, srgb: boolean) => {
+        const t = new THREE.DataArrayTexture(d as Uint8Array<ArrayBuffer>, p.size, p.size, n); if (srgb) t.colorSpace = THREE.SRGBColorSpace
+        t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = srgb ? this.tiles.anisotropy : 2; t.needsUpdate = true; return t
+      }
+      const [c, b] = this.green ? greenPack(p) : [p.color, p.bump]
+      this.hd = [make(c, true), make(b, false)]
+    }
+    this.u.uTiles.value = this.hd[0] ?? this.tiles; this.u.uBumps.value = this.hd[1] ?? null; this.u.uClouds.value = this.q.clouds && p ? 3 : this.q.clouds
+    if (was !== !!p) for (const m of this.skins) { const d = { ...m.defines }; if (p) d.HD = 1; else delete d.HD; m.defines = d; m.needsUpdate = true }
   }
   raw(vs: string, fs: string, o: Partial<THREE.ShaderMaterialParameters> = {}, extra: Record<string, THREE.IUniform> = {}) {
-    return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...this.u, ...extra }, ...o })
+    const m = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...this.u, ...extra }, ...o })
+    if (fs === S.CHUNK_FS || fs === S.MODEL_FS || fs === S.SKY_FS) { if (this.pack) m.defines = { ...m.defines, HD: 1 }; this.skins.add(m); m.addEventListener('dispose', () => this.skins.delete(m)) }
+    return m
   }
   modelMaterial(held = false) {
     return this.raw(S.MODEL_VS, S.MODEL_FS, { defines: held ? { HELD: 1 } : {}, side: THREE.DoubleSide }, { uLight: { value: new THREE.Vector2(1, 0) }, uFlash: { value: 0 }, uGrain: { value: 0 } })
@@ -189,7 +220,7 @@ export class Renderer {
     const sway = q.sway !== this.q.sway || q.shadows > 1 !== this.q.shadows > 1
     this.q = { ...q }
     if (sway) this.makeMaterials()
-    this.u.uClouds.value = q.clouds
+    this.u.uClouds.value = q.clouds && this.pack ? 3 : q.clouds
     this.u.uBright.value = 0.006 + q.brightness * q.brightness * 0.15
     const want = q.shadows ? (q.shadows === 4 ? 4096 : 2048) : 0
     if (this.shadow && this.shadow.width !== want) { this.shadow.dispose(); this.shadow = null }

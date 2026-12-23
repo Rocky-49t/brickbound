@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { defOf, variantOf, ROT_DIR, DIR6, boxesOf } from '../content/blocks'
 import { paintTiles, tileColor } from '../content/textures'
 import { paintSprite } from '../content/sprites'
+import { hdSprite } from '../content/hd'
 import { blockMesh } from '../engine/mesher'
 import { flowAt, fluidAt, overlaps } from '../engine/physics'
 import { quadGeometry, type Renderer } from '../engine/render/renderer'
@@ -137,9 +138,35 @@ const boxesOfSolid = (w: World, x: number, y: number, z: number) => { const s = 
 
 // Flat pictures become thin pixel models, one block wide and a sixteenth thick.
 const pixels = new Map<string, THREE.BufferGeometry>()
+let fineItems = false
+/** Whether flat items are drawn finely, for the realistic pack. */
+export function fineSprites(on: boolean) { if (on === fineItems) return; fineItems = on; pixels.clear() }
+const HI = 32
+/** A flat item as a thin, softly rounded model. */
+function fineGeometry(px: Uint8Array | Uint8ClampedArray) {
+  const t = hdSprite(px, HI), pos: number[] = [], nor: number[] = [], col: number[] = [], on = (x: number, y: number) => x >= 0 && y >= 0 && x < HI && y < HI && t.rgba[(y * HI + x) * 4 + 3] > 120, c = new THREE.Color(), T = 0.55 / 16
+  const quad = (n: number[], ...p: number[][]) => { for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...p[i]); nor.push(...n); col.push(c.r, c.g, c.b) } }
+  // Corners take the average of the pixels around them, so the picture runs smoothly over the model.
+  const corner = (X: number, Y: number) => { let n = 0; const v = [0, 0, 0, 0, 0]; for (const [x, y] of [[X - 1, Y - 1], [X, Y - 1], [X - 1, Y], [X, Y]]) if (on(x, y)) { const i = (y * HI + x) * 4; n++; for (let k = 0; k < 3; k++) v[k] += t.rgba[i + k]; v[3] += t.bump[i] / 127.5 - 1; v[4] += t.bump[i + 1] / 127.5 - 1 } return v.map((q) => q / (n || 1)) }
+  const face = (z: number, ...p: [number, number][]) => { const q = p.map(([X, Y]) => corner(X, Y)); for (const i of [0, 1, 2, 0, 2, 3]) { const [r, g, b, nx, ny] = q[i]; c.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace); pos.push(p[i][0] / HI - 0.5, 0.5 - p[i][1] / HI, z); nor.push(nx, ny, Math.sign(z) * Math.sqrt(Math.max(0.05, 1 - nx * nx - ny * ny))); col.push(c.r, c.g, c.b) } }
+  for (let y = 0; y < HI; y++) for (let x = 0; x < HI; x++) {
+    if (!on(x, y)) continue
+    const i = (y * HI + x) * 4, x0 = x / HI - 0.5, x1 = x0 + 1 / HI, y1 = 0.5 - y / HI, y0 = y1 - 1 / HI
+    face(T, [x, y + 1], [x + 1, y + 1], [x + 1, y], [x, y]); face(-T, [x + 1, y + 1], [x, y + 1], [x, y], [x + 1, y])
+    c.setRGB(t.rgba[i] / 255, t.rgba[i + 1] / 255, t.rgba[i + 2] / 255, THREE.SRGBColorSpace)
+    if (!on(x - 1, y)) quad([-1, 0, 0], [x0, y0, -T], [x0, y0, T], [x0, y1, T], [x0, y1, -T])
+    if (!on(x + 1, y)) quad([1, 0, 0], [x1, y0, T], [x1, y0, -T], [x1, y1, -T], [x1, y1, T])
+    if (!on(x, y - 1)) quad([0, 1, 0], [x0, y1, T], [x1, y1, T], [x1, y1, -T], [x0, y1, -T])
+    if (!on(x, y + 1)) quad([0, -1, 0], [x0, y0, -T], [x1, y0, -T], [x1, y0, T], [x0, y0, T])
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  return g
+}
 function pixelGeometry(key: string, px: Uint8Array | Uint8ClampedArray) {
   let g = pixels.get(key)
   if (g) return g
+  if (fineItems) { g = fineGeometry(px); g.userData.shared = true; pixels.set(key, g); return g }
   const pos: number[] = [], nor: number[] = [], col: number[] = [], on = (x: number, y: number) => x >= 0 && y >= 0 && x < 16 && y < 16 && px[(y * 16 + x) * 4 + 3] > 100, t = new THREE.Color(), T = 0.55 / 16
   const quad = (n: number[], ...p: number[][]) => { for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...p[i]); nor.push(...n); col.push(t.r, t.g, t.b) } }
   for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
@@ -179,6 +206,8 @@ export function freeMesh(o: THREE.Object3D | null) { if (!o) return; o.removeFro
 export class DropsView {
   private v = new Map<number, { o: THREE.Object3D; d: Drop; y: number; rest: boolean; t: number }>()
   constructor(private r: Renderer, private block: THREE.Material, private model: THREE.Material) {}
+  /** Builds every model anew, after the texture pack changed. */
+  redo() { for (const e of this.v.values()) freeMesh(e.o); this.v.clear() }
   update(dt: number, drops: Map<number, Drop>, w: World, me: { x: number; y: number; z: number }, pid: number, wants: (d: Drop) => boolean, take: (d: number) => void) {
     const S = w.scale
     for (const [k, e] of this.v) if (!drops.has(k)) { freeMesh(e.o); this.v.delete(k) }

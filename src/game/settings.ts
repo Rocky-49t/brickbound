@@ -17,6 +17,7 @@ export interface Settings {
   theme: 'dark' | 'light' | 'system'; style: Style; uiScale: number; chatSize: number; chatOpacity: number; crosshair: 'cross' | 'dot' | 'ring'; filter: boolean
   showCoords: boolean; showSaved: boolean; showCompass: boolean; minimap: boolean; minimapSize: number; minimapNorth: boolean
   heldLight: boolean; grassSides: boolean
+  pack: 'default' | 'real'; packUi: boolean // texture pack, and whether it also changes the menus while playing
   contrast: boolean; colorblind: boolean; reducedMotion: boolean; viewBob: boolean; readable: boolean
   hotbars: Record<string, (string | null)[]> // saved hotbar layouts, by slot number
 }
@@ -27,7 +28,7 @@ export const DEFAULTS: Settings = {
   master: 0.8, effects: 0.8, ambience: 0.5, music: 0.35, uiVolume: 0.6,
   theme: 'dark', style: 'pixel', uiScale: 1, chatSize: 1, chatOpacity: 0.45, crosshair: 'cross', filter: false,
   showCoords: true, showSaved: true, showCompass: false, minimap: false, minimapSize: 1, minimapNorth: true,
-  heldLight: true, grassSides: false,
+  heldLight: true, grassSides: false, pack: 'default', packUi: true,
   contrast: false, colorblind: false, reducedMotion: false, viewBob: true, readable: false, hotbars: {},
 }
 export function mergeSettings(s: any): Settings {

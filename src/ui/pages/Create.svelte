@@ -58,7 +58,7 @@
         <label class="field">Who can build and break blocks<select bind:value={f.build} onchange={() => (asked = true)}><option value="invited">Only builders you choose</option><option value="friends">Your friends</option><option value="everyone">Everyone who can play</option></select></label>
         <label class="check"><input type="checkbox" bind:checked={f.remixable} disabled={!!g && g.role !== 'owner'} />Let others remix a copy, with credit to this game</label>
       </section>
-      <WorldRules bind:f={R} {half} />
+      <WorldRules bind:f={R} {half} wild={g ? g.rules.world?.type === 'standard' : kind === 'standard'} />
       <button class="btn main" style="justify-self:start" disabled={busy}>{g ? 'Save changes' : 'Create and play'}</button>
     </form>
     {#if g}

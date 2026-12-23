@@ -35,6 +35,8 @@ export class Hand {
     this.base.position.set(0.8, -0.8, -0.6); this.base.rotation.set(1.92, 0.32, 0.28, 'YXZ'); this.base.scale.set(0.5, 0.52, 0.5)
   }
   dress(a: Avatar) { this.sleeve.dress(a) }
+  /** Builds what is held anew, after the texture pack changed. */
+  redo() { this.ids = ['-', '-'] }
   swing() { if (this.swingT > 0.35) this.swingT = 0 }
   get swinging() { return this.swingT < 1 }
   /** `cool` is how ready the next blow is, 0–1. */

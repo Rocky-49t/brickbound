@@ -1,12 +1,12 @@
 import { CLOTH, ENAMEL, tiles } from './blocks'
 
 // Every texture is drawn here in code: 16×16 pixels, row 0 at the top.
-type RGB = [number, number, number]
+export type RGB = [number, number, number]
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]
 const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 const mul = (a: RGB, k: number): RGB => [a[0] * k, a[1] * k, a[2] * k]
 
-class Tex {
+export class Tex {
   d: Uint8ClampedArray
   private seed: number
   constructor(public w: number, public h: number, name: string) {
@@ -39,14 +39,17 @@ class Tex {
   shade(x: number, y: number, k: number) { this.set(x, y, mul(this.get(x, y), k)) }
 }
 
+/** How a texture is drawn. Those made by a family of recipes say which, so that another pack can draw the same material its own way. */
+export type Recipe = ((t: Tex) => void) & { kind?: string; args?: any[] }
+const kind = <A extends any[]>(name: string, f: (...a: A) => (t: Tex) => void) => (...a: A): Recipe => Object.assign(f(...a), { kind: name, args: a })
 /** Picks from a small palette, which keeps things looking like pixel art rather than static. */
 const pal = (cs: string[]) => { const p = cs.map(hex); return (t: number) => p[Math.max(0, Math.min(p.length - 1, Math.floor(t * p.length)))] }
 
-const speckle = (cs: string[], blob = 4, grit = 0.45) => (t: Tex) => {
+const speckle = kind('speckle', (cs: string[], blob = 4, grit = 0.45) => (t: Tex) => {
   const n = t.noise(blob), p = pal(cs)
   t.each((x, y) => p(n(x, y) * (1 - grit) + t.r() * grit))
-}
-const planks = (cs: string[]) => (t: Tex) => {
+})
+const planks = kind('planks', (cs: string[]) => (t: Tex) => {
   const p = pal(cs)
   for (let row = 0; row < 4; row++) {
     const base = 0.35 + t.r() * 0.35, joint = (row * 7 + 3) % 16, len = [0, 0, 0, 0].map(() => t.r())
@@ -58,26 +61,26 @@ const planks = (cs: string[]) => (t: Tex) => {
       t.set(x, row * 4 + y, p(v))
     }
   }
-}
-const bark = (cs: string[], marks?: string) => (t: Tex) => {
+})
+const bark = kind('bark', (cs: string[], marks?: string) => (t: Tex) => {
   const p = pal(cs), col = Array.from({ length: 16 }, t.r)
   t.each((x, y) => { const j = Math.floor(y / 5 + col[x] * 3); return p((col[x] * 0.6 + ((j * 7 + x * 3) % 5) / 5 * 0.25 + t.r() * 0.2)) })
   if (marks) for (let i = 0; i < 6; i++) { const x = t.ri(16), y = t.ri(16), l = 2 + t.ri(4); for (let k = 0; k < l; k++) t.set(x + k, y, hex(marks)) }
-}
-const rings = (inner: string[], rim: string) => (t: Tex) => {
+})
+const rings = kind('rings', (inner: string[], rim: string) => (t: Tex) => {
   const p = pal(inner)
   t.each((x, y) => {
     const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)), e = Math.hypot(x - 7.5, y - 7.5)
     if (d > 7) return mul(hex(rim), 0.85 + t.r() * 0.3)
     return p((Math.floor(d * 0.5 + e * 0.5) % 2 ? 0.7 : 0.25) + (t.r() - 0.5) * 0.25)
   })
-}
-const leaves = (cs: string[]) => (t: Tex) => {
+})
+const leaves = kind('leaves', (cs: string[]) => (t: Tex) => {
   const n = t.noise(4), p = pal(cs)
   t.each((x, y) => { const v = n(x, y) * 0.5 + t.r() * 0.6; return v < 0.26 ? mul(hex(cs[0]), 0.55) : p(v - 0.1) })
-}
+})
 /** Brick courses with lit top edges and shaded bottoms. */
-const bricks = (cs: string[], mortar: string, w = 8, h = 4, bevel = 0.1) => (t: Tex) => {
+const bricks = kind('bricks', (cs: string[], mortar: string, w = 8, h = 4, bevel = 0.1) => (t: Tex) => {
   const p = pal(cs), m = hex(mortar), tone = new Map<string, number>()
   t.each((x, y) => {
     const row = Math.floor(y / h), ox = (x + (row % 2 ? w / 2 : 0)) % 16, yy = y % h, xx = ox % w
@@ -87,8 +90,8 @@ const bricks = (cs: string[], mortar: string, w = 8, h = 4, bevel = 0.1) => (t: 
     const c = p(tone.get(k)! + (t.r() - 0.5) * 0.3)
     return mul(c, yy === 0 || xx === 0 ? 1 + bevel : yy === h - 2 ? 1 - bevel : 1)
   })
-}
-const cobbles = (cs: string[], gap: string) => (t: Tex) => {
+})
+const cobbles = kind('cobbles', (cs: string[], gap: string) => (t: Tex) => {
   const pts = Array.from({ length: 11 }, () => [t.r() * 16, t.r() * 16, t.r()]), p = pal(cs)
   t.each((x, y) => {
     let a = 99, b = 99, id = pts[0]
@@ -100,23 +103,23 @@ const cobbles = (cs: string[], gap: string) => (t: Tex) => {
     if (b - a < 0.9) return mul(hex(gap), 0.9 + t.r() * 0.2)
     return p(0.35 + id[2] * 0.3 - dy * 0.07 + (t.r() - 0.5) * 0.15)
   })
-}
-const overlay = (base: (t: Tex) => void, cs: string[], amount: number) => (t: Tex) => {
+})
+const overlay = kind('overlay', (base: (t: Tex) => void, cs: string[], amount: number) => (t: Tex) => {
   base(t); const n = t.noise(4), p = pal(cs)
   for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (n(x, y) + t.r() * 0.25 > 1 - amount) t.set(x, y, p(t.r()))
-}
-const plate = (c: string, rivets = true) => (t: Tex) => {
+})
+const plate = kind('plate', (c: string, rivets = true) => (t: Tex) => {
   const b = hex(c), n = t.noise(8)
   t.each((x, y) => mul(b, 0.94 + n(x, y) * 0.1 + (y % 2) * 0.015 + (t.r() - 0.5) * 0.03))
   for (let i = 0; i < 16; i++) { t.shade(i, 0, 1.14); t.shade(0, i, 1.1); t.shade(i, 15, 0.76); t.shade(15, i, 0.8) }
   if (rivets) for (const [x, y] of [[2, 2], [13, 2], [2, 13], [13, 13]]) { t.set(x, y, mul(b, 1.25)); t.shade(x, y + 1, 0.7) }
-}
-const flat = (c: string) => (t: Tex) => {
+})
+const flat = kind('flat', (c: string) => (t: Tex) => {
   const b = hex(c), n = t.noise(8)
   t.each((x, y) => mul(b, 0.985 + n(x, y) * 0.03))
   for (let i = 0; i < 16; i++) { t.shade(i, 0, 1.05); t.shade(0, i, 1.035); t.shade(i, 15, 0.92); t.shade(15, i, 0.945) }
-}
-const glassTex = (c: string, a: number, edge = 210) => (t: Tex) => {
+})
+const glassTex = kind('glassTex', (c: string, a: number, edge = 210) => (t: Tex) => {
   const b = hex(c)
   t.each((x, y) => {
     const rim = x === 0 || y === 0 || x === 15 || y === 15
@@ -124,15 +127,15 @@ const glassTex = (c: string, a: number, edge = 210) => (t: Tex) => {
     const g = x + y
     return [mix(b, [255, 255, 255], g === 9 || g === 10 || g === 14 ? 0.4 : 0), g === 9 || g === 10 || g === 14 ? a + 45 : a]
   })
-}
-const lightTex = (core: string, edge: string, frame?: string) => (t: Tex) => {
+})
+const lightTex = kind('lightTex', (core: string, edge: string, frame?: string) => (t: Tex) => {
   t.each((x, y) => {
     const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)) / 7.5
     if (frame && d > 0.93) return hex(frame)
     return mul(mix(hex(core), hex(edge), d * d + (t.r() - 0.5) * 0.08), 1)
   })
-}
-const flower = (petal: string, heart: string, kind: number) => (t: Tex) => {
+})
+const flower = kind('flower', (petal: string, heart: string, kind: number) => (t: Tex) => {
   const g = pal(['#3f7a35', '#58994a', '#6fb159'])
   t.each(() => [hex(petal), 0])
   for (let y = 8; y < 16; y++) t.set(7, y, g(t.r()))
@@ -140,8 +143,8 @@ const flower = (petal: string, heart: string, kind: number) => (t: Tex) => {
   const P = hex(petal), H = hex(heart)
   if (kind === 1) for (const [x, y] of [[7, 4], [6, 5], [8, 5], [7, 6], [5, 7], [6, 7], [9, 7], [8, 7], [7, 8], [7, 5]]) t.set(x, y, mul(P, 0.85 + t.r() * 0.3))
   else { for (let y = 3; y < 10; y++) for (let x = 4; x < 11; x++) { const d = Math.hypot(x - 7, y - 6); if (d < 3.3 && (kind === 0 || (x - 7) * (y - 6) === 0 || Math.abs(x - 7) === Math.abs(y - 6))) t.set(x, y, mul(P, d > 2.4 ? 0.82 : 1.02)) } t.set(7, 6, H); t.set(7, 5, H); t.set(6, 6, H) }
-}
-const woodDoor = (cs: string[], metal = false) => (t: Tex) => {
+})
+const woodDoor = kind('woodDoor', (cs: string[], metal = false) => (t: Tex) => {
   const p = pal(cs), W = t.w, H = t.h, dark = p(0)
   const n = Array.from({ length: W }, t.r)
   t.each((x, y) => p(0.45 + (n[x] - 0.5) * 0.3 + (t.r() - 0.5) * 0.18))
@@ -158,7 +161,7 @@ const woodDoor = (cs: string[], metal = false) => (t: Tex) => {
   const knob: RGB = metal ? [60, 66, 74] : [226, 184, 88]
   if (H > W) for (const x of [14, 17]) { t.set(x, 38, knob); t.set(x, 39, mul(knob, 0.8)); t.set(x, 37, mul(knob, 1.15)) }
   for (let y = 0; y < H; y++) { t.shade(0, y, 0.75); t.shade(W - 1, y, 0.75); t.shade(15, y, 0.7); t.shade(16, y, 1.1) }
-}
+})
 
 const OAK = ['#7d5a30', '#a47a45', '#b78a52', '#c59a60', '#d0a86e']
 const BIRCH = ['#a08c62', '#cfba89', '#dcc99b', '#e5d5ab', '#eee0bb']
@@ -183,7 +186,7 @@ const REDSAND = ['#a55a2b', '#b56835', '#c27640', '#cd854f']
 const TINTED = 153
 const clear = (t: Tex, c: string) => t.each(() => [hex(c), 0])
 /** Lumps of mineral set in rock, lit from the top left. */
-const ore = (rock: string[], cs: string[], shape: 0 | 1 | 2 = 0) => (t: Tex) => {
+const ore = kind('ore', (rock: string[], cs: string[], shape: 0 | 1 | 2 = 0) => (t: Tex) => {
   speckle(rock, 4, 0.35)(t)
   const [d, m, l, h] = cs.map(hex)
   const spots = shape === 2 ? [[3, 3], [10, 2], [6, 7], [12, 9], [3, 11], [9, 13]] : [[2, 3], [9, 2], [6, 7], [12, 8], [2, 11], [9, 12]]
@@ -194,32 +197,32 @@ const ore = (rock: string[], cs: string[], shape: 0 | 1 | 2 = 0) => (t: Tex) => 
     } else if (shape === 2) { for (const [a, b, c] of [[0, 0, l], [1, 0, h], [1, 1, m], [2, 1, l], [2, 2, d]] as [number, number, RGB][]) t.set(x + a, y + b, c); t.shade(x, y + 1, 0.72); t.shade(x + 1, y + 2, 0.72) }
     else { t.set(x, y, l); t.set(x + 1, y, h); t.set(x + 2, y, l); t.set(x, y + 1, m); t.set(x + 1, y + 1, l); t.set(x + 2, y + 1, d); if (t.r() > 0.35) { t.set(x + 1, y + 2, m); t.set(x + 2, y + 2, d) } t.shade(x + 3, y + 1, 0.72); t.shade(x, y + 2, 0.72); t.shade(x + 1, y + 3, 0.75) }
   }
-}
+})
 /** Cut crystal faces for mineral blocks. */
-const gemBlock = (cs: string[]) => (t: Tex) => {
+const gemBlock = kind('gemBlock', (cs: string[]) => (t: Tex) => {
   const [d, m, l, h] = cs.map(hex)
   t.each((x, y) => { const e = Math.min(x, y, 15 - x, 15 - y); if (e === 0) return x + y < 15 ? l : d; const k = (x + y * 2) % 11, q = (x * 2 - y + 32) % 13; return mix(k < 4 ? l : k < 8 ? m : mix(m, d, 0.4), h, q === 3 || (q === 4 && k < 3) ? 0.7 : 0) })
-}
+})
 /** Blades leaning out of the ground; `top` draws the upper half of a two-block plant. */
-const blades = (cs: string[], n: number, hmin: number, hmax: number, top = false) => (t: Tex) => {
+const blades = kind('blades', (cs: string[], n: number, hmin: number, hmax: number, top = false) => (t: Tex) => {
   clear(t, cs[1]); const p = pal(cs)
   for (let i = 0; i < n; i++) { const x = 1.5 + (i / Math.max(1, n - 1)) * 13 + (t.r() - 0.5) * 2, h = hmin + t.r() * (hmax - hmin), lean = (t.r() - 0.5) * 0.7; for (let y = 0; y < h; y++) { const xx = Math.round(x + lean * y * y * 0.05); if (xx >= 0 && xx < 16) t.set(xx, 15 - y, p((top ? 0.4 : 0) + (y / h) * (top ? 0.6 : 0.85))) } }
-}
-const fronds = (cs: string[], n: number, h0: number) => (t: Tex) => {
+})
+const fronds = kind('fronds', (cs: string[], n: number, h0: number) => (t: Tex) => {
   clear(t, cs[1]); const p = pal(cs)
   for (let i = 0; i < n; i++) {
     const side = i % 2 ? 1 : -1, y0 = 15 - Math.floor((i / n) * h0), len = 3 + Math.round((1 - i / n) * 4)
     for (let k = 0; k <= len; k++) { const x = 7 + (side > 0 ? 1 : 0) + side * k, y = y0 - Math.round(k * 0.55); if (x >= 0 && x < 16) { t.set(x, y, p(0.4 + k / len * 0.5)); if (k % 2 && y < 15) t.set(x, y + 1, p(0.15)) } }
   }
   for (let y = 15 - h0; y < 16; y++) t.set(7, y, p(0.1 + t.r() * 0.3))
-}
-const stemmed = (draw: (t: Tex, g: (v: number) => RGB) => void, stem = 9) => (t: Tex) => {
+})
+const stemmed = kind('stemmed', (draw: (t: Tex, g: (v: number) => RGB) => void, stem = 9) => (t: Tex) => {
   clear(t, '#5a8a3c'); const g = pal(['#3c7030', '#4f8a3e', '#69a752'])
   for (let y = 16 - stem; y < 16; y++) t.set(7, y, g(t.r()))
   draw(t, g)
-}
+})
 const dots = (t: Tex, c: string, ps: number[][], v = 0.15) => { const b = hex(c); for (const [x, y] of ps) t.set(x, y, mul(b, 1 - v + t.r() * v * 2)) }
-const sapling = (leaf: string[], trunk: string, shape: 0 | 1 | 2 = 0) => (t: Tex) => {
+const sapling = kind('sapling', (leaf: string[], trunk: string, shape: 0 | 1 | 2 = 0) => (t: Tex) => {
   clear(t, leaf[1]); const p = pal(leaf), b = hex(trunk)
   for (let y = 9; y < 16; y++) { t.set(7, y, mul(b, 0.85 + t.r() * 0.3)); if (y > 12) t.set(8, y, mul(b, 0.7)) }
   t.each((x, y) => {
@@ -227,16 +230,16 @@ const sapling = (leaf: string[], trunk: string, shape: 0 | 1 | 2 = 0) => (t: Tex
     const on = shape === 0 ? Math.hypot((x - 7.5) * 0.95, y - 6) < 5 + (t.r() - 0.5) * 1.6 : shape === 1 ? y > 0 && y < 13 && Math.abs(x - 7.5) <= w + 0.5 : y > 2 && y < 9 && Math.abs(Math.abs(x - 7.5) * 0.7 - (y - 3)) < 1.5
     return on && t.r() > 0.1 ? [p((13 - y) / 13 * 0.6 + t.r() * 0.45), 255] : [[r, g, bl], a]
   })
-}
+})
 const crop = (i: number, n: number, draw: (t: Tex, k: number) => void) => (t: Tex) => { clear(t, '#6a9a3c'); draw(t, (i + 1) / n) }
 const leafy = (cs: string[], k: number, t: Tex) => { const p = pal(cs); for (let i = 0; i < 10; i++) { const x = 1 + ((i * 5) % 14) + t.ri(2), h = 2 + k * 9 * (0.6 + t.r() * 0.5), l = t.r() - 0.5; for (let y = 0; y < h; y++) t.set(Math.round(x + l * y * 0.7), 15 - y, p(y / h)) } }
 const wheat = (i: number) => crop(i, 8, (t, k) => {
   const g = pal(i > 6 ? ['#8f6f26', '#b8922f', '#d6b043'] : i > 4 ? ['#6f7a2a', '#96993a', '#bdb04b'] : ['#33741f', '#4b922e', '#6db044']), h = 3 + k * 12
   for (let x = 1; x < 16; x += 2) { const hh = h - t.r() * 2.5; for (let y = 0; y < hh; y++) { t.set(x, 15 - y, g(y / hh)); if (i > 4 && y > hh - 6 && y % 2) t.set(x + (y % 4 > 1 ? 1 : -1), 15 - y, g(0.9)) } }
 })
-const melonSide = (cs: string[], ribs: number) => (t: Tex) => { const p = pal(cs); t.each((x, y) => { const k = Math.abs(((x + 0.5) % ribs) / ribs - 0.5) * 2, w = Math.sin(y * 1.1 + Math.floor(x / ribs) * 2) * 0.12; return p(0.95 - k * 0.8 + w + (t.r() - 0.5) * 0.18) }) }
+const melonSide = kind('melonSide', (cs: string[], ribs: number) => (t: Tex) => { const p = pal(cs); t.each((x, y) => { const k = Math.abs(((x + 0.5) % ribs) / ribs - 0.5) * 2, w = Math.sin(y * 1.1 + Math.floor(x / ribs) * 2) * 0.12; return p(0.95 - k * 0.8 + w + (t.r() - 0.5) * 0.18) }) })
 /** Small plank door, 16×32, cut into a lower and an upper tile. */
-const smallDoor = (cs: string[], metal: boolean) => (t: Tex) => {
+const smallDoor = kind('smallDoor', (cs: string[], metal: boolean) => (t: Tex) => {
   const p = pal(cs), n = Array.from({ length: 16 }, t.r)
   t.each((x, y) => p(0.45 + (n[x] - 0.5) * 0.3 + (t.r() - 0.5) * 0.18))
   const rect = (x0: number, y0: number, x1: number, y1: number, glass: boolean) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { if (x === x0 || y === y0) t.set(x, y, p(0)); else if (x === x1 || y === y1) t.set(x, y, mul(p(0.95), 1.08)); else if (glass) t.set(x, y, [150, 200, 225], 0); else t.set(x, y, mul(p(0.3), 0.95 + t.r() * 0.1)) } }
@@ -246,14 +249,14 @@ const smallDoor = (cs: string[], metal: boolean) => (t: Tex) => {
   t.set(13, 15, mul(k, 1.15)); t.set(13, 16, k); t.set(13, 17, mul(k, 0.75))
   for (let y = 0; y < 32; y++) { t.shade(0, y, 0.78); t.shade(15, y, 0.74) }
   for (let x = 0; x < 16; x++) { t.shade(x, 0, 1.1); t.shade(x, 31, 0.72) }
-}
-const hatch = (cs: string[], metal: boolean) => (t: Tex) => {
+})
+const hatch = kind('hatch', (cs: string[], metal: boolean) => (t: Tex) => {
   planks(cs)(t); const p = pal(cs)
   for (let i = 0; i < 16; i++) { for (const [x, y] of [[i, 0], [i, 15], [0, i], [15, i]]) t.set(x, y, p(0.8)); if (i > 0 && i < 15) { t.shade(i, 1, 0.65); t.shade(1, i, 0.65) } }
   if (!metal) for (const [x, y] of [[3, 3], [9, 3], [3, 9], [9, 9]]) for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) t.set(x + a, y + b, a === 0 || b === 0 ? p(0) : [150, 200, 225], a === 0 || b === 0 ? 255 : 0)
   const k: RGB = metal ? [50, 54, 60] : [96, 92, 90]; for (const y of [3, 11]) { t.set(1, y, k); t.set(2, y, k); t.set(1, y + 1, mul(k, 0.7)); t.set(2, y + 1, mul(k, 0.7)) }
-}
-const furnace = (front: number) => (t: Tex) => {
+})
+const furnace = kind('furnace', (front: number) => (t: Tex) => {
   cobbles(['#5d6066', '#6f7278', '#808389', '#90939a'], '#4a4d53')(t)
   for (let i = 0; i < 16; i++) { t.set(i, 0, mul([128, 131, 137], 0.95 + t.r() * 0.1)); t.set(i, 15, mul([74, 77, 83], 0.95 + t.r() * 0.1)) }
   if (!front) return
@@ -263,7 +266,7 @@ const furnace = (front: number) => (t: Tex) => {
     const e = x === 3 || x === 12 || y === 7
     t.set(x, y, e ? [48, 50, 55] : front === 1 ? [26, 26, 29] : (13 - y) < 2 + ((x * 7) % 4) ? hex((13 - y) < 1 + ((x * 5) % 3) ? '#ffe28a' : '#ff9a2e') : [92, 34, 18])
   }
-}
+})
 const ENDWOOD: [string, string[], string[], string[]][] = [ // name, planks, bark, leaves
   ['pine', PINE, ['#3a2819', '#4a3423', '#5a412d', '#694e37'], ['#1d4a30', '#27593a', '#336a46', '#417d54']],
   ['kapok', KAPOK, ['#51483a', '#625847', '#736855', '#847863'], ['#23601f', '#2f7429', '#3d8a34', '#4fa143']],
@@ -274,7 +277,7 @@ const ENDWOOD: [string, string[], string[], string[]][] = [ // name, planks, bar
   ['palm', PALM, ['#7a6443', '#8f7751', '#a48a60', '#b79d72'], ['#4a7f2a', '#5b9334', '#6fa841', '#86bd52']],
 ]
 
-const R: Record<string, (t: Tex) => void> = {
+const R: Record<string, Recipe> = {
   air: () => {},
   grass_top: (t) => { speckle(GRASS, 4, 0.55)(t); for (let i = 3; i < 1024; i += 4) t.d[i] = TINTED },
   grass_side: (t) => { speckle(DIRT, 4, 0.55)(t); const p = pal(GRASS); for (let x = 0; x < 16; x++) { const h = 3 + t.ri(3); for (let y = 0; y < h; y++) t.set(x, y, p(y === h - 1 ? 0.05 : t.r()), TINTED) } },
@@ -460,8 +463,8 @@ Object.assign(R, {
 
 const shard = (t: Tex, x: number, y0: number, y1: number, w: number, p: (v: number) => RGB) => { const up = y1 < y0; for (let y = y0; up ? y >= y1 : y <= y1; y += up ? -1 : 1) { const k = Math.abs(y - y0) / Math.max(1, Math.abs(y1 - y0)), h = Math.max(0, (w / 2) * (1 - k)); for (let q = Math.ceil(x - h); q <= Math.floor(x + h + 0.01); q++) t.set(q, y, p(0.2 + (q - x + h) / (2 * h + 1) * 0.6 + t.r() * 0.2)) } }
 const SPIKE = ['#7b776f', '#928d83', '#aaa498', '#c1bbae'], GEM = ['#6b3fb0', '#8f5fd8', '#b58af0', '#dcc2ff', '#f6ecff']
-const coral = (cs: string[]) => (t: Tex) => { clear(t, cs[1]); const p = pal(cs); const arm = (x: number, y: number, dx: number, n: number, d: number) => { for (let i = 0; i < n && y > 0; i++) { t.set(Math.round(x), y, p(0.2 + i / n * 0.7)); t.set(Math.round(x) + 1, y, p(0.05 + i / n * 0.6)); y--; x += dx * (0.35 + t.r() * 0.5); if (d < 2 && i > 1 && t.r() < 0.42) arm(x, y, dx ? -dx : t.r() < 0.5 ? 1 : -1, n - i, d + 1) } t.set(Math.round(x), y, p(0.99)) }; arm(5, 15, -0.5, 10, 0); arm(8, 15, 0, 14, 0); arm(10, 15, 0.6, 11, 0) }
-const coralBlock = (cs: string[]) => (t: Tex) => { speckle(cs, 4, 0.5)(t); const l = hex(cs[3]), d = mul(hex(cs[0]), 0.8); for (let i = 0; i < 7; i++) { const x = t.ri(16), y = t.ri(16); t.set(x, y, d); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) t.set(x + a, y + b, l) } }
+const coral = kind('coral', (cs: string[]) => (t: Tex) => { clear(t, cs[1]); const p = pal(cs); const arm = (x: number, y: number, dx: number, n: number, d: number) => { for (let i = 0; i < n && y > 0; i++) { t.set(Math.round(x), y, p(0.2 + i / n * 0.7)); t.set(Math.round(x) + 1, y, p(0.05 + i / n * 0.6)); y--; x += dx * (0.35 + t.r() * 0.5); if (d < 2 && i > 1 && t.r() < 0.42) arm(x, y, dx ? -dx : t.r() < 0.5 ? 1 : -1, n - i, d + 1) } t.set(Math.round(x), y, p(0.99)) }; arm(5, 15, -0.5, 10, 0); arm(8, 15, 0, 14, 0); arm(10, 15, 0.6, 11, 0) })
+const coralBlock = kind('coralBlock', (cs: string[]) => (t: Tex) => { speckle(cs, 4, 0.5)(t); const l = hex(cs[3]), d = mul(hex(cs[0]), 0.8); for (let i = 0; i < 7; i++) { const x = t.ri(16), y = t.ri(16); t.set(x, y, d); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) t.set(x + a, y + b, l) } })
 const CORAL: Record<string, string[]> = { fire: ['#b3242c', '#d8393d', '#ef5a4f', '#ff9080'], sun: ['#c98a12', '#e6ab22', '#f8c93f', '#ffe88a'], violet: ['#7a2a9c', '#9c40c4', '#c062e4', '#e49cff'], azure: ['#1f57b8', '#2f78dc', '#4c9df5', '#95cfff'] }
 for (const k in CORAL) { R[`coral_${k}`] = coral(CORAL[k]); R[`coral_${k}_block`] = coralBlock(CORAL[k]) }
 Object.assign(R, {
@@ -482,6 +485,7 @@ Object.assign(R, {
 const DOORS: Record<string, [string[], boolean]> = { oak: [OAK, false], walnut: [WALNUT, false], steel: [['#59626c', '#7d8791', '#8c96a0', '#9ba5af', '#aab3bc'], true] }
 
 export const TS = 16
+export { R as recipes }
 let cache: Uint8ClampedArray[] | null = null
 /** All tiles in registry order, 16×16 RGBA, top row first. */
 export function paintTiles(): Uint8ClampedArray[] {
@@ -513,7 +517,7 @@ export function paintTiles(): Uint8ClampedArray[] {
 }
 
 /** Sides of ground blocks that look like their tops, for hills without brown edges. */
-const GREEN_SIDES: [string, string, number][] = [['grass_side', 'grass_top', 0.9], ['podzol_side', 'podzol_top', 0.92], ['snowy_side', 'snow', 0.965]]
+export const GREEN_SIDES: [string, string, number][] = [['grass_side', 'grass_top', 0.9], ['podzol_side', 'podzol_top', 0.92], ['snowy_side', 'snow', 0.965]]
 /** Everything the ground is drawn with, bottom row first, as the graphics card wants it. */
 export function tileData(green: boolean): Uint8Array {
   const px = [...paintTiles()], data = new Uint8Array(px.length * TS * TS * 4)

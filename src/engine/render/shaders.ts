@@ -50,6 +50,7 @@ uniform vec4 uCascade;    // far distance of each cascade
 uniform int uCascades;
 uniform float uShadowTexel;
 uniform float uBright;
+float gSun = 0.0;         // how much of the sun reached the point last lit
 uniform vec4 uLamps[6];   // lights that players carry: place and strength
 uniform int uLampCount;
 float shadowAt(vec3 w, vec3 n, float open) {
@@ -84,12 +85,35 @@ vec3 lit(vec3 albedo, vec3 n, vec3 w, vec2 light, float ao) {
   float sky = pow(s, 1.7);
   float nl = max(dot(n, uSunDir), 0.0);
   float sh = nl > 0.0 && s > 0.05 ? shadowAt(w, n, open) * smoothstep(0.0, 0.12, s) : 0.0;
+  gSun = sh;
   vec3 hemi = uAmb * (0.72 + 0.28 * n.y + 0.06 * abs(n.x));
   for (int i = 0; i < 6; i++) { if (i >= uLampCount) break; vec3 to = uLamps[i].xyz - w; float d = length(to); light.y = max(light.y, (uLamps[i].w - d / 15.5) * (0.82 + 0.18 * dot(n, to) / max(d, 0.01))); }
   float lamp = pow(light.y, 1.6);
   vec3 warm = mix(vec3(1.0, 0.67, 0.43), vec3(1.0, 0.85, 0.65), lamp) * lamp * 1.25;
   vec3 l = hemi * sky + uSunCol * nl * sh + warm * (0.86 + 0.14 * n.y) + uBright * vec3(0.8, 0.9, 1.0);
   return albedo * l * mix(1.0, ao, 0.85);
+}
+`
+/** For the realistic pack: surfaces with their own slopes that shine and mirror the sky. */
+const GLOSS = /* glsl */ `
+/** Which way a picture's right and up point on a surface. */
+mat3 frame(vec3 n, vec3 p, vec2 dx, vec2 dy) {
+  vec3 px = dFdx(p), py = dFdy(p), a = cross(py, n), b = cross(n, px);
+  float s = dot(px, a) < 0.0 ? -1.0 : 1.0;
+  return mat3(normalize((a * dx.x + b * dy.x) * s + 1e-9), normalize((a * dx.y + b * dy.y) * s + 1e-9), n);
+}
+/** Light mirrored by a lit surface: a glint of the sun and the sky around. Above 0.78 the surface is metal. */
+vec3 shine(vec3 c, vec3 albedo, vec3 n, vec3 w, float g, vec2 light) {
+  vec3 v = normalize(uCam - w); float e = exp2(3.0 + g * 7.5), nv = max(dot(n, v), 0.0), open = light.x * light.x * (1.0 - uDeep), metal = smoothstep(0.76, 0.82, g);
+  float sp = pow(max(dot(n, normalize(v + uSunDir)), 0.0), e) * (e + 8.0) * 0.02 * g * g;
+  c += uSunCol * gSun * sp * mix(vec3(0.35), albedo * 1.7, metal);
+  if (g > 0.3) {
+    vec3 r = reflect(-v, n); float up = smoothstep(-0.25, 0.2, r.y);
+    vec3 sky = mix(uAmb * 0.45, skyBase(vec3(r.x, abs(r.y), r.z)), up) * open + vec3(1.0, 0.8, 0.55) * pow(light.y, 1.6) * 0.5;
+    sky = mix(sky, vec3(dot(sky, vec3(0.34, 0.45, 0.21))) * vec3(1.05, 1.0, 0.94), metal * 0.72); // the ground is mirrored too, so metal keeps its own colour
+    c = mix(c, sky * mix(vec3(1.0), albedo * 1.9, metal), mix((0.03 + 0.97 * pow(1.0 - nv, 5.0)) * g * g, 0.55, metal));
+  }
+  return c;
 }
 `
 const NORMALS = /* glsl */ `
@@ -180,11 +204,46 @@ uniform sampler2DArray uTiles, uTint;
 uniform float uAlpha;
 uniform vec2 uHeldLight;
 ${SKYFN}${LIGHTFN}
+#ifdef HD
+uniform sampler2DArray uBumps; uniform float uSnow;
+${GLOSS}
+#endif
 in vec3 vUv; in vec3 vWorld; in vec3 vLight; flat in vec3 vN; flat in uint vFlag;
 out vec4 outColor;
 void main() {
   uint kind = vFlag & 3u, tint = (vFlag >> 3) & 3u;
-  #if (defined(CUT) || defined(BLEND) || defined(ITEM)) && !defined(FRESH) && !defined(FINE)
+  #ifdef HD
+  vec4 t, bump; vec3 nn = vN; float gloss;
+  {
+    vec2 dx = dFdx(vUv.xy), dy = dFdy(vUv.xy), f = vUv.xy, sg = vec2(1.0); bool sw = false; mat3 F = frame(vN, vWorld, dx, dy);
+    #if !((defined(CUT) || defined(BLEND) || defined(ITEM)) && !defined(FRESH) && !defined(FINE))
+    if (kind == 2u && vN.y > 0.5) { // walls keep their pictures in line, which join without seams
+      vec2 b = floor(vUv.xy);
+      uint h = (uint(int(b.x)) * 374761393u + uint(int(b.y)) * 668265263u) ^ (uint(int(floor(dot(vWorld + uOrigin, abs(vN))+ 0.5)) & 255) * 2246822519u); h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16;
+      f = vUv.xy - b - 0.5; sw = (h & 1u) != 0u; if (sw) { f = f.yx; dx = dx.yx; dy = dy.yx; }
+      sg = vec2((h & 2u) != 0u ? -1.0 : 1.0, (h & 4u) != 0u ? -1.0 : 1.0); f = f * sg + 0.5; dx *= sg; dy *= sg;
+    }
+    #endif
+    #if !defined(CUT) && !defined(BLEND) && !defined(ITEM)
+    float dist = distance(vWorld, uCam);
+    if (dist < 12.0 && kind != 3u) { // near the camera, what stands out hides what lies behind it
+      vec3 v = normalize(uCam - vWorld), q = vec3(dot(v, F[0]), dot(v, F[1]), max(dot(v, vN), 0.28)); if (sw) q.xy = q.yx;
+      vec2 st = q.xy * sg / q.z * 0.042 * (1.0 - smoothstep(6.0, 12.0, dist)) / 7.0; float lay = 1.0, h = 0.0, was = 0.0;
+      for (int i = 0; i < 7; i++) { h = textureGrad(uBumps, vec3(f, vUv.z), dx, dy).b; if (h >= lay) break; was = lay - h; f -= st; lay -= 1.0 / 7.0; }
+      f += st * clamp((h - lay) / max(h - lay + was, 0.001), 0.0, 1.0);
+    }
+    #endif
+    t = textureGrad(uTiles, vec3(f, vUv.z), dx, dy); bump = textureGrad(uBumps, vec3(f, vUv.z), dx, dy);
+    vec2 s = (bump.xy * 2.0 - 1.004) * sg; if (sw) s = s.yx;
+    nn = normalize(F[0] * s.x + F[1] * s.y + vN * sqrt(max(1.0 - dot(s, s), 0.05))); gloss = bump.a;
+    #ifndef ITEM
+    vec3 wp = mod(vWorld + uOrigin, 3000.0); // broad stains and lighter patches, so that large areas do not repeat
+    t.rgb *= 1.0 + 0.055 * (sin(wp.x * 0.83 + sin(wp.z * 0.57 + wp.y * 0.41) * 1.9) + sin(wp.z * 0.71 - wp.y * 0.93 + sin(wp.x * 0.37) * 2.3));
+    float wet = uRain * (1.0 - uSnow) * step(0.5, vN.y) * smoothstep(0.85, 1.0, vLight.x) * smoothstep(0.02, 0.10, max(t.r, max(t.g, t.b)));
+    t.rgb *= 1.0 - 0.36 * wet; gloss = mix(gloss, max(gloss, 0.74 - bump.b * 0.5), wet); nn = normalize(mix(nn, vN, wet * 0.6 * (1.0 - bump.b)));
+    #endif
+  }
+  #elif (defined(CUT) || defined(BLEND) || defined(ITEM)) && !defined(FRESH) && !defined(FINE)
   vec4 t = texture(uTiles, vUv);
   #else
   vec4 t;
@@ -226,21 +285,37 @@ void main() {
   #endif
   vec3 c;
   if (kind == 3u) { // lava: slow bright veins
+    #ifdef HD
+    vec2 q = vUv.xy;
+    #else
     vec2 q = floor(vUv.xy * 16.0) / 16.0;
+    #endif
     float a = sin(q.x * 2.1 + uTime * 0.5 + sin(q.y * 1.7 - uTime * 0.3) * 1.6) * sin(q.y * 2.3 - uTime * 0.4 + sin(q.x * 1.3) * 1.4);
     c = t.rgb * (1.5 + a * 0.55) + vec3(0.5, 0.1, 0.0) * smoothstep(0.4, 1.0, a);
   } else if ((vFlag & 4u) != 0u) c = t.rgb * mix(1.25, 2.6, pow(max(t.r, max(t.g, t.b)), 4.0));
+  #ifdef HD
+  else { c = lit(t.rgb, nn, vWorld, light.xy, light.z); if (kind != 2u || vN.y < 0.5 || uRain > 0.0) c = shine(c, t.rgb, nn, vWorld, gloss, light.xy); else c = shine(c, t.rgb, nn, vWorld, min(gloss, 0.3), light.xy); }
+  #else
   else c = lit(t.rgb, vN, vWorld, light.xy, light.z);
+  #endif
   float a = t.a;
   #ifdef BLEND
   vec3 v = normalize(vWorld - uCam);
   if (kind == 2u) {
     vec3 n = vN;
+    #ifdef HD
+    vec2 q = vWorld.xz + uOrigin.xz;
+    #else
     vec2 q = floor((vWorld.xz + uOrigin.xz) * 8.0) / 8.0;
+    #endif
     if (vN.y > 0.5) {
       float near = 1.0 - smoothstep(8.0, 48.0, distance(vWorld, uCam)); // small ripples would line up into a grid far away
       float w1 = sin(q.x * 0.31 + q.y * 0.17 + uTime * 0.7 + sin(q.y * 0.09) * 3.0), w2 = sin(q.y * 0.27 - q.x * 0.13 - uTime * 0.6 + sin(q.x * 0.11) * 3.0);
       n = normalize(vec3((sin(q.x * 1.9 + uTime * 1.4) * 0.05 + sin(q.y * 3.1 - uTime) * 0.03) * near + w1 * 0.022, 1.0, cos(q.y * 2.1 + uTime * 1.2) * 0.05 * near + w2 * 0.022));
+      #ifdef HD
+      vec2 r1 = texture(uBumps, vec3(q * 0.31 + vec2(uTime * 0.045, uTime * 0.02), vUv.z)).xy + texture(uBumps, vec3(q.yx * 0.17 - vec2(uTime * 0.02, uTime * 0.031), vUv.z)).xy - 1.004;
+      n = normalize(n + vec3(r1.x, 0.0, r1.y) * 1.5 * (1.0 - smoothstep(20.0, 90.0, distance(vWorld, uCam)) * 0.8));
+      #endif
     }
     vec3 r = reflect(v, n);
     float fr = 0.04 + 0.96 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
@@ -249,7 +324,11 @@ void main() {
     c += uSunCol * pow(max(dot(r, uSunDir), 0.0), 220.0) * 3.0 * light.x;
     a = mix(a, 0.96, fr);
   } else {
+    #ifdef HD
+    vec3 r = reflect(v, nn);
+    #else
     vec3 r = reflect(v, vN);
+    #endif
     float fr = pow(1.0 - max(dot(-v, vN), 0.0), 4.0);
     c = mix(c, skyBase(vec3(r.x, abs(r.y), r.z)) * light.x, fr * 0.45);
     c += uSunCol * pow(max(dot(r, uSunDir), 0.0), 120.0) * light.x;
@@ -328,6 +407,28 @@ ${COMMON}
 uniform vec2 uLight; uniform float uFlash, uGrain;
 ${SKYFN}${LIGHTFN}
 in vec3 vC; in vec3 vN; in vec3 vWorld; in vec3 vLocal; in vec2 vCell; flat in vec4 vStuff; out vec4 outColor;
+#ifdef HD
+${GLOSS}
+float hv(vec2 p) { p = fract((p + vStuff.w * 7.13) * vec2(0.1234, 0.4562)); p += dot(p, p + 45.32); return fract(p.x * p.y * 3.17); }
+float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hv(i), hv(i + vec2(1, 0)), f.x), mix(hv(i + vec2(0, 1)), hv(i + vec2(1, 1)), f.x), f.y); }
+float vn3(vec3 p) { return mix(vn(p.xy + floor(p.z) * 17.3), vn(p.xy + floor(p.z) * 17.3 + 17.3), smoothstep(0.0, 1.0, fract(p.z))); }
+/** Tilts a surface by how a height changes across the screen. */
+vec3 tilt(vec3 n, vec3 p, float h) { vec3 a = dFdx(p), b = dFdy(p), r = cross(b, n), s = cross(n, a); float d = dot(a, r); vec3 g = sign(d) * (dFdx(h) * r + dFdy(h) * s); return normalize(abs(d) * n - g); }
+/** The same stuffs as below, seen up close: threads, strands, brushed metal, grained leather, cut stones. */
+vec3 real(vec3 c, int m, float near, out float glow, out float g, out float h) {
+  vec2 p = vCell, s = vStuff.xy, e = min(p, s - p); float up = p.y / s.y, k = 1.0; glow = 0.0; h = 0.0; g = 0.1;
+  float edge = smoothstep(0.0, 0.42, min(e.x, e.y)), wide = vn(p * 0.45) - 0.5;
+  if (m == 1) { k = 0.98 + wide * 0.10 + (vn(p * 9.0) - 0.5) * 0.05 * near; h = vn(p * 11.0) * 0.012 * near; g = 0.32; c *= mix(vec3(0.97, 0.93, 0.92), vec3(1.03, 1.0, 0.97), vn(p * 0.8 + 4.0)); }
+  else if (m == 2 || m == 8) { vec2 q = p * 9.0; float w = sin(q.x * 3.1416) * sin(q.y * 3.1416), fold = vn(vec2(p.x * 0.5 + wide * 1.5, p.y * 0.22)); k = 0.86 + fold * 0.24 + w * 0.10 * near + (up - 0.5) * 0.08; h = fold * 0.16 + w * 0.016 * near; g = 0.04; if (p.y < 0.55 || p.y > s.y - 0.55) { k *= 0.88; h += 0.03; } if (m == 8) k *= 0.96 + 0.08 * step(0.5, fract(p.x * 0.5)); }
+  else if (m == 3) { float st = vn(vec2(p.x * 8.0 + sin(p.y * 0.8) * 0.8, p.y * 0.35)), lock = vn(vec2(p.x * 1.3, p.y * 0.2)); k = 0.62 + st * 0.42 * mix(0.6, 1.0, near) + lock * 0.32; h = st * 0.05 * near + lock * 0.12; g = 0.42; }
+  else if (m == 4) { float br = vn(vec2(p.x * 0.5, p.y * 26.0)), sc = smoothstep(0.86, 0.93, vn(vec2(p.x * 1.1 + p.y * 0.8, (p.y - p.x) * 9.0))), dent = vn(p * 0.7); k = 0.88 + (br - 0.5) * 0.12 * near + sc * 0.14 * near + dent * 0.12 + (1.0 - edge) * 0.22; h = dent * 0.05 + br * 0.004 * near; g = 0.93 - dent * 0.08; }
+  else if (m == 5) { float gr = vn(p * 6.0) * 0.6 + vn(p * 13.0) * 0.4, cr = 1.0 - abs(vn(p * 1.1) * 2.0 - 1.0); k = 0.80 + gr * 0.26 * mix(0.5, 1.0, near) + wide * 0.16; h = gr * 0.03 * near - pow(cr, 8.0) * 0.05; g = 0.36; if (min(s.x, s.y) > 3.5) { float d = min(e.x, e.y); if (abs(d - 0.8) < 0.13 && fract((e.x < e.y ? p.y : p.x) * 1.6) < 0.62) { k += 0.34; h += 0.03; } } }
+  else if (m == 6) { vec2 q = p * 0.55 + vStuff.w, i = floor(q), f = fract(q) - 0.5; float up1 = f.x > f.y ? 1.0 : -1.0, up2 = f.x > -f.y ? 1.0 : -1.0, a = hv(i + up1 * 0.3 + up2 * 0.7); k = 0.74 + a * 0.52; h = (f.x * up1 + f.y * up2) * (0.12 + a * 0.12); g = 0.74; }
+  else if (m == 7) { float n = vn(p * 0.7) * 0.6 + vn(p * 1.7) * 0.4, cr = 1.0 - smoothstep(0.0, 0.055, abs(n - 0.5)); k = 0.5 + vn(p * 3.0) * 0.4 + (1.0 - edge) * 0.2; h = n * 0.1 - cr * 0.05; glow = cr * smoothstep(0.35, 0.6, vn(p * 0.4 + 9.0)); g = 0.7; }
+  h += (1.0 - (1.0 - edge) * (1.0 - edge)) * 0.06; k *= 0.84 + 0.16 * edge;
+  h *= 0.11; return c * k;
+}
+#endif
 float h2(vec2 p) { p += vStuff.w * 3.71; return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 /** Colours one pixel of skin, cloth, hair, metal, leather or gem. */
 vec3 stuff(vec3 c, int m, out float glow) {
@@ -355,9 +456,23 @@ vec3 stuff(vec3 c, int m, out float glow) {
 void main() {
   vec3 n = normalize(vN), base = vC;
   float glow = 0.0; int mat = int(vStuff.z + 0.5);
+  #ifdef HD
+  float shineK = 0.0;
+  { vec2 fw = fwidth(vCell); float px = max(fw.x, fw.y), near = clamp(1.4 - px * 12.0, 0.0, 1.0), h = 0.0;
+    if (mat > 0 && vC.r < 1.5) { base = real(vC, mat, near, glow, shineK, h); n = tilt(n, vWorld, h * clamp(1.5 - px * 2.0, 0.0, 1.0)); }
+    else if (uGrain > 0.0) { // fur, feathers and scales
+      vec3 q = vLocal * vec3(44.0, 13.0, 44.0); float a = vn3(q) * 0.6 + vn3(q * 2.1) * 0.4, b = vn3(vLocal * 3.0), l = clamp(1.5 - length(fwidth(vLocal)) * 34.0, 0.0, 1.0);
+      base *= 0.98 + (a - 0.5) * 0.2 * l + (b - 0.5) * 0.16; n = tilt(n, vWorld, a * 0.007 * l); shineK = 0.12;
+    }
+  }
+  #else
   if (mat > 0 && vC.r < 1.5) { vec2 fw = fwidth(vCell); float near = clamp(1.7 - max(fw.x, fw.y) * 1.6, 0.0, 1.0); vec3 d = stuff(vC, mat, glow); base = mix(vC * 0.97, d, near); glow *= near; }
   if (uGrain > 0.0) { vec3 g = floor(vLocal * 8.8889 + 0.01); float h = fract(sin(dot(g, vec3(12.989, 78.233, 37.719))) * 43758.5453); base *= 1.0 + (floor(h * 4.0) / 3.0 - 0.5) * uGrain; }
+  #endif
   vec3 c = vC.r > 1.5 ? (vC - 2.0) * 2.2 : lit(base, n, vWorld, uLight, 1.0);
+  #ifdef HD
+  if (vC.r < 1.5) c = shine(c, base, n, vWorld, shineK, uLight);
+  #endif
   c = mix(c, vec3(2.4, 0.75, 0.12), glow * (0.75 + 0.25 * sin(uTime * 2.0 + vStuff.w + vCell.x)));
   c = mix(c, vec3(c.r * 0.6 + 0.55, c.g * 0.3, c.b * 0.3), uFlash);
   outColor = vec4(applyFog(c, vWorld, uLight.x), 1.0);
@@ -452,12 +567,19 @@ vec4 moon(vec3 d) {
   if (m < 0.997) return vec4(0.0);
   vec3 u = normalize(cross(uRealSun, vec3(0.0, 0.0, 1.0))), w = cross(u, uRealSun);
   vec2 q = vec2(dot(d, u), dot(d, w)) / 0.058;
+  #ifdef HD
+  vec2 g = q;
+  #else
   vec2 g = (floor(q * 13.0) + 0.5) / 13.0; // 26 pixels across
+  #endif
   float r = length(g);
   if (r > 1.0) return vec4(0.0);
   float z = sqrt(1.0 - r * r);
   float k = 0.9 + 0.1 * z;
   float sea = vn(g * 2.3 + 4.0) * 0.65 + vn(g * 5.1 + 1.0) * 0.35;
+  #ifdef HD
+  sea += (vn(g * 14.0) - 0.5) * 0.18 + (vn(g * 31.0) - 0.5) * 0.1; k *= 1.0 - smoothstep(0.96, 1.0, r) * 0.5;
+  #endif
   k -= 0.2 * smoothstep(0.5, 0.62, sea);
   vec3 cr[6] = vec3[6](vec3(-0.38, 0.42, 0.2), vec3(0.42, -0.3, 0.24), vec3(0.1, 0.56, 0.13), vec3(-0.2, -0.52, 0.17), vec3(0.6, 0.26, 0.12), vec3(-0.62, -0.1, 0.13));
   for (int i = 0; i < 6; i++) { float e = distance(g, cr[i].xy) / cr[i].z; if (e < 1.0) k -= 0.16 * (1.0 - e * 0.4); else if (e < 1.45 && g.x + g.y > cr[i].x + cr[i].y) k += 0.07; }
@@ -507,6 +629,7 @@ void main() {
         }
       }
     } else { // soft, lit from the side facing the sun
+      fade *= smoothstep(0.03, 0.24, d.y); // seen flat, their layers would show as streaks
       float T = 1.0; vec3 sum = vec3(0.0);
       float silver = pow(max(dot(d, uSunDir), 0.0), 8.0);
       for (int i = 0; i < 6; i++) {

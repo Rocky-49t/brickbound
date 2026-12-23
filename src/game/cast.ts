@@ -67,6 +67,8 @@ export class Cast {
   private uncork(o: Other) { if (o.cork) { for (const q of [o.cork.m, o.cork.l]) { q.removeFromParent(); q.geometry.dispose() } o.cork = null } }
   say(pid: number, text: string) { const o = this.others.get(pid); if (o) { freeSprite(o.bubble); o.said = text; o.bubble = bubble(this.g.r, text, 0.0031 * this.S); o.bubbleT = Math.min(10, 4 + text.length * 0.06) } }
   /** After the interface style changed: names and bubbles are pictures, so they are drawn again. */
+  /** Builds what everyone holds anew, after the texture pack changed. */
+  redo() { for (const o of this.others.values()) { freeMesh(o.heldObj); freeMesh(o.offObj); o.heldObj = o.offObj = null; o.held = o.off = '-' } }
   restyle() {
     for (const [pid, o] of this.others) { const p = this.g.session.players.get(pid); if (!p) continue; freeSprite(o.tag); o.tag = nameTag(this.g.r, p.name, 0.0034 * this.S, p.admin ? '#ffc56b' : '#fff'); o.tag.visible = false; if (o.bubble) { const t = o.bubbleT; this.say(pid, o.said); o.bubbleT = t } }
     for (const a of this.mobs.values()) if (a.bubble) { freeSprite(a.bubble); a.bubble = null }

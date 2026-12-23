@@ -9,7 +9,8 @@ import { MOB } from '../content/mobs'
 import { biomes } from '../engine/gen/biomes'
 import { shapeAt, fluidAt, isFluid, overlaps, raycast, type Hit } from '../engine/physics'
 import { PRESETS, Renderer, type Quality } from '../engine/render/renderer'
-import { iconSheet } from '../engine/render/studio'
+import { dressMenus, iconSheet } from '../engine/render/studio'
+import { realPack, type Pack } from '../engine/render/pack'
 import { Streamer } from '../engine/stream'
 import EngineWorker from '../engine/worker?worker'
 import { BatchBuilder, forBatch, keyPos, posKey, type Batch, type WorldDef } from '../engine/world'
@@ -23,7 +24,7 @@ import { Cast, type Target } from './cast'
 import { oldMap, runCommand } from './commands'
 import { Editor } from './editor/editor'
 import { History } from './editor/ops'
-import { DropsView, outlineFor, Particles, Signs } from './fx'
+import { fineSprites, DropsView, outlineFor, Particles, Signs } from './fx'
 import { Flags } from './flags'
 import { Hand } from './hand'
 import { ed, hud, resetHud, toast, type Screen } from './hud.svelte'
@@ -184,7 +185,7 @@ export class Game {
     this.ready = true; this.inv.changed(); this.refreshRole(); this.showMode()
     this.session.pose = { ...this.session.pose, x: this.p.body.x, y: this.p.body.y, z: this.p.body.z }
     this.last = this.began = performance.now(); this.raf = requestAnimationFrame(this.frame)
-    if (!hud.icons) void iconSheet().then((s) => { hud.icons = s; document.documentElement.style.setProperty('--icons', `url(${s.url})`) })
+    if (!hud.icons || (hud.icons.pack && !this.packSize)) this.drawIcons(null)
     const t0 = performance.now(), b = this.p.body
     while (!this.dead && performance.now() - t0 < 45000) {
       const here = this.p.landed()
@@ -238,8 +239,27 @@ export class Game {
       this.gpu = String(x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : '')
     }
     if (!s.dynamic) this.relief = 0
-    this.setQuality(); this.r.greenSides(!!s.grassSides)
+    this.setQuality(); this.r.greenSides(!!s.grassSides); this.usePack(s)
     sound.volumes(s); this.outlineKey = ''
+  }
+  /** Pixels a block of the realistic pack while that is chosen, or 0. */
+  private packSize = 0
+  private usePack(s: Settings) {
+    const want = s.pack === 'real' ? (s.preset === 'low' ? 64 : 128) : 0
+    if (want === this.packSize) return
+    const was = this.packSize; this.packSize = want
+    if (!want) { hud.packing = 0; this.wearPack(null); if (was) this.drawIcons(null); return }
+    hud.packing = 0.01
+    realPack(want, (k) => { if (this.packSize === want) hud.packing = Math.max(0.01, Math.min(0.99, k)) })
+      .then((p) => { if (this.dead || this.packSize !== want) return; hud.packing = 0; this.wearPack(p); this.drawIcons(p) })
+      .catch(() => { if (this.packSize === want) { hud.packing = 0; this.packSize = 0; toast('The realistic texture pack could not be loaded') } })
+  }
+  private wearPack(p: Pack | null) { this.r.setPack(p); fineSprites(!!p); this.dropsView?.redo(); this.hand?.redo(); this.cast?.redo(); void dressMenus(p) }
+  private drawIcons(p: Pack | null) {
+    void iconSheet(p).then((s) => {
+      if (this.packSize !== (p?.size ?? 0) && !this.dead) { URL.revokeObjectURL(s.url); return }
+      const old = hud.icons; hud.icons = { ...s, pack: p?.size ?? 0 }; document.documentElement.style.setProperty('--icons', `url(${s.url})`); if (old) setTimeout(() => URL.revokeObjectURL(old.url), 2000)
+    })
   }
   gpu = ''
   private setQuality() { this.r.setQuality(RELIEF[this.relief](this.base)); this.frames = [] }

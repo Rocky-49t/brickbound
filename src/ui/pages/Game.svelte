@@ -3,6 +3,7 @@
   import { onMount } from 'svelte'
   import { rpc, type Card, type Game, type Person, type Review } from '../../backend'
   import { ago, app, attempt, confirmAsk, day, go, goBack, linkTo, notify, ping, short } from '../app.svelte'
+  import { emoji } from '../../content/emoji'
   import Face from '../Face.svelte'
   import Icon from '../Icon.svelte'
   import Stars from '../Stars.svelte'
@@ -44,7 +45,7 @@
         {#if app.me}
           {#if !g.played && !g.myreview}<p class="hint">Join this game once to leave a review.</p>
           {:else if g.myreview && !writing}<button class="btn small" style="justify-self:start" onclick={() => (writing = true)}><Icon name="edit" size={15} />Edit your review</button>
-          {:else}<form class="stack me" onsubmit={(e) => { e.preventDefault(); void review(stars) }}><Stars value={stars} size={26} pick={(n) => (stars = n)} /><textarea bind:value={body} maxlength="1000" placeholder="What did you think? (optional)" aria-label="Review"></textarea><div class="row"><button class="btn main small" disabled={!stars}>{g.myreview ? 'Update review' : 'Post review'}</button>{#if g.myreview}<button type="button" class="btn small" onclick={() => (writing = false)}>Cancel</button><button type="button" class="btn small danger" onclick={() => review(null)}>Delete</button>{/if}</div></form>{/if}
+          {:else}<form class="stack me" onsubmit={(e) => { e.preventDefault(); void review(stars) }}><Stars value={stars} size={26} pick={(n) => (stars = n)} /><textarea use:emoji bind:value={body} maxlength="1000" placeholder="What did you think? (optional)" aria-label="Review"></textarea><div class="row"><button class="btn main small" disabled={!stars}>{g.myreview ? 'Update review' : 'Post review'}</button>{#if g.myreview}<button type="button" class="btn small" onclick={() => (writing = false)}>Cancel</button><button type="button" class="btn small danger" onclick={() => review(null)}>Delete</button>{/if}</div></form>{/if}
         {/if}
         {#each reviews as r (r.username)}<div class="rv"><Face avatar={r.avatar} size={38} /><div class="grow"><div class="row"><a class="l" href="#/u/{r.username}"><b>{r.username}</b></a>{#if r.creator}<span class="tag cr" data-tip="Reviews by the creator do not count towards the rating">Creator</span>{/if}<Stars value={r.stars} size={14} /><span class="dim">{r.edited ? `edited ${ago(r.edited)}` : ago(r.created)}</span>{#if app.me!.admin}<button class="btn quiet small danger" onclick={() => remove(r)}>Delete</button>{/if}</div>{#if r.body}<p class="soft desc">{r.body}</p>{/if}</div></div>{/each}
       </section>

@@ -29,7 +29,8 @@ const START = {
   link: null as null | { count: number }, loom: null as null | { x: number; y: number; z: number },
   trade: null as null | TradeView, charge: 0,
   ways: [] as Waypoint[], points: [] as { name: string; color: string; dist: number; angle: number }[],
-  icons: null as null | { url: string; index: Map<string, number>; rows: number },
+  icons: null as null | { url: string; index: Map<string, number>; rows: number; pack?: number },
+  packing: 0, // how much of the texture pack is still to be drawn: 0 when there is nothing to do
   // Survival
   mode: 'creative' as 'creative' | 'survival', hunger: true, combat: true, map: true,
   hp: 20, food: 20, sat: 5, air: 15, armor: 0, burning: false, effects: [] as string[], hurt: 0, death: '', sleep: 0, cool: 1, aim: false, using: '',

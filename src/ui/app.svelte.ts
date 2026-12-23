@@ -7,7 +7,7 @@ import { guest } from '../game/seat'
 export const app = $state({
   ready: false, me: null as Me | null, path: '/' as string, q: '' as string,
   settings: mergeSettings(JSON.parse(localStorage.getItem('bb-settings') ?? 'null')) as Settings,
-  requests: 0, unread: 0, lobby: 0, feedback: 0, error: '', outdated: null as boolean | null,
+  real: false, requests: 0, unread: 0, lobby: 0, feedback: 0, error: '', outdated: null as boolean | null,
   toasts: [] as { id: number; text: string; bad: boolean }[],
   ask: null as null | { title: string; text: string; yes: string; danger?: boolean; done: (ok: boolean) => void },
 })
@@ -23,6 +23,7 @@ export const linkTo = (p: string) => location.href.split('#')[0] + '#' + p
 const trail: string[] = []
 const route = () => {
   const full = location.hash.slice(1) || '/', [p, q] = full.split('?'); app.path = p; app.q = q ?? ''
+  paint()
   if (/^\/(play|test)\//.test(p) || trail[trail.length - 1] === full) return
   if (trail[trail.length - 2] === full) trail.pop(); else trail.push(full)
   if (trail.length > 60) trail.shift()
@@ -35,7 +36,9 @@ export const parts = () => app.path.split('/').filter(Boolean).map(decodeURIComp
 export function paint() {
   const s = app.settings, d = document.documentElement
   d.dataset.theme = s.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : s.theme
-  d.dataset.style = s.style
+  // The realistic texture pack brings its own look for menus, but only inside a game.
+  app.real = s.pack === 'real' && s.packUi && /^\/(play|test)\//.test(app.path)
+  d.dataset.style = app.real ? 'real' : s.style
   d.toggleAttribute('data-calm', s.reducedMotion); d.toggleAttribute('data-readable', s.readable)
 }
 let timer = 0
