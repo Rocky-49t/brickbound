@@ -15,6 +15,7 @@ const SOIL = new Set(['grass', 'dirt', 'moss', 'podzol', 'coarse', 'snowy_grass'
 /** Which cells to change when placing `state` at a hit, or null when it does not fit. */
 export function placeCells(w: World, state: number, h: Hit, yaw: number, vertical: boolean): Cell[] | null {
   const d = defOf(state), id = d.id, n = DIR6[h.dir], f = facing(yaw)
+  if (d.key === 'lily') { const y = h.state >> 6 === B.water >> 6 ? h.y + 1 : h.y + n[1]; return w.get(h.x, y, h.z) === AIR && w.get(h.x, y - 1, h.z) === B.water ? [[h.x, y, h.z, state]] : null }
   // Completing a slab in place
   const hd = defOf(h.state)
   if (d.shape === 'slab' && hd.id === id) {

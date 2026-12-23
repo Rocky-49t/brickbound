@@ -5,7 +5,7 @@ import { defOf } from '../content/blocks'
 import { batchSize, forBatch, LEGACY, Mod, posKey, World, type Batch, type WorldDef } from '../engine/world'
 import { Sim } from '../sim/sim'
 import type { Spawn } from '../engine/gen/structures'
-import { b64, decodeBatch, decodeWorld, diffWorld, encodeBatch, encodeWorld, unb64, type Extras, type Meta, type MetaMap, type MobSave, type Person } from './codec'
+import { b64, decodeBatch, decodeWorld, diffWorld, encodeBatch, encodeWorld, unb64, type Extras, type Meta, type MetaMap, type MobSave, type Person, type Said } from './codec'
 import { Link, type Conn } from './transport'
 import { useBlock } from './use'
 
@@ -60,6 +60,8 @@ export class Session {
   sim: Sim | null = null
   players = new Map<number, Player>()
   drops = new Map<number, Drop>()
+  /** What has been said here, whispers aside. Everyone keeps it, so it outlives the host. */
+  log: Said[] = []
   env: Env = { off: 0, fixed: null, weather: 'clear', locked: false, speed: 1 }
   game!: Game
   role: Role = 'visitor'
@@ -109,7 +111,7 @@ export class Session {
     this.link = await Link.open(this.gid)
     await this.seek()
   }
-  private applyRules() { const r = this.game.rules; this.env = { ...this.env, fixed: r.time ?? null, weather: r.weather ?? 'clear', locked: !!r.locked, speed: speedOf(r) } }
+  private applyRules() { const r = this.game.rules; this.env = { ...this.env, fixed: r.time ?? null, weather: r.weather ?? this.env.weather, locked: !!r.locked, speed: speedOf(r) } }
   private set(s: State, d?: string) { this.state = s; this.on.state(s, d) }
 
   /** Take the room if it is free, otherwise join whoever runs it. */
@@ -145,6 +147,7 @@ export class Session {
       this.env.off = (this.game.rules.mode === 'survival' ? time ?? 7.5 : 9) - ((Date.now() / 50000) * this.env.speed) % 24
       this.loaded = true
       this.lastSave = performance.now()
+      void rpc<Said[]>('bb_log', { p_game: this.gid }).then((l) => { if (Array.isArray(l)) this.log = [...l, ...this.log] }).catch(() => {})
     } else this.touchDirty()
     this.pending.clear()
     this.hosting = true; this.conn = null; this.relayed = false
@@ -169,7 +172,8 @@ export class Session {
     this.info(`${p.name} left`)
   }
   private cast(m: unknown, except = 0) { const d = json(m); for (const [pid, r] of this.remotes) if (pid !== except) r.conn.send(d) }
-  private info(text: string) { this.cast({ t: 'chat', kind: 'info', from: '', text }); this.on.chat({ from: '', text, kind: 'info' }) }
+  private info(text: string) { this.all({ t: 'chat', kind: 'info', from: '', text }) }
+  private note(m: any) { if (m.kind === 'whisper' || m.own) return; this.log.push({ at: Date.now(), from: m.from, text: m.text, kind: m.kind, ...(m.role ? { role: m.role } : {}) }); if (this.log.length > 500) this.log.splice(0, this.log.length - 500); if (this.hosting && m.kind !== 'info') this.touchSave() }
   private pub = (p: Player) => ({ pid: p.pid, id: p.id, name: p.name, role: p.role, admin: p.admin, avatar: p.avatar, held: p.held, gear: p.gear, hp: p.hp, x: p.x, y: p.y, z: p.z, yaw: p.yaw })
 
   private async hello(r: Remote, m: any) {
@@ -183,7 +187,7 @@ export class Session {
     const p = this.mk({ pid: this.nextPid++, id: who.id, name: who.username, role: who.role, admin: who.admin, avatar: cleanAvatar(who.avatar), held: String(m.held ?? ''), gear: Array.isArray(m.gear) ? m.gear.slice(0, 5).map(String) : [], relayed: r.conn.relayed, ...cleanPose(m.pose) })
     r.player = p; r.ticket = m.ticket; r.guest = !!who.guest; if (r.guest) this.guests.add(p.id)
     if (m.rec) this.people[p.id] = cleanPerson(m.rec, p.name)
-    r.conn.send(json({ t: 'welcome', pid: p.pid, role: p.role, env: this.env, game: this.game, players: [...this.players.values()].map(this.pub), drops: [...this.drops.values()] }))
+    r.conn.send(json({ t: 'welcome', pid: p.pid, role: p.role, env: this.env, game: this.game, players: [...this.players.values()].map(this.pub), drops: [...this.drops.values()], log: this.log }))
     r.conn.send(bin(4, [], encodeWorld(this.world, this.extras())))
     this.players.set(p.pid, p); this.remotes.set(p.pid, r)
     this.cast({ t: 'joined', p: this.pub(p) }, p.pid); this.on.players()
@@ -210,10 +214,11 @@ export class Session {
   }
   /** Host only: make an edit real and tell everyone else. */
   private commit(b: Batch, by: number) {
+    const before = this.sim && batchSize(b) <= 4000 ? this.world.capture(b) : null
     this.applyBatch(b, by)
     const d = bin(1, [by], encodeBatch(b))
     for (const [pid, r] of this.remotes) if (pid !== by) r.conn.send(d)
-    this.sim?.edited(b)
+    this.sim?.edited(b, before)
     this.touchDirty()
   }
   /** Host only: a change made by the world itself. */
@@ -239,13 +244,13 @@ export class Session {
     const rank = p.admin ? 3 : RANK[p.role], find = (n: string) => [...this.players.values()].find((q) => q.name.toLowerCase() === String(n).toLowerCase())
     const tell = (q: Player, x: any) => this.tell(q, x)
     const all = (x: any) => this.all(x)
-    const sys = (text: string) => tell(p, { t: 'chat', kind: 'info', from: '', text })
+    const sys = (text: string) => tell(p, { t: 'chat', kind: 'info', from: '', text, own: true })
     switch (m.t) {
       case 'chat': {
         const text = String(m.text ?? '').slice(0, 300).trim(), now = performance.now()
         if (!text) return
         if (r) { r.chatAt = r.chatAt.filter((t) => now - t < 8000); if (r.chatAt.length >= 8) return sys('You are sending messages too quickly'); r.chatAt.push(now) }
-        if (m.to) { const q = find(m.to); if (!q) return sys(`${m.to} is not here`); const x = { t: 'chat', kind: 'whisper', from: p.name, to: q.name, text }; tell(q, x); if (q !== p) tell(p, x); return }
+        if (m.to) { const q = find(m.to); if (!q) return sys(`${m.to} is not here`); const x = { t: 'chat', kind: 'whisper', from: p.name, to: q.name, text }; if (q !== p) tell(q, x); return tell(p, { ...x, sent: true }) }
         if (m.kind === 'announce' && rank < 2) return
         return all({ t: 'chat', kind: m.kind === 'announce' ? 'announce' : 'chat', from: p.name, role: p.role, pid: p.pid, text })
       }
@@ -277,8 +282,15 @@ export class Session {
         const o = this.remotes.get(q.pid); if (o) setTimeout(() => o.conn.close(), 300)
         return
       }
-      case 'tp': { const q = find(m.who); if (!q || rank < 2) return sys('You cannot move that player'); return tell(q, { t: 'tp', x: +m.x, y: +m.y, z: +m.z }) }
-      case 'give': { const q = find(m.who); if (!q || rank < 1) return sys('You cannot give items to that player'); return tell(q, { t: 'give', id: m.id, n: m.n, from: p.name }) }
+      case 'order': { // something done to a player, or to everyone
+        if (rank < (m.what === 'spawn' || m.what === 'heal' || m.what === 'clear' ? 1 : 2) && m.who !== p.name) return sys('Only owners can do that to others')
+        const l = m.who === '*' ? [...this.players.values()] : [find(m.who)].filter((q) => !!q)
+        if (!l.length) return sys(`${m.who} is not here`)
+        for (const q of l) tell(q!, { t: 'order', what: String(m.what), on: m.on, id: m.id, sec: m.sec, from: p.name })
+        return
+      }
+      case 'tp': { const l = m.who === '*' ? [...this.players.values()].filter((q) => q !== p) : [find(m.who)]; if (rank < 2) return sys('Only owners can move other players'); for (const q of l) if (q) tell(q, { t: 'tp', x: +m.x, y: +m.y, z: +m.z }); return }
+      case 'give': { const l = m.who === '*' ? [...this.players.values()] : [find(m.who)]; if (rank < 1) return sys('Visitors cannot hand out items'); for (const q of l) if (q) tell(q, { t: 'give', id: m.id, n: m.n, from: p.name }); return }
       case 'drop': {
         for (const q of Array.isArray(m.list) ? m.list.slice(0, 60) : [m]) this.spill(String(q.id), q.n | 0, +q.x, +q.y, +q.z, +q.vx || 0, +q.vy || 0, +q.vz || 0, m.list ? 0 : p.pid, q.w | 0)
         return
@@ -331,10 +343,14 @@ export class Session {
     if (this.saving) return this.saving.then(() => (note ? this.save(note) : undefined))
     this.dirty = this.soft = 0
     this.lastSave = performance.now()
+    this.saveLog()
     this.saving = rpc('bb_save_world', { p_game: this.gid, p_token: this.token, p_data: this.packed(), p_note: note })
       .then(() => this.on.saved(true), (e) => { this.touchDirty(); this.on.saved(false, e.message); throw e }).finally(() => (this.saving = null))
     return this.saving
   }
+  private logged = ''
+  /** The chat log is stored apart from the world, so copies of a world do not carry it along. */
+  private saveLog() { const l = this.log.slice(-400), sig = `${l.length}|${l[l.length - 1]?.at}`; if (!l.length || sig === this.logged) return; this.logged = sig; void rpc('bb_save_log', { p_game: this.gid, p_token: this.token, p_log: l }).catch(() => {}) }
   private packed() { const x = this.extras(); return b64(encodeWorld(this.world, { ...x, people: Object.fromEntries(Object.entries(x.people).filter(([id]) => !this.guests.has(id))) })) }
   get unsaved() { return this.hosting && !!this.dirty && RANK[this.role] >= 1 }
 
@@ -373,7 +389,7 @@ export class Session {
           this.pid = welcome.pid; this.role = welcome.role; this.env = welcome.env; this.game = { ...welcome.game, role: welcome.role }; this.def = worldOf(this.game.rules)
           this.players.clear(); for (const p of welcome.players) this.players.set(p.pid, this.mk(p))
           this.players.set(this.pid, this.mk({ pid: this.pid, id: this.me.id, name: this.me.name, role: this.role, admin: this.me.admin, avatar: this.me.avatar }))
-          this.drops = new Map(welcome.drops.map((x: Drop) => [x.d, x]))
+          this.drops = new Map(welcome.drops.map((x: Drop) => [x.d, x])); this.log = welcome.log ?? this.log
           this.adopt(d.subarray(1)); this.loaded = true
           c.onmsg = (x) => { try { this.fromHost(x) } catch (e) { console.warn('bad message', e) } }
           c.onclose = () => this.lost()
@@ -432,7 +448,7 @@ export class Session {
       case 'backup': { const mine = this.people[this.me.id]; this.people = m.people; if (mine) this.people[this.me.id] = mine; this.mobs = m.mobs; this.pop = m.pop; return }
       case 'gear': { const p = this.players.get(m.pid); if (p) { p.gear = m.gear; this.on.act(m) } return }
       case 'pile': { const q = this.drops.get(m.d); if (q) q.n = m.n; return }
-      case 'chat': return this.on.chat(m)
+      case 'chat': this.note(m); return this.on.chat(m)
       case 'held': { const p = this.players.get(m.pid); if (p) p.held = m.id; return }
       case 'avatar': { const p = this.players.get(m.pid); if (p) { p.avatar = m.avatar; this.on.act(m) } return }
       case 'env': this.env = m.env; return this.on.env()

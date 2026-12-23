@@ -109,6 +109,21 @@ create table if not exists bb.ledger (
   id bigint generated always as identity primary key, who uuid not null references bb.profiles on delete cascade,
   amount int not null, reason text not null, at timestamptz not null default now()
 );
+-- What was said in each game, whispers aside. The newest 400 lines are kept.
+create table if not exists bb.logs (game uuid primary key references bb.games on delete cascade, data jsonb not null default '[]', updated timestamptz not null default now());
+-- Ideas and bug reports for the admin.
+create table if not exists bb.feedback (
+  id bigint generated always as identity primary key, who uuid references bb.profiles on delete set null, name text not null,
+  kind text not null check (kind in ('idea','bug','other')), body text not null check (length(body) between 1 and 2000), info jsonb not null default '{}',
+  game uuid references bb.games on delete set null, archived boolean not null default false, created timestamptz not null default now()
+);
+-- Flag drawings and small block models that players keep and share between games.
+create table if not exists bb.designs (
+  id uuid primary key default gen_random_uuid(), owner uuid not null references bb.profiles on delete cascade, kind text not null check (kind in ('flag','bits')),
+  name text not null check (length(name) between 1 and 40), visibility text not null default 'private' check (visibility in ('private','friends','public')),
+  data jsonb not null, created timestamptz not null default now()
+);
+create index if not exists designs_kind on bb.designs (kind, visibility, created desc);
 do $$ declare t text; begin
   for t in select tablename from pg_tables where schemaname = 'bb' loop
     execute format('alter table bb.%I enable row level security', t);
@@ -160,6 +175,10 @@ begin
   if g.build = 'everyone' or (g.build = 'friends' and bb.is_friend(g.owner, u)) then return 'builder'; end if;
   return 'visitor';
 end $$;
+/** May this game be shown to this player in lists? The admin can enter every game, but private ones stay out of the admin's lists too (they are on the Admin page). */
+create or replace function bb.listed(g bb.games, u uuid) returns boolean language sql stable set search_path = '' as $$
+  select g.owner = u or case (select role from bb.members where game = g.id and member = u) when 'banned' then false when 'coowner' then true when 'builder' then true
+    else g.visibility = 'public' or (g.visibility = 'friends' and bb.is_friend(g.owner, u)) end $$;
 create or replace function bb.game(p uuid) returns bb.games language plpgsql stable set search_path = '' as $$
 declare g bb.games;
 begin
@@ -198,7 +217,7 @@ $$;
 create or replace function bb.person(p bb.profiles, u uuid) returns jsonb language sql stable set search_path = '' as $$
   select jsonb_build_object('username', p.username, 'avatar', p.avatar, 'online', p.last_seen > now() - interval '100 seconds', 'last_seen', p.last_seen,
     'playing', (select jsonb_build_object('id', g.id, 'name', g.name) from bb.games g where g.id = p.playing and p.last_seen > now() - interval '100 seconds'
-      and bb.role(g, u) is not null and (p.id = u or p.privacy->>'join' = 'everyone' or (p.privacy->>'join' = 'friends' and bb.is_friend(p.id, u)))))
+      and bb.listed(g, u) and (p.id = u or p.privacy->>'join' = 'everyone' or (p.privacy->>'join' = 'friends' and bb.is_friend(p.id, u)))))
 $$;
 
 -- ------------------------------------------------------------------ sign-up
@@ -282,7 +301,8 @@ begin
   update bb.profiles set last_seen = now(), playing = p_game where id = u;
   return jsonb_build_object('earned', earned, 'coins', (select coins from bb.profiles where id = u),
     'requests', (select count(*) from bb.friends where b = u and not accepted),
-    'unread', (select count(*) from bb.messages where recipient = u and not read));
+    'unread', (select count(*) from bb.messages where recipient = u and not read),
+    'feedback', case when p.admin then (select count(*) from bb.feedback where not archived) else 0 end);
 end $$;
 
 -- ------------------------------------------------------------------ games
@@ -300,7 +320,7 @@ begin
         else bb.online(g.id) * 20 + (select count(distinct (who, at::date)) from bb.plays where game = g.id and at > now() - interval '14 days') * 2 + (select count(*) from bb.reactions where game = g.id) end desc nulls last,
       g.updated desc) rn
     from bb.games g join bb.profiles o on o.id = g.owner
-    where bb.role(g, u) is not null
+    where bb.listed(g, u)
       and (g.visibility = 'public' or p_only is not null or p_owner is not null or p_sort in ('recent','friends') or g.owner = u or bb.is_friend(g.owner, u) or exists (select 1 from bb.members where game = g.id and member = u))
       and (p_q = '' or lower(g.name) like w or lower(o.username) like w or lower(g.description) like w or exists (select 1 from unnest(g.tags) t where t like w))
       and (p_tag = '' or lower(p_tag) = any(g.tags))
@@ -487,6 +507,19 @@ begin
   perform bb.need(p_game, bb.me(), '{owner,coowner,builder,visitor}');
   return (select translate(encode(data, 'base64'), E'\n', '') from bb.versions where game = p_game order by id desc limit 1);
 end $$;
+/** The chat log lives beside the world, so copies of a world do not carry it along. */
+create or replace function public.bb_log(p_game uuid) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform bb.need(p_game, bb.me(), '{owner,coowner,builder,visitor}');
+  return coalesce((select data from bb.logs where game = p_game), '[]');
+end $$;
+create or replace function public.bb_save_log(p_game uuid, p_token uuid, p_log jsonb) returns void language plpgsql security definer set search_path = '' as $$
+declare u uuid := bb.me();
+begin
+  if not exists (select 1 from bb.rooms where game = p_game and token = p_token and host = u) then perform bb.fail('Another player is hosting now'); end if;
+  if jsonb_typeof(p_log) <> 'array' or jsonb_array_length(p_log) > 500 or length(p_log::text) > 300000 then perform bb.fail('Too much data'); end if;
+  insert into bb.logs (game, data) values (p_game, p_log) on conflict (game) do update set data = excluded.data, updated = now();
+end $$;
 create or replace function public.bb_versions(p_game uuid) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 begin
   perform bb.need(p_game, bb.me(), '{owner,coowner}');
@@ -517,7 +550,7 @@ begin
     'friends', (select count(*) from bb.friends where accepted and (a = t or b = t)),
     'plays', (select coalesce(sum(plays), 0) from bb.games where owner = t),
     'games', public.bb_games(p_owner => p.username, p_sort => 'updated'),
-    'favorites', (select coalesce(jsonb_agg(bb.card(g, u)), '[]') from bb.games g join bb.reactions r on r.game = g.id and r.who = t and r.kind = 'favorite' where g.visibility = 'public' and bb.role(g, u) is not null));
+    'favorites', (select coalesce(jsonb_agg(bb.card(g, u)), '[]') from bb.games g join bb.reactions r on r.game = g.id and r.who = t and r.kind = 'favorite' where g.visibility = 'public' and bb.listed(g, u)));
 end $$;
 create or replace function public.bb_friends() returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare u uuid := bb.me();
@@ -613,6 +646,40 @@ begin return (select translate(encode(data, 'base64'), E'\n', '') from bb.prefab
 create or replace function public.bb_delete_prefab(p_id uuid) returns void language plpgsql security definer set search_path = '' as $$
 begin delete from bb.prefabs where id = p_id and owner = bb.me(); end $$;
 
+-- ------------------------------------------------------------------ designs
+create or replace function public.bb_save_design(p_kind text, p_name text, p_vis text, p_data jsonb) returns uuid language plpgsql security definer set search_path = '' as $$
+declare u uuid := bb.me(); n uuid;
+begin
+  if (select count(*) from bb.designs where owner = u) >= 200 then perform bb.fail('You can keep up to 200 designs'); end if;
+  if length(p_data::text) > 60000 then perform bb.fail('This design is too large'); end if;
+  insert into bb.designs (owner, kind, name, visibility, data) values (u, p_kind, left(trim(p_name), 40), p_vis, p_data) returning id into n;
+  return n;
+end $$;
+create or replace function public.bb_designs(p_kind text, p_scope text default 'mine') returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare u uuid := bb.me();
+begin return (select coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'name', f.name, 'owner', p.username, 'mine', f.owner = u, 'visibility', f.visibility, 'data', f.data) order by f.created desc), '[]')
+  from (select * from bb.designs f where kind = p_kind and case p_scope when 'mine' then f.owner = u when 'friends' then f.owner <> u and f.visibility in ('friends','public') and bb.is_friend(f.owner, u) else f.visibility = 'public' end order by created desc limit 120) f join bb.profiles p on p.id = f.owner); end $$;
+create or replace function public.bb_delete_design(p_id uuid) returns void language plpgsql security definer set search_path = '' as $$
+declare u uuid := bb.me();
+begin delete from bb.designs where id = p_id and (owner = u or (select admin from bb.profiles where id = u)); end $$;
+
+-- ------------------------------------------------------------------ feedback
+create or replace function public.bb_feedback(p_kind text, p_body text, p_info jsonb default '{}', p_game uuid default null) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u uuid := bb.me();
+begin
+  if (select count(*) from bb.feedback where who = u and created > now() - interval '1 day') >= 30 then perform bb.fail('That is a lot for one day. Please send more tomorrow'); end if;
+  if length(trim(p_body)) = 0 then perform bb.fail('Write something first'); end if;
+  if length(p_info::text) > 2000 then p_info := '{}'; end if;
+  insert into bb.feedback (who, name, kind, body, info, game) values (u, (select username from bb.profiles where id = u), p_kind, left(trim(p_body), 2000), p_info, (select id from bb.games where id = p_game));
+  return '{"ok":true}';
+end $$;
+create or replace function public.bb_feedback_list(p_archived boolean default false) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform bb.admin();
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'from', f.name, 'kind', f.kind, 'body', f.body, 'info', f.info, 'archived', f.archived, 'created', f.created,
+    'game', (select jsonb_build_object('id', g.id, 'name', g.name) from bb.games g where g.id = f.game)) order by f.id desc), '[]') from (select * from bb.feedback where archived = p_archived order by id desc limit 300) f);
+end $$;
+
 -- ------------------------------------------------------------------ admin
 create or replace function public.bb_admin_overview() returns jsonb language plpgsql stable security definer set search_path = '' as $$
 begin
@@ -643,13 +710,15 @@ begin
   elsif p_action = 'delete_game' then delete from bb.games where id = (p->>'game')::uuid;
   elsif p_action = 'delete_review' then delete from bb.reviews where game = (p->>'game')::uuid and who = t;
   elsif p_action = 'delete_message' then delete from bb.messages where id = (p->>'id')::bigint and recipient is null;
+  elsif p_action = 'feedback_archive' then update bb.feedback set archived = (p->>'on')::boolean where id = (p->>'id')::bigint;
+  elsif p_action = 'feedback_delete' then delete from bb.feedback where id = (p->>'id')::bigint;
   elsif p_action = 'signups' then update bb.config set signups = (p->>'on')::boolean;
   else perform bb.fail('Unknown action'); end if;
   return '{"ok":true}';
 end $$;
 
 /** Lets the site notice when this file needs to be run again. */
-create or replace function public.bb_version() returns int language sql immutable set search_path = '' as $$ select 2 $$;
+create or replace function public.bb_version() returns int language sql immutable set search_path = '' as $$ select 3 $$;
 
 -- Only signed-in players may call the API; the name check is the one exception.
 do $$ declare f record; begin

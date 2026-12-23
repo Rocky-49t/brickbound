@@ -94,6 +94,36 @@ describe('database rules', () => {
     const id = await d.call(bob, 'bb_save_prefab', { p_name: 'Tree', p_vis: 'private', p_size: [1, 2, 3], p_thumb: 'data:image/png;base64,AA', p_data: 'AAAA' })
     expect(await d.call(cat, 'bb_prefab', { p_id: id })).toBeNull(); expect(await d.call(bob, 'bb_prefab', { p_id: id })).toBe('AAAA'); await d.call(cat, 'bb_delete_prefab', { p_id: id }); expect((await d.call(bob, 'bb_prefabs')).length).toBe(1)
   })
+  it('keeps private games out of everyone else\u2019s lists, the admin\u2019s included', async () => {
+    const g = (await d.call(bob, 'bb_create_game', { p: { name: 'Bob Secret', visibility: 'private' } })).id
+    const names = async (u: string, p: object = {}) => (await d.call(u, 'bb_games', { p_sort: 'new', p_limit: 60, ...p })).map((x: any) => x.name)
+    await d.call(bob, 'bb_pulse', { p_game: g })
+    expect(await names(bob)).toContain('Bob Secret')
+    for (const u of [ann, cat]) for (const p of [{}, { p_owner: 'bob' }, { p_q: 'secret' }, { p_sort: 'friends' }, { p_sort: 'online' }]) expect(await names(u, p)).not.toContain('Bob Secret')
+    expect(JSON.stringify(await d.call(cat, 'bb_friends'))).not.toContain('Bob Secret'); expect(JSON.stringify(await d.call(ann, 'bb_players'))).not.toContain('Bob Secret')
+    await no(d.call(cat, 'bb_game', { p_game: g }), /private/)
+    expect((await d.call(ann, 'bb_admin_overview')).allgames.map((x: any) => x.name)).toContain('Bob Secret')
+    await d.call(bob, 'bb_set_member', { p_game: g, p_user: 'cat', p_role: 'builder' }); expect(await names(cat)).toContain('Bob Secret')
+    await d.call(bob, 'bb_pulse', {}); await d.call(bob, 'bb_delete_game', { p_game: g })
+  })
+  it('collects feedback for the admin only', async () => {
+    await d.call(cat, 'bb_feedback', { p_kind: 'idea', p_body: ' More cats ', p_info: { v: 'x' }, p_game: game })
+    await no(d.call(cat, 'bb_feedback', { p_kind: 'idea', p_body: '   ' }), /Write something/); await no(d.call(cat, 'bb_feedback_list'), /Admins only/)
+    const [f] = await d.call(ann, 'bb_feedback_list'); expect(f).toMatchObject({ from: 'Cat', kind: 'idea', body: 'More cats', archived: false, game: { name: 'Bob Town' } })
+    expect((await d.call(ann, 'bb_pulse')).feedback).toBe(1); expect((await d.call(cat, 'bb_pulse')).feedback).toBe(0)
+    await no(d.call(cat, 'bb_admin_act', { p_action: 'feedback_delete', p: { id: f.id } }), /Admins only/)
+    await d.call(ann, 'bb_admin_act', { p_action: 'feedback_archive', p: { id: f.id, on: true } })
+    expect(await d.call(ann, 'bb_feedback_list')).toEqual([]); expect(await d.call(ann, 'bb_feedback_list', { p_archived: true })).toHaveLength(1)
+    await d.call(ann, 'bb_admin_act', { p_action: 'feedback_delete', p: { id: f.id } }); expect(await d.call(ann, 'bb_feedback_list', { p_archived: true })).toEqual([])
+  })
+  it('keeps the chat log of a game and shares designs', async () => {
+    const c = await d.call(bob, 'bb_claim', { p_game: game, p_peer: 'log' }), line = { at: 1, from: 'Bob', text: 'hello', kind: 'chat' }
+    if (c.host) { await d.call(bob, 'bb_save_log', { p_game: game, p_token: c.token, p_log: [line] }); expect(await d.call(cat, 'bb_log', { p_game: game })).toEqual([line]) }
+    await no(d.call(cat, 'bb_save_log', { p_game: game, p_token: '00000000-0000-0000-0000-000000000000', p_log: [] }), /hosting/)
+    const id = await d.call(bob, 'bb_save_design', { p_kind: 'flag', p_name: 'Skull', p_vis: 'public', p_data: { px: 'abc' } }); await d.call(bob, 'bb_save_design', { p_kind: 'flag', p_name: 'Mine', p_vis: 'private', p_data: {} })
+    expect((await d.call(cat, 'bb_designs', { p_kind: 'flag', p_scope: 'public' })).map((x: any) => x.name)).toEqual(['Skull']); expect(await d.call(bob, 'bb_designs', { p_kind: 'flag' })).toHaveLength(2)
+    await d.call(cat, 'bb_delete_design', { p_id: id }); expect(await d.call(cat, 'bb_designs', { p_kind: 'flag', p_scope: 'public' })).toHaveLength(1)
+  })
   it('admin tools work for the admin only', async () => {
     await no(d.call(bob, 'bb_admin_overview'), /Admins/); await no(d.call(bob, 'bb_admin_act', { p_action: 'ban', p: { user: 'ann' } }), /Admins/)
     expect((await d.call(ann, 'bb_admin_overview')).users).toBe(4)
@@ -120,6 +150,6 @@ describe('database rules', () => {
     const a = await d.call(ann, 'bb_enter', { p_game: g }), t = await d.call(ann, 'bb_enter', { p_game: g, p_guest: 'builder' }), look = await d.call(ann, 'bb_claim', { p_game: g, p_peer: '' }); expect(look.host).toBe(false); expect(look.peer).toBe(null)
     const h = await d.call(ann, 'bb_claim', { p_game: g, p_peer: 'one' }); expect(await d.call(ann, 'bb_claim', { p_game: g, p_peer: '' })).toMatchObject({ host: false, peer: 'one' })
     const who = await d.call(ann, 'bb_ticket', { p_game: g, p_token: h.token, p_ticket: t.ticket }); expect(who).toMatchObject({ id: t.id, username: 'TestPlayer', role: 'builder', admin: false, guest: true })
-    expect((await d.call(ann, 'bb_ticket', { p_game: g, p_token: h.token, p_ticket: a.ticket })).username).toBe('Ann'); expect((await d.call(ann, 'bb_game', { p_game: g })).plays).toBe(1); expect(await d.call(ann, 'bb_version')).toBe(2)
+    expect((await d.call(ann, 'bb_ticket', { p_game: g, p_token: h.token, p_ticket: a.ticket })).username).toBe('Ann'); expect((await d.call(ann, 'bb_game', { p_game: g })).plays).toBe(1); expect(await d.call(ann, 'bb_version')).toBe(3)
   })
 })

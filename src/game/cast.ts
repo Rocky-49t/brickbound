@@ -1,13 +1,13 @@
 import * as THREE from 'three'
 import { AIR, defOf } from '../content/blocks'
-import { M, MOB } from '../content/mobs'
+import { M, MOB, SEATS } from '../content/mobs'
 import { blockMesh } from '../engine/mesher'
 import { fluidAt } from '../engine/physics'
 import { Creature } from '../engine/render/creature'
 import { Figure } from '../engine/render/figure'
 import { quadGeometry } from '../engine/render/renderer'
 import { batchSize, BatchBuilder, forBatch, posKey, type Batch } from '../engine/world'
-import { F, type Player } from '../net/session'
+import { F, type Player, type Pose } from '../net/session'
 import { GRAV } from '../sim/sim'
 import { unpackMobs, type Seen } from '../sim/creatures'
 import { sound } from './audio'
@@ -18,7 +18,7 @@ import { hasArt, itemInfo } from './items'
 
 /** Something that can be hit or touched. */
 export interface Target { kind: 'mob' | 'player'; id: number; x: number; y: number; z: number; dist: number; name: string }
-interface Other { fig: Figure; tag: Label; bubble: Label | null; bubbleT: number; held: string; heldObj: THREE.Object3D | null; off: string; offObj: THREE.Object3D | null; mat: THREE.RawShaderMaterial; item: THREE.RawShaderMaterial; x: number; y: number; z: number; speed: number; step: number; dead: number; look: string; cork: { m: THREE.Mesh; l: THREE.Line } | null; bob: [number, number, number] | null; red: number }
+interface Other { who: string; fig: Figure; tag: Label; bubble: Label | null; bubbleT: number; said: string; held: string; heldObj: THREE.Object3D | null; off: string; offObj: THREE.Object3D | null; mat: THREE.RawShaderMaterial; item: THREE.RawShaderMaterial; x: number; y: number; z: number; speed: number; step: number; dead: number; look: string; cork: { m: THREE.Mesh; l: THREE.Line } | null; bob: [number, number, number] | null; red: number }
 interface Actor { c: Creature; buf: { t: number; s: Seen }[]; seen: number; x: number; y: number; z: number; yaw: number; flags: number; voice: number; bubble: Label | null; bubbleT: number; gone: number; pop: number }
 interface Shot { k: string; o: THREE.Object3D; x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; stuck: number }
 interface Fall { m: THREE.Mesh; x: number; z: number; y: number; to: number; v: number; states: number[] }
@@ -43,18 +43,34 @@ export class Cast {
   // ------------------------------------------------------------ players
   sync() {
     const ps = this.g.session.players, S = this.S
-    for (const [pid, o] of this.others) if (!ps.has(pid)) { this.free(o); this.others.delete(pid) }
+    // Numbers are handed out anew when another player takes over the room, so a figure belongs to whoever it was made for.
+    for (const [pid, o] of this.others) { const p = ps.get(pid); if (!p || `${p.id}|${p.name}|${p.admin}` !== o.who) { this.free(o); this.others.delete(pid) } }
     for (const p of ps.values()) if (!this.others.has(p.pid)) {
       const mat = this.g.r.modelMaterial(), item = this.g.r.itemMaterial(), fig = new Figure(mat, p.avatar), tag = nameTag(this.g.r, p.name, 0.0034 * S, p.admin ? '#ffc56b' : '#fff')
       fig.root.scale.setScalar(S / 2); this.g.r.models.add(fig.root); tag.visible = false; fig.root.visible = false
-      this.others.set(p.pid, { fig, tag, bubble: null, bubbleT: 0, held: '-', heldObj: null, off: '-', offObj: null, mat, item, x: p.x, y: p.y, z: p.z, speed: 0, step: 0, dead: 0, look: '', cork: null, bob: null, red: 0 })
+      this.others.set(p.pid, { who: `${p.id}|${p.name}|${p.admin}`, fig, tag, bubble: null, bubbleT: 0, said: '', held: '-', heldObj: null, off: '-', offObj: null, mat, item, x: p.x, y: p.y, z: p.z, speed: 0, step: 0, dead: 0, look: '', cork: null, bob: null, red: 0 })
     }
   }
   private free(o: Other) { o.fig.dispose(); o.fig.root.removeFromParent(); freeMesh(o.heldObj); freeMesh(o.offObj); freeSprite(o.tag); freeSprite(o.bubble); this.uncork(o) }
   private uncork(o: Other) { if (o.cork) { for (const q of [o.cork.m, o.cork.l]) { q.removeFromParent(); q.geometry.dispose() } o.cork = null } }
-  say(pid: number, text: string) { const o = this.others.get(pid); if (o) { freeSprite(o.bubble); o.bubble = bubble(this.g.r, text, 0.0031 * this.S); o.bubbleT = Math.min(10, 4 + text.length * 0.06) } }
+  say(pid: number, text: string) { const o = this.others.get(pid); if (o) { freeSprite(o.bubble); o.said = text; o.bubble = bubble(this.g.r, text, 0.0031 * this.S); o.bubbleT = Math.min(10, 4 + text.length * 0.06) } }
+  /** After the interface style changed: names and bubbles are pictures, so they are drawn again. */
+  restyle() {
+    for (const [pid, o] of this.others) { const p = this.g.session.players.get(pid); if (!p) continue; freeSprite(o.tag); o.tag = nameTag(this.g.r, p.name, 0.0034 * this.S, p.admin ? '#ffc56b' : '#fff'); o.tag.visible = false; if (o.bubble) { const t = o.bubbleT; this.say(pid, o.said); o.bubbleT = t } }
+    for (const a of this.mobs.values()) if (a.bubble) { freeSprite(a.bubble); a.bubble = null }
+  }
   dress(pid: number) { const o = this.others.get(pid); if (o) o.look = '' }
-  private pose(p: Player, now: number) {
+  /** Who sits on what, by creature number. */
+  riders = new Map<number, number[]>()
+  /** Others who ride are drawn on what they ride, however late their own news arrives. */
+  private seated(pid: number, q: Pose): Pose {
+    let a: Actor | undefined, seat = 0
+    for (const [id, l] of this.riders) if (l.includes(pid)) { a = this.mobs.get(id); seat = l.indexOf(pid) }
+    if (!a) { let bd = 5; for (const m of this.mobs.values()) if (SEATS[m.c.kind]) { const d = Math.hypot(m.x - q.x, m.y - q.y, m.z - q.z); if (d < bd) { bd = d; a = m } } }
+    const s = a && SEATS[a.c.kind]?.[seat]
+    return a && s ? { ...q, x: a.x + Math.sin(a.yaw) * s[0], y: a.y + s[1], z: a.z + Math.cos(a.yaw) * s[0] } : q
+  }
+  private pose(p: Player, now: number): Pose {
     const b = p.buf, t = now - (this.g.session.relayed || p.relayed ? 480 : 140)
     if (b.length < 2) return p
     let i = b.length - 1; while (i > 0 && b[i - 1].t > t) i--
@@ -79,13 +95,14 @@ export class Cast {
     const g = this.g, cam = g.r.camera.position, S = this.S, tall = 1.8 * S
     for (const [pid, o] of this.others) {
       const p = g.session.players.get(pid)!, mine = pid === g.session.pid, me = g.p
-      const q = mine ? { x: me.body.x, y: me.smoothY, z: me.body.z, yaw: me.yaw, pitch: me.pitch, flags: g.session.pose.flags } : this.pose(p, now), fl = q.flags
+      const q = mine ? { x: me.body.x, y: me.smoothY, z: me.body.z, yaw: me.yaw, pitch: me.pitch, flags: g.session.pose.flags } : p.flags & F.raft ? this.seated(pid, this.pose(p, now)) : this.pose(p, now), fl = q.flags
       const sp = Math.hypot(q.x - o.x, q.z - o.z) / Math.max(dt, 0.001) / S; o.speed += (Math.min(sp, 16) - o.speed) * Math.min(1, dt * 14)
       o.x = q.x; o.y = q.y; o.z = q.z
       o.dead = fl & F.dead ? o.dead + dt : 0
       const away = Math.hypot(q.x - cam.x, q.y + tall / 2 - cam.y, q.z - cam.z), low = !!(fl & (F.swim | F.sleep))
       const show = !(fl & F.hidden) && o.dead < 1.1 && (mine ? g.view !== 0 && !g.editing : away > (low ? 0.6 : 1.05) * S && away < g.r.q.viewDistance * 1.1) // never look out from inside someone
       if (o.dead >= 1.1 && o.dead - dt < 1.1 && !mine) g.parts.emit(q.x, q.y + 0.4 * S, q.z, [235, 235, 240], 16, 0.4 * S, 1.6, 0.14)
+      if (o.bubble && (o.bubbleT -= dt) <= 0) { freeSprite(o.bubble); o.bubble = null } // also while nobody can see it
       o.fig.root.visible = show; o.tag.visible = !mine && show && !hud.hidden && !(fl & F.dead)
       if (!show) { if (o.bubble) o.bubble.visible = false; if (o.cork) o.cork.m.visible = o.cork.l.visible = false; continue }
       const look = p.gear.slice(0, 4).join() + '|' + JSON.stringify(p.avatar)
@@ -102,10 +119,9 @@ export class Cast {
       if (fl & F.fire && this.dust <= 0) g.parts.flame(q.x, q.y + Math.random() * tall * 0.8, q.z, 0.3 * S)
       const top = q.y + (low ? 0.8 : fl & F.crouch ? 1.55 : fl & F.raft ? 1.35 : 1.8) * S + 0.2 * S, d = cam.distanceTo(root.position), k = Math.max(1, d / (6 * S)) * Math.min(1, d / (3 * S))
       o.tag.size(0.0034 * S * k); o.tag.position.set(q.x, top + (k - 1) * 0.08 * S, q.z); if (d > 80 * S || (fl & F.crouch && d > 12 * S)) o.tag.visible = false
+      if (o.heldObj) o.heldObj.visible = !(fl & F.glide && p.held === 'glider')
       if (o.bubble) {
-        o.bubbleT -= dt
-        if (o.bubbleT <= 0) { freeSprite(o.bubble); o.bubble = null }
-        else { o.bubble.visible = !hud.hidden && d < 70 * S; o.bubble.size(0.0031 * S * k); const tagTop = o.tag.visible ? o.tag.position.y + o.tag.scale.y * 0.5 + 0.015 * S * k : top - 0.1 * S; o.bubble.position.set(q.x, tagTop + o.bubble.scale.y / 2, q.z); o.bubble.opacity = Math.min(1, o.bubbleT * 2) }
+        { o.bubble.visible = !hud.hidden && d < 70 * S; o.bubble.size(0.0031 * S * k); const tagTop = o.tag.visible ? o.tag.position.y + o.tag.scale.y * 0.5 + 0.015 * S * k : top - 0.1 * S; o.bubble.position.set(q.x, tagTop + o.bubble.scale.y / 2, q.z); o.bubble.opacity = Math.min(1, o.bubbleT * 2) }
       }
       this.fishing(o, q.yaw)
     }
@@ -255,7 +271,7 @@ export class Cast {
     forBatch(b, (x, y, z, s) => {
       const d = defOf(s), e = this.g.p.body
       if (!s || d.tint || !['cube', 'log', 'slab', 'stairs', 'slope'].includes(d.shape) || Math.hypot(x - e.x, y - e.y, z - e.z) > 12 * this.g.scale) return
-      const mat = (this.freshMat ??= this.g.r.itemMaterial()), m = new THREE.Mesh(quadGeometry(blockMesh(s)), mat), L = [0, 0]
+      const mat = (this.freshMat ??= this.g.r.itemMaterial(false, false, true)), m = new THREE.Mesh(quadGeometry(blockMesh(s)), mat), L = [0, 0]
       for (const [i, j, k] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) { const l = this.g.lightAt(x + i + 0.5, y + j + 0.5, z + k + 0.5); L[0] = Math.max(L[0], l[0]); L[1] = Math.max(L[1], l[1]) }
       ;(mat.uniforms.uHeldLight.value as THREE.Vector2).set(L[0], L[1])
       m.frustumCulled = false; m.position.set(x, y, z); this.g.r.models.add(m); this.fresh.push({ n, m })
@@ -279,7 +295,7 @@ export class Cast {
 
   // ------------------------------------------------------------ every frame
   update(dt: number, now: number) {
-    this.players(dt, now); this.creatures(dt, now); this.flying(dt); this.falling(dt)
+    this.creatures(dt, now); this.players(dt, now); this.flying(dt); this.falling(dt)
     this.dust = this.dust <= 0 ? 0.05 : this.dust - dt
   }
   /** The creature or player under the crosshair, no further than `max` blocks. */

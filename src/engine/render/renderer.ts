@@ -144,8 +144,8 @@ export class Renderer {
   }
   boneDepth(bones: THREE.Matrix4[], n: number) { return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: S.BONE_DEPTH_VS, fragmentShader: S.BONE_DEPTH_FS, defines: { BONES: n }, uniforms: { uBones: { value: bones } }, side: THREE.DoubleSide }) }
   /** Loose blocks: in a hand, dropped, or as a ghost. */
-  itemMaterial(held = false, ghost = false) {
-    return this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { ITEM: 1, ...(held ? { HELD: 1 } : {}), ...(ghost ? {} : { CUT: 1 }) } as Record<string, unknown>, transparent: ghost }, { uHeldLight: { value: new THREE.Vector2(1, 0) }, uAlpha: { value: ghost ? 0.6 : 1 } })
+  itemMaterial(held = false, ghost = false, fresh = false) {
+    return this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { ITEM: 1, ...(held ? { HELD: 1 } : {}), ...(fresh ? { FRESH: 1 } : {}), ...(ghost ? {} : { CUT: 1 }) } as Record<string, unknown>, transparent: ghost }, { uHeldLight: { value: new THREE.Vector2(1, 0) }, uAlpha: { value: ghost ? 0.6 : 1 } })
   }
   private makeMaterials() {
     const sw = { ...(this.q.sway ? { SWAY: 1 } : {}), ...(this.q.shadows > 1 ? { SOFT: 1 } : {}) }

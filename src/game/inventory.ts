@@ -293,4 +293,4 @@ export class Inventory {
   counts() { const m = new Map<string, number>(); for (let i = 0; i < OUT; i++) { const s = this.slots[i]; if (s && (i < SLOTS || i >= GRID)) m.set(s.id, (m.get(s.id) ?? 0) + s.n) } return m }
 }
 const pack = (s: Stack) => (s ? (s.w ? [s.id, s.n, s.w] : [s.id, s.n]) : null) as Slots[number]
-export const STARTER = ['stone_brick', 'oak_planks', 'plaster', 'roof_tile_slope', 'glass', 'oak_door1', 'lantern', 'enamel_blue', 'tool:wand']
+

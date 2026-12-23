@@ -27,7 +27,7 @@ export class Hand {
     const arm = this.sleeve.limbs().arm; arm.position.set(0, 0, 0); arm.rotation.set(0, 0, 0)
     this.base.add(arm); this.right.add(this.base)
     // The forearm comes in from the lower right, knuckles towards the middle of the view.
-    this.base.position.set(0.78, -0.78, -0.62); this.base.rotation.set(1.92, 0.32, 0.28, 'YXZ'); this.base.scale.set(0.4, 0.52, 0.4)
+    this.base.position.set(0.8, -0.82, -0.62); this.base.rotation.set(1.92, 0.32, 0.28, 'YXZ'); this.base.scale.set(0.56, 0.56, 0.56)
   }
   dress(a: Avatar) { this.sleeve.dress(a) }
   swing() { if (this.swingT > 0.35) this.swingT = 0 }

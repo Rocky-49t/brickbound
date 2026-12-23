@@ -7,7 +7,7 @@ import { guest } from '../game/seat'
 export const app = $state({
   ready: false, me: null as Me | null, path: '/' as string, q: '' as string,
   settings: mergeSettings(JSON.parse(localStorage.getItem('bb-settings') ?? 'null')) as Settings,
-  requests: 0, unread: 0, lobby: 0, error: '', outdated: null as boolean | null,
+  requests: 0, unread: 0, lobby: 0, feedback: 0, error: '', outdated: null as boolean | null,
   toasts: [] as { id: number; text: string; bad: boolean }[],
   ask: null as null | { title: string; text: string; yes: string; danger?: boolean; done: (ok: boolean) => void },
 })
@@ -19,7 +19,16 @@ export async function attempt<T>(f: () => Promise<T>, ok?: string): Promise<T | 
 
 export const go = (p: string) => { location.hash = '#' + p }
 export const linkTo = (p: string) => location.href.split('#')[0] + '#' + p
-const route = () => { const [p, q] = (location.hash.slice(1) || '/').split('?'); app.path = p; app.q = q ?? '' }
+/** Pages of the site in the order they were opened. Being inside a game does not count, so "Back" never leads into one. */
+const trail: string[] = []
+const route = () => {
+  const full = location.hash.slice(1) || '/', [p, q] = full.split('?'); app.path = p; app.q = q ?? ''
+  if (/^\/(play|test)\//.test(p) || trail[trail.length - 1] === full) return
+  if (trail[trail.length - 2] === full) trail.pop(); else trail.push(full)
+  if (trail.length > 60) trail.shift()
+}
+/** To the page before this one, or to `other` when this was the first. */
+export const goBack = (other: string) => go(trail[trail.length - 2] ?? other)
 addEventListener('hashchange', route); route()
 export const parts = () => app.path.split('/').filter(Boolean).map(decodeURIComponent)
 
@@ -54,9 +63,9 @@ export async function loadMe() {
   api.channel('site', (x) => { if (x.to === m.id || x.k === 'lobby') { if (x.k === 'lobby' && parts()[0] !== 'lobby') app.lobby++; if (x.k !== 'lobby') void beat(); if (x.k === 'dm') sound.ui('chat'); heard.forEach((f) => f(x)) } }).then((c) => (site = c)).catch(() => {})
   void beat()
   // The site and its database are updated separately, so notice when the database is behind.
-  rpc<number>('bb_version').then((v) => (app.outdated = v < 2)).catch((e) => (app.outdated = /find the function|does not exist|schema cache/i.test((e as Error).message)))
+  rpc<number>('bb_version').then((v) => (app.outdated = v < 3)).catch((e) => (app.outdated = /find the function|does not exist|schema cache/i.test((e as Error).message)))
 }
-export async function beat() { if (!app.me || parts()[0] === 'play') return; const r = await rpc('bb_pulse').catch(() => null); if (r && app.me) { app.me.coins = r.coins; app.requests = r.requests; app.unread = r.unread } }
+export async function beat() { if (!app.me || parts()[0] === 'play') return; const r = await rpc('bb_pulse').catch(() => null); if (r && app.me) { app.me.coins = r.coins; app.requests = r.requests; app.unread = r.unread; app.feedback = r.feedback ?? 0 } }
 setInterval(() => { if (!document.hidden) void beat() }, 60000)
 export async function signOut() { await api.signOut(); site?.close(); site = null; app.me = null; go('/') }
 

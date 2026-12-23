@@ -31,8 +31,8 @@
   .b { padding: 11px 13px 14px; }
   .by { font-size: 0.86rem; }
   .foot { margin-top: 9px; flex-wrap: nowrap; }
-  .foot .btn { position: relative; z-index: 2; }
-  .stat { display: flex; align-items: center; gap: 5px; font-size: 0.87rem; font-weight: 600; min-width: 0; }
+  .foot .btn { position: relative; z-index: 2; flex: none; }
+  .stat { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; font-size: 0.87rem; line-height: 1.3; font-weight: 600; min-width: 0; }
   .plays { font-weight: 400; white-space: nowrap; }
   .gold { color: var(--gold); }
   .fr { display: flex; align-items: center; gap: 6px; margin-top: 9px; font-size: 0.83rem; color: var(--soft); }

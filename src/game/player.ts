@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { B, defOf, SOLID } from '../content/blocks'
+import { SEATS } from '../content/mobs'
 import { climbing, flowAt, fluidAt, isFluid, moveBody, overlaps, type Body } from '../engine/physics'
 import type { World } from '../engine/world'
 import { F } from '../net/session'
@@ -85,8 +86,7 @@ export class Player {
       let ty = i.jump ? 2.9 * S * lavaSlow : i.sneak ? -3 * S : -0.9 * S, tx = dx * cruise * moving, tz = dz * cruise * moving
       if (this.swim && moving && !low) { const f = this.forward(); tx = f.x * cruise; tz = f.z * cruise; ty = f.y * cruise + (i.jump ? 2 * S : 0) }
       b.vx += (tx + fx * 1.5 * S - b.vx) * k; b.vz += (tz + fz * 1.5 * S - b.vz) * k; b.vy += (ty - b.vy) * Math.min(1, dt * 5)
-      // Pushing against a bank while swimming up lifts you out.
-      if (i.jump && blockedSide && this.wet < 3) b.vy = 5.6 * S
+      if (this.wet < 3 && this.bank(dx, dz, moving, blockedSide)) b.vy = Math.max(b.vy, 5.6 * S)
       this.peak = b.y
       if (moving || i.jump) { this.strokes += dt; if (this.strokes > 0.75) { this.strokes = 0; this.on.stroke() } }
     } else {
@@ -102,7 +102,8 @@ export class Player {
       } else {
         const auto = R.autoJump && b.ground && moving && blockedSide && !this.crouch && this.canHop(dx, dz)
         if ((i.jump || auto) && b.ground) { b.vy = 8.95 * S * Math.sqrt(Math.max(0.25, Math.min(4, R.jump))); b.ground = false; if (this.sprint) { b.vx += dx * 1.6 * S; b.vz += dz * 1.6 * S } this.on.jumped() }
-        else if (i.jump && fluid && !b.ground) b.vy = Math.min(3 * S, b.vy + 26 * S * dt)
+        else if (fluid && !b.ground && this.bank(dx, dz, moving, blockedSide)) b.vy = Math.max(b.vy, this.leap)
+        else if (i.jump && fluid && !b.ground) b.vy = Math.max(b.vy, Math.min(3 * S, b.vy + 26 * S * dt))
         b.vy = Math.max((fluid ? -3 : web ? -1 : -56) * S, b.vy - g * (fluid ? 0.35 : 1) * dt)
         if (web) this.peak = b.y
         if (this.lava) this.peak = b.y
@@ -125,6 +126,14 @@ export class Player {
     this.eyeY += ((low ? 0.42 : bent ? 1.32 : 1.62) * S - this.eyeY) * Math.min(1, dt * 14)
   }
   private blocked = false
+  private leap = 0
+  /** Pushing against a shore while afloat: is there room on top of it? Sets how hard to push off to get there. */
+  private bank(dx: number, dz: number, moving: number, against: boolean) {
+    if (!moving || !against) return false
+    const b = this.body, S = this.S, x = b.x + dx * 0.4 * S, z = b.z + dz * 0.4 * S
+    for (let h = 0.25; h <= 2.3; h += 0.25) if (!overlaps(this.world, x, b.y + h * S, z, b.w / 2, b.h)) { this.leap = Math.sqrt(2 * 32 * (h + 0.2)) * S * 0.96; return true }
+    return false
+  }
   private canHop(dx: number, dz: number) { const b = this.body, x = b.x + dx * 0.5, z = b.z + dz * 0.5; return overlaps(this.world, x, b.y, z, b.w / 2, 0.9) && !overlaps(this.world, x, b.y + 1.02, z, b.w / 2, b.h) && !overlaps(this.world, b.x, b.y + 0.2, b.z, b.w / 2, b.h + 0.85) }
 
   /** On a raft: the person at the front steers, the others come along. */
@@ -143,8 +152,8 @@ export class Player {
       r.x = q.x; r.y = q.y; r.z = q.z
       if (Math.hypot(b.vx, b.vz) > 0.6) { const to = Math.atan2(-b.vx, -b.vz); r.yaw += Math.atan2(Math.sin(to - r.yaw), Math.cos(to - r.yaw)) * Math.min(1, dt * 2.6) }
     }
-    const off = r.seat === 0 ? -0.35 : 0.55
-    b.x = r.x + Math.sin(r.yaw) * off; b.z = r.z + Math.cos(r.yaw) * off; b.y = r.y + 0.35; b.ground = true
+    const [off, up] = SEATS.raft[r.seat] ?? SEATS.raft[0]
+    b.x = r.x + Math.sin(r.yaw) * off; b.z = r.z + Math.cos(r.yaw) * off; b.y = r.y + up; b.ground = true
     this.smoothY = this.peak = b.y; this.wet = this.lava = 0
   }
   private fallV = 0

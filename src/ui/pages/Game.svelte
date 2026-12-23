@@ -2,7 +2,7 @@
   // Everything about one game, on its own page.
   import { onMount } from 'svelte'
   import { rpc, type Card, type Game, type Person, type Review } from '../../backend'
-  import { ago, app, attempt, confirmAsk, day, go, linkTo, notify, ping, short } from '../app.svelte'
+  import { ago, app, attempt, confirmAsk, day, go, goBack, linkTo, notify, ping, short } from '../app.svelte'
   import Face from '../Face.svelte'
   import Icon from '../Icon.svelte'
   import Stars from '../Stars.svelte'
@@ -25,7 +25,7 @@
 </script>
 {#if err}<div class="empty"><h2>{err}</h2><a class="btn" href="#/games">Browse games</a></div>
 {:else if g}
-  <div class="page2"><button class="btn quiet small bk" onclick={() => (history.length > 1 ? history.back() : go('/games'))}><Icon name="back" size={17} />Back</button>
+  <div class="page2"><button class="btn quiet small bk" onclick={() => goBack('/games')}><Icon name="back" size={17} />Back</button>
       <div class="top"><div class="pic"><Thumb game={g} /></div>
         <div class="stack head">
           <div><h1>{g.name}</h1><p class="soft">by <a class="l" href="#/u/{g.owner}">{g.owner}</a></p>{#if g.remix}<p class="soft rm"><Icon name="remix" size={16} />Remixed from <a class="l" href="#/game/{g.remix.id}">{g.remix.name}</a> by {g.remix.owner}</p>{/if}</div>

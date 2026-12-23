@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { rpc, type Rules } from '../backend'
 import type { Avatar } from '../content/avatar'
 import { boxesOf, connectMask, defOf, isLava, isWater } from '../content/blocks'
+import { emojify } from '../content/emoji'
 import { MOB } from '../content/mobs'
 import { biomes } from '../engine/gen/biomes'
 import { fluidAt, isFluid, raycast, type Hit } from '../engine/physics'
@@ -23,8 +24,9 @@ import { History } from './editor/ops'
 import { DropsView, outlineFor, Particles, Signs } from './fx'
 import { Hand } from './hand'
 import { ed, hud, resetHud, toast, type Screen } from './hud.svelte'
-import { ARMOR0, BOX, Inventory, OFF, STARTER, type BoxKind } from './inventory'
+import { ARMOR0, BOX, Inventory, OFF, type BoxKind } from './inventory'
 import { itemForState, itemInfo, stateForItem } from './items'
+import { EFFECTS } from './survive'
 import { WorldMap, type Mark } from './map'
 import { breakCells, hitsBody, placeCells, repaint, type Cell } from './placing'
 import { Player, type Input } from './player'
@@ -74,6 +76,9 @@ export class Game {
   private repeat = [0, 0]
   private lastSpace = 0
   private lastW = 0
+  private signsT = 0
+  /** Survival players may fly after /fly, until they turn it off again. */
+  winged = false
   private crouchOn = false
   private sprintOn = false
   private hit: Hit | null = null
@@ -103,7 +108,7 @@ export class Game {
     this.r.scene.add(this.r.camera)
     this.session = new Session({ id: me.id, name: me.username, avatar, admin: me.admin }, gid, {
       edited: (b, by, before) => this.edited(b, by, before),
-      meta: () => this.signs?.sync(this.session.meta, this.session.world),
+      meta: () => { this.signsT = 0.01 },
       players: () => { this.cast.sync(); this.roster() },
       chat: (m) => this.chatLine(m),
       env: () => this.refreshRole(),
@@ -124,7 +129,7 @@ export class Game {
     this.session.lightAt = (x, y, z) => this.stream.lightAt(x, y, z)
     this.session.biomeAt = (x, z) => this.stream.biomeAt(x, z)
     this.session.spawnsAt = (x, z) => this.stream.spawnsAt(x, z)
-    this.stream.onColumn = (x, z, s) => { this.session.sim?.column(x, z, s); this.map.column(x, z) }
+    this.stream.onColumn = (x, z, s) => { this.session.sim?.column(x, z, s); this.map.column(x, z); if (this.session.meta.size && !this.signsT) this.signsT = 0.3 }
     this.stream.onDrop = (x, z) => this.session.sim?.dropped(x, z)
     this.stream.onDone = (n) => this.cast.shown(n)
     this.inv.changed = () => this.invChanged()
@@ -182,9 +187,8 @@ export class Game {
   private loadInv(rec?: Person) {
     const old = localStorage.getItem(`bb-inv-${this.me.id}-${this.gid}`), kit = this.rules.hotbar
     if (rec?.inv) { this.inv.load(rec.inv); this.inv.load(rec.armor, ARMOR0, OFF); this.inv.load([rec.off ?? null], OFF, OFF + 1) }
-    else if (this.mode === 'survival') return
-    else if (old) { try { this.inv.load(JSON.parse(old)) } catch { /* unreadable, start fresh */ } }
-    else (kit?.length ? kit : STARTER).slice(0, 9).forEach((id, i) => { const t = itemInfo(id); if (t && !(t.only && t.only !== this.session.world.scale)) this.inv.slots[i] = { id, n: t.max } })
+    else if (old && this.mode !== 'survival') { try { this.inv.load(JSON.parse(old)) } catch { /* unreadable, start fresh */ } }
+    else (kit ?? []).slice(0, 9).forEach((id, i) => { const t = itemInfo(id); if (t && !(t.only && t.only !== this.session.world.scale)) this.inv.slots[i] = { id, n: t.max } })
   }
 
   // ------------------------------------------------------------ short names used all over
@@ -204,7 +208,7 @@ export class Game {
   async setRules(r: Rules) { await rpc('bb_update_game', { p_game: this.gid, p: { rules: r } }); this.session.send({ t: 'refresh' }) }
   setMode(m: 'creative' | 'survival', tell = true) {
     if (this.scale === 2 && m === 'survival') return toast('Survival needs a world with one-metre blocks')
-    this.mode = m
+    this.mode = m; this.winged = false
     if (m === 'survival') this.p.flying = false; else if (hud.screen === 'dead') this.survive.respawn()
     this.showMode(); this.survive.show(); this.keep(true)
     if (tell) toast(m === 'survival' ? 'You are now in survival' : 'You are now in creative')
@@ -232,6 +236,9 @@ export class Game {
   // ------------------------------------------------------------ input
   private listen() {
     const on = <K extends keyof WindowEventMap>(t: EventTarget, e: K, f: (e: WindowEventMap[K]) => void, o?: AddEventListenerOptions) => { t.addEventListener(e, f as EventListener, o); this.off.push(() => t.removeEventListener(e, f as EventListener, o)) }
+    // Names and speech bubbles are pictures, so a new interface style means drawing them again once its font is there.
+    const look = new MutationObserver(() => { const f = getComputedStyle(document.documentElement).getPropertyValue('--font').trim(); void document.fonts.load(`600 40px ${f}`).finally(() => this.cast?.restyle()) })
+    look.observe(document.documentElement, { attributes: true, attributeFilter: ['data-style'] }); this.off.push(() => look.disconnect())
     on(window, 'keydown', (e) => this.key(e))
     on(window, 'keyup', (e) => { this.keys.delete(e.code); if (e.code === this.settings.keys.crouch && !this.settings.toggleCrouch) this.crouchOn = false; if (e.code === this.settings.keys.roster) hud.roster = false })
     on(window, 'blur', () => { this.keys.clear(); this.mouse = [false, false]; hud.roster = false; if (seat) sound.mute(true) })
@@ -341,7 +348,7 @@ export class Game {
     switch (a) {
       case 'jump':
         if (ed.on) break
-        if (this.mode === 'creative' && now - this.lastSpace < 280) { this.toggleFly(); this.lastSpace = 0 } else this.lastSpace = now
+        if ((this.mode === 'creative' || this.winged) && now - this.lastSpace < 280) { this.toggleFly(); this.lastSpace = 0 } else this.lastSpace = now
         if (!P.body.ground && !P.flying && !P.wet && !P.climb && P.body.vy < 1 && this.inv.held?.id === 'glider') { P.glide = !P.glide; if (P.glide) sound.fx('glide') }
         break
       case 'forward': if (now - this.lastW < 260) this.sprintOn = true; this.lastW = now; break
@@ -359,6 +366,7 @@ export class Game {
       case 'camera': this.view = (this.view + 1) % 3; break
       case 'hud': hud.hidden = !hud.hidden; break
       case 'shot': this.screenshot(); break
+      case 'feedback': this.open('feedback'); break
       case 'debug': hud.debug = hud.debug.length ? [] : ['…']; break
     }
     if (e.code === 'Enter' && !ed.on) { hud.draft = ''; this.open('chat') }
@@ -381,8 +389,16 @@ export class Game {
     this.survive.show()
   }
   private refreshRole() { hud.role = this.session.role; hud.canBuild = this.session.can; this.showMode(); if (!this.session.can && ed.on) this.editor.toggle(); this.roster() }
+  /** /fly: works in both modes. In survival it lends wings until it is used again. */
+  flyCommand(on?: boolean) {
+    if (this.mode === 'creative') { if (on === undefined || on !== this.p.flying) this.toggleFly(); return this.p.flying ? 'You are flying' : 'You stopped flying' }
+    if (this.rank < 1 && on === undefined) throw new Error('Visitors cannot fly in survival')
+    this.winged = on ?? !this.winged
+    this.p.flying = this.winged; if (this.winged) this.p.body.vy = this.scale
+    return this.winged ? 'You can fly now. Double-tap jump to start and stop, or use /fly again to end it' : 'You can no longer fly'
+  }
   toggleFly() {
-    if (this.mode === 'survival') return
+    if (this.mode === 'survival' && !this.winged) return
     if (this.rules.fly === false && this.rank < 1) return toast('Flying is turned off here')
     this.p.flying = !this.p.flying; if (this.p.flying) this.p.body.vy = this.scale
   }
@@ -486,7 +502,8 @@ export class Game {
       if (!it || !i || i.tool) continue
       if (s.apply(slot, near ? null : h, fresh)) return
       if (fresh && s.begin(slot)) return
-      if (h && !near && i.state && !i.kind && this.place(slot, h)) return
+      const at = i.id === 'lily' ? this.aim(this.reach, false) : h // lily pads go on the water, not on the ground below it
+      if (at && !near && i.state && !i.kind && this.place(slot, at)) return
     }
   }
   private pet(t: Target, item: string): boolean {
@@ -502,7 +519,7 @@ export class Game {
     if (usable(h.state) && d.base !== 'lamp') { this.session.send({ t: 'use', ...at }); this.swing(); return true }
     if (['chest', 'barrel', 'furnace', 'furnace_lit'].includes(d.key)) { this.session.send({ t: 'open', ...at }); return true }
     if (d.key === 'craft') { this.openTable(h.x, h.y, h.z); return true }
-    if (d.shape === 'bed') { if (this.mode === 'survival') this.survive.lie(h.x, h.y, h.z); else { this.survive.spawn = [h.x, h.y, h.z]; this.keep(true); toast('You will wake up here from now on') } return true }
+    if (d.shape === 'bed') { this.survive.lie(h.x, h.y, h.z); return true }
     if ((d.shape === 'sign' || d.shape === 'text') && this.session.can) { this.editSign(h.x, h.y, h.z, this.session.metaAt(h.x, h.y, h.z) ?? {}); return true }
     return false
   }
@@ -517,7 +534,10 @@ export class Game {
     return true
   }
   private editSign(x: number, y: number, z: number, meta: Meta) { hud.sign = { x, y, z, meta: { ...meta }, floating: defOf(this.session.world.get(x, y, z)).shape === 'text' }; this.open('sign') }
-  saveSign(m: Meta) { const s = hud.sign; if (s) this.commit(new Map(), 'edit text', [[posKey(s.x, s.y, s.z), m.text ? m : null]]); this.resume() }
+  saveSign(m: Meta) { const s = hud.sign; if (!s) return this.resume(); m = { ...m, text: emojify(m.text ?? '') }; if (s.floating && !m.text!.trim()) return this.dropSign(); this.commit(new Map(), 'edit text', [[posKey(s.x, s.y, s.z), m.text ? m : null]]); this.resume() }
+  /** Closes the window without changes. Floating text that never got any words would be invisible, so it goes. */
+  cancelSign() { if (hud.sign?.floating && !hud.sign.meta.text) this.dropSign(); else this.resume() }
+  dropSign() { const s = hud.sign; if (s) this.set([[s.x, s.y, s.z, 0]], 'remove text'); this.resume() }
 
   private tool(id: string, button: number, h: Hit | null, fresh: boolean): boolean {
     const w = this.session.world, S = this.scale
@@ -574,10 +594,10 @@ export class Game {
   boxOf(x: number, y: number, z: number, s: number): number[] | null { const l = boxesOf(s, connectMask(this.session.world.get, x, y, z, s)); if (!l.length) return null; const o = [16, 16, 16, 0, 0, 0]; for (const b of l) for (let i = 0; i < 3; i++) { o[i] = Math.min(o[i], b[i]); o[i + 3] = Math.max(o[i + 3], b[i + 3]) } return o }
 
   // ------------------------------------------------------------ chat and news from the host
-  say(text: string) { text = text.trim(); if (!text) return; if (text[0] === '/') void runCommand(this, text); else this.session.send({ t: 'chat', text }) }
+  say(text: string) { text = emojify(text.trim()); if (!text) return; if (text[0] === '/') void runCommand(this, text); else this.session.send({ t: 'chat', text }) }
   private chatLine(m: any) {
-    hud.chat.push({ id: ++this.chatId, from: m.from, text: m.text, kind: m.kind, role: m.role, to: m.to, at: Date.now() }); if (hud.chat.length > 150) hud.chat.splice(0, hud.chat.length - 150)
-    if (m.kind === 'whisper' || (m.kind === 'chat' && m.from !== this.me.username)) sound.ui('chat')
+    hud.chat.push({ id: ++this.chatId, from: m.from, text: m.text, kind: m.kind, role: m.role, to: m.to, sent: m.sent, at: Date.now() }); if (hud.chat.length > 150) hud.chat.splice(0, hud.chat.length - 150)
+    if (m.kind === 'whisper' ? !m.sent : m.kind === 'chat' && m.pid !== this.session.pid) sound.ui('chat')
     if (m.kind === 'announce') { toast(m.text); sound.ui('coin') }
     if (m.pid && m.kind === 'chat') this.cast.say(m.pid, this.filter(m.text).slice(0, 140))
   }
@@ -610,12 +630,23 @@ export class Game {
       case 'box': return this.openBox(m)
       case 'busy': return toast(`${m.by} is using that`)
       case 'boxgone': this.box = null; if (hud.screen === 'inventory') this.resume(); return
-      case 'ride': return this.ride(m)
+      case 'ride': if (m.id) { if (m.seats?.length) this.cast.riders.set(m.id, m.seats); else this.cast.riders.delete(m.id) } return this.ride(m)
+      case 'order': return this.order(m)
       case 'did': return this.did(m)
       case 'way': this.addWay(m.way.name, m.way.x, m.way.y, m.way.z, m.way.color, m.from); toast(`${m.from} shared ${m.way.name} with you`); sound.ui('chat'); return
       case 'mode': return this.setMode(m.mode)
       case 'morning': s.wake(); toast('Good morning'); return
     }
+  }
+  /** Something an owner asked this player's game to do. */
+  private order(m: any) {
+    const s = this.survive, by = m.from && m.from !== this.session.me.name ? ` (${m.from})` : ''
+    if (m.what === 'heal') { s.hp = 20; s.food = 20; s.sat = 10; s.fire = 0; s.show(); this.info(`You feel better${by}`) }
+    else if (m.what === 'clear') { this.inv.clear(); this.info(`Your inventory was emptied${by}`) }
+    else if (m.what === 'fly') { this.info(this.flyCommand(m.on ?? undefined) + by) }
+    else if (m.what === 'effect' && EFFECTS[m.id as 'regen']) { s.effect(m.id, Math.max(1, Math.min(3600, +m.sec || 30))); this.info(`${EFFECTS[m.id as 'regen']}${by}`) }
+    else if (m.what === 'spawn') this.toSpawn()
+    else if (m.what === 'kill') s.end()
   }
   private ride(m: any) {
     const P = this.p, seat = (m.seats ?? []).indexOf(this.session.pid)
@@ -686,6 +717,8 @@ export class Game {
     this.cast.update(dt, now)
     this.dropsView.update(dt, this.session.drops, w, b, this.session.pid, (d) => !this.survive.dead && this.inv.canHold(d.id, d.w ?? 0), (d) => this.session.send({ t: 'take', d }))
     this.parts.update(dt, w)
+    // Signs can only be written once the land they stand on is there.
+    if (this.signsT && (this.signsT = Math.max(0, this.signsT - dt)) === 0) this.signs.sync(this.session.meta, w)
     this.signs.cull(eye)
     this.air(dt)
     this.r.setTime(this.hour(), dt)
@@ -718,7 +751,7 @@ export class Game {
     if (s.asleep) { P.body.h = 0.4 * this.scale; P.eyeY = 0.3 * this.scale; P.crouch = P.sprint = P.swim = false; return }
     const i: Input = { x: playing ? +this.down('right') - +this.down('left') : 0, z: playing ? +this.down('forward') - +this.down('back') : 0, jump: playing && this.down('jump'), sneak: playing && this.crouchOn, hold: this.mouse[1] }
     if (ed.on) { const up = playing ? +(this.keys.has('KeyE') || this.down('jump')) - +(this.keys.has('KeyQ') || this.down('crouch')) : 0; P.ghost(dt, i, up, this.editor.speed * (this.sprintOn ? 2.5 : 1)); if (!i.z && !i.x) this.sprintOn = false; return }
-    if (i.z <= 0 && !P.flying) this.sprintOn = false
+    if (i.z <= 0 && !P.flying && !this.down('sprint')) this.sprintOn = false // with the key still down, sprinting starts as soon as you move
     if (!K.toggleSprint && !this.down('sprint') && !this.down('forward')) this.sprintOn = false
     P.sprint = this.sprintOn && i.z > 0
     const u = s.using, on = this.mode === 'survival'
@@ -744,7 +777,7 @@ export class Game {
     const spy = s.using?.kind === 'spy' && !this.view, wide = spy ? 11 : K.fov + (K.reducedMotion || ed.on ? 0 : (P.sprint && v > 5 ? (P.flying ? 9 : 7) : 0) + (P.glide ? 8 : 0) + (s.effects.has('swift') ? 4 : 0) - s.pull * 12)
     if (Math.abs(cam.fov - wide) > 0.05) { cam.fov += (wide - cam.fov) * Math.min(1, dt * (spy || cam.fov < 40 ? 16 : 9)); cam.updateProjectionMatrix() }
     const L = this.lightAt(b.x, b.y + 1.5 * S, b.z), u = s.using
-    this.hand.update(dt, { ids: [this.inv.held?.id ?? '', this.inv.off?.id ?? ''], bob: bob * 2, amp, light: L, use: u?.kind ?? '', pull: s.pull, cool: hud.combat ? s.ready : 1, show: !this.view && !ed.on && !hud.hidden && !spy && !s.dead && !s.asleep })
+    this.hand.update(dt, { ids: [P.glide && this.inv.held?.id === 'glider' ? '-' : this.inv.held?.id ?? '', this.inv.off?.id ?? ''], bob: bob * 2, amp, light: L, use: u?.kind ?? '', pull: s.pull, cool: hud.combat ? s.ready : 1, show: !this.view && !ed.on && !hud.hidden && !spy && !s.dead && !s.asleep })
   }
   private interact(dt: number) {
     const s = this.survive, on = hud.screen === 'none' && !s.dead && !s.asleep && !hud.loading, w = this.session.world
@@ -808,6 +841,8 @@ export class Game {
 
   // ------------------------------------------------------------ pictures
   private snap(w: number, h: number) { const a = this.hand.group.visible, o = this.outline?.visible; this.hand.group.visible = false; if (this.outline) this.outline.visible = false; this.editor.helpers(false); const u = this.r.capture(w, h, this.time); this.hand.group.visible = a; if (this.outline) this.outline.visible = !!o; this.editor.helpers(true); return u }
+  /** What helps to understand a bug report. */
+  report() { const s = this.session, b = this.body; return { position: [b.x, b.y, b.z].map(Math.floor).join(' '), world: `${s.def.type}${s.def.type === 'standard' ? ` seed ${s.def.seed}` : ''} scale ${s.def.scale}`, mode: this.mode, fps: hud.fps, graphics: `${this.settings.preset} ${this.settings.quality.viewDistance} m`, players: s.players.size, host: s.hosting ? 'yes' : 'no', holding: this.inv.held?.id ?? '', gpu: this.gpu.slice(0, 80) } }
   screenshot() { const a = document.createElement('a'); a.href = this.snap(1920, 1080); a.download = `brickbound-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.jpg`; a.click(); sound.ui('shutter'); toast('Screenshot saved') }
   async thumbnail() { if (this.rank < 2) return toast('Only owners can set the thumbnail'); sound.ui('shutter'); try { await rpc('bb_set_thumb', { p_game: this.gid, p_data: this.snap(640, 360) }); toast('This is now the game thumbnail') } catch (e) { toast((e as Error).message) } }
   /** The first save of a game without a picture takes one. It then stays until an owner replaces it. */

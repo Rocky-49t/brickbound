@@ -371,7 +371,7 @@ export function boxesOf(state: number, mask = 0): Box[] {
     }
     case 'cross': return [[2, 0, 2, 14, 13, 14]]
     case 'sign': return v & 4 ? [rotBox([0, 3, 0, 16, 13, 1], v & 3)] : [rotBox([0, 6, 7, 16, 16, 8], v & 3), [7, 0, 7, 9, 6, 9]]
-    case 'text': return [[6, 6, 6, 10, 10, 10]]
+    case 'text': return [[2, 4, 2, 14, 12, 14]]
   }
 }
 

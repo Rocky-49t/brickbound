@@ -119,6 +119,10 @@ void main() {
   vN = normalize(mat3(modelMatrix) * vN);
   #endif
   vec2 uv = n < 2u ? p.zy : (n < 4u || n > 5u) ? p.xz : p.xy;
+  #ifdef FRESH
+  vec3 at = floor(mod(modelMatrix[3].xyz + uOrigin + 0.5, 32.0)); // where this block will be in its chunk
+  uv += n < 2u ? at.zy : (n < 4u || n > 5u) ? at.xz : at.xy;
+  #endif
   uint turn = (data.y >> 24) & 1u, ao = data.x >> 30;
   bool flow = ((data.y >> 30) & 1u) == 1u;
   if (flow) { // moving fluid: slide the texture along
@@ -160,7 +164,7 @@ in vec3 vUv; in vec3 vWorld; in vec3 vLight; flat in vec3 vN; flat in uint vFlag
 out vec4 outColor;
 void main() {
   uint kind = vFlag & 3u, tint = (vFlag >> 3) & 3u;
-  #if defined(CUT) || defined(BLEND) || defined(ITEM)
+  #if (defined(CUT) || defined(BLEND) || defined(ITEM)) && !defined(FRESH)
   vec4 t = texture(uTiles, vUv);
   #else
   vec4 t;

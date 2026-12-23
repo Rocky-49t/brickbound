@@ -86,6 +86,7 @@ export class Survive {
   effect(k: string, sec: number) { if (k === 'cure') this.effects.clear(); else this.effects.set(k, Math.max(this.effects.get(k) ?? 0, sec)); this.show() }
   private wearSlot(i: number, n: number) { if (this.g.inv.wear(i, n)) sound.fx('snap') }
   exhaust(n: number) { this.tired += n }
+  end() { if (this.on && !this.dead) this.die('order') }
   private die(kind: string, by?: string) {
     const g = this.g, b = g.p.body
     this.dead = true; this.using = null; this.dig = null; this.reel(); g.p.ride = null; this.fire = 0; this.effects.clear()
@@ -366,13 +367,16 @@ export class Survive {
     const [hx, hz] = v & 4 ? [x, z] : [x + off[0], z + off[1]]
     if (!this.spawn || this.spawn.join() !== [hx, y, hz].join()) { this.spawn = [hx, y, hz]; toast('You will wake up here from now on'); g.keep(true) }
     if (h > 5.6 && h < 18.8 && g.session.env.weather === 'clear') { toast('You can only sleep at night'); return }
-    if (g.cast.danger(8)) { toast('You cannot sleep now. Something is prowling nearby'); return }
+    if (this.on && g.cast.danger(8)) { toast('You cannot sleep now. Something is prowling nearby'); return }
+    g.p.flying = false
     this.asleep = { x: hx, y, z: hz, t: 0 }; g.p.put(hx + 0.5 - off[0] * 0.4, y + 0.6, hz + 0.5 - off[1] * 0.4); g.p.yaw = Math.atan2(off[0], off[1]); g.p.pitch = 0.3; g.session.send({ t: 'sleep', on: true }); hud.sleep = 0.01
   }
   wake() { if (!this.asleep) return; const a = this.asleep; this.asleep = null; hud.sleep = 0; this.g.session.send({ t: 'sleep', on: false }); this.g.p.put(a.x + 0.5, a.y + 0.62, a.z + 0.5); this.g.p.free() }
   flags() { return (this.asleep ? F.sleep : 0) | (this.using?.kind === 'guard' ? F.guard : 0) | (this.using && this.using.kind !== 'guard' ? F.using : 0) | (this.dead ? F.dead : 0) | (this.on ? F.survival : 0) | (this.fire > 0 ? F.fire : 0) }
   dispose() { this.crackTex.forEach((t) => t.dispose()) }
 }
+/** What each effect says when it is given with a command. */
+export const EFFECTS = { regen: 'You heal quickly', swift: 'You run faster', fireproof: 'Fire cannot hurt you', hunger: 'Your stomach turns', venom: 'You are poisoned', cure: 'You are cured of everything' }
 export const side = (h: Hit) => [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][h.dir]
 
 /** Ten stages of cracks, spreading from the middle. */

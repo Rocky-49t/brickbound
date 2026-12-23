@@ -22,6 +22,8 @@ const WALL = [[0, -1], [1, 0], [0, 1], [-1, 0]] // where the block behind a wall
 const LIVELY = new Uint8Array(1024)
 for (const [k, d] of byKey) if (k.endsWith('_sapling') || d.shape === 'crop' || ['grass', 'farmland', 'reeds', 'cactus', 'dirt'].includes(k)) LIVELY[d.id] = 1
 const TREE: Record<string, [TreeKind, number][]> = { oak: [['oak', 5], ['bigoak', 1]], birch: [['birch', 5], ['tallbirch', 1]], walnut: [['walnut', 1]], pine: [['pine', 6], ['bigpine', 1]], redwood: [['redwood', 1]], maple: [['maple', 1]], cherry: [['cherry', 1]], kapok: [['jungle', 5], ['junglebig', 1]], acacia: [['acacia', 1]], palm: [['palm', 1]], willow: [['willow', 1]] }
+/** How many blocks from its wood a leaf of each kind grows. */
+const HOLD: Record<string, number> = { oak_leaves: 4, birch_leaves: 2, walnut_leaves: 4, pine_leaves: 3, redwood_leaves: 4, maple_leaves: 3, cherry_leaves: 5, kapok_leaves: 5, acacia_leaves: 3, palm_leaves: 4 }
 const SOIL = new Set(['grass', 'dirt', 'coarse', 'podzol', 'snowy_grass', 'moss', 'mud', 'farmland'])
 const BOXES = new Set(['chest', 'barrel', 'furnace', 'furnace_lit'])
 interface Shot { id: number; k: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; n: number; by: Player | null; m: Mob | null; keep: boolean; t: number }
@@ -97,8 +99,9 @@ export class Sim {
   left(p: Player) { for (const [k, pid] of this.locks) if (pid === p.pid) this.locks.delete(k); this.mobs.off(p); this.sleepers.delete(p.pid) }
 
   // ------------------------------------------------------------ after a change
-  edited(b: Batch) {
+  edited(b: Batch, before: Batch | null = null) {
     if (this.quiet) return
+    if (before && this.decay) forBatch(before, (x, y, z, s) => { if (defOf(s).shape === 'log' && defOf(this.s.world.get(x, y, z)).shape !== 'log') this.felled.add(posKey(x, y, z)) })
     const n = batchSize(b), w = this.s.world
     if (n > 60000) return
     const flow = this.rules.flow !== false, phys = this.physics
@@ -118,7 +121,6 @@ export class Sim {
   private after(x: number, y: number, z: number, s: number) {
     if (SOLID[s]) { if (!s) return }
     for (const [i, j, k] of [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 0, 0]]) { const X = x + i, Y = y + j, Z = z + k, q = this.draft.get(X, Y, Z); if (q && !this.held(q, X, Y, Z)) this.break(X, Y, Z) }
-    if (!s) this.wither(x, y, z)
   }
   /** Breaks a block as if by hand. */
   private break(x: number, y: number, z: number) {
@@ -165,32 +167,52 @@ export class Sim {
   }
 
   // ------------------------------------------------------------ leaves without a tree
-  private withering = new Set<number>()
-  private wither(x: number, y: number, z: number) {
-    const k = posKey(x >> 2, y >> 2, z >> 2)
-    if (this.withering.has(k)) return
-    let near = false
-    for (const [i, j, l] of [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1]]) if (isLeaf(this.draft.get(x + i, y + j, z + l))) near = true
-    if (!near) return
-    this.withering.add(k)
-    this.later(1.2, () => { this.withering.delete(k); this.prune(x, y, z) })
+  get decay() { return this.s.world.scale === 1 && (this.rules.decay ?? (this.s.world.def.type === 'standard' || this.rules.mode === 'survival')) }
+  /** Places where a log was taken away and nobody has looked at the leaves yet. */
+  private felled = new Set<number>()
+  /** Leaves on their way out, and when each one goes. */
+  private rot = new Map<number, number>()
+  private rotT = 0
+  private leaves(dt: number) {
+    if ((this.rotT += dt) < 0.2) return
+    this.rotT = 0
+    // One look at a time: it takes about a millisecond, and a felled tree is only a handful of logs.
+    for (const k of this.felled) { this.felled.delete(k); this.prune(...keyPos(k)); break }
+    if (!this.rot.size) return
+    let n = 0
+    const spill = this.physics
+    for (const [k, t] of this.rot) {
+      if (t > this.t) continue
+      this.rot.delete(k)
+      const [x, y, z] = keyPos(k), s = this.draft.get(x, y, z)
+      if (!isLeaf(s) || !this.s.world.has(x, z)) continue
+      if (spill) this.break(x, y, z); else this.draft.set(x, y, z, 0)
+      if (++n >= 30) break
+    }
   }
+  /** Marks the leaves around a missing log that no other log holds any more. */
   private prune(x: number, y: number, z: number) {
-    const w = this.s.world, RAD = 7, W = RAD * 2 + 1, at = (i: number, j: number, k: number) => ((j + RAD) * W + (k + RAD)) * W + i + RAD, dist = new Int8Array(W * W * W).fill(99), q: [number, number, number][] = []
-    for (let j = -RAD; j <= RAD; j++) for (let k = -RAD; k <= RAD; k++) for (let i = -RAD; i <= RAD; i++) if (defOf(w.get(x + i, y + j, z + k)).shape === 'log') { dist[at(i, j, k)] = 0; q.push([i, j, k]) }
-    for (let n = 0; n < q.length; n++) { const [i, j, k] = q[n], d = dist[at(i, j, k)]; if (d >= 6) continue; for (const [a, b, c] of [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) { const I = i + a, J = j + b, K = k + c; if (Math.abs(I) > RAD || Math.abs(J) > RAD || Math.abs(K) > RAD || dist[at(I, J, K)] <= d + 1 || !isLeaf(w.get(x + I, y + J, z + K))) continue; dist[at(I, J, K)] = d + 1; q.push([I, J, K]) } }
-    for (let j = -RAD; j <= RAD; j++) for (let k = -RAD; k <= RAD; k++) for (let i = -RAD; i <= RAD; i++) {
-      const X = x + i, Y = y + j, Z = z + k, s = w.get(X, Y, Z)
+    const w = this.s.world, r = 10, W = 21, dist = new Int8Array(W * W * W).fill(-1), q: number[] = []
+    for (let j = 0, n = 0; j < W; j++) for (let k = 0; k < W; k++) for (let i = 0; i < W; i++, n++) { const s = w.get(x + i - r, y + j - r, z + k - r); if (!s) continue; if (defOf(s).shape === 'log') { dist[n] = 0; q.push(n) } else if (isLeaf(s)) dist[n] = 99 }
+    for (let h = 0; h < q.length; h++) {
+      const n = q[h], d = dist[n] + 1, i = n % W, k = ((n / W) | 0) % W, j = (n / W / W) | 0
+      if (d > 5) continue
+      for (let b = Math.max(0, j - 1); b <= Math.min(W - 1, j + 1); b++) for (let c = Math.max(0, k - 1); c <= Math.min(W - 1, k + 1); c++) for (let a = Math.max(0, i - 1); a <= Math.min(W - 1, i + 1); a++) { const m = (b * W + c) * W + a; if (dist[m] > d) { dist[m] = d; q.push(m) } }
+    }
+    for (let j = 5; j <= 15; j++) for (let k = 5; k <= 15; k++) for (let i = 5; i <= 15; i++) {
+      const d = dist[(j * W + k) * W + i]
+      if (d < 3) continue
+      const X = x + i - r, Y = y + j - r, Z = z + k - r, s = w.get(X, Y, Z), key = posKey(X, Y, Z)
       // Leaves placed by hand carry a mark and stay.
-      if (!isLeaf(s) || variantOf(s) || dist[at(i, j, k)] < 99 || Math.max(Math.abs(i), Math.abs(j), Math.abs(k)) === RAD) continue
-      this.later(0.5 + R() * 9, () => { if (isLeaf(this.draft.get(X, Y, Z))) this.break(X, Y, Z) })
+      if (!isLeaf(s) || variantOf(s) || d <= (HOLD[defOf(s).key] ?? 4) || this.rot.has(key)) continue
+      this.rot.set(key, this.t + 1 + R() * 13)
     }
   }
 
   // ------------------------------------------------------------ growth
   private random(dt: number) {
     const w = this.s.world, seen = new Set<number>()
-    if (!this.physics) return
+    if (w.scale !== 1 || this.rules.growth === 0) return
     // 3 looks per 16³ blocks, 20 times a second, as in the game this follows.
     const per = Math.min(140, Math.round(3 * 8 * 20 * dt * (this.rules.growth ?? 1)))
     for (const p of this.players) {
@@ -208,7 +230,7 @@ export class Sim {
   private tick(x: number, y: number, z: number) {
     const g = this.draft, s = g.get(x, y, z), d = defOf(s), v = variantOf(s), up = g.get(x, y + 1, z), lit = () => { const l = this.s.lightAt(x, y + (SOLID[s] ? 1 : 0), z); return Math.max((l >> 4) - (hourOf(this.s.env) > 19 || hourOf(this.s.env) < 5 ? 11 : 0), l & 15) }
     if (d.key === 'grass') { if (OPAQUE[up] || (FLUID[up] && !variantOf(up))) g.set(x, y, z, B.dirt); return }
-    if (d.key === 'dirt') { if (up && (OPAQUE[up] || FLUID[up])) return; if (R() < 0.35 && lit() >= 9) for (let i = 0; i < 4; i++) { const X = x + Math.floor(R() * 3) - 1, Z = z + Math.floor(R() * 3) - 1, Y = y + Math.floor(R() * 4) - 2; if (g.get(X, Y, Z) === B.grass) { g.set(x, y, z, B.grass); return } } return }
+    if (d.key === 'dirt') { if (up && (OPAQUE[up] || FLUID[up])) return; if (lit() >= 9) for (let i = 0; i < 4; i++) { const X = x + Math.floor(R() * 3) - 1, Z = z + Math.floor(R() * 3) - 1, Y = y + Math.floor(R() * 4) - 2; if ((X !== x || Z !== z) && g.get(X, Y, Z) === B.grass) { g.set(x, y, z, B.grass); return } } return }
     if (d.key === 'farmland') {
       let wet = this.s.env.weather === 'rain' && this.s.lightAt(x, y + 1, z) >> 4 > 14
       for (let k = -4; k <= 4 && !wet; k++) for (let i = -4; i <= 4 && !wet; i++) if (isWater(g.get(x + i, y, z + k)) || isWater(g.get(x + i, y + 1, z + k))) wet = true
@@ -406,14 +428,20 @@ export class Sim {
       case 'shoot': { if (Math.hypot(+m.vx, +m.vy, +m.vz) > 90 || !this.near(p, x, y, z, 6)) return; return this.fire(String(m.k), x, y, z, +m.vx, +m.vy, +m.vz, Math.min(12, +m.n || 0), p, null, !!m.keep) }
       case 'spawn': { const k = String(m.k); if (!MOB.has(k) || !this.near(p, x, y, z, 12) || this.s.world.scale !== 1 || (k !== 'raft' && rank < 1)) return; const q = this.mobs.add(k, x, y, z, { kept: k !== 'raft', yaw: +m.yaw || 0 }); if (q && k === 'raft') q.kept = true; this.s.touchSave(); return }
       case 'meal': return this.meal(p, x | 0, y | 0, z | 0)
-      case 'sleep': if (m.on) this.sleepers.set(p.pid, this.t); else this.sleepers.delete(p.pid); return
+      case 'sleep': {
+        if (!m.on) { this.sleepers.delete(p.pid); return }
+        this.sleepers.set(p.pid, this.t)
+        const l = this.players.filter((q) => q.flags & F.survival || this.sleepers.has(q.pid)), n = l.filter((q) => !this.sleepers.has(q.pid)).length
+        if (this.players.length > 1) this.s.all({ t: 'chat', kind: 'info', from: '', text: `${p.name} is asleep${n ? `. ${n} more ${n > 1 ? 'have' : 'has'} to sleep before morning comes` : ''}` })
+        return
+      }
       case 'died': return this.s.all({ t: 'chat', kind: 'info', from: '', text: String(m.text ?? '').slice(0, 120) })
       case 'ouch': return this.s.all({ t: 'ouch', pid: p.pid }, p.pid)
       case 'dug': this.mobs.noise(x, y, z, 8); return
       case 'bob': return this.s.all({ t: 'bob', pid: p.pid, x: m.x, y: m.y, z: m.z }, p.pid)
       case 'way': { const q = this.players.find((o) => o.name.toLowerCase() === String(m.to).toLowerCase()); if (q && m.way) this.s.tell(q, { t: 'way', from: p.name, way: { name: String(m.way.name).slice(0, 30), x: +m.way.x, y: +m.way.y, z: +m.way.z, color: String(m.way.color).slice(0, 9) } }); return }
-      case 'mode': { const q = this.players.find((o) => o.name.toLowerCase() === String(m.who).toLowerCase()); if (q && rank >= 2 && ['survival', 'creative'].includes(m.mode)) { this.s.tell(q, { t: 'mode', mode: m.mode }); this.s.tell(p, { t: 'chat', kind: 'info', from: '', text: `${q.name} is now in ${m.mode} mode` }) } return }
-      case 'clearmobs': if (rank >= 2) { let n = 0; for (const q of [...this.mobs.list.values()]) if (m.what === 'all' || q.def.mood === 'hostile') { this.mobs.list.delete(q.id); n++ } this.s.tell(p, { t: 'chat', kind: 'info', from: '', text: `Removed ${n} creatures` }) } return
+      case 'mode': for (const q of this.players) if ((m.who === '*' || q.name.toLowerCase() === String(m.who).toLowerCase()) && rank >= 2 && ['survival', 'creative'].includes(m.mode)) { this.s.tell(q, { t: 'mode', mode: m.mode }); this.s.tell(p, { t: 'chat', kind: 'info', from: '', text: `${q.name} is now in ${m.mode} mode`, own: true }) } return
+      case 'clearmobs': if (rank >= 2) { let n = 0; for (const q of [...this.mobs.list.values()]) if (m.what === 'all' || q.def.mood === 'hostile') { this.mobs.list.delete(q.id); n++ } this.s.tell(p, { t: 'chat', kind: 'info', from: '', text: `Removed ${n} creatures`, own: true }) } return
     }
   }
 
@@ -422,7 +450,7 @@ export class Sim {
     this.t += dt
     if (this.soon.length) { const now = this.soon.filter((q) => q.t <= this.t); if (now.length) { this.soon = this.soon.filter((q) => q.t > this.t); for (const q of now) q.f() } }
     if (this.rules.flow !== false) this.fluids.step(dt)
-    this.random(dt)
+    this.random(dt); this.leaves(dt)
     this.flush()
     this.drop(dt); this.furnaces(dt); this.fly(dt)
     this.mobs.step(dt)
@@ -431,18 +459,18 @@ export class Sim {
     if (this.popped) { this.popped = false; this.s.touchSave() }
   }
   private hadMobs = false
-  /** Morning comes at once when everybody who can sleep does. */
+  /** Morning comes at once when everybody in survival sleeps. Nobody waits for builders, but where there are only builders, half of them must sleep. */
   private night() {
     if (!this.sleepers.size) return
-    const up = this.players.filter((p) => p.flags & F.survival && !(p.flags & F.dead) && !this.sleepers.has(p.pid))
-    if (up.length || [...this.sleepers.values()].some((t) => this.t - t < 2.2)) return
+    const l = this.players.filter((p) => !(p.flags & F.dead)), hardy = l.filter((p) => p.flags & F.survival), beds = this.sleepers
+    if (hardy.some((p) => !beds.has(p.pid)) || (!hardy.length && beds.size * 2 < l.length) || [...beds.values()].some((t) => this.t - t < 2.2)) return
     this.sleepers.clear()
     this.s.env.off += (((6.6 - hourOf(this.s.env)) % 24) + 24) % 24
-    if (this.rules.weather === undefined) { this.s.env.weather = 'clear'; this.wx = 900 + R() * 1200 }
+    if (this.rules.weather == null) { this.s.env.weather = 'clear'; this.wx = 900 + R() * 1200 }
     this.s.all({ t: 'env', env: this.s.env }); this.s.all({ t: 'morning' })
   }
   private sky(dt: number) {
-    if (this.s.world.def.type !== 'standard' || this.rules.weather !== undefined) return
+    if (this.rules.weather || (this.s.world.def.type !== 'standard' && this.rules.weather !== null)) return
     if (!this.wx) this.wx = 500 + R() * 1500
     if ((this.wx -= dt) > 0) return
     const rain = this.s.env.weather === 'clear'

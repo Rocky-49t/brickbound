@@ -351,7 +351,7 @@ export function shapeMesh(out: VertexBuf, s: number, x: number, y: number, z: nu
       quad(out, dir, o[0], o[1], o[2], b[ua + 3] - b[ua], b[va + 3] - b[va], NONE, L4, hiBits(dir, t, 0, d, turn))
     }
   })
-  if (sh === 'campfire') { const h = hiBits(4, d.top, light, d) | (1 << 27); for (const [x0, z0, x1, z1] of [[2, 2, 14, 14], [14, 14, 2, 2], [2, 14, 14, 2], [14, 2, 2, 14]]) { out.v(x + x0, y + 1, z + z0, 3, h); out.v(x + x1, y + 1, z + z1, 3, h); out.v(x + x1, y + 17, z + z1, 3, h); out.v(x + x0, y + 17, z + z0, 3, h) } }
+  if (sh === 'campfire') { const h = hiBits(4, d.top, light, d) | (1 << 27); for (const [x0, z0, x1, z1] of [[2, 2, 14, 14], [14, 14, 2, 2], [2, 14, 14, 2], [14, 2, 2, 14]]) { out.v(x + x0, y, z + z0, 3, h); out.v(x + x1, y, z + z1, 3, h); out.v(x + x1, y + 16, z + z1, 3, h); out.v(x + x0, y + 16, z + z0, 3, h) } }
 }
 
 function wedge(out: VertexBuf, s: number, d: BlockDef, v: number, x: number, y: number, z: number, light: number, hidden: (dir: number) => boolean) {
