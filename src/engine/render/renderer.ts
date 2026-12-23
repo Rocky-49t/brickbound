@@ -5,6 +5,8 @@ import type { Pack } from './pack'
 import { chunkKey, chunkPos, CS, CY, WY, type Bounds } from '../world'
 import { ALL_VIS, PAIR } from '../mesher'
 import type { MeshMsg } from '../worker'
+import { seenAlong, seenFrom } from '../facing'
+import { Bearer, Land, Probe, type Job, type Probed, type Slab } from './land'
 import { PRESETS, type Quality } from './quality'
 import * as S from './shaders'
 
@@ -14,7 +16,8 @@ export type Weather = 'clear' | 'rain' | 'snow'
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
 const col = (h: number) => { const c = new THREE.Color(h); return v3(c.r, c.g, c.b) }
 type Part = THREE.Mesh<THREE.BufferGeometry, THREE.Material>
-interface ChunkView { k: number; parts: (Part | undefined)[]; x: number; y: number; z: number; sky: boolean; seen: number }
+/** `slabs` are solid, cut-out, –, small plants, and small blocks solid and cut-out; `parts` are what can be seen through, at 2 and 6. */
+interface ChunkView extends Probed { k: number; slabs: (Slab | undefined)[]; parts: (Part | undefined)[]; sky: boolean }
 const NO_ARRAY = new Uint32Array(0)
 
 let sharedIndex: THREE.BufferAttribute | null = null
@@ -67,6 +70,13 @@ export class Renderer {
   private open: ChunkView[] = []
   private from = -1
   private chunkRoot = new THREE.Group()
+  private land!: Land
+  private bearers: Bearer[] = []
+  private probe!: Probe
+  /** Comes after everything solid and before water, when what hides what is known. */
+  private asker!: Bearer
+  private view: ChunkView[] = []
+  private viewVP = new THREE.Matrix4()
   models = new THREE.Group() // things that cast shadows
   /** Name tags and bubbles, drawn over the finished picture. */
   overlay = new THREE.Group()
@@ -118,6 +128,7 @@ export class Renderer {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false })
     this.gl.autoClear = false
     this.gl.info.autoReset = false
+    this.land = new Land(this.gl.getContext() as WebGL2RenderingContext); this.probe = new Probe(this.gl)
     const data = tileData(false), t = (this.tiles = new THREE.DataArrayTexture(data, TS, TS, data.length / (TS * TS * 4)))
     t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping
     t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true
@@ -205,20 +216,26 @@ export class Renderer {
       solid: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: sw as Record<string, unknown> }),
       cut: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { CUT: 1, ...sw } as Record<string, unknown> }),
       blend: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { BLEND: 1, ...sw } as Record<string, unknown>, transparent: true, depthWrite: true }),
-      dSolid: this.raw(S.DEPTH_VS, S.DEPTH_FS, { side: THREE.DoubleSide }),
-      dCut: this.raw(S.DEPTH_VS, S.DEPTH_FS, { defines: { CUT: 1, ...sw } as Record<string, unknown>, side: THREE.DoubleSide }),
+      dSolid: this.raw(S.DEPTH_VS, S.DEPTH_FS, { side: THREE.DoubleSide, colorWrite: false }),
+      dCut: this.raw(S.DEPTH_VS, S.DEPTH_FS, { defines: { CUT: 1, ...sw } as Record<string, unknown>, side: THREE.DoubleSide, colorWrite: false }),
       fSolid: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { FINE: 1, ...sw } as Record<string, unknown> }),
       fCut: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { FINE: 1, CUT: 1, ...sw } as Record<string, unknown> }),
       fBlend: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { FINE: 1, BLEND: 1, ...sw } as Record<string, unknown>, transparent: true, depthWrite: true }),
-      dFine: this.raw(S.DEPTH_VS, S.DEPTH_FS, { defines: { FINE: 1, CUT: 1, ...sw } as Record<string, unknown>, side: THREE.DoubleSide }),
+      dFine: this.raw(S.DEPTH_VS, S.DEPTH_FS, { defines: { FINE: 1, CUT: 1, ...sw } as Record<string, unknown>, side: THREE.DoubleSide, colorWrite: false }),
     }
     if (old) { for (const c of this.chunks.values()) this.paint(c); for (const m of Object.values(old)) m.dispose() }
+    if (!this.bearers.length) this.bearers = [new Bearer('data', this.mat.solid, 0.1), new Bearer('data', this.mat.cut, 1), new Bearer('data', this.mat.cut, 1.5), new Bearer('fine', this.mat.fSolid, 0.5), new Bearer('fine', this.mat.fCut, 1.2)]
+    this.wear(false)
+    if (!this.asker) { this.asker = new Bearer('data', this.mat.dSolid, 7); this.asker.onAfterRender = () => this.probe.ask(this.view, this.viewVP, this.origin.x, this.origin.z) }
+    this.asker.material = this.mat.dSolid
   }
-  private paint(c: ChunkView) { const m = this.mat, M = [m.solid, m.cut, m.blend, m.cut, m.fSolid, m.fCut, m.fBlend]; c.parts.forEach((p, i) => { if (p) p.material = p.userData.own = M[i] }) }
+  /** Gives the bearers of the land what they draw with: how it looks, or only how deep it lies. */
+  private wear(depth: boolean) { const m = this.mat, M = depth ? [m.dSolid, m.dCut, m.dCut, m.dFine, m.dFine] : [m.solid, m.cut, m.cut, m.fSolid, m.fCut]; this.bearers.forEach((b, i) => { b.material = M[i] }) }
+  private paint(c: ChunkView) { const m = this.mat; if (c.parts[2]) c.parts[2].material = m.blend; if (c.parts[6]) c.parts[6].material = m.fBlend }
 
   setQuality(q: Quality) {
     const sway = q.sway !== this.q.sway || q.shadows > 1 !== this.q.shadows > 1
-    this.q = { ...q }
+    this.q = { ...q }; this.gpuMs = 0
     if (sway) this.makeMaterials()
     this.u.uClouds.value = q.clouds && this.pack ? 3 : q.clouds
     this.u.uBright.value = 0.006 + q.brightness * q.brightness * 0.15
@@ -263,21 +280,22 @@ export class Renderer {
     if (m.vis === ALL_VIS ? this.vis.delete(m.k) : this.vis.get(m.k) !== m.vis) { if (m.vis !== ALL_VIS) this.vis.set(m.k, m.vis); this.visStale = true }
     let c = this.chunks.get(m.k)
     if (!m.passes.some((p) => p.length)) { if (c) this.dropChunk(c); return }
-    if (!c) { const [x, y, z] = chunkPos(m.k); this.chunks.set(m.k, (c = { k: m.k, parts: [], x: x * CS, y: y * CS, z: z * CS, sky: true, seen: 0 })); this.visStale = true }
+    if (!c) { const [x, y, z] = chunkPos(m.k); this.chunks.set(m.k, (c = { k: m.k, slabs: [], parts: [], x: x * CS, y: y * CS, z: z * CS, sky: true, d: 0, hidden: false, viewed: -9, asked: null, turn: 0 })); this.visStale = true }
     c.sky = m.sky
     m.passes.forEach((d, i) => {
+      if (i !== 2 && i !== 6) { const was = c.slabs[i]; if (was) this.land.free(was); c.slabs[i] = d.length ? this.land.make(d, i > 3 ? 4 : 2, m.cuts[i]) : undefined; return }
       const old = c.parts[i]
       old?.geometry.dispose()
       if (!d.length) { c.parts[i] = undefined; return }
       const g = i > 3 ? fineGeometry(d) : quadGeometry(d)
       if (old) { old.geometry = g; return }
       const n = (c.parts[i] = new THREE.Mesh(g)) as Part
-      n.frustumCulled = false; n.matrixAutoUpdate = n.matrixWorldAutoUpdate = false; n.renderOrder = i === 2 || i === 6 ? 10 : Math.min(1, i & 3)
+      n.frustumCulled = false; n.matrixAutoUpdate = n.matrixWorldAutoUpdate = false; n.renderOrder = 10
       n.matrixWorld.makeTranslation(c.x - this.origin.x, c.y, c.z - this.origin.z)
     })
     this.paint(c)
   }
-  private dropChunk(c: ChunkView) { for (const p of c.parts) p?.geometry.dispose(); this.chunks.delete(c.k); this.visStale = true }
+  private dropChunk(c: ChunkView) { for (const s of c.slabs) if (s) this.land.free(s); for (const p of c.parts) p?.geometry.dispose(); this.chunks.delete(c.k); this.visStale = true }
   dropColumn(cx: number, cz: number) { for (let cy = 0; cy < CY; cy++) { const k = chunkKey(cx, cy, cz), c = this.chunks.get(k); this.vis.delete(k); if (c) this.dropChunk(c) } }
   clearChunks() { for (const c of [...this.chunks.values()]) this.dropChunk(c); this.vis.clear(); this.open = []; this.chunkRoot.children = [] }
 
@@ -377,7 +395,7 @@ export class Renderer {
     const splits = n === 1 ? [reach] : n === 3 ? [22, 66, reach] : [18, 48, 112, reach]
     U.uCascade.value.set(splits[0], splits[1] ?? 0, splits[2] ?? 0, splits[3] ?? 0)
     const size = this.shadow.width, ts = n === 1 ? size : size / 2
-    this.gl.setRenderTarget(this.shadow); this.gl.clear(true, true, false)
+    this.gl.setRenderTarget(this.shadow); this.gl.clear(false, true, false)
     const L = new THREE.OrthographicCamera(), look = new THREE.Matrix4().lookAt(U.uSunDir.value, v3(), v3(0, 1, 0)), inv = look.clone().invert()
     const vis: THREE.Object3D[] = []
     for (const o of [...this.scene.children, ...this.root.children]) if (o !== this.models && o !== this.root && o !== this.chunkRoot && o.visible && o !== (this.camera as THREE.Object3D)) { vis.push(o); o.visible = false }
@@ -395,29 +413,32 @@ export class Renderer {
       const ox = n === 1 ? 0 : (i & 1) * 0.5, oy = n === 1 ? 0 : (i >> 1) * 0.5, k = n === 1 ? 0.5 : 0.25
       U.uShadowMat.value[i].set(k, 0, 0, k + ox, 0, k, 0, k + oy, 0, 0, 0.5, 0.5 - 0.0006 * (1 + i), 0, 0, 0, 1).multiply(vp)
       this.shadow.viewport.set(ox * size, oy * size, ts, ts); this.shadow.scissor.set(ox * size, oy * size, ts, ts); this.shadow.scissorTest = true
-      const s = new THREE.Sphere()
-      const list: THREE.Object3D[] = []
-      s.radius = 28
+      for (const b of this.bearers) b.jobs = []
+      const [A, B, G, E, H] = this.bearers, sun = U.uSunDir.value, mask = seenAlong(sun.x, sun.y, sun.z)
       for (const ch of this.chunks.values()) {
         if (!ch.sky) continue
-        s.center.set(ch.x + 16 - this.origin.x, ch.y + 16, ch.z + 16 - this.origin.z)
-        if (!this.frustum.intersectsSphere(s)) continue
-        const [a, b, , g, e, h] = ch.parts
-        if (a) { a.material = this.mat.dSolid; list.push(a) }
-        if (b && (i < 2 || n === 1)) { b.material = this.mat.dCut; list.push(b) }
-        if (g && i === 0 && n > 1) { g.material = this.mat.dCut; list.push(g) }
-        for (const m of [e, h]) if (m) { m.material = this.mat.dFine; list.push(m) }
+        const x = ch.x - this.origin.x, z = ch.z - this.origin.z
+        if (!this.inView(x, ch.y, z)) continue
+        const [a, b, , g, e, h] = ch.slabs
+        if (a) A.jobs.push({ s: a, x, y: ch.y, z, mask })
+        if (b && (i < 2 || n === 1)) B.jobs.push({ s: b, x, y: ch.y, z, mask })
+        if (g && i === 0 && n > 1) G.jobs.push({ s: g, x, y: ch.y, z, mask })
+        if (e) E.jobs.push({ s: e, x, y: ch.y, z, mask })
+        if (h) H.jobs.push({ s: h, x, y: ch.y, z, mask })
       }
-      this.chunkRoot.children = list
+      this.wear(true)
+      this.chunkRoot.children = this.bearers.filter((b) => b.jobs.length)
       this.gl.setRenderTarget(this.shadow)
       this.gl.render(this.scene, L)
-      for (const m of list as Part[]) m.material = m.userData.own
+      this.wear(false)
     }
     this.shadow.viewport.set(0, 0, size, size); this.shadow.scissorTest = false
     for (const [m, x] of swap) { m.material = x; if (m.userData.noShadow) { m.layers.enable(0); m.layers.disable(3) } }
     for (const o of vis) o.visible = true
     cam.children.forEach((c, i) => (c.visible = armVis[i]))
   }
+  private cube = new THREE.Box3()
+  private inView(x: number, y: number, z: number) { this.cube.min.set(x - 0.5, y - 0.5, z - 0.5); this.cube.max.set(x + CS + 0.5, y + CS + 0.5, z + CS + 0.5); return this.frustum.intersectsBox(this.cube) }
   private isData = (m: THREE.Mesh) => !!m.geometry.getAttribute('data')
 
   render(time: number) {
@@ -425,10 +446,27 @@ export class Renderer {
     this.recenter()
     const p = this.camera.position, x = p.x, z = p.z
     this.at.copy(p); p.x -= this.origin.x; p.z -= this.origin.z; this.camera.updateMatrixWorld()
+    const timed = this.clock()
     this.draw(time)
+    if (timed) (this.gl.getContext() as WebGL2RenderingContext).endQuery(timed)
     p.x = x; p.z = z; this.camera.updateMatrixWorld()
   }
   private at = v3()
+  /** How long the graphics card takes for a picture, in milliseconds; 0 where the browser does not tell. */
+  gpuMs = 0
+  private timer: { ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null; q: WebGLQuery | null; busy: boolean; n: number } | null = null
+  private clock() {
+    const gl = this.gl.getContext() as WebGL2RenderingContext, t = (this.timer ??= { ext: gl.getExtension('EXT_disjoint_timer_query_webgl2'), q: null, busy: false, n: 0 })
+    if (!t.ext || this.shooting) return 0
+    if (t.busy) {
+      if (!gl.getQueryParameter(t.q!, gl.QUERY_RESULT_AVAILABLE)) return 0
+      const ms = gl.getQueryParameter(t.q!, gl.QUERY_RESULT) / 1e6; t.busy = false
+      if (!gl.getParameter(t.ext.GPU_DISJOINT_EXT) && ms < 2000) this.gpuMs = this.gpuMs ? this.gpuMs * 0.8 + ms * 0.2 : ms
+    }
+    if (++t.n % 7) return 0
+    gl.beginQuery(t.ext.TIME_ELAPSED_EXT, (t.q ??= gl.createQuery()!)); t.busy = true
+    return t.ext.TIME_ELAPSED_EXT
+  }
   private draw(time: number) {
     const { gl, camera: cam, u: U, q } = this
     gl.info.reset()
@@ -447,24 +485,32 @@ export class Renderer {
     U.uInvVP.value.copy(vp).invert()
     this.frustum.setFromProjectionMatrix(vp)
     this.findOpen()
-    const s = new THREE.Sphere(), list: THREE.Object3D[] = [], far = this.medium ? Math.min(q.viewDistance, 4 / this.medium[3]) : q.viewDistance
-    s.radius = 28
+    const list: THREE.Object3D[] = [], far = this.medium ? Math.min(q.viewDistance, 4 / this.medium[3]) : q.viewDistance
     let seen = 0
     const herbs = Math.max(56, q.viewDistance * 0.5)
+    const view: ChunkView[] = (this.view = []), all = this.shooting; this.viewVP.copy(vp)
+    if (!all) this.probe.listen()
+    const [solid, cut, herb, tiny, tinyCut] = this.bearers
     for (const c of this.open) {
-      s.center.set(c.x + 16 - this.origin.x, c.y + 16, c.z + 16 - this.origin.z)
-      const d = Math.hypot(s.center.x - eye.x, s.center.z - eye.z)
-      if (d > far + 24 || !this.frustum.intersectsSphere(s)) continue
-      seen++
-      const [a, b, w, g, e, h, k] = c.parts
-      if (e) { e.renderOrder = 0.5 + d / 4000; list.push(e) }
-      if (h) { h.renderOrder = 1.2 + d / 4000; list.push(h) }
-      if (k) { k.renderOrder = 10 + (1 - Math.min(1, s.center.distanceTo(eye) / 1000)); list.push(k) }
-      if (a) { a.renderOrder = d / 4000; list.push(a) } // front to back
-      if (b) { b.renderOrder = 1 + d / 4000; list.push(b) }
-      if (g && d < herbs) { g.renderOrder = 1.5 + d / 4000; list.push(g) }
-      if (w) { w.renderOrder = 10 + (1 - Math.min(1, s.center.distanceTo(eye) / 1000)); list.push(w) }
+      const x = c.x - this.origin.x, z = c.z - this.origin.z
+      if (Math.hypot(x + 16 - eye.x, z + 16 - eye.z) > far + 24 || !this.inView(x, c.y, z)) continue
+      c.d = Math.hypot(x + 16 - eye.x, c.y + 16 - eye.y, z + 16 - eye.z); view.push(c)
     }
+    view.sort((p, q) => p.d - q.d) // front to back
+    for (const b of this.bearers) b.jobs = []
+    for (const c of view) {
+      if (!all && !this.probe.shows(c)) continue
+      seen++
+      const x = c.x - this.origin.x, y = c.y, z = c.z - this.origin.z, [a, b, , g, e, h] = c.slabs, w = c.parts[2], k = c.parts[6], mask = seenFrom(eye.x - x, eye.y - y, eye.z - z), put = (to: Job[], s: Slab) => to.push({ s, x, y, z, mask })
+      if (a) put(solid.jobs, a)
+      if (b) put(cut.jobs, b)
+      if (g && Math.hypot(x + 16 - eye.x, z + 16 - eye.z) < herbs) put(herb.jobs, g)
+      if (e) put(tiny.jobs, e)
+      if (h) put(tinyCut.jobs, h)
+      for (const m of [w, k]) if (m) { m.renderOrder = 10 + (1 - Math.min(1, c.d / 1000)); list.push(m) }
+    }
+    for (const b of this.bearers) if (b.jobs.length) list.push(b)
+    if (!all) list.push(this.asker)
     this.chunkRoot.children = list
     gl.setRenderTarget(this.rt); gl.clear(true, true, false)
     gl.render(this.scene, cam)
@@ -519,7 +565,7 @@ export class Renderer {
     return c.toDataURL('image/jpeg', quality)
   }
   dispose() {
-    this.clearChunks()
+    this.clearChunks(); this.land.dispose(); this.probe.dispose()
     for (const t of [this.rt, this.ldr, this.ao, this.ao2, this.shaft, this.shadow, ...this.bloom]) t?.dispose()
     this.tiles.dispose(); this.tint.dispose(); this.gl.dispose(); this.gl.forceContextLoss()
   }

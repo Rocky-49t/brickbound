@@ -40,14 +40,12 @@ import { Tiny } from './tiny'
 import { censor } from './words'
 
 /** Steps taken, one after the other, when a computer cannot keep up. */
-const RELIEF: ((q: Quality) => Quality)[] = [
-  (q) => q,
-  (q) => ({ ...q, scale: q.scale * 0.88 }),
-  (q) => ({ ...q, scale: q.scale * 0.76 }),
-  (q) => ({ ...q, scale: q.scale * 0.68, viewDistance: Math.max(96, q.viewDistance * 0.8) }),
-  (q) => ({ ...q, scale: q.scale * 0.6, viewDistance: Math.max(96, q.viewDistance * 0.66), ssao: false, shafts: false }),
-  (q) => ({ ...q, scale: q.scale * 0.55, viewDistance: Math.max(80, q.viewDistance * 0.55), ssao: false, shafts: false, bloom: false, shadows: 0, aa: 'off' }),
-]
+const SHARP = [1, 0.88, 0.76, 0.68, 0.6, 0.54], REACH = [1, 0.84, 0.7, 0.58, 0.5]
+/** Eases the picture in two ways: `p` is about pixels, for a slow graphics card, `d` about how much there is to draw. */
+const eased = (q: Quality, [p, d]: [number, number]): Quality => ({
+  ...q, scale: q.scale * SHARP[p], viewDistance: d ? Math.max(Math.min(80, q.viewDistance), Math.round(q.viewDistance * REACH[d])) : q.viewDistance,
+  shafts: q.shafts && p < 2, ssao: q.ssao && p < 3, bloom: q.bloom && p < 5, aa: p > 4 ? 'off' : p > 1 && q.aa === 'msaa' ? 'fxaa' : q.aa, shadows: d > 3 ? 0 : d > 1 && q.shadows > 1 ? 1 : q.shadows,
+})
 interface OpenBox { x: number; y: number; z: number; kind: BoxKind; m: Meta; dirty: boolean; sent: number }
 
 export class Game {
@@ -229,16 +227,19 @@ export class Game {
 
   // ------------------------------------------------------------ settings
   private base: Quality = { ...PRESETS.medium }
-  private relief = 0
+  private ease: [number, number] = [0, 0]
+  /** How long our own code takes for a frame, in milliseconds. */
+  private work = 0
   applySettings(s: Settings, first = false) {
     this.settings = s
     this.base = s.preset === 'custom' ? { ...s.quality } : { ...PRESETS[s.preset], brightness: s.quality.brightness, saturation: s.quality.saturation }
     if (first) {
-      this.relief = s.dynamic ? Math.min(RELIEF.length - 1, +(localStorage.getItem('bb-relief-' + s.preset) ?? 0) || 0) : 0
+      const was = s.dynamic ? (localStorage.getItem('bb-ease-' + s.preset) ?? '').split(',').map(Number) : []
+      this.ease = [Math.min(SHARP.length - 1, was[0] || 0), Math.min(REACH.length - 1, was[1] || 0)]
       const g = this.r.gl.getContext(), x = g.getExtension('WEBGL_debug_renderer_info')
       this.gpu = String(x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : '')
     }
-    if (!s.dynamic) this.relief = 0
+    if (!s.dynamic) this.ease = [0, 0]
     this.setQuality(); this.r.greenSides(!!s.grassSides); this.usePack(s)
     sound.volumes(s); this.outlineKey = ''
   }
@@ -262,7 +263,7 @@ export class Game {
     })
   }
   gpu = ''
-  private setQuality() { this.r.setQuality(RELIEF[this.relief](this.base)); this.frames = [] }
+  private setQuality() { this.r.setQuality(eased(this.base, this.ease)); this.frames = [] }
 
   // ------------------------------------------------------------ input
   private listen() {
@@ -827,6 +828,11 @@ export class Game {
   // ------------------------------------------------------------ frame
   private frame = (now: number) => {
     this.raf = requestAnimationFrame(this.frame)
+    const t0 = performance.now(), was = this.last
+    this.step(now)
+    if (this.last !== was) this.work += (performance.now() - t0 - this.work) * 0.06
+  }
+  private step(now: number) {
     const lim = seat && !document.hasFocus() ? 24 : this.settings.fpsLimit
     if (lim && now - this.last < 1000 / lim - 1.5) return
     const raw = (now - this.last) / 1000, dt = Math.min(raw, 0.1)
@@ -972,7 +978,7 @@ export class Game {
     if (this.settings.showCompass || hud.screen === 'map') hud.points = this.ways.map((p) => ({ name: p.name, color: p.color, dist: Math.hypot(p.x - b.x, p.z - b.z) / this.scale, angle: (((Math.atan2(p.x - b.x, -(p.z - b.z)) * 180) / Math.PI - hud.heading + 540) % 360) - 180 }))
     if (hud.debug.length) {
       const i = this.r.stats, L = this.lightAt(b.x, b.y + 1, b.z)
-      hud.debug = [`Brickbound · ${hud.fps} fps (${(avg * 1000).toFixed(1)} ms)${this.relief ? ` · eased ${this.relief}` : ''}`, `Block ${hud.pos.join(' ')} · chunk ${hud.pos[0] >> 5} ${hud.pos[1] >> 5} ${hud.pos[2] >> 5} · facing ${['north', 'east', 'south', 'west'][Math.round(hud.heading / 90) % 4]}`, `${hud.place || 'Superflat'} · hour ${this.hour().toFixed(1)} · ${s.env.weather}`, `Chunks ${i.chunks} · draws ${i.calls} · triangles ${(i.tris / 1000).toFixed(0)}k · columns ${s.world.cols.size}`, `Light sky ${Math.round(L[0] * 15)} lamp ${Math.round(L[1] * 15)} · creatures ${this.cast.mobs.size}`, `${s.hosting ? 'Running this room' : `Connected ${s.relayed ? 'through the relay' : 'directly'} · ${s.players.get(s.pid)?.ping ?? 0} ms`} · ${s.players.size} here`, hud.look ? `Looking at ${hud.look}` : '', this.gpu.slice(0, 60)]
+      hud.debug = [`Brickbound · ${hud.fps} fps (${(avg * 1000).toFixed(1)} ms) · graphics ${this.r.gpuMs ? this.r.gpuMs.toFixed(1) + ' ms' : '?'} · game ${this.work.toFixed(1)} ms${this.ease[0] || this.ease[1] ? ` · eased ${this.ease.join('/')}` : ''}`, `Block ${hud.pos.join(' ')} · chunk ${hud.pos[0] >> 5} ${hud.pos[1] >> 5} ${hud.pos[2] >> 5} · facing ${['north', 'east', 'south', 'west'][Math.round(hud.heading / 90) % 4]}`, `${hud.place || 'Superflat'} · hour ${this.hour().toFixed(1)} · ${s.env.weather}`, `Chunks ${i.chunks} · draws ${i.calls} · triangles ${(i.tris / 1000).toFixed(0)}k · columns ${s.world.cols.size}`, `Light sky ${Math.round(L[0] * 15)} lamp ${Math.round(L[1] * 15)} · creatures ${this.cast.mobs.size}`, `${s.hosting ? 'Running this room' : `Connected ${s.relayed ? 'through the relay' : 'directly'} · ${s.players.get(s.pid)?.ping ?? 0} ms`} · ${s.players.size} here`, hud.look ? `Looking at ${hud.look}` : '', this.gpu.slice(0, 60)]
     }
     const e = this.r.camera.position, under = fluidAt(s.world, e.x, e.y, e.z) === 1
     if (hud.screen !== 'pause') sound.ambient(this.hour(), this.r.u.uRain.value * (this.r.weather === 'clear' ? 0 : 1), this.lightAt(b.x, b.y + 1.5 * S, b.z)[0], this.r.weather === 'snow', under)
@@ -989,11 +995,13 @@ export class Game {
   private tune(avg: number, now: number) {
     if (++this.tuneT < 16 || document.hidden || hud.loading || !this.settings.dynamic || this.frames.length < 60 || now - this.began < 9000 || !document.hasFocus()) return
     this.tuneT = 0
-    const fps = 1 / avg, max = this.settings.fpsLimit || 60
-    let r = this.relief
-    if (fps < Math.min(42, max * 0.72)) { r = Math.min(RELIEF.length - 1, r + (fps < 24 ? 2 : 1)); this.easedAt = now }
-    else if (fps > max * 0.95 && r && now - this.easedAt > 45000) { r--; this.easedAt = now }
-    if (r !== this.relief) { this.relief = r; localStorage.setItem('bb-relief-' + this.settings.preset, String(r)); this.setQuality() }
+    const fps = 1 / avg, max = this.settings.fpsLimit || 60, full = 1000 / Math.min(60, max), gpu = this.r.gpuMs, [p, d] = this.ease
+    if (fps < Math.min(42, max * 0.72)) {
+      // Fewer pixels help a graphics card that is too slow; a computer busy with everything else needs less to draw.
+      const pixels = gpu ? gpu > avg * 600 : this.work < avg * 500 && p <= d + 1, n = fps < 24 ? 2 : 1
+      if (pixels ? p < SHARP.length - 1 : d >= REACH.length - 1) this.ease = [Math.min(SHARP.length - 1, p + n), d]; else this.ease = [p, Math.min(REACH.length - 1, d + n)]
+    } else if (fps > max * 0.95 && (p || d) && now - this.easedAt > (gpu ? 15000 : 45000) && gpu < full * 0.6 && this.work < full * 0.6) this.ease = d >= p ? [p, d - 1] : [p - 1, d]
+    if (p !== this.ease[0] || d !== this.ease[1]) { this.easedAt = now; localStorage.setItem('bb-ease-' + this.settings.preset, this.ease.join()); this.setQuality() }
   }
   private async pulse() {
     this.pulseT = performance.now()

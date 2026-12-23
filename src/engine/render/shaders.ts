@@ -137,10 +137,10 @@ export const CHUNK_VS = /* glsl */ `
 ${COMMON}
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
 #ifdef FINE
-in uvec4 fine;
+layout(location = 0) in uvec4 fine;
 #define data uvec2(0u, fine.w)
 #else
-in uvec2 data;
+layout(location = 0) in uvec2 data;
 #endif
 out vec3 vUv; out vec3 vWorld; out vec3 vLight; flat out vec3 vN; flat out uint vFlag;
 ${NORMALS}${SWAY}
@@ -342,10 +342,10 @@ export const DEPTH_VS = /* glsl */ `
 ${COMMON}
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
 #ifdef FINE
-in uvec4 fine;
+layout(location = 0) in uvec4 fine;
 #define data uvec2(0u, fine.w)
 #else
-in uvec2 data;
+layout(location = 0) in uvec2 data;
 #endif
 out vec3 vUv;
 ${SWAY}

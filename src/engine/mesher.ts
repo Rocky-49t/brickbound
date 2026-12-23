@@ -1,7 +1,9 @@
-import { blocks, boxesOf, byKey, connectMask, CUBE, defOf, FLUID, HIDE, OPAQUE, POTTED, ROT_DIR, tile, variantOf, type BlockDef } from '../content/blocks'
+import { blocks, boxesOf, byKey, connectMask, CUBE, defOf, FLUID, HIDE, OPAQUE, POTTED, ROT_DIR, tile, tiles, variantOf, type BlockDef } from '../content/blocks'
 import type { Space } from './fine'
 import { FineBuf, fineMesh } from './finemesh'
 import { chunkKey, CS, uniform, VOL } from './world'
+import { byFacing } from './facing'
+import { PLANT } from '../content/bounds'
 
 /**
  * Vertex layout, two uint32 per vertex:
@@ -22,7 +24,7 @@ export class VertexBuf {
   done() { return this.a.slice(0, this.n) }
 }
 /** `vis` holds, for each pair of chunk sides, whether open space connects them. */
-export interface ChunkMesh { /** Solid, cut-out, see-through, small plants that need not be drawn far away, and small blocks: solid, cut-out, see-through. */ passes: Uint32Array[]; vis: number }
+export interface ChunkMesh { /** Solid, cut-out, see-through, small plants that need not be drawn far away, and small blocks: solid, cut-out, see-through. */ passes: Uint32Array[]; /** Where the faces of each direction start in each of them. */ cuts: number[][]; vis: number }
 export const ALL_VIS = 0x7fff
 /** Bit for a pair of sides in `vis`. */
 export const PAIR = Array.from({ length: 6 }, (_, a) => Array.from({ length: 6 }, (_, b) => { if (a === b) return 0; const [i, j] = a < b ? [a, b] : [b, a]; return 1 << ((i * (11 - i)) / 2 + j - i - 1) }))
@@ -126,13 +128,13 @@ function visibility(): number {
   return vis
 }
 
-const EMPTY = new Uint32Array(0)
+const EMPTY = new Uint32Array(0), NOTHING = { data: EMPTY, cut: Array<number>(15).fill(0) }
 const keyT = new Int32Array(CS * CS), keyL = new Int32Array(CS * CS), pass = new Uint8Array(CS * CS)
 const bufs = [new VertexBuf(), new VertexBuf(), new VertexBuf(), new VertexBuf()], fine = [new FineBuf(), new FineBuf(), new FineBuf()]
 
 export function meshChunk(world: Map<number, Uint16Array>, light: Map<number, Uint16Array>, cx: number, cy: number, cz: number, space?: Space): ChunkMesh {
   const self = world.get(chunkKey(cx, cy, cz))
-  const none = (vis: number): ChunkMesh => ({ passes: [EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY], vis })
+  const none = (vis: number): ChunkMesh => ({ passes: Array(7).fill(EMPTY), cuts: Array(7).fill(NOTHING.cut), vis })
   if (!self || self === uniform(0)) return none(ALL_VIS)
   pad(world, cx, cy, cz, st, 0, 64 * 2)
   let allOpaque = true
@@ -231,7 +233,8 @@ export function meshChunk(world: Map<number, Uint16Array>, light: Map<number, Ui
     }, (dir) => li[i + STEP[dir >> 1] * (dir & 1 ? -1 : 1)])
   }
   if (fluid) seaMesh()
-  return { passes: [...bufs.map((b) => b.done()), ...fine.map((b) => b.done())], vis: visibility() }
+  const sorted = [...bufs.map((b) => (b.n ? byFacing(b.a.subarray(0, b.n), 2) : NOTHING)), ...fine.map((b) => (b.n ? byFacing(b.a.subarray(0, b.n), 4) : NOTHING))]
+  return { passes: sorted.map((s) => s.data), cuts: sorted.map((s) => s.cut), vis: visibility() }
 }
 
 // ------------------------------------------------------------ fluids
@@ -314,15 +317,15 @@ function flowMesh(i: number, s: number, d: BlockDef, x: number, y: number, z: nu
 }
 
 const max2 = (a: number, b: number) => Math.max(a & 31, b & 31) | (Math.max(a >> 5, b >> 5) << 5)
-const NONE = [3, 3, 3, 3]
+const NONE = [3, 3, 3, 3], WHOLE = [2, 14, 0, 16]
 
 /** Emits a non-cube block. Also used for icons, held items and previews. */
 export function shapeMesh(out: VertexBuf, s: number, x: number, y: number, z: number, mask: number, light: number, hidden: (dir: number) => boolean, nl: (dir: number) => number = () => light) {
   const d = defOf(s), v = variantOf(s), sh = d.shape
   const cross = (t: number, lift = 0) => {
-    const h = hiBits(4, t, light, d)
-    for (const [x0, z0, x1, z1] of [[2, 2, 14, 14], [14, 14, 2, 2], [2, 14, 14, 2], [14, 2, 2, 14]]) {
-      out.v(x + x0, y + lift, z + z0, 3, h); out.v(x + x1, y + lift, z + z1, 3, h); out.v(x + x1, y + 16, z + z1, 3, h); out.v(x + x0, y + 16, z + z0, 3, h)
+    const h = hiBits(4, t, light, d), [a, b, lo, hi] = PLANT[tiles[t]] ?? WHOLE, y0 = y + Math.max(lift, lo), y1 = y + hi
+    for (const [x0, z0, x1, z1] of [[a, a, b, b], [b, b, a, a], [a, 16 - a, b, 16 - b], [b, 16 - b, a, 16 - a]]) {
+      out.v(x + x0, y0, z + z0, 3, h); out.v(x + x1, y0, z + z1, 3, h); out.v(x + x1, y1, z + z1, 3, h); out.v(x + x0, y1, z + z0, 3, h)
     }
   }
   if (sh === 'cross') return cross(d.side)
@@ -330,12 +333,12 @@ export function shapeMesh(out: VertexBuf, s: number, x: number, y: number, z: nu
   if (sh === 'crop') {
     const t = d.side + Math.min(d.frames - 1, Math.floor(((v & 7) * d.frames) / 8))
     if (d.key === 'berry_bush' || d.key.endsWith('_stem')) return cross(t)
-    const h = hiBits(4, t, light, d), h2 = hiBits(0, t, light, d)
+    const h = hiBits(4, t, light, d), h2 = hiBits(0, t, light, d), Y = y + (PLANT[tiles[t]] ?? WHOLE)[3]
     for (const q of [4, 12]) {
-      out.v(x, y, z + q, 3, h); out.v(x + 16, y, z + q, 3, h); out.v(x + 16, y + 16, z + q, 3, h); out.v(x, y + 16, z + q, 3, h)
-      out.v(x + 16, y, z + q, 3, h); out.v(x, y, z + q, 3, h); out.v(x, y + 16, z + q, 3, h); out.v(x + 16, y + 16, z + q, 3, h)
-      out.v(x + q, y, z + 16, 3, h2); out.v(x + q, y, z, 3, h2); out.v(x + q, y + 16, z, 3, h2); out.v(x + q, y + 16, z + 16, 3, h2)
-      out.v(x + q, y, z, 3, h2); out.v(x + q, y, z + 16, 3, h2); out.v(x + q, y + 16, z + 16, 3, h2); out.v(x + q, y + 16, z, 3, h2)
+      out.v(x, y, z + q, 3, h); out.v(x + 16, y, z + q, 3, h); out.v(x + 16, Y, z + q, 3, h); out.v(x, Y, z + q, 3, h)
+      out.v(x + 16, y, z + q, 3, h); out.v(x, y, z + q, 3, h); out.v(x, Y, z + q, 3, h); out.v(x + 16, Y, z + q, 3, h)
+      out.v(x + q, y, z + 16, 3, h2); out.v(x + q, y, z, 3, h2); out.v(x + q, Y, z, 3, h2); out.v(x + q, Y, z + 16, 3, h2)
+      out.v(x + q, y, z, 3, h2); out.v(x + q, y, z + 16, 3, h2); out.v(x + q, Y, z + 16, 3, h2); out.v(x + q, Y, z, 3, h2)
     }
     return
   }

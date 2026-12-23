@@ -13,7 +13,7 @@ export type ToWorker =
   | { t: 'cam'; x: number; y: number; z: number; r: number }
   | { t: 'col'; cx: number; cz: number; chunks: Packed[] | null }
   | { t: 'drop'; list: number[] }
-export interface MeshMsg { k: number; passes: Uint32Array[]; vis: number; sky: boolean }
+export interface MeshMsg { k: number; passes: Uint32Array[]; cuts: number[][]; vis: number; sky: boolean }
 export type FromWorker =
   | { t: 'mesh'; list: MeshMsg[] }
   | { t: 'light'; list: { k: number; data: Uint8Array | number }[] }
@@ -53,7 +53,7 @@ function mesh(cx: number, cy: number, cz: number): MeshMsg {
   if (left) dirty.set(c, left); else dirty.delete(c)
   lastTouch = -1
   const k = chunkKey(cx, cy, cz), m = meshChunk(world.chunks, light.chunks, cx, cy, cz, world), l = light.chunks.get(k)
-  return { k, passes: m.passes, vis: m.vis, sky: !!l && uniformOf(l) !== 0 }
+  return { k, passes: m.passes, cuts: m.cuts, vis: m.vis, sky: !!l && uniformOf(l) !== 0 }
 }
 function flush(list: MeshMsg[]) {
   if (list.length) postMessage({ t: 'mesh', list }, list.flatMap((m) => m.passes.filter((p) => p.length).map((p) => p.buffer)))
