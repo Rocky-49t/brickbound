@@ -1,9 +1,10 @@
+import { MISSING, saysMissing } from './missing'
 import type { Backend } from './types'
 // Talks to tools/dev-backend.ts. Sessions are per tab, so two tabs can be two players.
 const uid = () => sessionStorage.getItem('dev-uid') ?? ''
 async function post(path: string, b: unknown) {
   const r = await fetch('/__dev' + path, { method: 'POST', headers: { 'x-uid': uid() }, body: JSON.stringify(b ?? {}) }), v = await r.json()
-  if (!r.ok) throw new Error(/duplicate/.test(v.message) ? 'That username is taken' : /credentials/.test(v.message) ? 'Wrong username or password' : v.message)
+  if (!r.ok) throw new Error(/duplicate/.test(v.message) ? 'That username is taken' : /credentials/.test(v.message) ? 'Wrong username or password' : saysMissing(v.message) ? MISSING : v.message) // in the same words as the real one
   return v
 }
 export const backend: Backend = {

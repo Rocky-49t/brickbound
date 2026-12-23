@@ -1,3 +1,4 @@
+import { MISSING, saysMissing } from './missing'
 import { createClient } from '@supabase/supabase-js'
 import { EMAIL_DOMAIN, SUPABASE_KEY, SUPABASE_URL } from './config'
 import type { Backend } from './types'
@@ -9,7 +10,7 @@ const nice = (e: { message: string }) => {
   if (/invalid login/i.test(m)) return 'Wrong username or password'
   if (/already registered|duplicate/i.test(m)) return 'That username is taken'
   if (/fetch|network|load failed/i.test(m)) return 'Cannot reach the server. If this lasts, the Supabase project may be paused.'
-  if (/schema cache|could not find the function/i.test(m)) return 'The database is not set up yet. Run supabase/setup.sql in the Supabase SQL editor.'
+  if (saysMissing(m)) return MISSING
   return m
 }
 let jwt = ''

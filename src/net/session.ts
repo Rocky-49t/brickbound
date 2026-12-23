@@ -1,4 +1,5 @@
 import { strFromU8, strToU8 } from 'fflate'
+import { saysMissing } from '../backend/missing'
 import { api, rpc, type Game, type Role } from '../backend'
 import { cleanAvatar, type Avatar } from '../content/avatar'
 import { BOXES, defOf } from '../content/blocks'
@@ -110,7 +111,7 @@ export class Session {
     // Everything that can happen at once does: the channel opens while the room is asked for.
     this.link = new Link(); this.opened = this.link.open(this.gid); this.opened.catch(() => {})
     const ask = (more: object) => rpc('bb_enter', { p_game: this.gid, ...more })
-    const e = await (this.guest ? ask({ p_guest: this.guest }) : ask({ p_peer: this.link.me }).catch((x: Error) => { if (/find the function|does not exist/i.test(x.message)) return ask({}); throw x })) // a database from before this version knows less
+    const e = await (this.guest ? ask({ p_guest: this.guest }) : ask({ p_peer: this.link.me }).catch((x: Error) => { if (saysMissing(x.message)) return ask({}); throw x })) // a database from before this version knows less
     if (this.guest) this.me.id = e.id
     this.ticket = e.ticket; this.role = e.role; this.game = e.game
     this.def = worldOf(this.game.rules)
@@ -144,7 +145,7 @@ export class Session {
         if (this.ended) break
         const m = (e as Error).message
         this.mark('failed: ' + m)
-        if (/banned|private|no longer|Kicked|sign in|not set up/i.test(m) || (first && ++fails > 6) || ++fails > 30) { this.busy = false; this.end(m); if (first) throw e; return }
+        if (/banned|private|no longer|Kicked|sign in/i.test(m) || saysMissing(m) || (first && ++fails > 6) || ++fails > 30) { this.busy = false; this.end(m); if (first) throw e; return }
         await wait(900)
       }
     }
