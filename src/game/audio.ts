@@ -5,7 +5,7 @@ type Bus = 'effects' | 'ambience' | 'music' | 'ui'
 export type Fx = 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'crash' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'chute' | 'eject' | 'clank' | 'ratchet' | 'page' | 'chew' | 'hoof' | 'clop'
 
 /** Sounds that go on for as long as something keeps asking for them. */
-export type Hum = 'horn' | 'whistle' | 'siren' | 'beep' | 'note' | 'diesel' | 'steam' | 'motor' | 'prop' | 'drill' | 'wind' | 'skid' | 'winch' | 'rails' | 'water'
+export type Hum = 'horn' | 'whistle' | 'siren' | 'beep' | 'note' | 'diesel' | 'steam' | 'motor' | 'prop' | 'drill' | 'wind' | 'skid' | 'winch' | 'rails' | 'water' | 'road' | 'loose' | 'planks' | 'tracks'
 interface Voice {
   /** Tones: shape, times the pitch, loudness, cents off. */
   osc?: [OscillatorType, number, number, number?][]
@@ -32,6 +32,10 @@ const VOICES: Record<Hum, Voice> = {
   skid: { osc: [['sawtooth', 1, 0.05]], air: [['bandpass', 1250, 5, 0.5], ['bandpass', 2100, 7, 0.2]], slow: 0.05 },
   winch: { osc: [['sawtooth', 1, 0.05], ['triangle', 2.5, 0.05]], air: [['bandpass', 2600, 3, 0.16]], beat: ['square', 0.12, 0.8, true], low: 3000, slow: 0.05 },
   rails: { air: [['bandpass', 380, 0.7, 0.8, true], ['bandpass', 2900, 5, 0.06]], slow: 0.25 },
+  road: { air: [['bandpass', 520, 0.6, 0.6, true], ['lowpass', 170, 0.7, 0.8], ['highpass', 3600, 0.5, 0.05]], slow: 0.2 },
+  loose: { air: [['bandpass', 900, 0.7, 0.55, true], ['highpass', 3100, 0.6, 0.22], ['lowpass', 210, 0.8, 0.6]], beat: ['sawtooth', 0.031, 0.45, true], slow: 0.12 },
+  planks: { air: [['lowpass', 240, 1.4, 1], ['bandpass', 640, 2.2, 0.35]], beat: ['triangle', 0.02, 0.75, true], slow: 0.12 },
+  tracks: { osc: [['square', 0.25, 0.03]], air: [['bandpass', 1900, 3.2, 0.4], ['bandpass', 420, 1.6, 0.7]], beat: ['square', 0.03, 0.7, true], low: 3400, slow: 0.08 },
   water: { air: [['lowpass', 620, 0.7, 0.8], ['bandpass', 1700, 0.8, 0.2]], beat: ['sine', 0.7, 0.35], slow: 0.4 },
 }
 interface Live { out: GainNode; pan: StereoPannerNode; vol: GainNode; follow: ((f: number) => void)[]; ends: AudioScheduledSourceNode[]; t: number; slow: number }
@@ -103,6 +107,15 @@ class Sound {
   }
   /** One stroke of a bell. */
   bell(p: { x: number; y: number; z: number }, f: number, vol = 1) { const to = this.at('effects', p); if (to) for (const [k, g, l] of [[1, 0.3, 2.6], [2, 0.16, 1.9], [2.4, 0.12, 1.5], [3, 0.08, 1.1], [4.5, 0.05, 0.7], [0.5, 0.12, 3]]) this.tone(to, 'sine', f * k, f * k * 0.998, l, g * vol) }
+  /** A hull that works in the waves or in a turn: wood creaks, metal groans. Bigger ones are lower. */
+  creak(p: { x: number; y: number; z: number }, metal: boolean, big: number, vol = 1) {
+    const to = this.at('effects', p); if (!to) return; const k = (1.35 - Math.min(1, big) * 0.6) * (0.85 + Math.random() * 0.35)
+    if (metal) { this.tone(to, 'sawtooth', 74 * k, 58 * k, 1.1, vol * 0.05, 0, 0.3); this.tone(to, 'sine', 231 * k, 196 * k, 1.5, vol * 0.05, 0.05, 0.4); this.tone(to, 'sine', 347 * k, 372 * k, 1.1, vol * 0.022, 0.15, 0.35); return }
+    // Wood lets go in little steps that come faster and then slower again.
+    const n = 9 + Math.floor(Math.random() * 9); let t = 0; for (let i = 0; i < n; i++) { const u = i / n, f = (300 + Math.sin(u * Math.PI) * 170) * k; this.burst(to, 'bandpass', f, 9, 0.045, vol * 1.3 * Math.sin((u * 0.9 + 0.1) * Math.PI), t); this.tone(to, 'triangle', f * 0.5, f * 0.46, 0.04, vol * 0.12, t); t += 0.05 - Math.sin(u * Math.PI) * 0.026 + Math.random() * 0.008 }
+  }
+  /** Two axles over the gap between two rails. */
+  clack(p: { x: number; y: number; z: number }, vol = 1, gap = 0.13) { const to = this.at('effects', p); if (to) for (const t of [0, gap]) { this.burst(to, 'bandpass', 1500, 2.4, 0.05, vol * 0.4, t); this.tone(to, 'triangle', 150, 74, 0.08, vol * 0.3, t) } }
   /** Small things sound higher and large ones lower. */
   private pitch = 1
   private burst(to: AudioNode, type: BiquadFilterType, f: number, q: number, len: number, vol: number, delay = 0) {
