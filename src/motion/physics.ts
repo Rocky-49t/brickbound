@@ -30,6 +30,8 @@ export interface Held {
   /** Real position of the centre of weight. */
   cw: V3
   waiting: boolean
+  /** How it moved when the land under it went missing. */
+  kept?: V3
   /** Speed before the step, to tell how hard something hit. */
   was: V3
 }
@@ -201,6 +203,8 @@ export class Physics {
   // ------------------------------------------------------------ a step
   /** Adds a force (in newtons) at a real place. */
   push(h: Held, f: V3, at: V3) { h.f[0] += f[0]; h.f[1] += f[1]; h.f[2] += f[2]; const x = at[0] - h.cw[0], y = at[1] - h.cw[1], z = at[2] - h.cw[2]; h.t[0] += y * f[2] - z * f[1]; h.t[1] += z * f[0] - x * f[2]; h.t[2] += x * f[1] - y * f[0] }
+  /** How far one can go from a real place before the land is missing, up to `far`. */
+  clear(x: number, z: number, dx: number, dz: number, far: number) { for (let d = 0; d < far; d += 8) if (!this.w.has(Math.floor(x + dx * d), Math.floor(z + dz * d)) && this.w.inside(Math.floor(x + dx * d), 8, Math.floor(z + dz * d))) return d; return far }
   /** Moves everything on. `free` lists the rigs this computer moves, `fixed` those it only bumps into. */
   step(dt: number, free: Rig[], fixed: Rig[]) {
     this.tick++; this.room.timestep = dt
@@ -211,7 +215,7 @@ export class Physics {
     for (const id of [...this.held.keys()]) if (!all.has(id)) this.drop(id)
     for (const r of free) {
       const h = this.held.get(r.id)!, b = h.body, ok = this.around(h, dt)
-      if (ok === h.waiting) { h.waiting = !ok; b.setEnabled(ok); if (ok) this.throw(h) }
+      if (ok === h.waiting) { h.waiting = !ok; b.setEnabled(ok); if (ok) { if (h.kept) r.v = h.kept; h.kept = undefined; this.throw(h) } else h.kept = [...r.v] }
       if (h.waiting) continue
       h.f = [0, 0, 0]; h.t = [0, 0, 0]; h.cw = add(r.P, spin(r.O, h.com)); { const v = b.linvel(); h.was = [v.x, v.y, v.z] }
       this.forces(h, dt)
@@ -220,7 +224,7 @@ export class Physics {
     for (const r of free) { const h = this.held.get(r.id)!, b = h.body; if (h.waiting) continue; b.resetForces(false); b.resetTorques(false); b.addForce({ x: h.f[0], y: h.f[1], z: h.f[2] }, true); b.addTorque({ x: h.t[0], y: h.t[1], z: h.t[2] }, true) }
     this.room.step()
     for (const r of free) {
-      const h = this.held.get(r.id)!; if (h.waiting) { r.v = [r.v[0] * 0.9, 0, r.v[2] * 0.9]; r.w = [0, 0, 0]; continue }
+      const h = this.held.get(r.id)!; if (h.waiting) { r.v = [0, 0, 0]; r.w = [0, 0, 0]; continue }
       const p = h.body.translation(), q = h.body.rotation(), v = h.body.linvel(), w = h.body.angvel()
       if (!Number.isFinite(p.x + p.y + p.z + q.x + v.x)) { r.v = [0, 0, 0]; r.w = [0, 0, 0]; this.throw(h); continue }
       r.p = [p.x + this.origin[0], p.y + this.origin[1], p.z + this.origin[2]]; r.q = [q.x, q.y, q.z, q.w]

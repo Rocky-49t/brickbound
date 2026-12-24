@@ -93,7 +93,7 @@ export class Streamer {
   }
 
   /** `eye` is what the player looks from; `others` need land around them without it being drawn here. */
-  update(eye: { x: number; y: number; z: number }, view: number, others: { x: number; z: number }[] = []) {
+  update(eye: { x: number; y: number; z: number }, view: number, others: { x: number; z: number }[] = [], go: [number, number] = [0, 0]) {
     if (Math.hypot(eye.x - this.eye[0], eye.z - this.eye[1]) > 64) { this.ready = 0; if (this.reach) this.reach = -1 } // jumped somewhere else
     this.eye = [eye.x, eye.z]
     this.post({ t: 'cam', x: eye.x, y: eye.y, z: eye.z, r: view })
@@ -108,7 +108,9 @@ export class Streamer {
     this.last = key
     const want = new Map<number, number>(), b = this.world.bounds
     const need = (cx: number, cz: number, d: number) => { const k = colKey(cx, cz); if (yardCol(cx) || cx * CS < b.x0 - 640 || cx * CS > b.x1 + 640 || cz * CS < b.z0 - 640 || cz * CS > b.z1 + 640) return; want.set(k, Math.min(d, want.get(k) ?? Infinity)) }
-    for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) { const d = Math.hypot(x, z); if (d <= R + 0.3) need(ex + x, ez + z, d) }
+    // Whoever moves fast gets the land ahead first.
+    const V = Math.hypot(...go), f = V < 6 ? 0 : Math.min(R * 0.6, (V * 3) / CS) / V, gx = go[0] * f, gz = go[1] * f
+    for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) { const d = Math.hypot(x, z); if (d <= R + 0.3) need(ex + x, ez + z, d < 1.6 ? d : Math.hypot(x - gx, z - gz)) }
     for (const o of others) { const ox = Math.floor(o.x) >> 5, oz = Math.floor(o.z) >> 5; for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) need(ox + x, oz + z, 1 + Math.hypot(x, z)) }
     // Out of reach, with a little slack so that walking back and forth costs nothing.
     const gone: number[] = []

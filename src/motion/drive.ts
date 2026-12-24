@@ -177,6 +177,19 @@ export class Drive {
     }
     // ---- quiet help
     if (this.level) this.steady(h, { m: m + load, up, fw, rt, V, g, twist, spinUp, share })
+    this.wait(h, phys, v, m, push)
+  }
+  /** How fast it was before it had to slow down for land that is still on its way. */
+  private ease = 0
+  /** Slows down whatever is faster than the land arrives, holds it up meanwhile if it flies, and gives it its speed back afterwards. */
+  private wait(h: Held, phys: Physics, v: V3, m: number, push: (f: V3, at: V3) => void) {
+    const V = Math.hypot(v[0], v[2]); if (V < 8 && !this.ease) return
+    const was = this.ease || V, u: V3 = V > 0.5 ? [v[0] / V, 0, v[2] / V] : this.fwd, T = Math.min(1.5, 64 / was), D = Math.max(0, phys.clear(h.cw[0], h.cw[2], u[0], u[2], this.r.radius + V * T + 8) - this.r.radius), short = D < V * T
+    if (!short && !this.ease) return
+    const fly = this.airborne && this.hull.hot <= 0; this.ease = was
+    if (short) push(mul(u, -clamp((V - Math.max(4, D / T)) * 3, 0, 25) * m), h.cw)
+    else if (!fly || V > was * 0.96 || this.ctl.gas < 0) { this.ease = 0; return } else push(mul(u, clamp((was - V) * 1.2, 1, 12) * m), h.cw)
+    if (fly) push([0, m * clamp(1 - (V / was) ** 2, 0, 1) * (GRAVITY + clamp(-v[1], 0, 5) * 2), 0], h.cw)
   }
 
   /** What the outside of a wheel made of blocks is like to roll on: rubber grips, metal slips, cloth bounces. */

@@ -26,6 +26,14 @@ describe('planes', () => {
     const { y, n } = fly(g, 110); g.keys('2'); k.go(2); for (const l of legs) expect(Math.abs(angle(g, l.k))).toBeGreaterThan(85)
     land(g, y, n); for (const l of legs) expect(Math.abs(angle(g, l.k) || 0)).toBeLessThan(5)
   })
+  it('slows down in the air for land that is late, stays up, and flies on as fast as before', T, async () => {
+    const g = await garage('propeller_plane', { before: field() }), { k, r } = g; k.go(2); const d = g.drive(r); g.ctl({ gas: 1, aim: [0, 0.2] }); k.go(12); g.ctl({ gas: 1, aim: [0, 0] }); k.go(3)
+    const V = d.speed, y = r.P[1], has = k.w.has.bind(k.w); let edge = r.P[2] - 70; expect(V).toBeGreaterThan(18); expect(d.airborne).toBe(true)
+    // Land comes in at a third of that speed, and then not at all for a while.
+    k.w.has = (x, z) => z > edge && has(x, z); let low = 1e9, jolt = 0, last = d.speed; const watch = () => { low = Math.min(low, r.P[1]); jolt = Math.max(jolt, last - d.speed); last = d.speed }
+    k.go(8, () => { edge -= V / 3 / 60; watch() }); expect(d.speed).toBeLessThan(V * 0.6); expect(d.speed).toBeGreaterThan(V * 0.2); k.go(6, watch); expect(low).toBeGreaterThan(y - 8); expect(jolt).toBeLessThan(5); expect(r.P[2]).toBeGreaterThan(edge)
+    k.w.has = has; k.go(4, () => { low = Math.min(low, r.P[1]) }); expect(d.speed).toBeGreaterThan(V * 0.85); expect(low).toBeGreaterThan(y - 9); expect(upright(r)).toBeGreaterThan(0.95)
+  })
   it('the seaplane starts from the water', T, async () => {
     const g = await garage('seaplane', { at: [0, 64, -10], before: lake(-200) }), { k, r } = g; const d = g.drive(r); g.ctl(); k.go(3); whole(g); expect(d.afloat).toBe(true); const { d: e } = fly(g, 160); expect(e.afloat).toBe(false)
   })

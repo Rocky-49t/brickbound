@@ -44,6 +44,8 @@ export class Pilot {
   constructor(private g: Game) {}
   private get s() { return this.g.session }
   /** The vehicle my seat is on. */
+  /** Where one is being carried, and how fast. */
+  get going(): [number, number] { const r = this.rig ?? this.g.p.deck; return r ? [r.v[0], r.v[2]] : [0, 0] }
   get rig(): Rig | null { if (!this.at) return null; const p = keyPos(this.at), r = this.s.rigs.at(p[0], p[2]); return r ? this.s.rigs.root(r) : null }
   /** Do my keys steer? */
   get leads() { const r = this.rig; return !!r && r.kind !== 'part' && r.owner === this.s.pid && !r.towed }

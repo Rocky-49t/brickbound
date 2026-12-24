@@ -1001,7 +1001,7 @@ export class Game {
     if (this.settling && P.landed()) { this.settling = false; if (!ed.on) { this.land(); P.free() } }
     this.session.pose = { x: b.x, y: b.y, z: b.z, yaw: P.yaw, pitch: P.pitch, flags: P.flags() | this.survive.flags() | (ed.on ? F.editor : 0), hp: Math.round(this.survive.hp * 2), ...P.aboard(), lyaw: P.deck ? P.yaw - yawOf(P.deck.O) : undefined }
     this.camera(dt); this.workshop.update(dt); this.bilge.update(dt); this.gadgets.update(dt); this.trails.update(dt); this.hearing.update(dt); this.pilot.panel(dt)
-    this.stream.update(eye, this.r.q.viewDistance, this.session.hosting ? [...this.session.players.values()].filter((p) => p.pid !== this.session.pid) : [])
+    this.stream.update(eye, this.r.q.viewDistance, this.session.hosting ? [...this.session.players.values()].filter((p) => p.pid !== this.session.pid) : [], this.pilot.going)
     if (ed.on) this.editor.update(dt)
     else this.interact(dt)
     this.survive.tick(dt); this.boxTick(dt)
