@@ -307,7 +307,7 @@ export class Session {
   private applyShift(o: { add?: RigSave[]; gone?: number[]; [k: string]: unknown }, meta: [number, Meta | null][], b: Batch) {
     for (const r of o.add ?? []) this.rigs.add(r)
     this.on.yard()
-    this.applyBatch(b, 0); this.setMeta(meta)
+    this.applyBatch(b, 0, true); this.setMeta(meta)
     for (const id of o.gone ?? []) this.rigs.remove(id)
     this.on.yard()
     this.on.act({ ...o, t: 'shift', moved: b })
@@ -631,8 +631,9 @@ export class Session {
     if (fine.length) this.on.fine(fine)
     if (other || fine.length !== list.length) this.on.meta()
   }
-  private applyBatch(b: Batch, by: number) {
-    const before = batchSize(b) <= 64 && this.world.loaded(b) ? this.world.capture(b) : null
+  /** `quiet`: nothing breaks here, blocks only change places. */
+  private applyBatch(b: Batch, by: number, quiet = false) {
+    const before = !quiet && batchSize(b) <= 64 && this.world.loaded(b) ? this.world.capture(b) : null
     this.world.apply(b); if (this.rigs.size) this.rigs.touched(b)
     this.works.change(b)
     let gone = false

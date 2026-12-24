@@ -45,7 +45,7 @@
     </div></div>
 </div></div>
 <style>
-  .v { position: absolute; z-index: 20; } .hb { width: min(960px, 100%); height: min(660px, 88vh); display: grid; grid-template-columns: 284px minmax(0, 1fr); overflow: hidden; }
+  .v { position: absolute; z-index: 20; } .hb { width: min(960px, 100%); height: min(660px, 88vh); display: grid; grid-template: minmax(0, 1fr) / 284px minmax(0, 1fr); overflow: hidden; }
   .left { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; padding: 14px 0 0 14px; background: var(--bg-2); } .left input { width: calc(100% - 14px); } nav { overflow: auto; padding: 0 8px 14px 0; display: grid; align-content: start; gap: 1px; scrollbar-gutter: stable; }
   h3 { font-size: 0.82rem; color: var(--dim); margin: 14px 0 4px 6px; } h3:first-child { margin-top: 2px; } .pg { display: flex; align-items: center; gap: 9px; padding: 4px 8px; min-height: 32px; border-radius: var(--r-s); text-align: left; min-width: 0; } .pg:hover { background: var(--card-2); } .pg.on { background: var(--brand); color: var(--on-brand); } .pg span { min-width: 0; }
   .right { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; } .head { padding: 14px 18px 10px; } h2 { font-size: 1.35rem; min-width: 0; } .body { overflow: auto; padding: 0 18px 20px; } .body p { margin: 0 0 10px; line-height: 1.5; max-width: 62ch; } ul { margin: 4px 0 12px; padding-left: 20px; display: grid; gap: 6px; max-width: 62ch; line-height: 1.45; } h4 { margin: 16px 0 6px; font-size: 0.95rem; }
