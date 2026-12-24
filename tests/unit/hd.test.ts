@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { tiles } from '../../src/content/blocks'
-import { hdSprite, hdTile } from '../../src/content/hd'
+import { hdTile } from '../../src/content/hd'
+import { hdSprite } from '../../src/content/hditems'
 import { paintTiles } from '../../src/content/textures'
 import { paintSprite } from '../../src/content/sprites'
 import '../../src/game/items'
@@ -22,5 +23,5 @@ describe('realistic texture pack', () => {
     const t = hdTile('grass_top', 64), s = hdTile('grass_side', 64), share = (d: Uint8Array) => { let n = 0; for (let k = 3; k < d.length; k += 4) if (Math.abs(d[k] - 153) < 3) n++; return n / (d.length / 4) }
     expect(share(t.rgba)).toBe(1); expect(share(s.rgba)).toBeGreaterThan(0.1); expect(share(s.rgba)).toBeLessThan(0.45)
   })
-  it('draws items at the size used in the hand', () => { const t = hdSprite(paintSprite('shield'), 32); let sum = 0; for (let k = 0; k < t.rgba.length; k += 4) if (t.rgba[k + 3] > 120) sum += t.rgba[k]; expect(sum).toBeGreaterThan(10000) })
+  it('draws items at the size used in the hand', () => { const t = hdSprite(paintSprite('shield'), 32, 'shield'); let sum = 0; for (let k = 0; k < t.rgba.length; k += 4) if (t.rgba[k + 3] > 120) sum += t.rgba[k]; expect(sum).toBeGreaterThan(10000) })
 })

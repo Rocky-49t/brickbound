@@ -24,6 +24,8 @@ export class Player {
   /** 0 dry, 1 feet, 2 body, 3 eyes under. */
   wet = 0; lava = 0
   eyeY = 1.62; smoothY = 0; bob = 0
+  /** How much lower the eyes are while sitting or lying down for fun. */
+  rest = 0
   /** Highest point since leaving the ground. */
   peak = 0
   ride: Ride | null = null
@@ -55,7 +57,7 @@ export class Player {
     const b = this.body, f = this.forward(), s = Math.sin(this.yaw), c = Math.cos(this.yaw), k = Math.min(1, dt * 12), q = this.world.bounds
     b.vx += ((f.x * i.z + c * i.x) * v - b.vx) * k; b.vy += ((f.y * i.z + up) * v - b.vy) * k; b.vz += ((f.z * i.z - s * i.x) * v - b.vz) * k
     b.x = Math.max(q.x0 - 60, Math.min(q.x1 + 60, b.x + b.vx * dt)); b.y = Math.max(1, Math.min(560, b.y + b.vy * dt)); b.z = Math.max(q.z0 - 60, Math.min(q.z1 + 60, b.z + b.vz * dt))
-    this.smoothY = this.peak = b.y; this.crouch = this.swim = this.glide = false; this.eyeY = 1.62 * this.S
+    this.smoothY = this.peak = b.y; this.rest = 0; this.crouch = this.swim = this.glide = false; this.eyeY = 1.62 * this.S
   }
 
   move(dt: number, i: Input) {
@@ -145,7 +147,8 @@ export class Player {
     if (Math.abs(this.smoothY - b.y) > 0.8 * S) this.smoothY = b.y
     const v = Math.hypot(b.vx, b.vz)
     if ((b.ground || (this.climb && Math.abs(b.vy) > S)) && (v > 0.5 * S || this.climb)) { this.stepDist += (this.climb ? Math.abs(b.vy) : v) * dt; this.bob += v * dt; if (this.stepDist > (this.climb ? 1.1 : 2.1) * S) { this.stepDist = 0; if (!this.crouch) this.on.step() } }
-    this.eyeY += ((low ? 0.42 : bent ? 1.32 : 1.62) * S - this.eyeY) * Math.min(1, dt * 14)
+    if (moving || i.jump || i.sneak || low || bent || fluid || this.flying || !b.ground) this.rest = 0
+    this.eyeY += ((low ? 0.42 : bent ? 1.32 : 1.62 - this.rest) * S - this.eyeY) * Math.min(1, dt * (this.rest ? 6 : 14))
   }
   /** How far below the feet to look for the floor. */
   private get probe() { return this.size < 1 ? 0.02 : 0.1 }

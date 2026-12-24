@@ -2,7 +2,9 @@ import * as THREE from 'three'
 import { defOf, variantOf, ROT_DIR, DIR6, boxesOf } from '../content/blocks'
 import { paintTiles, tileColor } from '../content/textures'
 import { paintSprite } from '../content/sprites'
-import { hdSprite } from '../content/hd'
+import type { HdTile } from '../content/hd'
+import { hdSprite } from '../content/hditems'
+import type { Pack } from '../engine/render/pack'
 import { blockMesh } from '../engine/mesher'
 import { flowAt, fluidAt, overlaps } from '../engine/physics'
 import { quadGeometry, type Renderer } from '../engine/render/renderer'
@@ -99,35 +101,55 @@ export { Particles } from './particles'
 
 // Flat pictures become thin pixel models, one block wide and a sixteenth thick.
 const pixels = new Map<string, THREE.BufferGeometry>()
-let fineItems = false
-/** Whether flat items are drawn finely, for the realistic pack. */
-export function fineSprites(on: boolean) { if (on === fineItems) return; fineItems = on; pixels.clear() }
-const HI = 32
-/** A flat item as a thin, softly rounded model. */
-function fineGeometry(px: Uint8Array | Uint8ClampedArray) {
-  const t = hdSprite(px, HI), pos: number[] = [], nor: number[] = [], col: number[] = [], on = (x: number, y: number) => x >= 0 && y >= 0 && x < HI && y < HI && t.rgba[(y * HI + x) * 4 + 3] > 120, c = new THREE.Color(), T = 0.55 / 16
-  const quad = (n: number[], ...p: number[][]) => { for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...p[i]); nor.push(...n); col.push(c.r, c.g, c.b) } }
-  // Corners take the average of the pixels around them, so the picture runs smoothly over the model.
-  const corner = (X: number, Y: number) => { let n = 0; const v = [0, 0, 0, 0, 0]; for (const [x, y] of [[X - 1, Y - 1], [X, Y - 1], [X - 1, Y], [X, Y]]) if (on(x, y)) { const i = (y * HI + x) * 4; n++; for (let k = 0; k < 3; k++) v[k] += t.rgba[i + k]; v[3] += t.bump[i] / 127.5 - 1; v[4] += t.bump[i + 1] / 127.5 - 1 } return v.map((q) => q / (n || 1)) }
-  const face = (z: number, ...p: [number, number][]) => { const q = p.map(([X, Y]) => corner(X, Y)); for (const i of [0, 1, 2, 0, 2, 3]) { const [r, g, b, nx, ny] = q[i]; c.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace); pos.push(p[i][0] / HI - 0.5, 0.5 - p[i][1] / HI, z); nor.push(nx, ny, Math.sign(z) * Math.sqrt(Math.max(0.05, 1 - nx * nx - ny * ny))); col.push(c.r, c.g, c.b) } }
-  for (let y = 0; y < HI; y++) for (let x = 0; x < HI; x++) {
-    if (!on(x, y)) continue
-    const i = (y * HI + x) * 4, x0 = x / HI - 0.5, x1 = x0 + 1 / HI, y1 = 0.5 - y / HI, y0 = y1 - 1 / HI
-    face(T, [x, y + 1], [x + 1, y + 1], [x + 1, y], [x, y]); face(-T, [x + 1, y + 1], [x, y + 1], [x, y], [x + 1, y])
-    c.setRGB(t.rgba[i] / 255, t.rgba[i + 1] / 255, t.rgba[i + 2] / 255, THREE.SRGBColorSpace)
-    if (!on(x - 1, y)) quad([-1, 0, 0], [x0, y0, -T], [x0, y0, T], [x0, y1, T], [x0, y1, -T])
-    if (!on(x + 1, y)) quad([1, 0, 0], [x1, y0, T], [x1, y0, -T], [x1, y1, -T], [x1, y1, T])
-    if (!on(x, y - 1)) quad([0, 1, 0], [x0, y1, T], [x1, y1, T], [x1, y1, -T], [x0, y1, -T])
-    if (!on(x, y + 1)) quad([0, -1, 0], [x0, y0, -T], [x1, y0, -T], [x1, y0, T], [x0, y0, T])
+let pack: Pack | null = null
+/** Whether flat items are drawn finely, with the realistic pack. */
+export function fineSprites(p: Pack | null) { if (p?.size === pack?.size) return; pack = p; pixels.clear() }
+/** The picture of a flat block out of the pack, `n` pixels a side. */
+function fromPack(p: Pack, tile: number, n: number): HdTile {
+  const Z = p.size, B = tile * Z * Z * 4, k = Math.max(1, Z / n), o = { rgba: new Uint8Array(n * n * 4), bump: new Uint8Array(n * n * 4) }
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const sum = [0, 0, 0, 0, 0, 0, 0, 0]; let w = 0
+    for (let q = 0; q < k; q++) for (let r = 0; r < k; r++) { const i = B + ((Z - 1 - Math.floor(y * Z / n + q)) * Z + Math.floor(x * Z / n + r)) * 4, a = p.color[i + 3] > 20 ? 1 : 0; w += a; sum[3] += a * 255; for (let c = 0; c < 8; c++) if (c !== 3) sum[c] += a * (c < 4 ? p.color[i + c] : p.bump[i + c - 4]) }
+    const j = (y * n + x) * 4; o.rgba[j + 3] = sum[3] / (k * k); for (let c = 0; c < 8; c++) if (c !== 3) (c < 4 ? o.rgba : o.bump)[j + (c & 3)] = sum[c] / (w || 1)
+  }
+  return o
+}
+/** A flat item as a softly rounded model: it bulges where the picture says it is high, and its outline runs smoothly. */
+function fineGeometry(t: HdTile, n: number) {
+  const on = (x: number, y: number) => x >= 0 && y >= 0 && x < n && y < n && t.rgba[(y * n + x) * 4 + 3] > 120, W = n + 1, T = 0.55 / 16
+  const X = new Float32Array(W * W), Y = new Float32Array(W * W), used = new Int32Array(W * W).fill(-1), lines: [number, number][] = []
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { X[y * W + x] = x / n - 0.5; Y[y * W + x] = 0.5 - y / n }
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (on(x, y)) { const a = y * W + x; if (!on(x, y - 1)) lines.push([a, a + 1]); if (!on(x + 1, y)) lines.push([a + 1, a + 1 + W]); if (!on(x, y + 1)) lines.push([a + 1 + W, a + W]); if (!on(x - 1, y)) lines.push([a + W, a]) }
+  // The steps of the pixels are pulled straight.
+  for (let pass = 0; pass < 3; pass++) {
+    const sx = new Map<number, [number, number, number]>(); for (const [a, b] of lines) for (const [p, q] of [[a, b], [b, a]]) { const s = sx.get(p) ?? [0, 0, 0]; s[0] += X[q]; s[1] += Y[q]; s[2]++; sx.set(p, s) }
+    for (const [p, s] of sx) { X[p] = X[p] * 0.4 + (s[0] / s[2]) * 0.6; Y[p] = Y[p] * 0.4 + (s[1] / s[2]) * 0.6 }
+  }
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], cell: number[] = [], idx: number[] = [], c = new THREE.Color(), deep = new Float32Array(W * W)
+  const vertex = (x: number, y: number) => {
+    const at = y * W + x; if (used[at] >= 0) return used[at]
+    const v = [0, 0, 0, 0, 0, 0, 0]; let k = 0
+    for (const [i, j] of [[x - 1, y - 1], [x, y - 1], [x - 1, y], [x, y]]) if (on(i, j)) { const q = (j * n + i) * 4; k++; for (let m = 0; m < 3; m++) v[m] += t.rgba[q + m]; for (let m = 0; m < 4; m++) v[3 + m] += t.bump[q + m] }
+    const nx = v[3] / k / 127.5 - 1, ny = v[4] / k / 127.5 - 1, nz = Math.sqrt(Math.max(0.05, 1 - nx * nx - ny * ny)), z = (deep[at] = T * (k < 4 ? 0.45 : 0.5 + (v[5] / k / 255) * 0.95)); c.setRGB(v[0] / k / 255, v[1] / k / 255, v[2] / k / 255, THREE.SRGBColorSpace)
+    used[at] = pos.length / 3
+    for (const s of [1, -1]) { pos.push(X[at], Y[at], z * s); nor.push(nx, ny, nz * s); col.push(c.r, c.g, c.b); cell.push(Math.min(0.74, v[6] / k / 255), 0, 64 * 9, 1) }
+    return used[at]
+  }
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (on(x, y)) { const a = vertex(x, y + 1), b = vertex(x + 1, y + 1), d = vertex(x + 1, y), e = vertex(x, y); idx.push(a, b, d, a, d, e, b + 1, a + 1, e + 1, b + 1, e + 1, d + 1) }
+  for (const [a, b] of lines) {
+    const dx = X[b] - X[a], dy = Y[b] - Y[a], l = Math.hypot(dx, dy) || 1, i = pos.length / 3, u = used[a] * 3
+    for (const [p, s] of [[a, 1], [b, 1], [b, -1], [a, -1]]) { pos.push(X[p], Y[p], deep[p] * s); nor.push(-dy / l, dx / l, 0); col.push(col[u], col[u + 1], col[u + 2]); cell.push(0.15, 0, 64 * 9, 1) }
+    idx.push(i, i + 2, i + 1, i, i + 3, i + 2)
   }
   const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('cell', new THREE.Float32BufferAttribute(cell, 4)); g.setIndex(idx)
   return g
 }
-function pixelGeometry(key: string, px: Uint8Array | Uint8ClampedArray) {
-  let g = pixels.get(key)
+function pixelGeometry(id: string, tile: number, res: number) {
+  const key = pack ? `${id}@${(res = Math.min(res, pack.size))}` : id; let g = pixels.get(key)
   if (g) return g
-  if (fineItems) { g = fineGeometry(px); g.userData.shared = true; pixels.set(key, g); return g }
+  if (pack) { g = fineGeometry(tile < 0 ? hdSprite(paintSprite(id), res, id) : fromPack(pack, tile, res), res); g.userData.shared = true; pixels.set(key, g); return g }
+  const px = tile < 0 ? paintSprite(id) : paintTiles()[tile]
   const pos: number[] = [], nor: number[] = [], col: number[] = [], on = (x: number, y: number) => x >= 0 && y >= 0 && x < 16 && y < 16 && px[(y * 16 + x) * 4 + 3] > 100, t = new THREE.Color(), T = 0.55 / 16
   const quad = (n: number[], ...p: number[][]) => { for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...p[i]); nor.push(...n); col.push(t.r, t.g, t.b) } }
   for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
@@ -145,13 +167,13 @@ function pixelGeometry(key: string, px: Uint8Array | Uint8ClampedArray) {
   g.userData.shared = true; pixels.set(key, g)
   return g
 }
-/** A mesh for anything that can sit in a hand or on the ground. */
-export function itemMesh(id: string, block: THREE.Material, model: THREE.Material): THREE.Object3D | null {
+/** A mesh for anything that can sit in a hand or on the ground. `res` is how fine flat things are with the realistic pack. */
+export function itemMesh(id: string, block: THREE.Material, model: THREE.Material, res = 32): THREE.Object3D | null {
   const i = itemInfo(id); if (!i) return null
   if (i.tool) return new THREE.Mesh(toolGeometry(i.tool.icon), model)
   if (isCarved(id)) return carvedMesh(id, block)
   const ft = flatTile(i), art = hasArt(id)
-  if (art || ft >= 0) { const m = new THREE.Mesh(pixelGeometry(id, art ? paintSprite(id) : paintTiles()[ft]), model), o = new THREE.Group(); o.add(m); o.userData.flat = true; return o }
+  if (art || ft >= 0) { const m = new THREE.Mesh(pixelGeometry(id, art ? -1 : ft, res), model), o = new THREE.Group(); o.add(m); o.userData.flat = true; return o }
   const g = new THREE.Group(), d = defOf(i.state), put = (s: number, x: number, y: number, z: number) => { const m = new THREE.Mesh(quadGeometry(blockMesh(s)), block); m.position.set(x, y, z); m.frustumCulled = false; g.add(m) }
   if (d.shape === 'door') { for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) put(i.state | (c << 3) | (r << 4), c - 1, r - 2, -0.1); g.scale.setScalar(0.35) }
   else if (d.shape === 'door1') { put(i.state, -0.5, -1, -0.1); put(i.state | 16, -0.5, 0, -0.1); g.scale.setScalar(0.6) }

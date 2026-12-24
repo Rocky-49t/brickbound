@@ -39,7 +39,7 @@ export class Survive {
   private line: THREE.Line; private cork: THREE.Mesh
 
   constructor(private g: Game) {
-    this.crackTex = cracks()
+    this.crackTex = cracks(!!g.r.pack)
     this.crack = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ map: this.crackTex[0], transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, blending: THREE.MultiplyBlending, premultipliedAlpha: true }))
     this.crack.visible = false; this.crack.renderOrder = 9; g.r.root.add(this.crack)
     this.line = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(39), 3)), new THREE.LineBasicMaterial({ color: 0x20242c })); this.line.frustumCulled = false; this.line.visible = false; g.r.root.add(this.line)
@@ -212,6 +212,8 @@ export class Survive {
     this.exhaust(0.005); g.session.send({ t: 'dug', x: h.x, y: h.y, z: h.z, s: h.state })
 
   }
+  /** Draws the cracks anew, after the texture pack changed. */
+  redo() { this.crackTex.forEach((t) => t.dispose()); this.crackTex = cracks(!!this.g.r.pack) }
   /** The cracks on the block being dug. */
   private crackShow() {
     const d = this.dig, on = !!d && d.at > 0.02
@@ -408,10 +410,28 @@ export const EFFECTS = { regen: 'You heal quickly', swift: 'You run faster', fir
 export const side = (h: Hit) => [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][h.dir]
 
 /** Ten stages of cracks, spreading from the middle. */
-function cracks(): THREE.CanvasTexture[] {
-  const order = new Float32Array(256).fill(99)
+function cracks(fine: boolean): THREE.CanvasTexture[] {
   let seed = 7
   const R = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+  if (fine) { // thin lines that fork, open up and lose splinters
+    const Z = 128, segs: [number, number, number, number, number, number][] = [], chips: [number, number, number, number][] = []
+    const crack = (x: number, y: number, a: number, age: number, w: number, left: number) => {
+      for (; left > 0 && x > -4 && y > -4 && x < Z + 4 && y < Z + 4; left--) {
+        const l = 3 + R() * 5, b = a + (R() - 0.5) * 1.1, X = x + Math.cos(b) * l, Y = y + Math.sin(b) * l; segs.push([x, y, X, Y, age, w]); x = X; y = Y; a += (R() - 0.5) * 0.35; age += 0.42; w *= 0.965
+        if (R() < 0.24 && left > 3) crack(x, y, a + (R() < 0.5 ? 1 : -1) * (0.5 + R() * 0.8), age + 0.8, w * 0.62, 2 + Math.floor(R() * 6))
+        if (R() < 0.22) chips.push([x + (R() - 0.5) * 5, y + (R() - 0.5) * 5, age + 2.4, 1.2 + R() * 2.6])
+      }
+    }
+    for (let k = 0; k < 8; k++) crack(Z / 2 + (R() - 0.5) * 9, Z / 2 + (R() - 0.5) * 9, (k / 8) * 6.283 + R() * 0.5, 0.2 + (k % 4) * 0.9, 1.25, 26)
+    return Array.from({ length: 10 }, (_, n) => {
+      const c = document.createElement('canvas'); c.width = c.height = Z
+      const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, Z, Z); g.lineCap = 'round'
+      for (const [wide, col] of [[3.4, 'rgba(70,66,62,0.2)'], [1.5, 'rgba(46,42,40,0.5)'], [0.62, 'rgba(14,12,12,0.95)']] as [number, string][]) { g.strokeStyle = col; for (const [x, y, X, Y, age, w] of segs) if (age <= n + 0.6) { g.lineWidth = Math.max(0.5, w * wide * (0.75 + Math.min(1.5, (n + 0.6 - age) * 0.2))); g.beginPath(); g.moveTo(x, y); g.lineTo(X, Y); g.stroke() } }
+      for (const [x, y, age, r] of chips) if (age <= n) { const a = x * 1.7 + y; g.fillStyle = 'rgba(30,27,26,0.62)'; g.beginPath(); for (let k = 0; k < 4; k++) g.lineTo(x + Math.cos(a + k * 1.7) * r * (0.7 + ((k * 7 + x) % 5) * 0.12), y + Math.sin(a + k * 1.7) * r); g.fill() }
+      const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t
+    })
+  }
+  const order = new Float32Array(256).fill(99)
   for (let k = 0; k < 9; k++) { // jagged lines from the centre outwards
     let x = 7.5 + R(), y = 7.5 + R(), a = (k / 9) * 6.283 + R() * 0.6
     for (let i = 0; i < 13; i++) { const q = Math.floor(y) * 16 + Math.floor(x); if (x >= 0 && y >= 0 && x < 16 && y < 16) order[q] = Math.min(order[q], i * 0.62 + (k % 3) * 1.6 + 0.4); if (R() < 0.3) { const z = q + (R() < 0.5 ? 1 : 16); if (z < 256) order[z] = Math.min(order[z], i * 0.62 + 3) } a += (R() - 0.5) * 1.1; x += Math.cos(a); y += Math.sin(a) }

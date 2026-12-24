@@ -6,7 +6,7 @@ import type { Renderer } from '../engine/render/renderer'
 import { freeMesh, itemMesh } from './fx'
 import { hasArt, itemInfo } from './items'
 
-const V = new THREE.Vector3(), ACROSS = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, 0.35, 1.18)), ACROSS_AT = new THREE.Vector3(0.2, -0.24, -0.88)
+const V = new THREE.Vector3(), ACROSS = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.18, 0.42, 1.74)), ACROSS_AT = new THREE.Vector3(0.13, -0.2, -0.8)
 /** Thin blocks are held larger, or there would be nothing to see. */
 export const SLIM: Record<string, number> = { torch: 2.1, candle: 1.7, smalllamp: 1.7, button: 2, lever: 1.8, pot: 1.35, chain: 1.6, rocks: 1.4 }
 export type Use = '' | 'eat' | 'bow' | 'guard' | 'spy'
@@ -48,7 +48,7 @@ export class Hand {
       const id = o.ids[h]
       if (id !== this.ids[h]) {
         freeMesh(this.obj[h]); this.ids[h] = id; this.raise[h] = 0
-        const m = (this.obj[h] = itemMesh(id, this.item, this.mat)), g = h ? this.left : this.right
+        const m = (this.obj[h] = itemMesh(id, this.item, this.mat, 128)), g = h ? this.left : this.right
         if (!h) this.base.visible = !m
         if (m) { this.pose(m, id, h === 1); m.userData.p = m.position.clone(); m.userData.q = m.quaternion.clone(); g.add(m) }
       }

@@ -24,6 +24,9 @@ interface Actor { c: Creature; buf: { t: number; s: Seen }[]; seen: number; x: n
 interface Shot { k: string; o: THREE.Object3D; x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; stuck: number }
 interface Fall { m: THREE.Mesh; x: number; z: number; y: number; to: number; v: number; states: number[] }
 
+const turnOf = (x: number, y: number, z: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z))
+/** How a tool lies in the fist. Axes and hoes are turned about their handles, so that the blade leads the blow. */
+const ALONG = turnOf(0, -Math.PI / 2, 0).multiply(turnOf(0, 0, -Math.PI / 4 + 0.2)), AHEAD = turnOf(0, -Math.PI / 2, 0).multiply(turnOf(0, 0, 0.2)).multiply(turnOf(Math.PI, 0, 0)).multiply(turnOf(0, 0, -Math.PI / 4))
 const HANDLE = new Set(['pick', 'axe', 'shovel', 'hoe', 'sword', 'rod', 'bow'])
 const turn = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k
 
@@ -97,13 +100,13 @@ export class Cast {
     return { x: l(a.p.x, c.p.x), y: l(a.p.y, c.p.y), z: l(a.p.z, c.p.z), yaw: turn(a.p.yaw, c.p.yaw, k), pitch: l(a.p.pitch, c.p.pitch), flags: c.p.flags, hp: c.p.hp }
   }
   private hold(o: Other, id: string, left: boolean) {
-    const m = itemMesh(id, o.item, o.mat), i = itemInfo(id)
+    const m = itemMesh(id, o.item, o.mat, 64), i = itemInfo(id)
     if (!m || !i) return null
     const s = left ? -1 : 1
     if (i.tool) { m.scale.setScalar(1); m.position.set(0, -0.12, 0.22); m.rotation.x = 1.3 }
     else if (i.kind === 'shield') { m.scale.setScalar(1.25); m.position.set(-0.3 * s, 0.2, 0.02); m.rotation.set(0.1, -Math.PI / 2 * s, 0, 'YXZ') } // strapped to the outside of the arm
     else if (i.kind === 'bow') { m.scale.setScalar(1.05); m.rotation.set(0, -Math.PI / 2, Math.PI * 0.75, 'YXZ'); m.position.set(0, 0, 0.12) }
-    else if (i.kind && HANDLE.has(i.kind)) { m.scale.setScalar(1.3); m.rotation.set(0, -Math.PI / 2, -Math.PI / 4 + 0.2, 'YXZ'); m.position.set(0, 0.07, 0.44) } // the fist closes round the lower end of the handle
+    else if (i.kind && HANDLE.has(i.kind)) { m.scale.setScalar(1.3); m.quaternion.copy(i.kind === 'axe' || i.kind === 'hoe' ? AHEAD : ALONG); m.position.set(0, 0.07, 0.44) } // the fist closes round the lower end of the handle
     else if (hasArt(id) || m.userData.flat) { m.scale.setScalar(0.62); m.rotation.set(0, -Math.PI / 2, 0); m.position.set(0, 0.02, 0.2) }
     else { m.scale.setScalar(0.42 * Math.min(1.7, SLIM[defOf(i.state).shape] ?? 1)); m.position.set(0, -0.06, 0.2); m.rotation.set(0.5, 0.75, 0, 'XYZ') }
     m.userData.p = m.position.clone(); m.userData.q = m.quaternion.clone(); m.userData.k = 0
@@ -127,7 +130,7 @@ export class Cast {
       if (mine) o.size = me.size; else if (o.size !== p.size) { o.size *= (p.size / o.size) ** Math.min(1, dt * 7); if (Math.abs(o.size / p.size - 1) < 0.01) o.size = p.size }
       const S = this.S * o.size, tall = 1.8 * S; o.fig.root.scale.setScalar(S / 2)
       const q = mine ? { x: me.body.x, y: me.smoothY, z: me.body.z, yaw: me.yaw, pitch: me.pitch, flags: g.session.pose.flags } : p.flags & F.raft ? this.seated(pid, this.pose(p, now)) : this.pose(p, now), fl = q.flags
-      const sp = Math.hypot(q.x - o.x, q.z - o.z) / Math.max(dt, 0.001) / S; o.speed += (Math.min(sp, 16) - o.speed) * Math.min(1, dt * 14)
+      const sp = Math.hypot(q.x - o.x, q.z - o.z, fl & F.swim ? q.y - o.y : 0) / Math.max(dt, 0.001) / S; o.speed += (Math.min(sp, 16) - o.speed) * Math.min(1, dt * 14)
       o.x = q.x; o.y = q.y; o.z = q.z
       o.dead = fl & F.dead ? o.dead + dt : 0
       const away = Math.hypot(q.x - cam.x, q.y + tall / 2 - cam.y, q.z - cam.z), low = !!(fl & (F.swim | F.sleep))
@@ -135,6 +138,7 @@ export class Cast {
       if (o.dead >= 1.1 && o.dead - dt < 1.1 && !mine) g.parts.smoke(q.x, q.y + 0.4 * S, q.z, 14, 0.4 * S, 0.95, 0.24 * S)
       if (o.bubble && (o.bubbleT -= dt) <= 0) { freeSprite(o.bubble); o.bubble = null } // also while nobody can see it
       o.fig.root.visible = show; o.tag.visible = !mine && show && !hud.hidden && !(fl & F.dead)
+      if (mine && !me.rest) o.fig.stand()
       if (!show) { if (o.bubble) o.bubble.visible = false; if (o.cork) o.cork.m.visible = o.cork.l.visible = false; continue }
       const look = p.gear.slice(0, 4).join() + '|' + JSON.stringify(p.avatar)
       if (look !== o.look) { o.look = look; o.fig.dress(p.avatar, p.gear) }
@@ -147,7 +151,7 @@ export class Cast {
       const L = g.lightAt(q.x, q.y + tall / 2, q.z); (o.mat.uniforms.uLight.value as THREE.Vector2).set(L[0], L[1]); (o.item.uniforms.uHeldLight.value as THREE.Vector2).set(L[0], L[1])
       o.red = Math.max(0, o.red - dt * 3); o.mat.uniforms.uFlash.value = o.red * 0.7
       const kind = itemInfo(p.held)?.kind, guard = fl & F.guard ? (kind === 'shield' ? 2 : itemInfo(p.gear[4] ?? '')?.kind === 'shield' ? 1 : 3) : 0, use = fl & F.using ? (kind === 'bow' ? 2 : 1) : 0
-      o.fig.update(dt, { speed: o.speed, pitch: q.pitch, crouch: !!(fl & F.crouch), fly: !!(fl & (F.fly | F.editor)), ground: !!(fl & F.ground), holding: !!p.held, swim: !!(fl & F.swim), lie: !!(fl & F.sleep), sit: !!(fl & F.raft), astride: !!on, turn: on ? Math.max(-1.2, Math.min(1.2, Math.atan2(Math.sin(q.yaw - on.yaw), Math.cos(q.yaw - on.yaw)))) : 0, glide: !!(fl & F.glide), guard: guard as 0 | 1 | 2 | 3, use: use as 0 | 1 | 2, dead: !!(fl & F.dead) })
+      o.fig.update(dt, { speed: o.speed, pitch: q.pitch, crouch: !!(fl & F.crouch), fly: !!(fl & (F.fly | F.editor)), ground: !!(fl & F.ground), holding: !!p.held, swim: !!(fl & F.swim), wet: !(fl & (F.swim | F.ground | F.raft | F.fly)) && !!fluidAt(g.session.world, q.x, q.y + 0.7 * S, q.z), lie: !!(fl & F.sleep), sit: !!(fl & F.raft), astride: !!on, turn: on ? Math.max(-1.2, Math.min(1.2, Math.atan2(Math.sin(q.yaw - on.yaw), Math.cos(q.yaw - on.yaw)))) : 0, glide: !!(fl & F.glide), guard: guard as 0 | 1 | 2 | 3, use: use as 0 | 1 | 2, dead: !!(fl & F.dead) })
       if (!mine && fl & F.ground && !(fl & (F.fly | F.crouch | F.raft))) { o.step += sp * dt; if (o.step > 2.1) { o.step = 0; g.footstep(q.x, q.y, q.z, o.size) } }
       if (fl & F.fire && this.dust <= 0) g.parts.flame(q.x, q.y + Math.random() * tall * 0.8, q.z, 0.3 * S)
       const top = q.y + (low ? 0.8 : fl & F.crouch ? 1.55 : fl & F.raft ? 1.35 : 1.8) * S + 0.2 * S, d = cam.distanceTo(root.position), k = Math.max(1, d / (6 * S)) * Math.min(1, d / (3 * S))

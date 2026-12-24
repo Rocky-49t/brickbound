@@ -1,21 +1,34 @@
 import * as THREE from 'three'
 import { M, MOB, type Limb, type MobDef } from '../../content/mobs'
+import type { ABox } from '../../content/avatar'
 import { boxGeometry, PX } from './figure'
 import type { Renderer } from './renderer'
 
 const BONES = 14
+/** What each creature is covered with, for the realistic pack: 10 short hair, 11 fur, 12 wool, 13 feathers, 14 scales, 15 rock, 16 moss, 17 horn and bone, 18 rotten or slimy skin, 19 wood, 20 shell, 21 eyes, and the stuffs of `MAT`. */
+const HIDE: Record<string, number> = { cow: 10, horse: 10, goat: 11, boar: 11, wolf: 11, bear: 11, rabbit: 11, sheep: 12, pig: 1, chicken: 13, duck: 13, fish: 14, villager: 2, golem: 15, rotter: 2, rattler: 17, fizzler: 18, skitter: 20, mirewight: 18, ashling: 15, hollow: 5, raft: 19 }
+/** Colours that stand for something else than the rest of the creature. */
+const PART_OF: Record<string, number> = {}
+for (const [m, list] of [
+  [21, '#ffffff #1a1b20 #17181c #16171b #101114 #0e0e10 #2a2523 #e9c55a #e8c55a #f0d060 #1c2016 #17131a #1d1226 #0c0b14 #1b2216 #2a1c1a'], [17, '#2b2320 #2c2523 #38302b #1c1715 #e9dfc4 #fbf4de #7a7068 #8d8278 #9d9186 #f1ead4 #fff8e6 #e9e2d2 #f0a62c #e9b22e #eaa030 #e58a2c #e7ddc4 #d8c9a8 #f0e6d2 #d8cdb8 #ece8f2 #efe6cf'],
+  [1, '#e6a59c #d98d84 #e2b6a2 #8a5a50 #7a4f45 #e5c4ad #d6b096 #d98d8a #e6b0a8 #a0746a #8d4a4b ' + '#e5ac7c #c98a58 #f6c9a3 #a66a3e #d9a06f #b97a4c #f0bd92 #8a5533'], [5, '#8a4b2a #5f3019 #c5333a #5a3c26 #6b4a30 #33261d #cf3a33 #d8453c'], [4, '#c9ced6 #e3c25a #ffd95e #e9bd49'], [2, '#3f6f9a #5a3040 #31454a'],
+  [16, '#5f8f3c #79ab4b #4d8f3a #6f8a3f #4f8f45'], [18, '#7d9a5e #5d7845 #c4574a #3c4a2c'], [19, '#7b4e29 #5a3a20'], [10, '#d8b79a #55504c #2c2523 #3a3432'],
+] as [number, string][]) for (const c of list.split(' ')) PART_OF[c] = m
+/** The same colour can mean different things on different creatures. */
+const OWN: Record<string, Record<string, number>> = { sheep: { '#2c2523': 10 }, raft: { '#efe6cf': 2, '#e6dcc2': 2 }, ashling: { '#2c2523': 15 }, chicken: { '#ffffff': 13 }, rabbit: { '#ffffff': 11 }, hollow: { '#1b1a2a': 2, '#100f1a': 2 }, mirewight: { '#1b2216': 21 } }
+const hideOf = (kind: string, c: string) => (c[0] === '!' ? 0 : OWN[kind]?.[c] ?? PART_OF[c] ?? HIDE[kind] ?? 0)
 const cache = new Map<string, { g: THREE.BufferGeometry; limbs: Limb[] }>()
 /** All parts of a creature in one mesh; each vertex knows which part it moves with. */
 function geometry(d: MobDef, v: number, bare: boolean) {
   const k = `${d.key}/${v}/${+bare}`
   let e = cache.get(k)
   if (e) return e
-  const limbs = d.parts(v, bare), gs = limbs.map((l) => boxGeometry(l.b.map((b) => ({ b, c: ['#fff', '#fff'] as [string, string] })))), n = gs.reduce((a, g) => a + g.attributes.position.count, 0)
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), part = new Float32Array(n)
+  const limbs = d.parts(v, bare), gs = limbs.map((l) => boxGeometry(l.b.map((b) => ({ b: [...b.slice(0, 7), hideOf(d.key, b[6])] as unknown as ABox, c: ['#fff', '#fff'] as [string, string] })))), n = gs.reduce((a, g) => a + g.attributes.position.count, 0)
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), cell = new Float32Array(n * 4), part = new Float32Array(n)
   let o = 0
-  gs.forEach((g, i) => { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); col.set(g.attributes.color.array, o * 3); part.fill(i, o, (o += g.attributes.position.count)); g.dispose() })
+  gs.forEach((g, i) => { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); col.set(g.attributes.color.array, o * 3); cell.set(g.attributes.cell.array, o * 4); part.fill(i, o, (o += g.attributes.position.count)); g.dispose() })
   const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('part', new THREE.BufferAttribute(part, 1))
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('cell', new THREE.BufferAttribute(cell, 4)); g.setAttribute('part', new THREE.BufferAttribute(part, 1))
   g.userData.shared = true
   cache.set(k, (e = { g, limbs }))
   return e

@@ -135,7 +135,7 @@ vec3 swayed(vec3 w, vec3 p, uint kind) {
 `
 export const CHUNK_VS = /* glsl */ `
 ${COMMON}
-uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+uniform mat4 modelMatrix, viewMatrix, modelViewMatrix, projectionMatrix;
 #ifdef FINE
 layout(location = 0) in uvec4 fine;
 #define data uvec2(0u, fine.w)
@@ -197,7 +197,11 @@ void main() {
     w.xyz += a * (n < 2u ? vec3(0.0, c.y, c.x) : n < 4u ? vec3(c.x, 0.0, c.y) : vec3(c.x, c.y, 0.0));
   }
   #endif
+  #ifdef ITEM
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  #else
   gl_Position = projectionMatrix * viewMatrix * w;
+  #endif
   #ifdef HELD
   gl_Position.z = gl_Position.z * 0.01 - gl_Position.w * 0.985;
   #endif
@@ -381,7 +385,7 @@ void main() {
 /** Vertex-coloured models: avatars, first-person arm, dropped tools. */
 export const MODEL_VS = /* glsl */ `
 ${COMMON}
-uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+uniform mat4 modelMatrix, modelViewMatrix, projectionMatrix;
 in vec3 position; in vec3 normal; in vec3 color; in vec4 cell;
 #ifdef BONES
 in float part; uniform mat4 uBones[BONES];
@@ -395,8 +399,9 @@ void main() {
   mat4 bone = uBones[int(part + 0.5)]; p = bone * p; nn = mat3(bone) * nn; vLocal += part * 3.1;
   #endif
   vN = normalize(mat3(modelMatrix) * nn);
-  vec4 w = modelMatrix * p; vWorld = w.xyz;
-  gl_Position = projectionMatrix * viewMatrix * w;
+  vWorld = (modelMatrix * p).xyz;
+  // Straight from the model to the eye: by way of the world, rounding would make the layers of a tiny figure show through each other.
+  gl_Position = projectionMatrix * modelViewMatrix * p;
   #ifdef HELD
   gl_Position.z = gl_Position.z * 0.01 - gl_Position.w * 0.985;
   #endif
@@ -404,9 +409,9 @@ void main() {
 /** Creatures seen by the sun. */
 export const BONE_DEPTH_VS = /* glsl */ `
 precision highp float;
-uniform mat4 modelMatrix, viewMatrix, projectionMatrix, uBones[BONES];
+uniform mat4 modelViewMatrix, projectionMatrix, uBones[BONES];
 in vec3 position; in float part;
-void main() { gl_Position = projectionMatrix * viewMatrix * modelMatrix * uBones[int(part + 0.5)] * vec4(position, 1.0); }`
+void main() { gl_Position = projectionMatrix * modelViewMatrix * uBones[int(part + 0.5)] * vec4(position, 1.0); }`
 export const BONE_DEPTH_FS = /* glsl */ `precision highp float; out vec4 o; void main() { o = vec4(1.0); }`
 export const MODEL_FS = /* glsl */ `
 ${COMMON}
@@ -431,6 +436,25 @@ vec3 real(vec3 c, int m, float near, out float glow, out float g, out float h) {
   else if (m == 5) { float gr = vn(p * 6.0) * 0.6 + vn(p * 13.0) * 0.4, cr = 1.0 - abs(vn(p * 1.1) * 2.0 - 1.0); k = 0.80 + gr * 0.26 * mix(0.5, 1.0, near) + wide * 0.16; h = gr * 0.03 * near - pow(cr, 8.0) * 0.05; g = 0.36; if (min(s.x, s.y) > 3.5) { float d = min(e.x, e.y); if (abs(d - 0.8) < 0.13 && fract((e.x < e.y ? p.y : p.x) * 1.6) < 0.62) { k += 0.34; h += 0.03; } } }
   else if (m == 6) { vec2 q = p * 0.55 + vStuff.w, i = floor(q), f = fract(q) - 0.5; float up1 = f.x > f.y ? 1.0 : -1.0, up2 = f.x > -f.y ? 1.0 : -1.0, a = hv(i + up1 * 0.3 + up2 * 0.7); k = 0.74 + a * 0.52; h = (f.x * up1 + f.y * up2) * (0.12 + a * 0.12); g = 0.74; }
   else if (m == 7) { float n = vn(p * 0.7) * 0.6 + vn(p * 1.7) * 0.4, cr = 1.0 - smoothstep(0.0, 0.055, abs(n - 0.5)); k = 0.5 + vn(p * 3.0) * 0.4 + (1.0 - edge) * 0.2; h = n * 0.1 - cr * 0.05; glow = cr * smoothstep(0.35, 0.6, vn(p * 0.4 + 9.0)); g = 0.7; }
+  #ifdef BONES
+  // What creatures are made of: see HIDE in creature.ts.
+  else if (m == 10) { float st = vn(vec2(p.x * 13.0 + vn(p * 1.2) * 2.0, p.y * 2.4)), ms = vn(p * 0.55); k = 0.86 + (st - 0.5) * 0.26 * near + 0.06 + ms * 0.18; h = st * 0.05 * near + ms * 0.3; g = 0.34; }
+  else if (m == 11) { float w = vn(p * 0.9) * 2.2, st = vn(vec2(p.x * 7.0 + w * 2.0, p.y * 1.1 - w)), s2 = vn(vec2(p.x * 15.0 + w, p.y * 2.2)), cl = vn(vec2(p.x * 1.6 + w * 0.5, p.y * 0.6)); k = 0.70 + st * 0.28 + (s2 - 0.5) * 0.2 * near + cl * 0.28; h = st * 0.12 + cl * 0.3 + s2 * 0.04 * near; g = 0.16; c = mix(c, c * vec3(1.1, 1.06, 1.0) + 0.02, st * cl); }
+  else if (m == 12) { float a = 1.0 - abs(vn(p * 1.5) * 2.0 - 1.0), b = 1.0 - abs(vn(p * 3.4 + 5.0) * 2.0 - 1.0), d = vn(p * 10.0); k = 0.68 + a * 0.2 + b * 0.22 + (d - 0.5) * 0.1 * near; h = a * 0.5 + b * 0.22 + d * 0.03 * near; g = 0.03; }
+  else if (m == 13 || m == 14) { // feathers and scales lie on each other like tiles
+    vec2 q = p * (m == 14 ? vec2(1.9, 2.2) : vec2(1.15, 0.95)); if (m == 13) q += (vec2(vn(p * 0.9), vn(p * 0.9 + 7.0)) - 0.5) * 0.7; float row = floor(q.y); q.x += mod(row, 2.0) * 0.5; vec2 f = vec2(fract(q.x) - 0.5, 1.0 - fract(q.y)); float d = length(f * vec2(1.25, 0.92)), in1 = smoothstep(1.02, 0.9, d), a = hv(vec2(floor(q.x), row));
+    k = m == 13 ? mix(0.86, 0.90 + a * 0.12, in1) - smoothstep(0.2, 0.0, abs(d - 0.93)) * 0.07 : mix(0.66, 0.84 + a * 0.2 + (1.0 - f.y) * 0.1, in1) - smoothstep(0.12, 0.0, abs(d - 0.93)) * 0.14; h = in1 * 0.12 + (1.0 - d) * 0.1; g = m == 14 ? 0.62 : 0.2;
+    if (m == 13) { float bar = vn(vec2(f.x * 26.0, f.y * 7.0 + abs(f.x) * 22.0)); k += (bar - 0.5) * 0.18 * near - smoothstep(0.05, 0.0, abs(f.x)) * 0.1 * near; h += bar * 0.02 * near; }
+  }
+  else if (m == 15) { float a = vn(p * 0.8), b = vn(p * 3.1), d = vn(p * 9.0), line = smoothstep(0.0, 0.055, abs(vn(p * 0.42 + 3.0) - 0.5)) * mix(1.0, smoothstep(0.0, 0.05, abs(vn(p * 1.15 + 8.0) - 0.5)), step(0.52, a)), li = smoothstep(0.6, 0.8, vn(p * 0.9 + 11.0));
+    k = (0.62 + a * 0.3 + b * 0.24 + (d - 0.5) * 0.2 * near) * mix(0.5, 1.0, line); h = a * 0.7 + b * 0.24 + d * 0.05 * near - (1.0 - line) * 0.5; c = mix(c, c * vec3(0.84, 1.03, 0.74), li * 0.7); g = 0.12; if (min(e.x, e.y) < 0.5 * vn(p * 1.7 + 4.0)) { k *= 0.8; h -= 0.3; } }
+  else if (m == 16) { float a = vn(p * 1.3), b = vn(p * 4.0), d = vn(p * 11.0), rag = vn(p * 1.1 + 6.0) * 1.7 + b * 0.7 - 0.55; if (min(s.x, s.y) > 2.5 && min(e.x, e.y) < rag) discard; k = 0.46 + a * 0.36 + b * 0.42 + (d - 0.5) * 0.4 * near; h = b * 0.55 + a * 0.5 + d * 0.12 * near; c *= mix(vec3(0.82, 0.92, 0.66), vec3(1.2, 1.12, 0.9), b); g = 0.05; }
+  else if (m == 17) { float n = vn(vec2(p.x * 2.0, p.y * 0.7)), cr = smoothstep(0.035, 0.0, abs(vn(p * 1.3 + 7.0) - 0.5)) * step(0.5, vn(p * 0.6)), po = smoothstep(0.78, 0.9, vn(p * 7.0)); k = 0.86 + n * 0.2 - cr * 0.3 - po * 0.16 * near; h = n * 0.12 - cr * 0.12 - po * 0.04 * near; g = 0.46; c *= mix(vec3(1.0, 0.95, 0.84), vec3(1.0), vn(p * 0.5)); }
+  else if (m == 18) { float a = vn(p * 0.9), b = vn(p * 3.0), v = smoothstep(0.045, 0.0, abs(vn(p * 1.1 + 2.0) - 0.5)); k = 0.84 + a * 0.18 + b * 0.10; c = mix(c, c * vec3(1.12, 0.84, 0.8), smoothstep(0.55, 0.85, vn(p * 0.45 + 20.0)) * 0.6); c = mix(c, c * vec3(0.72, 0.72, 0.86), v * 0.35); h = b * 0.14 + v * 0.08 + vn(p * 9.0) * 0.03 * near; g = 0.42; }
+  else if (m == 19) { if (s.x > s.y) p = p.yx; float gr = vn(vec2(p.x * 7.0 + vn(p * 0.5) * 2.0, p.y * 0.35)), br = vn(vec2(p.x * 1.4, p.y * 0.2)); k = 0.70 + gr * 0.36 + br * 0.18; h = gr * 0.12 * near + br * 0.1; g = 0.18; }
+  else if (m == 20) { float n = vn(p * 1.4), st = smoothstep(0.7, 0.95, vn(vec2(p.x * 11.0, p.y * 2.6))); k = 0.72 + n * 0.3 + st * 0.34 * near; h = n * 0.3 + st * 0.08 * near; g = 0.66 - st * 0.3; }
+  else if (m == 21) { g = 0.72; k = 1.0; return c; }
+  #endif
   h += (1.0 - (1.0 - edge) * (1.0 - edge)) * 0.06; k *= 0.84 + 0.16 * edge;
   h *= 0.11; return c * k;
 }
@@ -465,14 +489,15 @@ void main() {
   #ifdef HD
   float shineK = 0.0;
   { vec2 fw = fwidth(vCell); float px = max(fw.x, fw.y), near = clamp(1.4 - px * 12.0, 0.0, 1.0), h = 0.0;
-    if (mat > 0 && vC.r < 1.5) { base = real(vC, mat, near, glow, shineK, h); n = tilt(n, vWorld, h * clamp(1.5 - px * 2.0, 0.0, 1.0)); }
+    if (mat == 9) shineK = vCell.x; // an item, with its shine worked out already
+    else if (mat > 0 && vC.r < 1.5) { base = real(vC, mat, near, glow, shineK, h); n = tilt(n, vWorld, h * clamp(1.5 - px * 2.0, 0.0, 1.0)); }
     else if (uGrain > 0.0) { // fur, feathers and scales
       vec3 q = vLocal * vec3(44.0, 13.0, 44.0); float a = vn3(q) * 0.6 + vn3(q * 2.1) * 0.4, b = vn3(vLocal * 3.0), l = clamp(1.5 - length(fwidth(vLocal)) * 34.0, 0.0, 1.0);
       base *= 0.98 + (a - 0.5) * 0.2 * l + (b - 0.5) * 0.16; n = tilt(n, vWorld, a * 0.007 * l); shineK = 0.12;
     }
   }
   #else
-  if (mat > 0 && vC.r < 1.5) { vec2 fw = fwidth(vCell); float near = clamp(1.7 - max(fw.x, fw.y) * 1.6, 0.0, 1.0); vec3 d = stuff(vC, mat, glow); base = mix(vC * 0.97, d, near); glow *= near; }
+  if (mat > 0 && uGrain == 0.0 && vC.r < 1.5) { vec2 fw = fwidth(vCell); float near = clamp(1.7 - max(fw.x, fw.y) * 1.6, 0.0, 1.0); vec3 d = stuff(vC, mat, glow); base = mix(vC * 0.97, d, near); glow *= near; }
   if (uGrain > 0.0) { vec3 g = floor(vLocal * 8.8889 + 0.01); float h = fract(sin(dot(g, vec3(12.989, 78.233, 37.719))) * 43758.5453); base *= 1.0 + (floor(h * 4.0) / 3.0 - 0.5) * uGrain; }
   #endif
   vec3 c = vC.r > 1.5 ? (vC - 2.0) * 2.2 : lit(base, n, vWorld, uLight, 1.0);

@@ -9,13 +9,13 @@ import { heat, paintTiles, recipes, type RGB } from './textures'
  */
 export interface HdTile { rgba: Uint8Array; bump: Uint8Array }
 
-let N = 128, M = 127
+export let N = 128, M = 127
 /** Pixels of a 128-pixel tile in this tile's pixels. */
-let S = 1
+export let S = 1
 const TAU = Math.PI * 2
-const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]
-const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v)
-const step = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t) }
+export const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]
+export const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v)
+export const step = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t) }
 const mixc = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 const rng = (s: number) => () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 const seedOf = (n: string) => { let s = 2166136261; for (let i = 0; i < n.length; i++) s = Math.imul(s ^ n.charCodeAt(i), 16777619); return s >>> 0 }
@@ -62,7 +62,7 @@ function cells(n: number, k = 0, sy = 1): Cells {
 }
 
 // ------------------------------------------------------------ the sheet a material is drawn on
-class Sheet {
+export class Sheet {
   r = new Float32Array(N * N); g = new Float32Array(N * N); b = new Float32Array(N * N); a = new Float32Array(N * N).fill(1)
   h = new Float32Array(N * N) // height in blocks
   s = new Float32Array(N * N).fill(0.12) // how shiny: 0 not at all, above 0.75 metal
@@ -560,6 +560,8 @@ export function hdTile(name: string, size: number): HdTile {
   p(t); return t.finish()
 }
 let hdSize = 0
+/** Everything after this is drawn at `size` pixels a block. */
+export function sized(size: number) { N = size; M = size - 1; S = size / 128; if (hdSize !== size) { bank.clear(); cellBank.clear(); hdSize = size } }
 /** Whether a tile has no recipe of its own here. */
 export const refined = (n: string) => !own[n] && !/^(wool_|terra)/.test(n) && !byKind(recipes[n]?.kind, recipes[n]?.args ?? [], n)
 function byKind(kind: string | undefined, a: any[], name: string): Paint | undefined {
@@ -601,10 +603,4 @@ function byKind(kind: string | undefined, a: any[], name: string): Paint | undef
       return patches(under, own.moss, a[1], a[2])
     }
   }
-}
-/** The small picture of an item, worked out the same way. */
-export function hdSprite(px: Uint8Array | Uint8ClampedArray, size: number): HdTile {
-  N = size; M = size - 1; S = size / 128
-  if (hdSize !== size) { bank.clear(); cellBank.clear(); hdSize = size }
-  const t = new Sheet('sprite'); refine(new Uint8ClampedArray(px), { stuff: 'polished', h: 0.07, soft: 0.5, shine: 0.45 })(t); t.relief = 0.9; return t.finish()
 }

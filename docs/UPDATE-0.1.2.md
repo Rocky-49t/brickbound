@@ -50,17 +50,22 @@ Notes under an item say how it was done or what to know about it.
   - block `grave`, rule "Gravestones"
 
 ## Looks
-- [ ] L1 Ultra Realistic: items blurry or undetailed
-- [ ] L2 Ultra Realistic: block-breaking overlay more detailed
-- [ ] L3 Ultra Realistic: moss golem and other creatures more HD
+- [x] L1 Ultra Realistic: items blurry or undetailed
+  - pictures drawn anew at four times the size with a surface per material (`content/hditems.ts`), and thicker, smoother models in the hand
+- [x] L2 Ultra Realistic: block-breaking overlay more detailed
+  - thin cracks that fork and splinter
+- [x] L3 Ultra Realistic: moss golem and other creatures more HD
+  - every creature is covered with its own stuff: rock and moss, fur, short hair, wool, feathers, scales, horn (`HIDE` in `creature.ts`)
 - [x] L4 Particles more detailed than one solid colour
   - `src/game/particles.ts`: bits of the real texture, flames, smoke, glints, drops, hearts
-- [ ] L5 Axe and hoe face backwards in third person
-- [ ] L6 Sword blocking in first person should look like third person
-- [ ] L7 Sitting emote lowers the first-person camera
-- [ ] L8 A few new emotes
-- [ ] L9 No avatar part may glow (Work Vest glows in the dark)
-- [ ] L10 Avatar glitches when shrunk far down (overlapping, twitching colours)
+- [x] L5 Axe and hoe face backwards in third person
+- [x] L6 Sword blocking in first person should look like third person
+- [x] L7 Sitting emote lowers the first-person camera
+- [x] L8 A few new emotes
+  - point, clap, spin, salute, shrug, laugh, flex, flip, lie down
+- [x] L9 No avatar part may glow (Work Vest glows in the dark)
+- [x] L10 Avatar glitches when shrunk far down (overlapping, twitching colours)
+  - rounding in the shaders, far from the origin
 
 ## Building
 - [ ] B1 Cut a small piece out of a block: choose whether a small block placed there is a separate small block or merges back into the big one
@@ -91,7 +96,7 @@ Notes under an item say how it was done or what to know about it.
 
 ## Moving
 - [x] V1 Swimming under water slightly slower; wading much slower
-- [ ] V2 Swimming animation in third person flails, mostly going up or down
+- [x] V2 Swimming animation in third person flails, mostly going up or down
 - [x] V3 Looking up or down while swimming moves you up or down
 - [x] V4 Climbing a block takes several tries: jumping up against a block must just work
   - jumps lost height at low frame rates; the push against the block is kept in mid-air

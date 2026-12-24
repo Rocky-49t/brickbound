@@ -6,6 +6,7 @@ import type { Avatar } from '../content/avatar'
 import { B, BOXES, boxesOf, connectMask, defOf, FLUID, isLava, isWater, POTTED, SOLID } from '../content/blocks'
 import { flagCost, flagId, flagWools, type Flag } from '../content/flags'
 import { emojify } from '../content/emoji'
+import { RESTING } from '../content/emotes'
 import { MOB } from '../content/mobs'
 import { biomes } from '../engine/gen/biomes'
 import { shapeAt, fluidAt, isFluid, overlaps, raycast, type Hit } from '../engine/physics'
@@ -275,7 +276,7 @@ export class Game {
       .then((p) => { if (this.dead || this.packSize !== want) return; hud.packing = 0; this.wearPack(p); this.drawIcons(p) })
       .catch(() => { if (this.packSize === want) { hud.packing = 0; this.packSize = 0; toast('The realistic texture pack could not be loaded') } })
   }
-  private wearPack(p: Pack | null) { this.r.setPack(p); fineSprites(!!p); this.dropsView?.redo(); this.hand?.redo(); this.cast?.redo(); void dressMenus(p) }
+  private wearPack(p: Pack | null) { this.r.setPack(p); fineSprites(p); this.dropsView?.redo(); this.hand?.redo(); this.cast?.redo(); this.survive?.redo(); void dressMenus(p) }
   private drawIcons(p: Pack | null) {
     void iconSheet(p).then((s) => {
       if (this.packSize !== (p?.size ?? 0) && !this.dead) { URL.revokeObjectURL(s.url); return }
@@ -753,7 +754,7 @@ export class Game {
       case 'denied': return toast('That edit was not allowed')
       case 'avatar': case 'gear': if (m.t === 'avatar' && m.pid === this.session.pid) this.hand.dress(m.avatar); return this.cast.dress(m.pid)
       case 'swing': if (m.pid !== this.session.pid || this.view) o?.fig.swing(); return
-      case 'emote': o?.fig.play(m.e); if (m.pid === this.session.pid && this.view === 0) { this.view = 2; setTimeout(() => { if (this.view === 2) this.view = 0 }, 2800) } return
+      case 'emote': o?.fig.play(m.e); if (m.pid !== this.session.pid) return; this.p.rest = this.p.ride || !this.p.body.ground ? 0 : RESTING[m.e] ?? 0; if (this.view === 0 && !this.p.rest) { this.view = 2; setTimeout(() => { if (this.view === 2) this.view = 0 }, 2800) } return
       case 'ouch': if (o) { o.red = 1; sound.fx('hurt', o) } return
       case 'bob': if (o) o.bob = m.x === undefined ? null : [m.x, m.y, m.z]; return
       case 'boom': return this.boom(m.x, m.y, m.z, m.p)
@@ -1018,6 +1019,7 @@ export class Game {
     cam.rotation.set(P.pitch, P.yaw, 0, 'YXZ')
     if (this.shake > 0 && !K.reducedMotion) { const k = this.shake * this.shake * 0.05; cam.rotation.x += Math.sin(this.time * 61) * k; cam.rotation.z = Math.sin(this.time * 47) * k * 1.4 }
     if (this.view && !ed.on) {
+      cam.position.y += Math.max(0, 0.95 * S - P.eyeY) // whoever swims or lies down is not watched from inside the ground
       const f = P.forward().multiplyScalar(this.view === 1 ? -1 : 1), side = this.view === 1 ? new THREE.Vector3(Math.cos(P.yaw), 0, -Math.sin(P.yaw)).multiplyScalar(0.35 * S) : new THREE.Vector3(), max = 4.2 * S
       const h = raycast(this.session.world, cam.position.x, cam.position.y, cam.position.z, f.x, f.y, f.z, max, (q) => !defOf(q).solid), d = Math.max(0.3 * S, (h ? h.dist : max) - 0.2 * S)
       cam.position.addScaledVector(f, d).addScaledVector(side, Math.min(1, d / (2.5 * S)))

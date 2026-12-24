@@ -99,15 +99,16 @@ function limb(a: Avatar, l: Limb, gear: string[] = []) {
   if (l === 'armL' && bm !== MAT.skin) out.push({ b: [-1.96, -5.1, -1.96, 1.96, -3.9, 1.96, /astro/.test(a.parts.shirt!) ? 'c1' : 'skin', MAT.skin], c: bc, skin: a.skin }) // hands stick out of long sleeves
   for (let i = 0; i < 4; i++) { const m = METAL[(gear[i] ?? '').split('_')[0]]; if (m) for (const b of WORN[i][l] ?? []) { const q = b[6] === 'a' ? m[0] : b[6] === 'b' ? m[1] : b[6] === 'd' ? m[3] : b[6]; out.push({ b: [b[0], b[1], b[2], b[3], b[4], b[5], q, q[0] === '!' ? 0 : b[7] ?? m[2]], c: ['#fff', '#fff'], skin: a.skin }) } }
   const b = [...BASE[l]] as ABox; b[6] = base; b[7] = bm
+  for (const q of out) if (q.b[6][0] === '!') { q.b = [...q.b] as ABox; q.b[6] = q.b[6].slice(1) } // people are only as bright as the light around them
   out.unshift({ b, c: bc, skin: a.skin })
   return boxGeometry(out)
 }
 
-import { EMOTES_LIST } from '../../content/emotes'
+import { EMOTES_LIST, RESTING } from '../../content/emotes'
 export const EMOTES = EMOTES_LIST
 export type Emote = (typeof EMOTES)[number]
-/** What a figure is doing. `guard`: 1 shield in the other hand, 2 in the main hand, 3 with a sword. `use`: 1 at the mouth, 2 with both hands. */
-export interface Pose { speed: number; pitch?: number; crouch?: boolean; fly?: boolean; ground?: boolean; holding?: boolean; swim?: boolean; lie?: boolean; sit?: boolean; astride?: boolean; turn?: number; glide?: boolean; guard?: 0 | 1 | 2 | 3; use?: 0 | 1 | 2; dead?: boolean }
+/** What a figure is doing. `wet`: afloat, but upright. `guard`: 1 shield in the other hand, 2 in the main hand, 3 with a sword. `use`: 1 at the mouth, 2 with both hands. */
+export interface Pose { speed: number; pitch?: number; crouch?: boolean; fly?: boolean; ground?: boolean; holding?: boolean; swim?: boolean; lie?: boolean; sit?: boolean; astride?: boolean; turn?: number; glide?: boolean; wet?: boolean; guard?: 0 | 1 | 2 | 3; use?: 0 | 1 | 2; dead?: boolean }
 let wings: THREE.BufferGeometry | null = null
 /** A cloth wing on a light frame, held above the shoulders. */
 function gliderGeometry() {
@@ -131,16 +132,19 @@ export class Figure {
   /** The other hand. */
   hand2 = new THREE.Group()
   private wing: THREE.Mesh | null = null
-  private pose = { swim: 0, lie: 0, sit: 0, glide: 0, guard: 0, use: 0, dead: 0 }
+  private pose = { swim: 0, wet: 0, lie: 0, sit: 0, glide: 0, guard: 0, use: 0, dead: 0 }
   private arms: [THREE.Group, THREE.Group][] = []
   private legs: [THREE.Group, THREE.Group][] = []
   private meshes: [THREE.Mesh, Limb][] = []
   private phase = 0
+  /** Where the arms and legs are in a stroke. It only ever runs on, faster or slower, so that no limb jumps. */
+  private stroke = 0
   private move = 0
   private swingT = 1
   private emote: Emote | null = null
   private emoteT = 0
   private crouch = 0
+  private tip = 1.42
   private t = Math.random() * 10
   private key = ''
   private shield: (typeof GUARD)[keyof typeof GUARD] = GUARD.right
@@ -167,7 +171,9 @@ export class Figure {
     const cache = new Map<Limb, THREE.BufferGeometry>()
     for (const [m, l] of this.meshes) { m.geometry.dispose(); if (!cache.has(l)) cache.set(l, limb(a, l, gear)); m.geometry = cache.get(l)! }
   }
-  swing() { this.swingT = 0; this.emote = null }
+  swing() { this.swingT = 0; if (!this.resting) this.emote = null }
+  get resting() { return !!this.emote && this.emote in RESTING }
+  stand() { if (this.resting) this.emote = null }
   play(e: string) { this.emote = EMOTES.includes(e as Emote) ? (e as Emote) : null; this.emoteT = 0 }
 
   /** `speed` is in metres per second. */
@@ -175,9 +181,10 @@ export class Figure {
     this.t += dt
     const v = o.speed * 2, run = Math.min(1, v / 9), damp = (a: number, b: number, k = 12) => a + (b - a) * Math.min(1, dt * k), Q = this.pose
     this.move = damp(this.move, o.fly || o.sit || o.lie || o.glide ? 0 : run); this.crouch = damp(this.crouch, o.crouch ? 1 : 0)
-    Q.swim = damp(Q.swim, o.swim ? 1 : 0, 9); Q.lie = damp(Q.lie, o.lie ? 1 : 0, 8); Q.sit = damp(Q.sit, o.sit ? 1 : 0, 12); Q.glide = damp(Q.glide, o.glide ? 1 : 0, 8); Q.guard = damp(Q.guard, o.guard ? 1 : 0, 16); Q.use = damp(Q.use, o.use ? 1 : 0, 12); Q.dead = o.dead ? Math.min(1, Q.dead + dt * 2.4) : 0
+    Q.swim = damp(Q.swim, o.swim ? 1 : 0, 6); Q.wet = damp(Q.wet, o.wet && !o.swim ? 1 : 0, 6); Q.lie = damp(Q.lie, o.lie ? 1 : 0, 8); Q.sit = damp(Q.sit, o.sit ? 1 : 0, 12); Q.glide = damp(Q.glide, o.glide ? 1 : 0, 8); Q.guard = damp(Q.guard, o.guard ? 1 : 0, 16); Q.use = damp(Q.use, o.use ? 1 : 0, 12); Q.dead = o.dead ? Math.min(1, Q.dead + dt * 2.4) : 0
     this.phase += dt * (3.4 + v * 0.72) * (this.move > 0.03 ? 1 : 0)
-    if (o.speed > 0.5) this.emote = null
+    if (o.speed > 0.5 || (this.resting && (o.ground === false || o.crouch || o.swim))) this.emote = null
+    this.stroke += dt * (o.swim ? 2 + Math.min(o.speed, 5) * 0.55 : 2.2 + Math.min(o.speed, 3) * 0.5)
     const s = Math.sin(this.phase), c = Math.cos(this.phase), M = this.move * (1 - Q.swim), C = this.crouch, br = Math.sin(this.t * 1.8) * 0.02
     const [[ru, rl], [lu, ll]] = this.arms, [[rh, rk], [lh, lk]] = this.legs
     const set = (g: THREE.Object3D, x: number, y = 0, z = 0) => g.rotation.set(x, y, z)
@@ -187,16 +194,23 @@ export class Figure {
     set(rh, -s * 0.9 * M - C * 0.55); set(lh, s * 0.9 * M - C * 0.55)
     set(rk, Math.max(0, c) * 1.1 * M + C * 0.75); set(lk, Math.max(0, -c) * 1.1 * M + C * 0.75)
     this.body.position.set(0, (11 - C * 1.3 + Math.abs(c) * 0.6 * M) * PX, 0)
-    this.body.rotation.set(0, 0, 0)
+    this.body.rotation.set(0, 0, 0); if (this.emote !== 'shrug') ru.position.y = lu.position.y = 10 * PX
     if (o.fly) { set(rh, 0.25 + run * 0.35); set(lh, 0.12 + run * 0.35); set(rk, 0.4); set(lk, 0.5); set(ru, 0.3, 0, -0.35 + br * 3); set(lu, 0.3, 0, 0.35 - br * 3); this.body.position.y += Math.sin(this.t * 2.2) * 0.05 }
-    else if (o.ground === false && !o.swim && !o.lie && !o.sit && !o.glide) { set(rh, -0.7); set(rk, 0.9); set(lh, 0.2); set(lk, 0.5); set(ru, -0.4, 0, -0.5); set(lu, -0.4, 0, 0.5) }
+    else if (o.ground === false && !o.swim && !o.wet && !o.lie && !o.sit && !o.glide) { set(rh, -0.7); set(rk, 0.9); set(lh, 0.2); set(lk, 0.5); set(ru, -0.4, 0, -0.5); set(lu, -0.4, 0, 0.5) }
     if (o.holding && !this.emote) { ru.rotation.x = ru.rotation.x * 0.5 - 0.35; rl.rotation.x -= 0.25 }
     const mix = (g: THREE.Object3D, k: number, x: number, y = 0, z = 0) => { const r = g.rotation; r.set(r.x + (x - r.x) * k, r.y + (y - r.y) * k, r.z + (z - r.z) * k) }
     if (Q.swim > 0.01) { // a crawl, stretched out on the water
-      const k = Q.swim, w = this.t * (2.6 + o.speed * 0.9), y = this.body.position
-      this.body.rotation.x = k * (1.42 - (o.pitch ?? 0) * 0.9); y.y += (5.5 * PX - y.y) * k
-      mix(ru, k, -2.7 + Math.sin(w) * 1.25, 0, -0.18); mix(lu, k, -2.7 - Math.sin(w) * 1.25, 0, 0.18); mix(rl, k, -0.25); mix(ll, k, -0.25)
-      mix(rh, k, Math.sin(w * 2.2) * 0.32); mix(lh, k, -Math.sin(w * 2.2) * 0.32); mix(rk, k, 0.22); mix(lk, k, 0.22); mix(this.head, k, -1.05)
+      const k = Q.swim, w = this.stroke, y = this.body.position, p = o.pitch ?? 0, steep = Math.min(1, Math.abs(p) / 1.2), reach = 1.15 - steep * 0.5
+      this.tip = damp(this.tip, 1.42 - p * 0.9, 7)
+      this.body.rotation.x = k * this.tip; y.y += ((5.5 + 5 * Math.abs(Math.cos(this.tip)) * steep) * PX - y.y) * k
+      mix(ru, k, -2.6 + Math.sin(w) * reach, 0, -0.18); mix(lu, k, -2.6 - Math.sin(w) * reach, 0, 0.18); mix(rl, k, -0.3 - Math.max(0, Math.cos(w)) * 0.35); mix(ll, k, -0.3 - Math.max(0, -Math.cos(w)) * 0.35)
+      mix(rh, k, Math.sin(w * 1.7) * 0.24); mix(lh, k, -Math.sin(w * 1.7) * 0.24); mix(rk, k, 0.2 + Math.max(0, Math.cos(w * 1.7)) * 0.16); mix(lk, k, 0.2 + Math.max(0, -Math.cos(w * 1.7)) * 0.16); mix(this.head, k, -1.05 + steep * 0.35)
+    }
+    if (Q.wet > 0.01) { // treading water: arms scull to and fro, legs pedal slowly
+      const k = Q.wet * (1 - Q.swim), w = this.stroke, a = Math.sin(w), b = Math.sin(w * 0.9)
+      this.torso.rotation.x += k * (0.1 + run * 0.25)
+      mix(ru, k, -0.75 + a * 0.12, 0, -0.55 - a * 0.3); mix(lu, k, -0.75 + a * 0.12, 0, 0.55 + a * 0.3); mix(rl, k, -0.35); mix(ll, k, -0.35)
+      mix(rh, k, -0.35 + b * 0.38 + run * 0.4); mix(lh, k, -0.35 - b * 0.38 + run * 0.4); mix(rk, k, 0.55 - b * 0.3); mix(lk, k, 0.55 + b * 0.3)
     }
     if (Q.glide > 0.01) { const k = Q.glide; this.body.rotation.x = k * (0.95 - (o.pitch ?? 0) * 0.5); mix(ru, k, -2.75, 0, -0.42); mix(lu, k, -2.75, 0, 0.42); mix(rh, k, 0.3 + Math.sin(this.t * 2) * 0.08); mix(lh, k, 0.42 - Math.sin(this.t * 2) * 0.08); mix(this.head, k, -0.7) }
     if (Q.sit > 0.01) {
@@ -206,15 +220,16 @@ export class Figure {
     if (Q.lie > 0.01) { const k = Q.lie, y = this.body.position; this.body.rotation.x = -k * Math.PI / 2; y.y += (2.6 * PX - y.y) * k; y.z = 1.05 * k; mix(ru, k, -0.12, 0, -0.12); mix(lu, k, -0.12, 0, 0.12); mix(rh, k, 0); mix(lh, k, 0); mix(rk, k, 0); mix(lk, k, 0); mix(this.head, k, 0.05) }
     if (Q.guard > 0.01) { const k = Q.guard; if (o.guard) this.shield = o.guard === 3 ? GUARD.sword : o.guard === 2 ? GUARD.right : GUARD.left; const [u, f] = this.shield, R = this.shield !== GUARD.left; mix(R ? ru : lu, k, u[0], u[1], u[2]); mix(R ? rl : ll, k, f[0], f[1], f[2]) }
     if (Q.use > 0.01) { const k = Q.use; mix(ru, k, -1.45 - (o.pitch ?? 0) * 0.6, 0, 0.32); mix(rl, k, -0.55 + Math.sin(this.t * 14) * 0.05) ; if (o.use === 2) { mix(lu, k, -1.45 - (o.pitch ?? 0) * 0.6, 0, -0.55); mix(ll, k, -0.1); mix(rl, k, -0.2) } }
-    if (this.swingT < 1) { this.swingT = Math.min(1, this.swingT + dt * 4.5); const k = Math.sin(Math.sqrt(this.swingT) * Math.PI); ru.rotation.x -= k * 1.5; this.torso.rotation.y = k * 0.25; rl.rotation.x -= k * 0.3 }
+    const blow = () => { if (this.swingT < 1) { this.swingT = Math.min(1, this.swingT + dt * 4.5); const k = Math.sin(Math.sqrt(this.swingT) * Math.PI); ru.rotation.x -= k * 1.5; this.torso.rotation.y = k * 0.25; rl.rotation.x -= k * 0.3 } }
+    if (!this.resting) blow()
     if (Q.dead) { const k = Q.dead * Q.dead; this.body.rotation.z = k * Math.PI / 2; this.body.position.y += (2.6 * PX - this.body.position.y) * k; this.emote = null }
-    if (this.emote) this.emoting(dt)
+    if (this.emote) { const on = this.resting; this.emoting(dt); if (on) blow() }
     if (o.glide && !this.wing) { this.wing = new THREE.Mesh(gliderGeometry(), this.material); this.wing.frustumCulled = false; this.torso.add(this.wing) }
     if (this.wing) this.wing.visible = Q.glide > 0.3
   }
   private emoting(dt: number) {
     const t = (this.emoteT += dt), [[ru, rl], [lu, ll]] = this.arms, [[rh, rk], [lh, lk]] = this.legs, w = (f: number) => Math.sin(t * f)
-    const end = { wave: 2.4, dance: 8, cheer: 2.6, point: 2.2, sit: 1e9, bow: 1.8, clap: 2.4, spin: 1.6 }[this.emote!]
+    const end = { wave: 2.4, dance: 8, cheer: 2.6, point: 2.2, sit: 1e9, bow: 1.8, clap: 2.4, spin: 1.6, salute: 2.4, shrug: 1.7, laugh: 2.8, flex: 3, flip: 0.95, lie: 1e9 }[this.emote!]
     switch (this.emote) {
       case 'wave': ru.rotation.set(0, 0, -2.6); rl.rotation.set(0, 0, w(11) * 0.45); break
       case 'dance': { const b = Math.abs(w(7)); this.body.position.y += b * 0.18; this.body.rotation.y = w(3.5) * 0.5; this.torso.rotation.z = w(7) * 0.14; ru.rotation.set(-1.3 + w(7) * 0.9, 0, -0.5); lu.rotation.set(-1.3 - w(7) * 0.9, 0, 0.5); rl.rotation.x = ll.rotation.x = -1.1; rh.rotation.x = -Math.max(0, w(7)) * 0.7; lh.rotation.x = -Math.max(0, -w(7)) * 0.7; rk.rotation.x = Math.max(0, w(7)); lk.rotation.x = Math.max(0, -w(7)); break }
@@ -223,9 +238,15 @@ export class Figure {
       case 'sit': this.body.position.y = 2.4 * PX; rh.rotation.set(-1.5, 0, -0.15); lh.rotation.set(-1.5, 0, 0.15); rk.rotation.x = lk.rotation.x = 0.25; ru.rotation.x = lu.rotation.x = -0.45; break
       case 'bow': { const k = Math.sin(Math.min(1, t / 1.8) * Math.PI); this.torso.rotation.x = k * 1.1; this.head.rotation.x = k * 0.3; ru.rotation.set(-k * 1.1, 0.6 * k, 0); rl.rotation.x = -k * 1.1; break }
       case 'clap': { const k = Math.abs(w(13)) * 0.45; ru.rotation.set(-1.25, 0, 0.1 + k * 0.5); lu.rotation.set(-1.25, 0, -0.1 - k * 0.5); rl.rotation.set(-0.3, 0, 0.75); ll.rotation.set(-0.3, 0, -0.75); break }
+      case 'salute': { const k = Math.min(1, t * 7) * Math.min(1, (2.4 - t) * 6); ru.rotation.set(-0.5 * k, 0, -1.75 * k); rl.rotation.set(-0.75 * k, 0, -2.05 * k); lu.rotation.set(0, 0, 0.03); this.torso.rotation.x = -0.05 * k; break }
+      case 'shrug': { const k = Math.sin(Math.min(1, t / 1.7) * Math.PI) ** 0.6; ru.rotation.set(-0.35 * k, 0, -0.55 * k); lu.rotation.set(-0.35 * k, 0, 0.55 * k); rl.rotation.set(-0.9 * k, 0, -0.95 * k); ll.rotation.set(-0.9 * k, 0, 0.95 * k); ru.position.y = lu.position.y = (10 + k * 0.9) * PX; this.head.rotation.z = 0.24 * k; break }
+      case 'laugh': { const k = Math.min(1, t * 4) * Math.min(1, (2.8 - t) * 4), h = Math.abs(w(12)); this.torso.rotation.x = (0.12 + h * 0.16) * k; this.head.rotation.x = -0.4 * k + h * 0.12; this.body.position.y -= h * 0.03 * k; ru.rotation.set(-0.35 * k, 0, 0.1 * k); rl.rotation.set(-1.05 * k, 0, 0.75 * k); lu.rotation.set(-0.3 * k, 0, -0.1 * k); ll.rotation.set(-1.2 * k, 0, -0.75 * k); break }
+      case 'flex': { const k = Math.min(1, t * 5) * Math.min(1, (3 - t) * 5), h = Math.max(0, w(5)) * 0.22; ru.rotation.set(0, 0, -1.55 * k); lu.rotation.set(0, 0, 1.55 * k); rl.rotation.set(0, 0, (-1.55 - h) * k); ll.rotation.set(0, 0, (1.55 + h) * k); this.torso.rotation.y = Math.sin(t * 2.1) * 0.3 * k; rh.rotation.z = -0.14 * k; lh.rotation.z = 0.14 * k; break }
+      case 'flip': { const k = Math.min(1, t / 0.95), up = Math.sin(k * Math.PI), e = k * k * (3 - 2 * k); this.body.position.y += up * 1.7; this.body.rotation.x = -e * Math.PI * 2; rh.rotation.x = lh.rotation.x = -up * 1.5; rk.rotation.x = lk.rotation.x = up * 1.7; ru.rotation.set(-up * 1.3, 0, -0.2); lu.rotation.set(-up * 1.3, 0, 0.2); break }
+      case 'lie': { const k = Math.min(1, t * 3.5), y = this.body.position; this.body.rotation.x = -k * Math.PI / 2; y.y += (2.6 * PX - y.y) * k; ru.rotation.set(-2.75 * k, 0, -0.5 * k); rl.rotation.set(-1.7 * k, 0, 0.6 * k); lu.rotation.set(-2.75 * k, 0, 0.5 * k); ll.rotation.set(-1.7 * k, 0, -0.6 * k); this.head.rotation.x = 0.25 * k; rh.rotation.set(-0.75 * k, 0, 0); rk.rotation.x = 1.25 * k; lh.rotation.set(-0.95 * k, 0, 0.12); lk.rotation.x = 0.95 * k; break }
       case 'spin': this.body.rotation.y = Math.min(1, t / 1.6) * Math.PI * 4; ru.rotation.z = -1.5; lu.rotation.z = 1.5; break
     }
-    if (t > end) this.emote = null
+    if (t > end) { this.emote = null; ru.position.y = lu.position.y = 10 * PX }
   }
   dispose() { for (const [m] of this.meshes) m.geometry.dispose() }
 }

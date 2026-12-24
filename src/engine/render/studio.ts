@@ -3,7 +3,7 @@ import type { Avatar } from '../../content/avatar'
 import { blocks, defOf, tiles as TILES } from '../../content/blocks'
 import { paintTiles } from '../../content/textures'
 import { paintSprite } from '../../content/sprites'
-import { hdSprite } from '../../content/hd'
+import { hdSprite } from '../../content/hditems'
 import { litTile, type Pack } from './pack'
 import { ALL_ITEMS, flatTile, hasArt, type ItemInfo } from '../../game/items'
 import { blockMesh } from '../mesher'
@@ -108,7 +108,7 @@ async function drawSheet(pack: Pack | null): Promise<Sheet> {
     const x = (i % ICON_COLS) * ICON, y = Math.floor(i / ICON_COLS) * ICON, ft = flatTile(it); index.set(it.id, i)
     if (!hasArt(it.id) && ft < 0) { models.push([it, x, y]); return }
     if (pack) {
-      const Z = pack.size, B = Z * Z * 4, d = hasArt(it.id) ? hdSprite(paintSprite(it.id), Z) : null
+      const Z = pack.size, B = Z * Z * 4, d = hasArt(it.id) ? hdSprite(paintSprite(it.id), Z, it.id) : null
       if (small.width !== Z) small.width = small.height = Z
       s2.putImageData(new ImageData(d ? litTile(d.rgba, d.bump, Z, false) : litTile(pack.color, pack.bump, Z, true, ft * B), Z, Z), 0, 0)
       g2.imageSmoothingEnabled = true; g2.imageSmoothingQuality = 'high'; g2.drawImage(small, x + 1, y + 1, ICON - 2, ICON - 2); return

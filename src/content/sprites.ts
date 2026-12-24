@@ -18,6 +18,8 @@ export const RAMP: Record<string, string[]> = {
   gold: ['#6b4208', '#b67d14', '#e8b22d', '#ffd95e', '#fff6b4'],
   diamond: ['#0c464e', '#1b8d92', '#3fcac7', '#8af1e8', '#e0fffc'],
   emberite: ['#23100f', '#4d2524', '#7d382a', '#e0601f', '#ffba52'],
+  poultry: ['#8f5a48', '#cf9680', '#ecbda6', '#f7d7c5', '#fff0e6'],
+  lamb: ['#5a1418', '#9c3038', '#cf5a5c', '#e68a86', '#f7c0b8'],
   leather: ['#3d2110', '#6e4021', '#93592f', '#b57643', '#d29a63'],
   coal: ['#111216', '#24262c', '#383b43', '#52565f', '#747985'],
   char: ['#17110d', '#2e231b', '#46372b', '#635141', '#86715c'],
