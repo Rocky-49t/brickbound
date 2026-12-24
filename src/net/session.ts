@@ -2,19 +2,23 @@ import { strFromU8, strToU8 } from 'fflate'
 import { saysMissing } from '../backend/missing'
 import { api, rpc, type Game, type Role } from '../backend'
 import { cleanAvatar, type Avatar } from '../content/avatar'
-import { BOXES, defOf } from '../content/blocks'
-import { BatchBuilder, batchSize, forBatch, keyPos, LEGACY, Mod, posKey, World, type Batch, type WorldDef } from '../engine/world'
+import { BOXES, defOf, type BlockDef } from '../content/blocks'
+import { BatchBuilder, batchSize, forBatch, inYard, keyPos, LEGACY, Mod, posKey, World, type Batch, type WorldDef } from '../engine/world'
 import { Sim } from '../sim/sim'
+import { Fleet } from '../motion/fleet'
+import { hear, Rigs, type Rig, type RigSave } from '../motion/rigs'
+import type { Shift } from '../motion/gather'
+import { yawOf, type Quat, type V3 } from '../motion/math'
 import type { Spawn } from '../engine/gen/structures'
 import { b64, decodeBatch, decodeWorld, diffWorld, encodeBatch, encodeWorld, unb64, type Extras, type Meta, type MetaMap, type MobSave, type Person, type Said } from './codec'
 import { Link, patience, type Conn } from './transport'
 import { tapFine, useBlock } from './use'
 
-export const PROTOCOL = 4
+export const PROTOCOL = 5
 export const RANK: Record<Role, number> = { visitor: 0, builder: 1, coowner: 2, owner: 3 }
 export const F = { crouch: 1, fly: 2, ground: 4, sprint: 8, editor: 16, hidden: 32, swim: 64, sleep: 128, guard: 256, using: 512, raft: 1024, dead: 2048, glide: 4096, survival: 8192, fire: 16384 }
 /** `hp` is 0–40, twice the half-hearts shown, so that it fits a byte. */
-export interface Pose { x: number; y: number; z: number; yaw: number; pitch: number; flags: number; hp: number }
+export interface Pose { x: number; y: number; z: number; yaw: number; pitch: number; flags: number; hp: number; /** The moving thing they stand on, and where on it: a place in the yard. */ rig?: number; lx?: number; ly?: number; lz?: number; /** How they are turned on it. */ lyaw?: number }
 export interface Player extends Pose { /** How big they are; 1 is the usual size. */ size: number; pid: number; id: string; name: string; role: Role; admin: boolean; avatar: Avatar; held: string; gear: string[]; buf: { t: number; p: Pose }[]; ping: number; relayed: boolean }
 export interface Env { off: number; fixed: number | null; weather: 'clear' | 'rain' | 'snow'; locked: boolean; speed: number }
 export interface Drop { d: number; id: string; n: number; w?: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; by: number; at: number }
@@ -34,6 +38,10 @@ export interface Hooks {
   saved(ok: boolean, msg?: string): void
   /** It is known what kind of world this is, but not yet what was built in it. */
   ahead(def: WorldDef): void
+  /** Something that moves appeared or went; its place in the yard must be ready before its blocks arrive. */
+  yard(): void
+  /** Called now and then even while the page is hidden, so that the host's vehicles do not stop. */
+  tick(dt: number): void
   /** The saved changes are in `world.mods`; the land can be loaded now. */
   world(def: WorldDef): void
 }
@@ -41,10 +49,25 @@ interface Remote { conn: Conn; player: Player | null; ticket: string; chatAt: nu
 
 const json = (m: unknown) => { const s = strToU8(JSON.stringify(m)), d = new Uint8Array(s.length + 1); d.set(s, 1); return d }
 const bin = (type: number, head: number[], d: Uint8Array) => { const r = new Uint8Array(1 + head.length * 4 + d.length), v = new DataView(r.buffer); r[0] = type; head.forEach((h, i) => v.setUint32(1 + i * 4, h)); r.set(d, 1 + head.length * 4); return r }
+/** Things with settings of their own. */
+const MACHINE = new Set(['mach', 'seat', 'flap', 'wing', 'track'])
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const PB = 19 // bytes per pose
-function putPose(v: DataView, o: number, p: Pose) { v.setFloat32(o, p.x); v.setFloat32(o + 4, p.y); v.setFloat32(o + 8, p.z); v.setInt16(o + 12, wrap(p.yaw) * 10000); v.setInt16(o + 14, p.pitch * 10000); v.setUint16(o + 16, p.flags); v.setUint8(o + 18, Math.max(0, Math.min(255, p.hp))) }
-const getPose = (v: DataView, o: number): Pose => { const p = { x: v.getFloat32(o), y: v.getFloat32(o + 4), z: v.getFloat32(o + 8), yaw: v.getInt16(o + 12) / 10000, pitch: v.getInt16(o + 14) / 10000, flags: v.getUint16(o + 16), hp: v.getUint8(o + 18) }; if (!Number.isFinite(p.x + p.y + p.z)) throw new Error('Bad position'); return p }
+/** Positions go out in 1/1024 of a block. Aboard something that moves they are places in the yard, so that nobody slides about on deck. */
+function putPose(v: DataView, o: number, p: Pose) { const l = p.rig ? [p.lx!, p.ly!, p.lz!] : [p.x, p.y, p.z]; l.forEach((q, i) => v.setInt32(o + i * 4, Math.round(q * 1024))); v.setInt16(o + 12, wrap(p.rig ? p.lyaw ?? p.yaw : p.yaw) * 10000); v.setInt16(o + 14, p.pitch * 10000); v.setUint16(o + 16, p.flags); v.setUint8(o + 18, Math.max(0, Math.min(255, p.hp))) }
+const getPose = (v: DataView, o: number): Pose => { const p = { x: v.getInt32(o) / 1024, y: v.getInt32(o + 4) / 1024, z: v.getInt32(o + 8) / 1024, yaw: v.getInt16(o + 12) / 10000, pitch: v.getInt16(o + 14) / 10000, flags: v.getUint16(o + 16), hp: v.getUint8(o + 18) }; if (!Number.isFinite(p.x + p.y + p.z)) throw new Error('Bad position'); return p }
+/** Bytes per moving thing: number, flags, place, turn, speed, spin, setting of its mover. */
+const RB = 42
+function putRig(v: DataView, o: number, r: Rig, mine: boolean) {
+  const h = mine ? undefined : r.heard[r.heard.length - 1], p = h?.p ?? r.p, q = h?.q ?? r.q
+  v.setUint16(o, r.id); v.setUint8(o + 2, (r.still > 1 ? 1 : 0) | (r.parent ? 2 : 0)); v.setUint8(o + 3, r.owner)
+  for (let i = 0; i < 3; i++) { v.setInt32(o + 4 + i * 4, Math.round(p[i] * 1024)); v.setInt16(o + 24 + i * 2, clamp16(r.v[i] * 256)); v.setInt16(o + 30 + i * 2, clamp16(r.w[i] * 1024)) }
+  for (let i = 0; i < 4; i++) v.setInt16(o + 16 + i * 2, clamp16(q[i] * 32767))
+  v.setFloat32(o + 36, h?.t ?? r.t)
+}
+const clamp16 = (v: number) => Math.max(-32767, Math.min(32767, Math.round(v)))
+export interface RigPose { id: number; still: boolean; owner: number; p: V3; q: Quat; v: V3; w: V3; t: number }
+const getRig = (v: DataView, o: number): RigPose => ({ id: v.getUint16(o), still: !!(v.getUint8(o + 2) & 1), owner: v.getUint8(o + 3), p: [0, 1, 2].map((i) => v.getInt32(o + 4 + i * 4) / 1024) as V3, q: [0, 1, 2, 3].map((i) => v.getInt16(o + 16 + i * 2) / 32767) as Quat, v: [0, 1, 2].map((i) => v.getInt16(o + 24 + i * 2) / 256) as V3, w: [0, 1, 2].map((i) => v.getInt16(o + 30 + i * 2) / 1024) as V3, t: v.getFloat32(o + 36) })
 /** The world a game's settings describe. Games from the first version have none. */
 export const worldOf = (rules: any): WorldDef => (rules?.world?.type ? { ...rules.world, scale: rules.world.scale === 2 ? 2 : 1, size: rules.world.size || 0, seed: rules.world.seed | 0 } : LEGACY)
 export const spawnOf = (g: Game): [number, number, number, number] => g.rules.spawn ?? (g.rules.world?.type ? [0.5, g.rules.world.type === 'flat' ? 64 : 300, 0.5, 0] : [256.5, 64, 256.5, 0])
@@ -60,6 +83,10 @@ export class Session {
   people: Record<string, Person> = {}
   mobs: MobSave[] = []
   pop: string[] = []
+  /** Everything that moves: vehicles, groups on movers, wreckage. */
+  rigs = new Rigs(this.world)
+  /** Launching, setting down and movers. Only the host has one. */
+  fleet: Fleet | null = null
   def: WorldDef = LEGACY
   /** Creatures, fluids, growth and furnaces. Only the host has one. */
   sim: Sim | null = null
@@ -170,7 +197,8 @@ export class Session {
     this.players.clear(); this.remotes.clear(); this.nextPid = 1
     this.pid = this.nextPid++
     this.players.set(this.pid, this.mk({ pid: this.pid, id: this.me.id, name: this.me.name, role: this.role, admin: this.me.admin, avatar: this.me.avatar }))
-    this.sim = new Sim(this); this.sim.load(this.mobs, this.pop)
+    this.sim = new Sim(this); this.sim.load(this.mobs, this.pop); this.fleet = new Fleet(this)
+    for (const r of this.rigs) if (!this.players.has(r.owner)) r.owner = 0
     this.link.onconn = (c) => this.accept(c)
     this.set('live'); this.on.players(); this.on.env()
   }
@@ -183,14 +211,14 @@ export class Session {
   private drop(r: Remote) {
     const p = r.player
     if (!p || !this.remotes.has(p.pid)) return
-    this.remotes.delete(p.pid); this.players.delete(p.pid); this.sim?.left(p)
+    this.remotes.delete(p.pid); this.players.delete(p.pid); this.sim?.left(p); this.fleet?.left(p)
     this.cast({ t: 'left', pid: p.pid, id: p.id, rec: this.people[p.id] }); this.on.players()
     this.info(`${p.name} left`)
   }
   private cast(m: unknown, except = 0) { const d = json(m); for (const [pid, r] of this.remotes) if (pid !== except) r.conn.send(d) }
   private info(text: string) { this.all({ t: 'chat', kind: 'info', from: '', text }) }
   private note(m: any) { if (m.kind === 'whisper' || m.own) return; this.log.push({ at: Date.now(), from: m.from, text: m.text, kind: m.kind, ...(m.role ? { role: m.role } : {}) }); if (this.log.length > 500) this.log.splice(0, this.log.length - 500); if (this.hosting && m.kind !== 'info') this.touchSave() }
-  private pub = (p: Player) => ({ pid: p.pid, id: p.id, name: p.name, role: p.role, admin: p.admin, avatar: p.avatar, held: p.held, gear: p.gear, size: p.size, hp: p.hp, x: p.x, y: p.y, z: p.z, yaw: p.yaw })
+  private pub = (p: Player) => ({ pid: p.pid, id: p.id, name: p.name, role: p.role, admin: p.admin, avatar: p.avatar, held: p.held, gear: p.gear, size: p.size, hp: p.hp, x: p.x, y: p.y, z: p.z, yaw: p.yaw, rig: p.rig, lx: p.lx, ly: p.ly, lz: p.lz, lyaw: p.lyaw })
 
   private async hello(r: Remote, m: any) {
     const bye = (why: string) => { r.conn.send(json({ t: 'kicked', why })); setTimeout(() => r.conn.close(), 300) }
@@ -218,7 +246,8 @@ export class Session {
       const m = JSON.parse(strFromU8(d.subarray(1)))
       if (m.t === 'hello') { void this.hello(r, m).catch(() => r.conn.close()); return }
       if (r.player) this.request(r.player, m, r)
-    } else if (d[0] === 2 && r.player) { Object.assign(r.player, getPose(v, 1)); r.player.hp = Math.min(r.player.hp, 40); this.sample(r.player) }
+    } else if (d[0] === 2 && r.player) { this.aboard(r.player, getPose(v, 1)); r.player.hp = Math.min(r.player.hp, 40); this.sample(r.player) }
+    else if (d[0] === 6 && r.player) this.rigNews(d, v, r.player.pid)
     else if (d[0] === 1 && r.player) {
       const seq = v.getUint32(1), b = decodeBatch(d.subarray(5)), p = r.player
       if (RANK[p.role] < 1 || (this.env.locked && RANK[p.role] < 2) || batchSize(b) > 2_100_000) {
@@ -237,6 +266,44 @@ export class Session {
     this.sim?.edited(b, before)
     this.touchDirty()
   }
+  /** Host only: blocks change places together with what they hold, as when a vehicle is launched. Everyone does it in one go. */
+  shift(o: { add?: RigSave[]; gone?: number[]; [k: string]: unknown }, x: Shift) {
+    const b = x.cells.build(this.world), head = strToU8(JSON.stringify({ ...o, meta: x.meta }))
+    const before = batchSize(b) <= 4000 ? this.world.capture(b) : null
+    this.applyShift(o, x.meta, b)
+    const d = bin(7, [head.length], encodeBatch(b)), all = new Uint8Array(d.length + head.length)
+    all.set(d.subarray(0, 5)); all.set(head, 5); all.set(d.subarray(5), 5 + head.length)
+    for (const r of this.remotes.values()) r.conn.send(all)
+    this.sim?.edited(b, before, true)
+    this.touchDirty()
+  }
+  private applyShift(o: { add?: RigSave[]; gone?: number[]; [k: string]: unknown }, meta: [number, Meta | null][], b: Batch) {
+    for (const r of o.add ?? []) this.rigs.add(r)
+    this.on.yard()
+    this.applyBatch(b, 0); this.setMeta(meta)
+    for (const id of o.gone ?? []) this.rigs.remove(id)
+    this.on.yard()
+    this.on.act({ ...o, t: 'shift', moved: b })
+  }
+  /** Poses of moving things: from a driver to the host, and from the host to everyone. */
+  private rigNews(d: Uint8Array, v: DataView, from: number) {
+    const now = performance.now()
+    for (let i = 0; i < d[1]; i++) {
+      const m = getRig(v, 2 + i * RB), r = this.rigs.get(m.id)
+      if (!r || !Number.isFinite(m.p[0] + m.p[1] + m.p[2] + m.q[0] + m.t)) continue
+      if (this.hosting ? this.rigs.root(r).owner !== from : this.mine(r)) continue
+      if (!this.hosting) r.owner = m.owner
+      r.v = m.v; r.w = m.w; r.still = m.still ? 9 : 0
+      hear(r, now, m.p, m.q, m.t)
+    }
+  }
+  /** Is this thing moved by my computer? */
+  mine(r: Rig) { const o = this.rigs.root(r).owner; return o ? o === this.pid : this.hosting }
+  /** Takes in where someone is; aboard something, their place in the world follows from where that is. */
+  private aboard(p: Player, q: Pose) {
+    if (inYard(q.x)) { const r = this.rigs.at(q.x, q.z); if (!r) return; p.rig = r.id; p.lx = q.x; p.ly = q.y; p.lz = q.z; const w = r.real(q.x, q.y, q.z); Object.assign(p, q, { x: w[0], y: w[1], z: w[2], rig: r.id, yaw: q.yaw + yawOf(r.O), lyaw: q.yaw }) }
+    else { Object.assign(p, q); p.rig = 0 }
+  }
   /** Host only: works a small door, lever or button. */
   private tap(x: number, y: number, z: number, v: number[], release = false) {
     const r = tapFine(this.world, x, y, z, v[0], v[1], v[2], release)
@@ -251,7 +318,7 @@ export class Session {
   worldMeta(list: [number, Meta | null][]) { this.setMeta(list); this.cast({ t: 'meta', list }); this.touchDirty() }
   /** Host only: something that is saved but is not a building change. */
   touchSave() { if (!this.soft) this.soft = performance.now() }
-  extras(): Extras { const s = this.sim; return { meta: this.meta, people: this.people, mobs: s ? s.saveMobs() : this.mobs, pop: s ? s.savePop() : this.pop, time: hourOf(this.env) } }
+  extras(): Extras { const s = this.sim; return { meta: this.meta, people: this.people, mobs: s ? s.saveMobs() : this.mobs, pop: s ? s.savePop() : this.pop, time: hourOf(this.env), rigs: [...this.rigs].map((r) => r.save()) } }
   /** Host only: to one player, or to everyone (including the host's own game). */
   tell(p: Player, x: any) { if (p.pid === this.pid) this.handle(x); else this.remotes.get(p.pid)?.conn.send(json(x)) }
   all(x: any, except = 0) { this.cast(x, except); if (except !== this.pid) this.handle(x) }
@@ -330,11 +397,13 @@ export class Session {
       case 'save': if (rank >= 2) void this.save(String(m.note || 'Saved by ' + p.name)).then(() => sys('World saved')).catch((e) => sys(e.message)); return
       case 'day': if (rank < 2) return sys('Only owners can do that'); this.env.off += (((+m.hour - hourOf(this.env)) % 24) + 24) % 24; return all({ t: 'env', env: this.env })
       case 'ping': r?.conn.send(json({ t: 'pong', at: m.at })); if (m.rtt) p.ping = m.rtt; return
+      case 'rig': return this.fleet?.request(p, m, rank)
       default: this.sim?.request(p, m, rank)
     }
   }
   /** Host only: puts an item into the world. */
   spill(id: string, n: number, x: number, y: number, z: number, vx = 0, vy = 0, vz = 0, by = 0, w = 0) {
+    if (inYard(x)) { const r = this.rigs.at(x, z); if (r) { [x, y, z] = r.real(x, y, z); const c = r.speedAt(x, y, z); vx += c[0]; vy += c[1]; vz += c[2] } }
     if (n < 1 || !Number.isFinite(x + y + z + vx + vy + vz)) return
     // Top up a pile of the same kind lying close by.
     if (!by && !w) for (const o of this.drops.values()) if (o.id === id && !o.w && !o.by && Date.now() - o.at < 60000 && o.n + n <= 64 && Math.abs(o.x - x) + Math.abs(o.y - y) + Math.abs(o.z - z) < 1.6) { o.n += n; return this.all({ t: 'pile', d: o.d, n: o.n }) }
@@ -362,7 +431,7 @@ export class Session {
   private setSpeed(v: number) { const h = hourOf(this.env); this.env.speed = v; this.env.off += h - hourOf({ ...this.env, fixed: null }) }
   private async reload(by: string) {
     const d = await rpc<string>('bb_load_world', { p_game: this.gid }), w = decodeWorld(unb64(d)), b = diffWorld(this.world, w.mods)
-    this.cast({ t: 'metaall', list: [...w.meta] }); this.allMeta(w.meta); this.commit(b, 0)
+    this.cast({ t: 'metaall', list: [...w.meta] }); this.allMeta(w.meta); this.all({ t: 'rigall', list: w.rigs ?? [] }); this.commit(b, 0)
     this.sim?.load(w.mobs, w.pop)
     this.info(`${by} rolled the world back`)
   }
@@ -400,7 +469,7 @@ export class Session {
     if (!leaving) { this.set('moving'); await wait(1200); void this.seek(false) }
   }
 
-  private stopSim(x = this.extras()) { if (!this.sim) return; this.mobs = x.mobs; this.pop = x.pop; this.sim = null }
+  private stopSim(x = this.extras()) { if (!this.sim) return; this.mobs = x.mobs; this.pop = x.pop; this.sim = null; this.fleet = null }
 
   // ------------------------------------------------------------ joining
   private async join(peer: string) {
@@ -432,7 +501,8 @@ export class Session {
   private adopt(d: Uint8Array | null): number | undefined {
     const mine = this.people[this.me.id], w = d ? decodeWorld(d) : null
     if (this.loaded) this.allMeta(w?.meta ?? new Map()); else this.meta = w?.meta ?? new Map()
-    if (this.loaded) { const b = diffWorld(this.world, w?.mods ?? new Map()); if (b.size) { this.world.apply(b); this.on.edited(b, -1, null) } }
+    this.rigs.clear(); for (const r of w?.rigs ?? []) this.rigs.add(r)
+    if (this.loaded) { this.on.yard(); const b = diffWorld(this.world, w?.mods ?? new Map()); if (b.size) { this.world.apply(b); this.on.edited(b, -1, null) } }
     else {
       this.world.mods.clear()
       if (w) for (const [k, c] of w.mods) { const m = new Mod(); for (let i = 0; i < c.idx.length; i++) m.set(c.idx[i], c.val[i]); this.world.mods.set(k, m) }
@@ -456,7 +526,9 @@ export class Session {
   private fromHost(d: Uint8Array) {
     const v = new DataView(d.buffer, d.byteOffset, d.byteLength)
     if (d[0] === 0) { const m = JSON.parse(strFromU8(d.subarray(1))); if (m.t === 'moved') this.lost(m.to); else this.handle(m) }
-    else if (d[0] === 3) for (let i = 0; i < d[1]; i++) { const o = 2 + i * (PB + 1), p = this.players.get(d[o]); if (p && p.pid !== this.pid) { Object.assign(p, getPose(v, o + 1)); this.sample(p) } }
+    else if (d[0] === 3) for (let i = 0; i < d[1]; i++) { const o = 2 + i * (PB + 1), p = this.players.get(d[o]); if (p && p.pid !== this.pid) { this.aboard(p, getPose(v, o + 1)); this.sample(p) } }
+    else if (d[0] === 6) this.rigNews(d, v, 0)
+    else if (d[0] === 7) { const n = v.getUint32(1), o = JSON.parse(strFromU8(d.subarray(5, 5 + n))); this.applyShift(o, o.meta, decodeBatch(d.subarray(5 + n))) }
     else if (d[0] === 5) this.on.act({ t: 'mobs', d })
     else if (d[0] === 1) {
       const by = v.getUint32(1), b = decodeBatch(d.subarray(5))
@@ -470,7 +542,7 @@ export class Session {
       this.applyBatch(b, by)
     }
   }
-  private sample(p: Player) { p.buf.push({ t: performance.now(), p: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, flags: p.flags, hp: p.hp } }); if (p.buf.length > 20) p.buf.shift() }
+  private sample(p: Player) { p.buf.push({ t: performance.now(), p: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, flags: p.flags, hp: p.hp, rig: p.rig, lx: p.lx, ly: p.ly, lz: p.lz, lyaw: p.lyaw } }); if (p.buf.length > 20) p.buf.shift() }
 
   /** Effects shared by host and clients. */
   private handle(m: any) {
@@ -486,6 +558,9 @@ export class Session {
       case 'avatar': { const p = this.players.get(m.pid); if (p) { p.avatar = m.avatar; this.on.act(m) } return }
       case 'env': this.env = m.env; return this.on.env()
       case 'meta': this.setMeta(m.list); return
+      case 'rig': { const r = this.rigs.add(m.r); if (m.own !== undefined) r.owner = m.own; if (m.r.p && !this.mine(r)) { r.heard = []; hear(r, performance.now(), r.p, r.q, r.t) } this.on.yard(); return this.on.act(m) }
+      case 'unrig': this.rigs.remove(m.id); this.on.yard(); return
+      case 'rigall': this.rigs.clear(); for (const r of m.list) this.rigs.add(r); return this.on.yard()
       case 'metaall': return this.allMeta(new Map(m.list))
       case 'game': this.game = { ...m.game, role: this.role }; this.env = m.env; for (const [pid, r] of m.roles) { const p = this.players.get(pid); if (p) p.role = r; if (pid === this.pid) { this.role = r; this.game.role = r } } this.on.env(); return this.on.players()
       case 'drop': this.drops.set(m.drop.d, m.drop); return
@@ -506,12 +581,15 @@ export class Session {
   }
   private applyBatch(b: Batch, by: number) {
     const before = batchSize(b) <= 64 && this.world.loaded(b) ? this.world.capture(b) : null
-    this.world.apply(b)
+    this.world.apply(b); if (this.rigs.size) this.rigs.touched(b)
     let gone = false
     if (this.meta.size) forBatch(b, (x, y, z, s) => {
       const k = posKey(x, y, z), m = this.meta.get(k), d = defOf(s)
-      if (!m || (m.bits ? d.shape === 'bits' : ['sign', 'text', 'button', 'lever', 'flag', 'grave'].includes(d.shape) || (m.items && BOXES.has(d.key)))) return
-      this.meta.delete(k); gone = true
+      if (!m) return
+      const n = staying(m, d, s)
+      if (n === m) return
+      if (n) this.meta.set(k, n); else this.meta.delete(k)
+      gone = true
     })
     this.on.edited(b, by, before)
     if (gone) this.on.meta()
@@ -555,6 +633,9 @@ export class Session {
     if (now - this.stepAt > 1500) { if (this.conn) this.conn.heard = now; for (const r of this.remotes.values()) r.conn.heard = now }
     this.stepAt = now
     if (me) Object.assign(me, this.pose)
+    this.on.tick(Math.min(0.25, (now - this.simAt) / 1000 || 0.066))
+    for (const p of this.players.values()) if (p.rig) { const r = this.rigs.get(p.rig); if (r) { const w = r.real(p.lx!, p.ly!, p.lz!); p.x = w[0]; p.y = w[1]; p.z = w[2] } }
+    this.fleet?.step(Math.min(0.25, (now - this.simAt) / 1000 || 0.066))
     if (this.hosting && this.sim) this.sim.step(Math.min(0.25, (now - this.simAt) / 1000 || 0.066))
     this.simAt = now
     if (this.hosting) {
@@ -564,20 +645,26 @@ export class Session {
       const ps = [...this.players.values()], d = new Uint8Array(2 + ps.length * (PB + 1)), v = new DataView(d.buffer)
       d[0] = 3; d[1] = ps.length
       ps.forEach((p, i) => { d[2 + i * (PB + 1)] = p.pid; putPose(v, 3 + i * (PB + 1), p) })
+      const moving = this.rigPack((r) => r.still < 2 || n % 30 === r.id % 30)
       for (const r of [...this.remotes.values()]) {
-        if (!r.conn.relayed || n % 5 === 0) r.conn.send(d, false)
+        if (!r.conn.relayed || n % 5 === 0) { r.conn.send(d, false); for (const m of moving) r.conn.send(m, false) }
         if (now - r.conn.heard > 15000) r.conn.close()
       }
       if ((this.dirty || this.soft) && RANK[this.role] >= 1 && !this.saving && ((this.dirty && now - this.dirty > 120000) || (this.soft && now - this.soft > 60000) || (this.dirty && now - this.lastEdit > 6000 && now - this.lastSave > 25000))) void this.save().catch(() => {})
       this.hiddenFor = document.hidden && [...this.remotes.values()].some((r) => !r.hidden && !r.guest && RANK[r.player!.role] >= Math.min(1, RANK[this.role])) ? this.hiddenFor + 1 : 0
       if (this.hiddenFor > 75) { this.hiddenFor = 0; void this.handover() }
     } else if (this.conn) {
-      if (!this.conn.relayed || n % 5 === 0) { const d = new Uint8Array(PB + 1); d[0] = 2; putPose(new DataView(d.buffer), 1, this.pose); this.conn.send(d, false) }
+      if (!this.conn.relayed || n % 5 === 0) { const d = new Uint8Array(PB + 1); d[0] = 2; putPose(new DataView(d.buffer), 1, this.pose); this.conn.send(d, false); for (const m of this.rigPack((r) => this.mine(r) && (r.still < 2 || n % 30 === 0))) this.conn.send(m, false) }
       if (n % 45 === 0) this.conn.send(json({ t: 'ping', at: now, rtt: me?.ping }))
       // Silence only counts when this page had time to listen.
       if (this.conn.heard !== this.lastHeard) { this.lastHeard = this.conn.heard; this.silent = 0 } else this.silent++
       if (now - this.conn.heard > 5500 && this.silent > 40) this.lost(undefined, 'silence')
     }
+  }
+  private rigPack(which: (r: Rig) => boolean): Uint8Array[] {
+    const l = [...this.rigs].filter(which), out: Uint8Array[] = []
+    for (let i = 0; i < l.length; i += 24) { const part = l.slice(i, i + 24), d = new Uint8Array(2 + part.length * RB), v = new DataView(d.buffer); d[0] = 6; d[1] = part.length; part.forEach((r, j) => putRig(v, 2 + j * RB, r, this.mine(r))); out.push(d) }
+    return out
   }
   /** The page is closing: free the room at once, with a last save if it is small enough to send. */
   closing() {
@@ -601,11 +688,20 @@ export class Session {
     this.state = 'ended'; this.dispose()
   }
 }
+/** What stays written about a cell after its block has changed. */
+function staying(m: Meta, d: BlockDef, s: number): Meta | null {
+  const { g, cfg, ...own } = m, o: Meta = {}
+  if (Object.keys(own).length && (m.bits ? d.shape === 'bits' : ['sign', 'text', 'button', 'lever', 'flag', 'grave'].includes(d.shape) || (m.items && BOXES.has(d.key)) || (MACHINE.has(d.shape) && !m.look))) Object.assign(o, own)
+  if (g && s && d.shape !== 'fluid') o.g = g // glue holds whatever stands there
+  if (cfg && MACHINE.has(d.shape)) o.cfg = cfg
+  const n = Object.keys(o).length
+  return n === Object.keys(m).length ? m : n ? o : null
+}
 /** Settings use minutes per day; the clock runs at 20 minutes unless told otherwise. */
 const speedOf = (r: any) => Math.max(0.02, Math.min(40, +(r?.daySpeed ?? 1) || 1))
 const hourRule = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? ((v % 24) + 24) % 24 : null)
 export const hourOf = (e: Env) => e.fixed ?? (((((Date.now() / 50000) * e.speed + e.off) % 24) + 24) % 24)
-const cleanPose = (p: any): Partial<Pose> => { const o: any = {}; for (const k of ['x', 'y', 'z', 'yaw', 'pitch', 'flags', 'hp']) if (Number.isFinite(p?.[k])) o[k] = p[k]; return o }
+const cleanPose = (p: any): Partial<Pose> => { const o: any = {}; for (const k of ['x', 'y', 'z', 'yaw', 'pitch', 'flags', 'hp', 'rig', 'lx', 'ly', 'lz', 'lyaw']) if (Number.isFinite(p?.[k])) o[k] = p[k]; return o }
 const cleanSize = (v: unknown) => Math.max(0.1, Math.min(4, Number(v) || 1))
 /** What someone says about themselves, within limits. A map that has grown too large is left out rather than everything else. */
 const cleanPerson = (r: any, name: string): Person => {

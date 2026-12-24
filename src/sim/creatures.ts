@@ -5,6 +5,7 @@ import { biomes } from '../engine/gen/biomes'
 import { flowAt, moveBody, overlaps, type Body } from '../engine/physics'
 import { colKey, posKey, type World } from '../engine/world'
 import type { MobSave } from '../net/codec'
+import type { Carried } from '../motion/carry'
 import { F, type Player } from '../net/session'
 import { itemInfo, SMELT } from '../game/items'
 import { leafCells, turn as turn90 } from '../net/use'
@@ -104,6 +105,8 @@ const D3 = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z
 /** Every creature in the loaded world, and the rules by which they live. Runs only on the host. */
 export class Creatures {
   list = new Map<number, Mob>()
+  /** Those who stand on something that moves. */
+  carried: Carried | null = null
   /** Creatures waiting in land that is not loaded, by column. */
   asleep = new Map<number, MobSave[]>()
   private next = 1
@@ -669,7 +672,9 @@ export class Creatures {
   private shift(m: Mob, dt: number, step: number) {
     const w = this.r.world, was = m.ground, ox = m.vx, oz = m.vz, n = Math.max(1, Math.ceil(dt * Math.max(Math.abs(m.vx), Math.abs(m.vy), Math.abs(m.vz)) / 0.4))
     m.blocked = false
+    const from = this.carried?.lift(m)
     for (let i = 0; i < n; i++) { const a = m.vx, b = m.vz; moveBody(w, m, dt / n, step); if ((Math.abs(a) > 0.2 && !m.vx) || (Math.abs(b) > 0.2 && !m.vz)) m.blocked = true }
+    if (from) { this.carried!.land(m, from, dt, step); if (this.carried!.of(m)) { m.path = []; m.peak = m.y } }
     if (m.blocked && !m.ground) { m.vx = ox * 0.6; m.vz = oz * 0.6 }
     if (m.ground) { const fell = (m.peak - m.y) / U; if (!was && fell > 3.4 && !['chicken', 'duck', 'skitter', 'golem', 'hollow', 'ashling', 'goat'].includes(m.kind)) this.strike(m, Math.floor(fell - 3), { kind: 'fall' }); m.peak = m.y } else m.peak = Math.max(m.peak, m.y)
   }

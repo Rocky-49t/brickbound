@@ -1,6 +1,6 @@
 import { B, boxesOf, connectMask, defOf, SOLID, CUBE, FLUID, fluidTop, variantOf } from '../content/blocks'
 import { fineBoxes, isBits } from './fine'
-import { WY, type World } from './world'
+import { WY, YARD, type World } from './world'
 
 export interface Body { x: number; y: number; z: number; vx: number; vy: number; vz: number; w: number; h: number; ground: boolean }
 export type AABB = [number, number, number, number, number, number]
@@ -16,7 +16,7 @@ export function solidsIn(w: World, x0: number, y0: number, z0: number, x1: numbe
   const out: AABB[] = [], q = w.bounds
   for (let y = Math.floor(y0); y <= Math.floor(y1); y++) for (let z = Math.floor(z0); z <= Math.floor(z1); z++) for (let x = Math.floor(x0); x <= Math.floor(x1); x++) {
     // Land that has not arrived yet holds things up, so nobody falls through it.
-    if (y < 0 || x < q.x0 || z < q.z0 || x >= q.x1 || z >= q.z1 || (y < WY && !w.has(x, z))) { out.push([x, y, z, x + 1, y + 1, z + 1]); continue }
+    if (x < YARD && (y < 0 || x < q.x0 || z < q.z0 || x >= q.x1 || z >= q.z1 || (y < WY && !w.has(x, z)))) { out.push([x, y, z, x + 1, y + 1, z + 1]); continue }
     const s = w.get(x, y, z)
     if (!SOLID[s]) continue
     if (CUBE[s]) { out.push([x, y, z, x + 1, y + 1, z + 1]); continue }
@@ -81,6 +81,7 @@ export function moveBody(w: World, b: Body, dt: number, step: number, sneak = fa
     const drop = step > 0.6 && step < 1.2 ? 0.62 : step + 0.02, m = sweep(b, near(step).concat(solidsIn(w, b.x - r, b.y - drop - 0.08, b.z - r, b.x + r, b.y, b.z + r)), 1, -drop)
     if (m > -drop + E) { b.y += m; b.ground = true; b.vy = 0 }
   }
+  if (b.x > YARD - 512) return // aboard something that moves
   const q = w.bounds
   b.x = Math.max(q.x0 + r, Math.min(q.x1 - r, b.x)); b.z = Math.max(q.z0 + r, Math.min(q.z1 - r, b.z)); b.y = Math.max(0, Math.min(WY + 200, b.y))
 }

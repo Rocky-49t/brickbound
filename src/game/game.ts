@@ -9,13 +9,16 @@ import { emojify } from '../content/emoji'
 import { RESTING } from '../content/emotes'
 import { MOB } from '../content/mobs'
 import { biomes } from '../engine/gen/biomes'
-import { shapeAt, fluidAt, isFluid, overlaps, raycast, type Hit } from '../engine/physics'
+import { shapeAt, fluidAt, isFluid, overlaps, type Hit } from '../engine/physics'
 import { PRESETS, Renderer, type Quality } from '../engine/render/renderer'
 import { dressMenus, iconSheet } from '../engine/render/studio'
 import { realPack, type Pack } from '../engine/render/pack'
 import { Streamer } from '../engine/stream'
 import EngineWorker from '../engine/worker?worker'
-import { BatchBuilder, forBatch, keyPos, posKey, type Batch, type WorldDef } from '../engine/world'
+import { BatchBuilder, forBatch, inYard, keyPos, posKey, type Batch, type WorldDef } from '../engine/world'
+import { Carried } from '../motion/carry'
+import { yawOf } from '../motion/math'
+import { Motion } from '../motion/motion'
 import { isBits, mainOf, readFine, readTag, tagsIn } from '../engine/fine'
 import type { Meta, Person, Waypoint } from '../net/codec'
 import { F, hourOf, RANK, Session, spawnOf } from '../net/session'
@@ -67,6 +70,8 @@ export class Game {
   cast: Cast
   survive: Survive
   map: WorldMap
+  /** Vehicles, doors, elevators and whatever else moves. */
+  motion: Motion
   mode: 'creative' | 'survival' = 'creative'
   keys = new Set<string>()
   view = 0 // 0 first person, 1 over the shoulder, 2 front
@@ -137,6 +142,8 @@ export class Game {
         const h = this.home(); return [h[0], h[2]]
       }),
       world: (def) => this.arrive(def),
+      yard: () => this.yard(),
+      tick: (dt) => { if (document.hidden) this.motion?.update(dt) },
     }, guest)
     const w = this.session.world
     w.fineAt = (x, y, z) => readFine(this.session.meta.get(posKey(x, y, z))?.bits)
@@ -147,6 +154,9 @@ export class Game {
     this.signs = new Signs(this.r); this.flags = new Flags(this.r); this.parts = new Particles(this.r)
     this.dropsView = new DropsView(this.r, this.r.itemMaterial(), this.r.modelMaterial())
     this.hand = new Hand(this.r, avatar)
+    this.motion = new Motion(this.session, { bodies: this.r.bodies, light: (x, y, z) => this.landLight(x, y, z), eye: () => ({ ...this.r.camera.position, far: this.r.q.viewDistance }) })
+    this.p.rigs = this.session.rigs; this.p.onRam = (v) => this.survive.landed(3 + (v - 6) * 0.6); this.dropsView.carried = new Carried(w, this.session.rigs)
+    sound.where = this.parts.where = this.session.rigs.real
     this.cast = new Cast(this); this.survive = new Survive(this)
     this.editor = new Editor(this)
     this.session.lightAt = (x, y, z) => this.stream.lightAt(x, y, z)
@@ -180,12 +190,15 @@ export class Game {
   }
   /** The saved changes are in; the land can be made. */
   private arrive(def: WorldDef) {
-    this.stream.start(def); this.p.fit() // the size of a player depends on the world's scale
+    this.stream.start(def); this.yard(); this.p.fit() // the size of a player depends on the world's scale
     this.r.u.uCloudH.value = def.type === 'standard' ? 236 : 150 * def.scale
     const was = def.type === 'standard' ? this.session.people[this.me.id]?.pos : undefined, [x, y, z, yaw] = was ?? this.home()
     this.p.put(x, y, z); this.p.yaw = yaw ?? 0
     this.settling = true; this.r.haze = 28
   }
+
+  /** Keeps the places ready where the blocks of moving things lie. */
+  private yard() { const l = new Set<number>(); for (const r of this.session.rigs) this.session.rigs.cols(r, l); this.stream?.yard(l) }
 
   async start() {
     this.r.warm(); if (!hud.icons || (hud.icons.pack && !this.packSize)) this.drawIcons(null)
@@ -359,7 +372,7 @@ export class Game {
   private cookShow() { const m = this.box!.m; hud.cook = { fire: m.fire ?? 0, heat: m.heat ?? 0, at: (m.cook ?? 0) / 10 } }
   /** Whoever has a furnace open runs it. */
   private boxTick(dt: number) {
-    const b = this.box, at = b ? [b.x, b.y, b.z] : this.bench
+    const b = this.box, cell = b ? [b.x, b.y, b.z] : this.bench, at = cell && this.session.rigs.real(cell[0], cell[1], cell[2])
     if (!at) return
     const q = this.p.body
     if (Math.hypot(at[0] + 0.5 - q.x, at[1] - q.y, at[2] + 0.5 - q.z) > 8) return this.resume()
@@ -669,15 +682,28 @@ export class Game {
   wools() { let n = this.inv.count('wool'); for (const w of flagWools) n += this.inv.count(w); return n }
   private place(slot: number, h: Hit): boolean {
     if (isCarved(this.inv.slots[slot]!.id)) return this.tiny.putCell(this.inv.slots[slot]!.id, h)
-    const w = this.session.world, it = this.inv.slots[slot]!, cells = placeCells(w, stateForItem(it.id), h, this.p.yaw, this.p.crouch)
-    if (!cells || hitsBody(w, cells, this.p.body)) return false
-    for (const m of this.cast.mobs.values()) if (m.gone < 0 && hitsBody(w, cells, { x: m.x, y: m.y, z: m.z, w: m.c.def.w, h: m.c.def.h })) return false
+    const w = this.session.world, it = this.inv.slots[slot]!, cells = placeCells(w, stateForItem(it.id), h, this.yawAt(h), this.p.crouch), rig = this.rigAt(h)
+    if (!cells) return false
+    if (rig && cells.some((c) => !this.session.rigs.room(c[0], c[1], c[2]))) { toast('It cannot get any bigger'); return true }
+    if (this.inWay(cells)) return false
     const meta: [number, Meta | null][] | undefined = isFlag(it.id) ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { flag: it.id }]] : undefined
     if (!this.set(cells, 'place ' + (itemInfo(it.id)?.name ?? ''), meta)) return true
     this.swing()
     if (this.mode === 'survival') this.inv.use(slot)
     if (['sign', 'text', 'grave'].includes(defOf(cells[0][3]).shape)) this.editSign(cells[0][0], cells[0][1], cells[0][2], {})
     return true
+  }
+  /** The moving thing a cell belongs to. */
+  rigAt(h: { x: number; z: number }) { return this.session.rigs.at(h.x, h.z) }
+  /** Where the player looks, as seen from the thing a cell belongs to. */
+  yawAt(h: { x: number; z: number }) { const r = this.rigAt(h); return r ? this.p.yaw - yawOf(r.O) : this.p.yaw }
+  /** Would these cells be put into somebody? */
+  inWay(cells: Cell[]) {
+    const w = this.session.world, r = cells.length ? this.rigAt({ x: cells[0][0], z: cells[0][2] }) : undefined
+    const hits = (b: { x: number; y: number; z: number; w: number; h: number }) => { if (!r) return hitsBody(w, cells, b); const q = r.local(b.x, b.y, b.z); return hitsBody(w, cells, { x: q[0], y: q[1], z: q[2], w: b.w, h: b.h }) }
+    if (hits(this.p.body)) return true
+    for (const m of this.cast.mobs.values()) if (m.gone < 0 && hits({ x: m.x, y: m.y, z: m.z, w: m.c.def.w, h: m.c.def.h })) return true
+    return false
   }
   /** Opens the window for the words on a sign. `cell` says which small sign within a split block is meant. */
   editSign(x: number, y: number, z: number, meta: Meta, cell?: [number, number, number], floating = defOf(this.session.world.get(x, y, z)).shape === 'text') { hud.sign = { x, y, z, meta: { ...meta }, floating, cell }; this.open('sign') }
@@ -702,8 +728,8 @@ export class Game {
         if (button !== 2 || !fresh) return true
         const t = this.aim(100 * S, true)
         if (!t) { toast('Nothing in range'); return true }
-        const n = [[0.6, 0, 0], [-0.6, 0, 0], [0, 0.03, 0], [0, -1.85, 0], [0, 0, 0.6], [0, 0, -0.6]][t.dir]
-        this.teleport(t.px + n[0] * S, t.py + n[1] * S, t.pz + n[2] * S); return true
+        const n = [[0.6, 0, 0], [-0.6, 0, 0], [0, 0.03, 0], [0, -1.85, 0], [0, 0, 0.6], [0, 0, -0.6]][t.dir], T = this.session.rigs.real(t.px + n[0] * S, t.py + n[1] * S, t.pz + n[2] * S)
+        this.teleport(...T); return true
       }
       case 'tool:link': {
         if (!fresh || !h) return true
@@ -751,7 +777,7 @@ export class Game {
   emote(e: string) { this.session.send({ t: 'emote', e }) }
   throwItem(id: string, n: number, w = 0) { const f = this.p.forward(), b = this.p.body, S = this.p.S; this.session.send({ t: 'drop', id, n, w, x: b.x + f.x * 0.4 * S, y: b.y + 1.35 * S, z: b.z + f.z * 0.4 * S, vx: f.x * 5.5 * S + b.vx * 0.5, vy: (f.y * 5.5 + 1.5) * S, vz: f.z * 5.5 * S + b.vz * 0.5 }) }
   /** First block in view. `through` looks past water and lava; otherwise it stops at still fluids too. */
-  aim(max: number, through: boolean) { const f = this.p.forward(), b = this.p.body; return raycast(this.session.world, b.x, this.p.eye, b.z, f.x, f.y, f.z, max, through ? isFluid : (s) => isFluid(s) && !((isWater(s) || isLava(s)) && !(s & 63))) }
+  aim(max: number, through: boolean) { const f = this.p.forward(), b = this.p.body; return this.motion.aim([b.x, this.p.eye, b.z], [f.x, f.y, f.z], max, through ? isFluid : (s) => isFluid(s) && !((isWater(s) || isLava(s)) && !(s & 63))) }
   /** One box around everything a block is made of, in sixteenths. */
   boxOf(x: number, y: number, z: number, s: number): number[] | null { const l = shapeAt(this.session.world, x, y, z, s, false); if (!l.length) return null; const o = [16, 16, 16, 0, 0, 0]; for (const b of l) for (let i = 0; i < 3; i++) { o[i] = Math.min(o[i], b[i]); o[i + 3] = Math.max(o[i + 3], b[i + 3]) } return o }
 
@@ -877,6 +903,7 @@ export class Game {
   // ------------------------------------------------------------ world changes
   private edited(b: Batch, by: number, before: Batch | null) {
     if (!this.stream) return
+    this.motion.touched(b); if (this.session.rigs.size) this.yard()
     const shown = this.cast.mask(b)
     this.cast.preview(shown, this.stream.edit(shown)); this.map.edited(b)
     if (by >= 0) hud.saved = ''
@@ -887,6 +914,7 @@ export class Game {
     forBatch(before, (_x, _y, _z, s) => old.push(s))
     forBatch(b, (x, y, z, s) => {
       const o = old[n++], p = { x: x + 0.5, y: y + 0.5, z: z + 0.5 }
+      if (inYard(x)) { const q = this.session.rigs.real(p.x, p.y, p.z); if (Math.hypot(q[0] - e.x, q[1] - e.y, q[2] - e.z) > 40) return } else
       if (isFluid(s) || (isFluid(o) && !s) || Math.hypot(p.x - e.x, p.y - e.y, p.z - e.z) > 40 * Math.max(1, S) || isBits(s) || isBits(o)) return
       const d = defOf(s), was = defOf(o)
       if (o && !s && was.shape === 'fire') { this.parts.smoke(p.x, p.y, p.z, 4, 0.25, 0.4); if (by && heard++ < 1) sound.fx('hiss', p, 0.35) }
@@ -897,7 +925,8 @@ export class Game {
       }
     })
   }
-  lightAt(x: number, y: number, z: number): [number, number] { const v = this.stream.lightAt(Math.floor(x), Math.floor(y), Math.floor(z)); return [(v >> 4) / 15, (v & 15) / 15] }
+  lightAt(x: number, y: number, z: number): [number, number] { return this.session.rigs.size && !inYard(x) ? this.motion.light(x, y, z, (a, b, c) => this.landLight(a, b, c)) : this.landLight(x, y, z) }
+  private landLight(x: number, y: number, z: number): [number, number] { const v = this.stream.lightAt(Math.floor(x), Math.floor(y), Math.floor(z)); return [(v >> 4) / 15, (v & 15) / 15] }
   private roster() { const s = this.session; hud.players = [...s.players.values()].map((p) => ({ pid: p.pid, name: p.name, role: p.role, admin: p.admin, ping: p.ping, avatar: p.avatar, host: s.hosting ? p.pid === s.pid : p.pid === 1, me: p.pid === s.pid, relayed: p.pid === s.pid ? s.relayed : p.relayed })).sort((a, b) => RANK[b.role] - RANK[a.role] || a.name.localeCompare(b.name)) }
   /** What it sounds like to walk there. */
   private ground(x: number, y: number, z: number) {
@@ -927,9 +956,9 @@ export class Game {
     this.frames.push(raw); if (this.frames.length > 90) this.frames.shift()
     const P = this.p, b = P.body, w = this.session.world, eye = this.r.camera.position
     this.r.resize(this.canvas.clientWidth, this.canvas.clientHeight)
-    this.tiny.update(dt); this.move(dt)
+    this.tiny.update(dt); this.motion.update(dt); this.move(dt); this.motion.draw()
     if (this.settling && P.landed()) { this.settling = false; if (!ed.on) { this.land(); P.free() } }
-    this.session.pose = { x: b.x, y: b.y, z: b.z, yaw: P.yaw, pitch: P.pitch, flags: P.flags() | this.survive.flags() | (ed.on ? F.editor : 0), hp: Math.round(this.survive.hp * 2) }
+    this.session.pose = { x: b.x, y: b.y, z: b.z, yaw: P.yaw, pitch: P.pitch, flags: P.flags() | this.survive.flags() | (ed.on ? F.editor : 0), hp: Math.round(this.survive.hp * 2), ...P.aboard(), lyaw: P.deck ? P.yaw - yawOf(P.deck.O) : undefined }
     this.camera(dt)
     this.stream.update(eye, this.r.q.viewDistance, this.session.hosting ? [...this.session.players.values()].filter((p) => p.pid !== this.session.pid) : [])
     if (ed.on) this.editor.update(dt)
@@ -1052,7 +1081,7 @@ export class Game {
     if (this.view && !ed.on) {
       cam.position.y += Math.max(0, 0.95 * S - P.eyeY) // whoever swims or lies down is not watched from inside the ground
       const f = P.forward().multiplyScalar(this.view === 1 ? -1 : 1), side = this.view === 1 ? new THREE.Vector3(Math.cos(P.yaw), 0, -Math.sin(P.yaw)).multiplyScalar(0.35 * S) : new THREE.Vector3(), max = 4.2 * S
-      const h = raycast(this.session.world, cam.position.x, cam.position.y, cam.position.z, f.x, f.y, f.z, max, (q) => !defOf(q).solid), d = Math.max(0.3 * S, (h ? h.dist : max) - 0.2 * S)
+      const h = this.motion.aim([cam.position.x, cam.position.y, cam.position.z], [f.x, f.y, f.z], max, (q) => !defOf(q).solid), d = Math.max(0.3 * S, (h ? h.dist : max) - 0.2 * S)
       cam.position.addScaledVector(f, d).addScaledVector(side, Math.min(1, d / (2.5 * S)))
       if (this.view === 2) cam.rotation.set(-P.pitch, P.yaw + Math.PI, 0, 'YXZ')
     }
@@ -1076,13 +1105,15 @@ export class Game {
     }
     if (this.banner) hud.look = 'Take down'; else if (hud.look === 'Take down') hud.look = h ? this.tiny.name(h) : ''
     this.tiny.outline(h, !!key); this.tiny.hide(hud.hidden)
-    if (this.outline) this.outline.visible = !hud.hidden
+    if (this.outline) { this.outline.visible = !hud.hidden; if (h) this.fix(this.outline, h.x, h.y, h.z) }
     hud.aim = !!t
     const act = on && hud.locked
     s.hold(dt, act && this.mouse[1])
     if (this.mode === 'survival') { if (act && this.mouse[0] && !t && !this.banner) s.digging(dt, h); else s.stopDig() }
     for (const i of [0, 1]) if (this.mouse[i] && act) { this.repeat[i] -= dt; if (this.repeat[i] <= 0) { if (i) this.right(false); else this.left(false) } }
   }
+  /** Puts a helper line or shape at a place that may be on something that moves. */
+  fix(o: THREE.Object3D, x: number, y: number, z: number) { const r = this.session.rigs.at(x, z); if (r) { o.position.set(...r.real(x, y, z)); o.quaternion.set(...r.O) } else { o.position.set(x, y, z); o.quaternion.identity() } }
   private clearOutline() { if (this.outline) { this.outline.removeFromParent(); this.outline.geometry.dispose(); (this.outline.material as THREE.Material).dispose(); this.outline = null } }
   private ui(now: number) {
     const avg = this.frames.reduce((a, b) => a + b, 0) / this.frames.length, P = this.p, b = P.body, s = this.session, S = P.S
@@ -1143,7 +1174,7 @@ export class Game {
     if (this.dead) return
     if (this.ready) { this.keep(true); void this.autoThumb() }
     this.dead = true; cancelAnimationFrame(this.raf); this.off.forEach((f) => f()); this.unlock(); void this.session.leave().catch(() => {})
-    this.map.dispose(); this.editor.dispose(); this.survive.dispose(); this.cast.dispose(); this.hand.dispose(); this.stream.stop(); this.worker.terminate(); this.r.dispose(); sound.quiet()
+    this.map.dispose(); this.motion.dispose(); this.editor.dispose(); this.survive.dispose(); this.cast.dispose(); this.hand.dispose(); this.stream.stop(); this.worker.terminate(); this.r.dispose(); sound.quiet()
     if (!guest) void rpc('bb_pulse', { p_game: null }).catch(() => {})
     resetHud()
   }

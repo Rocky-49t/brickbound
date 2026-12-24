@@ -14,6 +14,8 @@ class Sound {
   private wind?: GainNode; private rain?: GainNode
   private nextNote = 0; private nextBird = 0; private nextDrip = 0; private muffle?: BiquadFilterNode
   ear = { x: 0, y: 0, z: 0, yaw: 0 }
+  /** Where a place really is; blocks of moving things are given by their place in the yard. */
+  where: (x: number, y: number, z: number) => [number, number, number] = (x, y, z) => [x, y, z]
 
   /** Browsers only allow sound after a click or key press. */
   wake() {
@@ -38,7 +40,7 @@ class Sound {
   private at(bus: Bus, p?: { x: number; y: number; z: number }): AudioNode | null {
     if (!this.c) return null
     if (!p) return this.bus[bus]
-    const dx = p.x - this.ear.x, dy = p.y - this.ear.y, dz = p.z - this.ear.z, d = Math.hypot(dx, dy, dz)
+    const q = this.where(p.x, p.y, p.z), dx = q[0] - this.ear.x, dy = q[1] - this.ear.y, dz = q[2] - this.ear.z, d = Math.hypot(dx, dy, dz)
     if (d > 60) return null
     const g = this.c.createGain(), n = this.c.createStereoPanner()
     g.gain.value = 1 / (1 + (d / 9) ** 2); n.pan.value = d < 1.5 ? 0 : Math.max(-0.8, Math.min(0.8, (dx * Math.cos(this.ear.yaw) - dz * Math.sin(this.ear.yaw)) / d))

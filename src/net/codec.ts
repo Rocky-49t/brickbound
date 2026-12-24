@@ -1,19 +1,21 @@
 import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate'
 import { blocks, byKey } from '../content/blocks'
-import { chunkKey, chunkPos, flatColumn, posKey, VOL, type Batch, type World } from '../engine/world'
+import type { RigSave } from '../motion/rigs'
+import { chunkKey, chunkPos, flatColumn, posKey, VOL, yardCol, type Batch, type World } from '../engine/world'
 
 /** One pile of items: key, how many, and wear for tools. */
 export type Stack = [string, number, number?]
 export type Slots = (Stack | null)[]
 /** Extra data attached to a block: text, wiring, or what is inside it. */
-export type Meta = { text?: string; color?: string; size?: number; links?: number[]; items?: Slots; fire?: number; heat?: number; cook?: number; at?: number; /** The design of a flag, and its quarter turns. */ flag?: string; turn?: number; /** Smaller blocks inside this one; see engine/fine.ts. */ bits?: string; /** Painted colours of grass, leaves and water; see engine/looks.ts. */ look?: string }
+export type Meta = { text?: string; color?: string; size?: number; links?: number[]; items?: Slots; fire?: number; heat?: number; cook?: number; at?: number; /** The design of a flag, and its quarter turns. */ flag?: string; turn?: number; /** Smaller blocks inside this one; see engine/fine.ts. */ bits?: string; /** Painted colours of grass, leaves and water; see engine/looks.ts. */ look?: string; /** Glue: bits 0–5 join it to the neighbour on that side, bits 6–11 part them. */ g?: number; /** What a machine is set to; see motion/settings.ts. */ cfg?: Cfg }
+export type Cfg = Record<string, unknown>
 export type MetaMap = Map<number, Meta>
 export interface Waypoint { id: number; name: string; x: number; y: number; z: number; color: string; from?: string; /** Not shown in the world or on the compass for now. */ off?: boolean; /** Marks a gravestone, with the moment of death. */ grave?: number }
 /** What a world remembers about each player. */
 export interface Person { name: string; size?: number; mode?: 'creative' | 'survival'; inv?: Slots; armor?: Slots; off?: Stack | null; hp?: number; food?: number; sat?: number; pos?: [number, number, number, number]; spawn?: [number, number, number]; ways?: Waypoint[]; seen?: string }
 export interface MobSave { k: string; x: number; y: number; z: number; h?: number; d?: Record<string, unknown> }
 /** Everything in a save apart from the blocks. */
-export interface Extras { meta: MetaMap; people: Record<string, Person>; mobs: MobSave[]; pop: string[]; time?: number }
+export interface Extras { meta: MetaMap; people: Record<string, Person>; mobs: MobSave[]; pop: string[]; time?: number; /** Everything that moves; its blocks are among the others. */ rigs?: RigSave[] }
 /** A line of chat as it is remembered: when, who, what, and what kind of line it was. */
 export interface Said { at: number; from: string; text: string; kind: 'chat' | 'info' | 'announce'; role?: 'owner' | 'coowner' | 'builder' | 'visitor' }
 export const noExtras = (): Extras => ({ meta: new Map(), people: {}, mobs: [], pop: [] })
@@ -77,7 +79,7 @@ export function encodeWorld(w: World, x: Extras): Uint8Array {
   const pal = new Map<number, number>(), body = new Out(), o = new Out(), mods = w.changes()
   if (w.def.type === 'flat') { // the untouched land is known, so cells put back to normal need no space
     const col = flatColumn(w.def.legacy)
-    for (const [k, c] of mods) { const t = col[k & 15], keep: number[] = []; for (let i = 0; i < c.idx.length; i++) if (c.val[i] !== t[c.idx[i]]) keep.push(i); if (!keep.length) mods.delete(k); else if (keep.length < c.idx.length) mods.set(k, { idx: Uint16Array.from(keep, (i) => c.idx[i]), val: Uint16Array.from(keep, (i) => c.val[i]) }) }
+    for (const [k, c] of mods) { if (yardCol(chunkPos(k)[0])) continue; const t = col[k & 15], keep: number[] = []; for (let i = 0; i < c.idx.length; i++) if (c.val[i] !== t[c.idx[i]]) keep.push(i); if (!keep.length) mods.delete(k); else if (keep.length < c.idx.length) mods.set(k, { idx: Uint16Array.from(keep, (i) => c.idx[i]), val: Uint16Array.from(keep, (i) => c.val[i]) }) }
   }
   writeBatch(body, mods, (s) => { let p = pal.get(s >> 6); if (p === undefined) pal.set(s >> 6, (p = pal.size)); return (p << 6) | (s & 63) })
   o.bytes(strToU8(JSON.stringify({ v: 2, palette: [...pal.keys()].map((i) => blocks[i].key), ...x, meta: [...x.meta] })))
@@ -114,5 +116,5 @@ export function diffWorld(w: World, mods: Batch): Batch {
   }
   return out
 }
-const pristine = (w: World, k: number) => { const [cx, cy, cz] = chunkPos(k); return w.source ? w.source(cx, cz)[cy] : new Uint16Array(VOL) }
+const pristine = (w: World, k: number) => { const [cx, cy, cz] = chunkPos(k); return w.source && !yardCol(cx) ? w.source(cx, cz)[cy] : new Uint16Array(VOL) }
 export { b64, unb64 } from './b64'

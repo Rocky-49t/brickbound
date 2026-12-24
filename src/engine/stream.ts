@@ -6,7 +6,7 @@ import type { GenColumn, ToGen } from './gen/worker'
 import type { Spawn } from './gen/structures'
 import { dyed, lookCol, readLook, type Look } from './looks'
 import type { FromWorker, ToWorker } from './worker'
-import { boundsOf, chunkKey, colKey, colPos, CS, CY, flatColumn, unpack, World, type Batch, type WorldDef } from './world'
+import { boundsOf, chunkKey, colKey, colPos, CS, CY, flatColumn, unpack, World, yardCol, type Batch, type WorldDef } from './world'
 
 /**
  * Keeps the land around a set of points loaded: asks the generator for columns, hands them to the world,
@@ -84,7 +84,7 @@ export class Streamer {
     for (const g of this.gens) g.terminate()
     this.gens = []; this.warmed = ''; this.reach = 0; this.asked.clear(); this.inbox = []; this.raw.clear(); this.last = ''; this.local = null; this.ready = 0
     if (this.world.cols.size) this.post({ t: 'drop', list: [...this.world.cols] })
-    this.light.clear(); this.biomes.clear(); this.drawn.clear(); this.r?.clearChunks()
+    this.light.clear(); this.biomes.clear(); this.drawn.clear(); this.yarded.clear(); this.r?.clearChunks()
     this.world.chunks.clear(); this.world.cols.clear()
   }
 
@@ -102,12 +102,12 @@ export class Streamer {
     this.kept = false
     this.last = key
     const want = new Map<number, number>(), b = this.world.bounds
-    const need = (cx: number, cz: number, d: number) => { const k = colKey(cx, cz); if (cx * CS < b.x0 - 640 || cx * CS > b.x1 + 640 || cz * CS < b.z0 - 640 || cz * CS > b.z1 + 640) return; want.set(k, Math.min(d, want.get(k) ?? Infinity)) }
+    const need = (cx: number, cz: number, d: number) => { const k = colKey(cx, cz); if (yardCol(cx) || cx * CS < b.x0 - 640 || cx * CS > b.x1 + 640 || cz * CS < b.z0 - 640 || cz * CS > b.z1 + 640) return; want.set(k, Math.min(d, want.get(k) ?? Infinity)) }
     for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) { const d = Math.hypot(x, z); if (d <= R + 0.3) need(ex + x, ez + z, d) }
     for (const o of others) { const ox = Math.floor(o.x) >> 5, oz = Math.floor(o.z) >> 5; for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) need(ox + x, oz + z, 1 + Math.hypot(x, z)) }
     // Out of reach, with a little slack so that walking back and forth costs nothing.
     const gone: number[] = []
-    for (const k of this.world.cols) if (!want.has(k)) { const [x, z] = colPos(k); if (Math.hypot(x - ex, z - ez) > R + 2 && !others.some((o) => Math.hypot(x - (o.x >> 5), z - (o.z >> 5)) < 4.5)) gone.push(k) }
+    for (const k of this.world.cols) if (!want.has(k)) { const [x, z] = colPos(k); if (!yardCol(x) && Math.hypot(x - ex, z - ez) > R + 2 && !others.some((o) => Math.hypot(x - (o.x >> 5), z - (o.z >> 5)) < 4.5)) gone.push(k) }
     for (const k of gone) {
       const [x, z] = colPos(k)
       this.world.unload(x, z); this.drawn.delete(k); this.biomes.delete(k); this.raw.delete(k); this.r?.dropColumn(x, z); this.onDrop(x, z)
@@ -124,8 +124,19 @@ export class Streamer {
       this.gens.forEach((g, i) => g.postMessage({ t: 'want', list: per[i] } satisfies ToGen))
     }
     // Columns loaded for someone else earlier may now be in view.
-    for (const k of this.world.cols) if (!this.drawn.has(k)) { const [x, z] = colPos(k); if (Math.hypot(x - ex, z - ez) <= R + 2) this.show(x, z) }
+    for (const k of this.world.cols) if (!this.drawn.has(k)) { const [x, z] = colPos(k); if (!yardCol(x) && Math.hypot(x - ex, z - ez) <= R + 2) this.show(x, z) }
   }
+  /** Keeps exactly these columns of the yard loaded and drawn. */
+  yard(want: Set<number>) {
+    const add: number[] = [], gone: number[] = []
+    for (const k of want) if (!this.world.cols.has(k)) add.push(k)
+    for (const k of this.yarded) if (!want.has(k)) gone.push(k)
+    for (const k of gone) { const [x, z] = colPos(k); this.world.unload(x, z); this.drawn.delete(k); this.yarded.delete(k); this.r?.dropColumn(x, z); for (let y = 0; y < CY; y++) this.light.delete(chunkKey(x, y, z)) }
+    if (gone.length) this.post({ t: 'drop', list: gone })
+    for (const k of add) { this.world.clear(...colPos(k)); this.drawn.add(k); this.yarded.add(k) }
+    if (add.length) this.post({ t: 'yard', list: add })
+  }
+  private yarded = new Set<number>()
   private install(c: GenColumn) {
     const flat = !c.chunks.length, k = colKey(c.cx, c.cz)
     if (this.world.cols.has(k)) return

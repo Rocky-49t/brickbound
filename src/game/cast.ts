@@ -8,6 +8,7 @@ import { Figure, GUARD } from '../engine/render/figure'
 import { quadGeometry } from '../engine/render/renderer'
 import { batchSize, BatchBuilder, forBatch, posKey, type Batch } from '../engine/world'
 import { F, type Player, type Pose } from '../net/session'
+import { yawOf } from '../motion/math'
 import { GRAV } from '../sim/sim'
 import { unpackMobs, type Seen } from '../sim/creatures'
 import { sound } from './audio'
@@ -94,10 +95,17 @@ export class Cast {
     if (b.length < 2) return p
     let i = b.length - 1; while (i > 0 && b[i - 1].t > t) i--
     const c = b[i], a = b[Math.max(0, i - 1)]
+    if (c.p.rig && this.g.session.rigs.get(c.p.rig)) return this.onDeck(a.p.rig === c.p.rig ? a : c, c, t)
     if (a === c || t >= c.t) return c.p
     const k = Math.max(0, (t - a.t) / Math.max(1, c.t - a.t)), l = (u: number, v: number) => u + (v - u) * k
     if (Math.hypot(a.p.x - c.p.x, a.p.y - c.p.y, a.p.z - c.p.z) > 6 * this.S * Math.max(1, p.size)) return c.p
     return { x: l(a.p.x, c.p.x), y: l(a.p.y, c.p.y), z: l(a.p.z, c.p.z), yaw: turn(a.p.yaw, c.p.yaw, k), pitch: l(a.p.pitch, c.p.pitch), flags: c.p.flags, hp: c.p.hp }
+  }
+  /** Someone on something that moves, drawn where they are on it. */
+  private onDeck(a: { t: number; p: Pose }, c: { t: number; p: Pose }, t: number): Pose {
+    const r = this.g.session.rigs.get(c.p.rig!)!, k = a === c ? 1 : Math.max(0, Math.min(1, (t - a.t) / Math.max(1, c.t - a.t))), l = (u: number, v: number) => u + (v - u) * k
+    const [x, y, z] = r.real(l(a.p.lx!, c.p.lx!), l(a.p.ly!, c.p.ly!), l(a.p.lz!, c.p.lz!))
+    return { ...c.p, x, y, z, yaw: turn(a.p.lyaw ?? 0, c.p.lyaw ?? 0, k) + yawOf(r.O), pitch: l(a.p.pitch, c.p.pitch) }
   }
   private hold(o: Other, id: string, left: boolean) {
     const m = itemMesh(id, o.item, o.mat, 64), i = itemInfo(id)

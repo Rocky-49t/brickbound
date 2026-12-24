@@ -2,7 +2,7 @@
 import { Light } from './light'
 import { meshChunk } from './mesher'
 import { isBits, readFine } from './fine'
-import { batchSize, posKey, chunkKey, chunkPos, colKey, colPos, CS, CY, isShared, unpack, uniformOf, VOL, World, type Batch, type Packed, type WorldDef } from './world'
+import { batchSize, posKey, chunkKey, chunkPos, colKey, colPos, CS, CY, isShared, unpack, uniformOf, VOL, World, yardCol, type Batch, type Packed, type WorldDef } from './world'
 
 // Keeps its own copy of the loaded world and its light, and turns columns and edits into meshes.
 export type ToWorker =
@@ -12,6 +12,8 @@ export type ToWorker =
   | { t: 'edit'; batch: Batch; n: number }
   | { t: 'cam'; x: number; y: number; z: number; r: number }
   | { t: 'col'; cx: number; cz: number; chunks: Packed[] | null }
+  /** Empty columns of the yard, needed before the edit that follows. */
+  | { t: 'yard'; list: number[] }
   | { t: 'drop'; list: number[] }
 export interface MeshMsg { k: number; passes: Uint32Array[]; cuts: number[][]; vis: number; sky: boolean }
 export type FromWorker =
@@ -69,7 +71,7 @@ function flush(list: MeshMsg[]) {
   lit.clear(); lastLit = -1
   if (ls.length) postMessage({ t: 'light', list: ls }, ls.flatMap((l) => (typeof l.data === 'number' ? [] : [l.data.buffer])))
 }
-const far = (cx: number, cz: number) => Math.hypot(cx * CS + 16 - cam.x, cz * CS + 16 - cam.z)
+const far = (cx: number, cz: number) => yardCol(cx) ? 0 : Math.hypot(cx * CS + 16 - cam.x, cz * CS + 16 - cam.z)
 
 function install(k: number) {
   const p = queue.get(k), [cx, cz] = colPos(k)
@@ -88,7 +90,7 @@ function next(): [number, number, number] | null {
     if (d >= bd || d >= cam.r + 40) continue
     let cy = -1
     for (let i = 0; i < CY; i++) if (m & (1 << i) && (cy < 0 || Math.abs(i - y) < Math.abs(cy - y))) cy = i
-    const s = d + Math.max(0, Math.abs(cy - y) - 1) * 48
+    const s = yardCol(cx) ? 0 : d + Math.max(0, Math.abs(cy - y) - 1) * 48
     if (s < bd && ready(cx, cz)) { bd = s; best = k; by = cy }
   }
   if (best < 0) return null
@@ -144,6 +146,10 @@ onmessage = (e: MessageEvent<ToWorker>) => {
       if (now.size < 6) { now.add(chunkKey(x >> 5, y >> 5, z >> 5)); for (const [i, j, l] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) if (y + j >= 0 && y + j < CY * CS && isBits(world.get(x + i, y + j, z + l))) now.add(chunkKey((x + i) >> 5, (y + j) >> 5, (z + l) >> 5)) }
     }
     if (m.list.length < 200 && now.size) { const list: MeshMsg[] = []; for (const k of now) { const [cx, cy, cz] = chunkPos(k); if (ready(cx, cz) && far(cx, cz) < cam.r + 40) list.push(mesh(cx, cy, cz)) } flush(list) }
+    kick()
+  }
+  else if (m.t === 'yard') {
+    for (const k of m.list) if (!world.cols.has(k)) { const [cx, cz] = colPos(k); world.clear(cx, cz); light.load(cx, cz); for (let cy = 0; cy < CY; cy++) lit.add(chunkKey(cx, cy, cz)); let has = 0; for (let cy = 0; cy < CY; cy++) if (world.mods.has(chunkKey(cx, cy, cz))) has |= 1 << cy; if (has) dirty.set(k, has) }
     kick()
   }
   else if (m.t === 'col') { queue.set(colKey(m.cx, m.cz), m.chunks); kick() }

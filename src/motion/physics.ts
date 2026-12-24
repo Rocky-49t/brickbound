@@ -1,0 +1,217 @@
+import type Rapier from '@dimforge/rapier3d-compat'
+import type { Collider, RigidBody, World as Room } from '@dimforge/rapier3d-compat'
+import { CUBE, SOLID } from '../content/blocks'
+import { shapeAt } from '../engine/physics'
+import { chunkKey, forBatch, inYard, WY, type Batch, type World } from '../engine/world'
+import { combine, type Census } from './census'
+import { add, cross, len, qinv, qmul, spin, sub, type Quat, type V3 } from './math'
+import type { Rig, Rigs } from './rigs'
+
+export const GRAVITY = 20
+/** Land goes in and out in cubes of this size. */
+const SQ = 16
+const sq = (x: number, y: number, z: number) => ((x + 8192) * 16384 + (z + 8192)) * 64 + y
+let R: typeof Rapier | null = null
+let coming: Promise<void> | null = null
+/** Fetches the collision engine the first time something moves. */
+export const loadRapier = () => (coming ??= import('@dimforge/rapier3d-compat').then(async (m) => { const r = ((m as { default?: typeof Rapier }).default ?? m) as typeof Rapier; await r.init(); R = r }))
+export const rapierReady = () => !!R
+
+/** A rig as the collision engine knows it: one body, with the blocks of everything that hangs on it. */
+export interface Held {
+  r: Rig; body: RigidBody; free: boolean
+  /** Shapes by rig: a crane's arm is a part of the crane. */
+  shapes: Map<number, { rev: number; list: { c: Collider; at: V3 }[]; p: V3; q: Quat }>
+  mass: number; com: V3; inertia: number[]; stale: boolean
+  /** Forces of this step, around the centre of weight. */
+  f: V3; t: V3
+  /** Real position of the centre of weight. */
+  cw: V3
+  waiting: boolean
+  /** Speed before the step, to tell how hard something hit. */
+  was: V3
+}
+
+export class Physics {
+  room: Room
+  held = new Map<number, Held>()
+  private land = new Map<number, { c: Collider[]; vox: Collider | null; at: number; full: boolean }>()
+  private origin: V3 = [0, 0, 0]
+  private tick = 0
+  /** Fills in weight, lift, wheels and so on before each step. */
+  forces: (h: Held, dt: number) => void = () => {}
+  /** Called when two things meet hard: how much speed was lost, and where. */
+  onCrash: (h: Held, loss: number) => void = () => {}
+
+  constructor(private w: World, private rigs: Rigs) {
+    this.room = new R!.World({ x: 0, y: -GRAVITY, z: 0 }); this.room.timestep = 1 / 60
+  }
+  free() { this.room.free(); this.held.clear(); this.land.clear() }
+
+  // ------------------------------------------------------------ land
+  /** Blocks changed: those pieces of land are made anew. */
+  touched(b: Batch) {
+    if (!this.land.size) return
+    let n = 0
+    forBatch(b, (x, y, z) => { if (inYard(x) || n > 20000) return; n++; const k = sq(Math.floor(x / SQ), y >> 4, Math.floor(z / SQ)), l = this.land.get(k); if (l) this.dropLand(k) })
+  }
+  private dropLand(k: number) { const l = this.land.get(k); if (!l) return; for (const c of l.c) this.room.removeCollider(c, false); this.land.delete(k) }
+  private makeLand(X: number, Y: number, Z: number) {
+    const x0 = X * SQ, y0 = Y * SQ, z0 = Z * SQ, O = this.origin, w = this.w, vox: number[] = [], out: Collider[] = [], a = w.chunks.get(chunkKey(x0 >> 5, y0 >> 5, z0 >> 5))
+    let v: Collider | null = null
+    if (a && a.length) {
+      const odd: [number, number, number, number][] = []
+      for (let y = y0; y < y0 + SQ; y++) for (let z = z0; z < z0 + SQ; z++) for (let x = x0; x < x0 + SQ; x++) { const s = a[((y & 31) << 10) | ((z & 31) << 5) | (x & 31)]; if (!SOLID[s]) continue; if (CUBE[s]) vox.push(x - O[0], y - O[1], z - O[2]); else odd.push([x, y, z, s]) }
+      if (vox.length) out.push((v = this.room.createCollider(R!.ColliderDesc.voxels(new Int32Array(vox), { x: 1, y: 1, z: 1 }).setFriction(0.6))))
+      for (const b of boxesIn(w, odd)) out.push(this.room.createCollider(R!.ColliderDesc.cuboid((b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2).setTranslation((b[0] + b[3]) / 2 - O[0], (b[1] + b[4]) / 2 - O[1], (b[2] + b[5]) / 2 - O[2]).setFriction(0.6)))
+    }
+    if (v) for (const [i, j, k] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) { const o = this.land.get(sq(X + i, Y + j, Z + k)); if (o?.vox) v.combineVoxelStates(o.vox, 0, 0, 0) }
+    this.land.set(sq(X, Y, Z), { c: out, vox: v, at: this.tick, full: vox.length === SQ ** 3 * 3 })
+  }
+  /** Makes sure there is ground around a body. False when the land there has not arrived yet. */
+  private around(h: Held, dt: number): boolean {
+    let ok = true
+    const g = this.rigs.family(h.r)
+    for (const r of g) {
+      const c = this.rigs.of(r); if (!c.n) continue
+      // The box of a turned box, a little ahead of where it is going.
+      const m = r.middle(), b = r.box, hx = (b[3] - b[0]) / 2, hy = (b[4] - b[1]) / 2, hz = (b[5] - b[2]) / 2, ax = spin(r.O, [1, 0, 0]), ay = spin(r.O, [0, 1, 0]), az = spin(r.O, [0, 0, 1]), v = h.r.v, lo: V3 = [0, 0, 0], hi: V3 = [0, 0, 0]
+      for (let i = 0; i < 3; i++) { const e = Math.abs(ax[i]) * hx + Math.abs(ay[i]) * hy + Math.abs(az[i]) * hz + 1.2, go = v[i] * (dt * 4 + 0.1); lo[i] = m[i] - e + Math.min(0, go); hi[i] = m[i] + e + Math.max(0, go) }
+      for (let X = Math.floor(lo[0] / SQ); X <= Math.floor(hi[0] / SQ); X++) for (let Z = Math.floor(lo[2] / SQ); Z <= Math.floor(hi[2] / SQ); Z++) {
+        if (!this.w.has(X * SQ, Z * SQ)) { if (this.w.inside(X * SQ, 8, Z * SQ)) ok = false; continue }
+        for (let Y = Math.max(0, Math.floor(lo[1] / SQ)); Y <= Math.min((WY >> 4) - 1, Math.floor(hi[1] / SQ)); Y++) { const l = this.land.get(sq(X, Y, Z)); if (l) l.at = this.tick; else this.makeLand(X, Y, Z) }
+      }
+    }
+    return ok
+  }
+
+  // ------------------------------------------------------------ bodies
+  /** Takes in a rig that stands on its own, with everything that hangs on it. */
+  private hold(r: Rig, free: boolean): Held {
+    let h = this.held.get(r.id); const fresh = !h
+    if (!h) {
+      const O = this.origin, d = (free ? R!.RigidBodyDesc.dynamic() : R!.RigidBodyDesc.kinematicPositionBased()).setTranslation(r.P[0] - O[0], r.P[1] - O[1], r.P[2] - O[2]).setRotation({ x: r.O[0], y: r.O[1], z: r.O[2], w: r.O[3] }).setLinvel(...r.v).setAngvel({ x: r.w[0], y: r.w[1], z: r.w[2] }).setCanSleep(false).setLinearDamping(0).setAngularDamping(0)
+      h = { r, body: this.room.createRigidBody(d), free, shapes: new Map(), mass: 1, com: [0, 0, 0], inertia: [1, 1, 1, 0, 0, 0], stale: true, f: [0, 0, 0], t: [0, 0, 0], cw: [...r.P], waiting: false, was: [...r.v] }
+      this.held.set(r.id, h)
+    } else if (h.free !== free) { h.free = free; h.body.setBodyType(free ? R!.RigidBodyType.Dynamic : R!.RigidBodyType.KinematicPositionBased, true); if (free) this.throw(h) }
+    this.shape(h); if (fresh) this.throw(h)
+    return h
+  }
+  drop(id: number) { const h = this.held.get(id); if (!h) return; this.room.removeRigidBody(h.body); this.held.delete(id) }
+  /** Puts a body where its rig says it is, with its speed. */
+  throw(h: Held) {
+    const r = h.r, O = this.origin
+    h.body.setTranslation({ x: r.P[0] - O[0], y: r.P[1] - O[1], z: r.P[2] - O[2] }, true); h.body.setRotation({ x: r.O[0], y: r.O[1], z: r.O[2], w: r.O[3] }, true)
+    const c = cross(r.w, spin(r.O, h.com)); h.body.setLinvel({ x: r.v[0] + c[0], y: r.v[1] + c[1], z: r.v[2] + c[2] }, true); h.body.setAngvel({ x: r.w[0], y: r.w[1], z: r.w[2] }, true)
+  }
+  /** Keeps the shapes of a body in step with its blocks and with the parts that moved. */
+  private shape(h: Held) {
+    const fam = this.rigs.family(h.r), ids = new Set(fam.map((r) => r.id)), inv = qinv(h.r.O)
+    for (const [id, s] of h.shapes) if (!ids.has(id)) { for (const l of s.list) this.room.removeCollider(l.c, true); h.shapes.delete(id); h.stale = true }
+    for (const r of fam) {
+      const c = this.rigs.of(r), p: V3 = r === h.r ? [0, 0, 0] : spin(inv, sub(r.P, h.r.P)), q: Quat = r === h.r ? [0, 0, 0, 1] : qmul(inv, r.O)
+      let s = h.shapes.get(r.id)
+      if (!s || s.rev !== r.rev) {
+        for (const l of s?.list ?? []) this.room.removeCollider(l.c, true)
+        s = { rev: r.rev, list: this.build(h, r, c), p: [1e9, 0, 0], q }; h.shapes.set(r.id, s); h.stale = true
+      }
+      if (len(sub(s.p, p)) > 1e-4 || Math.abs(s.q[0] - q[0]) + Math.abs(s.q[1] - q[1]) + Math.abs(s.q[2] - q[2]) + Math.abs(s.q[3] - q[3]) > 1e-5) {
+        for (const l of s.list) { const t = add(p, spin(q, l.at)); l.c.setTranslationWrtParent({ x: t[0], y: t[1], z: t[2] }); l.c.setRotationWrtParent({ x: q[0], y: q[1], z: q[2], w: q[3] }) }
+        if (fam.length > 1) h.stale = true
+        s.p = p; s.q = q
+      }
+    }
+    if (!h.stale) return
+    h.stale = false
+    const m = combine(fam.map((r) => ({ c: this.rigs.of(r), at: r === h.r ? (v: V3) => sub(v, r.pv) : (v: V3) => spin(inv, sub(r.real(...v), h.r.P)) })))
+    h.mass = m.mass; h.com = m.com; h.inertia = m.inertia
+    const [I, f] = principal(m.inertia)
+    h.body.setAdditionalMassProperties(m.mass, { x: m.com[0], y: m.com[1], z: m.com[2] }, { x: I[0], y: I[1], z: I[2] }, { x: f[0], y: f[1], z: f[2], w: f[3] }, true)
+  }
+  private build(h: Held, r: Rig, c: Census) {
+    const vox: number[] = [], odd: [number, number, number, number][] = [], list: { c: Collider; at: V3 }[] = [], fx = Math.floor(r.pv[0]), fy = Math.floor(r.pv[1]), fz = Math.floor(r.pv[2])
+    for (let i = 0; i < c.n; i++) { const s = c.st[i]; if (!SOLID[s]) continue; const [x, y, z] = c.pos(i); if (CUBE[s]) vox.push(x - fx, y - fy, z - fz); else odd.push([x, y, z, s]) }
+    let bs = boxesIn(this.w, odd)
+    if (bs.length > 500) { for (const o of odd) vox.push(o[0] - fx, o[1] - fy, o[2] - fz); bs = [] }
+    const put = (d: Rapier.ColliderDesc, at: V3) => list.push({ c: this.room.createCollider(d.setTranslation(...at).setDensity(0).setFriction(0.5), h.body), at })
+    if (vox.length) put(R!.ColliderDesc.voxels(new Int32Array(vox), { x: 1, y: 1, z: 1 }), [fx - r.pv[0], fy - r.pv[1], fz - r.pv[2]])
+    for (const b of bs) put(R!.ColliderDesc.cuboid((b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2), [(b[0] + b[3]) / 2 - r.pv[0], (b[1] + b[4]) / 2 - r.pv[1], (b[2] + b[5]) / 2 - r.pv[2]])
+    return list
+  }
+
+  // ------------------------------------------------------------ a step
+  /** Adds a force (in newtons) at a real place. */
+  push(h: Held, f: V3, at: V3) { h.f[0] += f[0]; h.f[1] += f[1]; h.f[2] += f[2]; const x = at[0] - h.cw[0], y = at[1] - h.cw[1], z = at[2] - h.cw[2]; h.t[0] += y * f[2] - z * f[1]; h.t[1] += z * f[0] - x * f[2]; h.t[2] += x * f[1] - y * f[0] }
+  /** Moves everything on. `free` lists the rigs this computer moves, `fixed` those it only bumps into. */
+  step(dt: number, free: Rig[], fixed: Rig[]) {
+    this.tick++; this.room.timestep = dt
+    if (free.length) { const p = free[0].P; if (Math.hypot(p[0] - this.origin[0], p[2] - this.origin[2]) > 2500) this.move([Math.round(p[0] / 256) * 256, 0, Math.round(p[2] / 256) * 256]) }
+    const all = new Set<number>()
+    for (const r of free) { all.add(r.id); this.hold(r, true) }
+    for (const r of fixed) { all.add(r.id); const h = this.hold(r, false), O = this.origin; h.body.setNextKinematicTranslation({ x: r.P[0] - O[0], y: r.P[1] - O[1], z: r.P[2] - O[2] }); h.body.setNextKinematicRotation({ x: r.O[0], y: r.O[1], z: r.O[2], w: r.O[3] }) }
+    for (const id of [...this.held.keys()]) if (!all.has(id)) this.drop(id)
+    for (const r of free) {
+      const h = this.held.get(r.id)!, b = h.body, ok = this.around(h, dt)
+      if (ok === h.waiting) { h.waiting = !ok; b.setEnabled(ok); if (ok) this.throw(h) }
+      if (h.waiting) continue
+      h.f = [0, 0, 0]; h.t = [0, 0, 0]; h.cw = add(r.P, spin(r.O, h.com)); { const v = b.linvel(); h.was = [v.x, v.y, v.z] }
+      this.forces(h, dt)
+      b.resetForces(false); b.resetTorques(false)
+      b.addForce({ x: h.f[0], y: h.f[1], z: h.f[2] }, true); b.addTorque({ x: h.t[0], y: h.t[1], z: h.t[2] }, true)
+    }
+    this.room.step()
+    for (const r of free) {
+      const h = this.held.get(r.id)!; if (h.waiting) { r.v = [r.v[0] * 0.9, 0, r.v[2] * 0.9]; r.w = [0, 0, 0]; continue }
+      const p = h.body.translation(), q = h.body.rotation(), v = h.body.linvel(), w = h.body.angvel()
+      if (!Number.isFinite(p.x + p.y + p.z + q.x + v.x)) { r.v = [0, 0, 0]; r.w = [0, 0, 0]; this.throw(h); continue }
+      r.p = [p.x + this.origin[0], p.y + this.origin[1], p.z + this.origin[2]]; r.q = [q.x, q.y, q.z, q.w]
+      // Rapier gives the speed of the centre of weight; rigs keep that of their pivot.
+      const wv: V3 = [w.x, w.y, w.z], c = spin(r.q, h.com)
+      r.w = wv; r.v = [v.x - (wv[1] * c[2] - wv[2] * c[1]), v.y - (wv[2] * c[0] - wv[0] * c[2]), v.z - (wv[0] * c[1] - wv[1] * c[0])]
+      const lost = len([v.x - h.was[0] - (h.f[0] / h.mass) * dt, v.y - h.was[1] - (h.f[1] / h.mass - GRAVITY) * dt, v.z - h.was[2] - (h.f[2] / h.mass) * dt])
+      if (lost > 3) this.onCrash(h, lost)
+    }
+    // Land nobody has been near for two seconds.
+    if (this.tick % 30 === 0) for (const [k, l] of this.land) if (this.tick - l.at > 120) this.dropLand(k)
+  }
+  private move(to: V3) { this.origin = to; for (const k of [...this.land.keys()]) this.dropLand(k); for (const id of [...this.held.keys()]) this.drop(id) }
+  /** Would these boxes (real corners) touch anything other than `not`? */
+  get stats() { return { bodies: this.held.size, land: this.land.size } }
+}
+
+/** Boxes of cells that are not whole cubes, joined along x where they line up. */
+export function boxesIn(w: World, cells: [number, number, number, number][]): number[][] {
+  const out: number[][] = [], open = new Map<string, number[]>()
+  cells.sort((a, b) => a[0] - b[0])
+  for (const [x, y, z, s] of cells) for (const b of shapeAt(w, x, y, z, s, true)) {
+    const key = `${y + b[1] / 16},${y + b[4] / 16},${z + b[2] / 16},${z + b[5] / 16},${x + b[0] / 16}`, had = open.get(key)
+    if (had) { open.delete(key); had[3] = x + b[3] / 16; open.set(key.slice(0, key.lastIndexOf(',') + 1) + had[3], had); continue }
+    const n = [x + b[0] / 16, y + b[1] / 16, z + b[2] / 16, x + b[3] / 16, y + b[4] / 16, z + b[5] / 16]
+    out.push(n); open.set(key.slice(0, key.lastIndexOf(',') + 1) + n[3], n)
+  }
+  return out
+}
+/** The three main axes of an inertia tensor: how hard it is to turn around each, and how they lie. */
+export function principal(t: number[]): [V3, Quat] {
+  const a = [[t[0], t[3], t[4]], [t[3], t[1], t[5]], [t[4], t[5], t[2]]], v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+  for (let n = 0; n < 24; n++) {
+    let p = 0, q = 1
+    if (Math.abs(a[0][2]) > Math.abs(a[p][q])) { p = 0; q = 2 }
+    if (Math.abs(a[1][2]) > Math.abs(a[p][q])) { p = 1; q = 2 }
+    if (Math.abs(a[p][q]) < 1e-6 * (Math.abs(a[0][0]) + Math.abs(a[1][1]) + Math.abs(a[2][2]) + 1e-9)) break
+    const h = (a[q][q] - a[p][p]) / (2 * a[p][q]), tn = Math.sign(h || 1) / (Math.abs(h) + Math.sqrt(h * h + 1)), c = 1 / Math.sqrt(tn * tn + 1), s = tn * c
+    for (let k = 0; k < 3; k++) { const x = a[k][p], y = a[k][q]; a[k][p] = c * x - s * y; a[k][q] = s * x + c * y }
+    for (let k = 0; k < 3; k++) { const x = a[p][k], y = a[q][k]; a[p][k] = c * x - s * y; a[q][k] = s * x + c * y }
+    for (let k = 0; k < 3; k++) { const x = v[k][p], y = v[k][q]; v[k][p] = c * x - s * y; v[k][q] = s * x + c * y }
+  }
+  // Columns of v are the axes; make them right-handed before turning them into a rotation.
+  const det = v[0][0] * (v[1][1] * v[2][2] - v[1][2] * v[2][1]) - v[0][1] * (v[1][0] * v[2][2] - v[1][2] * v[2][0]) + v[0][2] * (v[1][0] * v[2][1] - v[1][1] * v[2][0])
+  if (det < 0) for (let k = 0; k < 3; k++) v[k][2] = -v[k][2]
+  const m = v, tr = m[0][0] + m[1][1] + m[2][2]
+  let q: Quat
+  if (tr > 0) { const s = Math.sqrt(tr + 1) * 2; q = [(m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s, s / 4] }
+  else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) { const s = Math.sqrt(1 + m[0][0] - m[1][1] - m[2][2]) * 2; q = [s / 4, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s, (m[2][1] - m[1][2]) / s] }
+  else if (m[1][1] > m[2][2]) { const s = Math.sqrt(1 + m[1][1] - m[0][0] - m[2][2]) * 2; q = [(m[0][1] + m[1][0]) / s, s / 4, (m[1][2] + m[2][1]) / s, (m[0][2] - m[2][0]) / s] }
+  else { const s = Math.sqrt(1 + m[2][2] - m[0][0] - m[1][1]) * 2; q = [(m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, s / 4, (m[1][0] - m[0][1]) / s] }
+  return [[Math.max(1, a[0][0]), Math.max(1, a[1][1]), Math.max(1, a[2][2])], q]
+}

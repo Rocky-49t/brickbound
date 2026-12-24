@@ -11,6 +11,8 @@ export interface Rules {
   map?: boolean; mapPlayers?: boolean
   time?: number | null; daySpeed?: number; weather?: 'clear' | 'rain' | 'snow' | null; spawn?: [number, number, number, number]
   gravity?: number; speed?: number; jump?: number; fly?: boolean; hotbar?: string[]; locked?: boolean
+  /** Vehicles may be launched and driven; crashes break them; engines and guns run without fuel and ammunition. */
+  vehicles?: boolean; crashdamage?: boolean; freefuel?: boolean
   waypoints?: { name: string; pos: [number, number, number] }[]
 }
 export interface Game extends Card { description: string; rules: Rules; remixable: boolean; breakdown: number[]; myreview: { stars: number; body: string } | null; played: boolean; remixes: number; players: string[]; members: { username: string; role: string }[] }

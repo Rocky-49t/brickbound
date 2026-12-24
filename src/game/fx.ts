@@ -9,6 +9,7 @@ import type { Pack } from '../engine/render/pack'
 import { readTag, tagsIn, type Tag } from '../engine/fine'
 import { blockMesh } from '../engine/mesher'
 import { flowAt, fluidAt, overlaps } from '../engine/physics'
+import type { Carried } from '../motion/carry'
 import { quadGeometry, type Renderer } from '../engine/render/renderer'
 import * as S from '../engine/render/shaders'
 import { keyPos, type World } from '../engine/world'
@@ -203,6 +204,8 @@ const STEP = 1 / 60
 export class DropsView {
   private v = new Map<number, { o: THREE.Object3D; d: Drop; from: [number, number, number]; rest: boolean; t: number; due: number }>()
   constructor(private r: Renderer, private block: THREE.Material, private model: THREE.Material) {}
+  /** Items lying on things that move. */
+  carried: Carried | null = null
   /** Builds every model anew, after the texture pack changed. */
   redo() { for (const e of this.v.values()) freeMesh(e.o); this.v.clear() }
   update(dt: number, drops: Map<number, Drop>, w: World, me: { x: number; y: number; z: number }, pid: number, wants: (d: Drop) => boolean, take: (d: number) => void) {
@@ -218,7 +221,8 @@ export class DropsView {
         if (!w.has(Math.floor(q.x), Math.floor(q.z))) continue
         // Steps of equal length: an item has to come to rest at the same spot for everyone, however fast their computer draws.
         for (e.due = Math.min(e.due + dt, 0.5); e.due >= STEP && !e.rest; e.due -= STEP) { e.from = [q.x, q.y, q.z]; e.rest = this.slide(q, w, S) }
-      } else if (!overlaps(w, q.x, q.y - 0.05, q.z, 0.1 * S, 0.2 * S)) e.rest = false
+      } else if (this.carried?.of(q)) { this.carried.lift(q); if (!this.carried.blocked(q.x, q.y - 0.05, q.z, 0.1 * S, 0.2 * S)) e.rest = false; e.from = [q.x, q.y, q.z] }
+      else if (!overlaps(w, q.x, q.y - 0.05, q.z, 0.1 * S, 0.2 * S) || this.carried?.near(q)) e.rest = false
       const k1 = e.rest ? 1 : e.due / STEP, at = (a: number, b: number) => a + (b - a) * k1
       e.o.position.set(at(e.from[0], q.x), at(e.from[1], q.y) + (0.2 + Math.sin(e.t * 2.4) * 0.04) * S, at(e.from[2], q.z)); e.o.rotation.y = e.t * 1.4
       const dist = Math.hypot(q.x - me.x, q.y - me.y - 0.6 * S, q.z - me.z)
@@ -227,11 +231,12 @@ export class DropsView {
   }
   /** One step of a thrown item. Returns whether it has come to rest. */
   private slide(q: Drop, w: World, S: number) {
-    const dt = STEP
+    const dt = STEP, from = this.carried?.lift(q)
     let rest = false
     const wet = fluidAt(w, q.x, q.y + 0.1 * S, q.z)
     if (wet) { const [fx, fz] = flowAt(w, q.x, q.y + 0.1, q.z); q.vy += ((fluidAt(w, q.x, q.y + 0.3 * S, q.z) ? 1.6 : 0) * S - q.vy) * Math.min(1, dt * 4); q.vx += (fx * 1.4 * S - q.vx) * Math.min(1, dt * 2); q.vz += (fz * 1.4 * S - q.vz) * Math.min(1, dt * 2) } else q.vy -= 20 * S * dt
     for (const a of ['x', 'z', 'y'] as const) { const n = { x: q.x, y: q.y, z: q.z }; n[a] += (a === 'x' ? q.vx : a === 'y' ? q.vy : q.vz) * dt; if (!overlaps(w, n.x, n.y, n.z, 0.1 * S, 0.2 * S)) q[a] = n[a]; else if (a === 'y') { if (q.vy < 0) { q.vx *= 0.8; q.vz *= 0.8; if (Math.hypot(q.vx, q.vz) < 0.3) rest = true } q.vy = 0 } else if (a === 'x') q.vx = 0; else q.vz = 0 }
+    if (from && this.carried!.near(q)) { const b = Object.assign(q, { w: 0.2 * S, h: 0.2 * S, ground: false }); this.carried!.land(b, from, dt, 0); if (this.carried!.of(q)) { q.vx *= 0.8; q.vz *= 0.8; return b.ground && Math.hypot(q.vx, q.vz) < 0.3 } }
     return rest
   }
 }

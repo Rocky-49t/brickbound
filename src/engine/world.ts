@@ -11,6 +11,19 @@ export const SEA = 128
 /** Furthest block from the centre in an "infinite" world. */
 export const FAR = 130_000
 
+/**
+ * Beyond the edge lies the yard, a strip nobody can walk to. Everything that moves keeps its blocks there, in a slot of its own,
+ * and only its picture and its collisions are carried to where it really is. So a chest on a ship is an ordinary chest at an ordinary place.
+ */
+export const YARD = 130_048, YARD_END = 131_072
+export const inYard = (x: number) => x >= YARD
+/** Slots are 256 blocks square, four across. Slot 0 stands for the world itself. Those near z = 0 come first, where numbers are finest. */
+export const SLOT = 256, SLOTS = 4000
+export const slotAt = (id: number): [number, number] => { const n = id - 1, r = n >> 2; return [YARD + (n & 3) * SLOT, (r & 1 ? -((r + 1) >> 1) : r >> 1) * SLOT] }
+export const slotOf = (x: number, z: number) => { if (x < YARD) return 0; const r = Math.floor(z / SLOT); return ((r < 0 ? -r * 2 - 1 : r * 2) << 2) + (Math.floor((x - YARD) / SLOT) & 3) + 1 }
+/** Yard columns by chunk. */
+export const yardCol = (cx: number) => cx >= YARD >> 5
+
 // A chunk key fits 30 bits: x 13, z 13, y 4. A column key is the same without y.
 const KO = 4096
 export const chunkKey = (cx: number, cy: number, cz: number) => ((((cx + KO) << 13) | (cz + KO)) << 4) | cy
@@ -114,6 +127,8 @@ export class Mod {
   }
   get(i: number) { return this.d ? (this.d[i] === NONE ? -1 : this.d[i]) : this.m!.get(i) ?? -1 }
   delete(i: number) { if (this.d) { if (this.d[i] !== NONE) { this.d[i] = NONE; this.size-- } } else { this.m!.delete(i); this.size = this.m!.size } }
+  /** Every changed cell, in no particular order. */
+  each(fn: (i: number, v: number) => void) { if (this.d) { for (let i = 0; i < VOL; i++) if (this.d[i] !== NONE) fn(i, this.d[i]) } else for (const [i, v] of this.m!) fn(i, v) }
   /** Sorted cells, ready to send or save. */
   cells(): { idx: Uint16Array; val: Uint16Array } {
     const idx = new Uint16Array(this.size), val = new Uint16Array(this.size)
@@ -125,6 +140,7 @@ export class Mod {
   applyTo(a: Uint16Array) { if (this.d) { for (let i = 0; i < VOL; i++) if (this.d[i] !== NONE) a[i] = this.d[i] } else for (const [i, v] of this.m!) a[i] = v }
 }
 
+const EMPTY = Array.from({ length: CY }, () => uniform(0))
 export class World {
   /** What a cell of small blocks holds. Kept by whoever owns the world. */
   fineAt: (x: number, y: number, z: number) => Fine | null = () => null
@@ -140,7 +156,7 @@ export class World {
 
   setup(d: WorldDef) { this.def = d; this.bounds = boundsOf(d); this.chunks.clear(); this.cols.clear(); this.peeked.clear(); this.lk = -1; if (d.type === 'flat') { const c = flatColumn(d.legacy); this.source = () => c } }
   get scale() { return this.def.scale }
-  inside = (x: number, y: number, z: number) => y >= 0 && y < WY && x >= this.bounds.x0 && x < this.bounds.x1 && z >= this.bounds.z0 && z < this.bounds.z1
+  inside = (x: number, y: number, z: number) => y >= 0 && y < WY && (x >= YARD ? x < YARD_END : x >= this.bounds.x0 && x < this.bounds.x1 && z >= this.bounds.z0 && z < this.bounds.z1)
   has(x: number, z: number) { return this.cols.has(colKey(x >> 5, z >> 5)) }
   get = (x: number, y: number, z: number): number => {
     if (y < 0 || y >= WY) return 0
@@ -158,14 +174,17 @@ export class World {
       this.chunks.set(k, a)
     }
   }
+  /** Makes an empty column of the yard ready for use. */
+  clear(cx: number, cz: number) { this.install(cx, cz, EMPTY) }
   unload(cx: number, cz: number) { this.cols.delete(colKey(cx, cz)); this.lk = -1; for (let cy = 0; cy < CY; cy++) this.chunks.delete(chunkKey(cx, cy, cz)) }
   /** The chunk's blocks, generated on the spot if it is not loaded. */
   chunk(k: number): Uint16Array {
     const a = this.chunks.get(k)
     if (a) return a
+    const [cx, cy, cz] = chunkPos(k), ck = colKey(cx, cz)
+    if (yardCol(cx)) { const m = this.mods.get(k); if (!m?.size) return uniform(0); const c = new Uint16Array(VOL); m.applyTo(c); return c }
     if (!this.source) return uniform(0)
     // Not loaded: look at a copy without loading it, so that light and meshes stay in step with the world.
-    const [cx, cy, cz] = chunkPos(k), ck = colKey(cx, cz)
     let col = this.peeked.get(ck)
     if (!col) { col = this.source(cx, cz); this.peeked.set(ck, col); if (this.peeked.size > 24) this.peeked.delete(this.peeked.keys().next().value!) }
     const m = this.mods.get(k)
@@ -184,7 +203,8 @@ export class World {
     for (const [k, { idx, val }] of b) {
       let m = this.mods.get(k)
       if (!m) this.mods.set(k, (m = new Mod()))
-      for (let i = 0; i < idx.length; i++) m.set(idx[i], val[i])
+      if (yardCol((k >> 17) - KO)) { for (let i = 0; i < idx.length; i++) if (val[i]) m.set(idx[i], val[i]); else m.delete(idx[i]); if (!m.size) this.mods.delete(k) } // nothing is what the yard is made of
+      else for (let i = 0; i < idx.length; i++) m.set(idx[i], val[i])
       if (!this.chunks.has(k)) continue
       const c = this.own(k)
       for (let i = 0; i < idx.length; i++) c[idx[i]] = val[i]

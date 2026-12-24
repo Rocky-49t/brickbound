@@ -2,7 +2,9 @@ import * as THREE from 'three'
 import { B, defOf, SOLID } from '../content/blocks'
 import { SEATS } from '../content/mobs'
 import { climbing, flowAt, fluidAt, isFluid, moveBody, overlaps, type Body } from '../engine/physics'
-import type { World } from '../engine/world'
+import { YARD, type World } from '../engine/world'
+import { spin, unspin, yawOf, type V3 } from '../motion/math'
+import type { Rig, Rigs } from '../motion/rigs'
 import { F } from '../net/session'
 
 export interface Input { x: number; z: number; jump: boolean; sneak: boolean; hold: boolean }
@@ -44,9 +46,9 @@ export class Player {
   fit() { const S = this.S; this.body.w = 0.6 * S; this.body.h = 1.8 * S; this.eyeY = 1.62 * S }
   get eye() { return this.smoothY + this.eyeY }
   get speed() { return Math.hypot(this.body.vx, this.body.vz) }
-  flags() { const b = this.body; return (this.crouch ? F.crouch : 0) | (this.flying ? F.fly : 0) | (b.ground ? F.ground : 0) | (this.sprint ? F.sprint : 0) | (this.swim ? F.swim : 0) | (this.glide ? F.glide : 0) | (this.ride ? F.raft : 0) }
+  flags() { const b = this.body; return (this.crouch ? F.crouch : 0) | (this.flying ? F.fly : 0) | (b.ground ? F.ground : 0) | (this.sprint ? F.sprint : 0) | (this.swim ? F.swim : 0) | (this.glide ? F.glide : 0) | (this.ride || this.seat ? F.raft : 0) }
   forward() { const c = Math.cos(this.pitch); return new THREE.Vector3(-Math.sin(this.yaw) * c, Math.sin(this.pitch), -Math.cos(this.yaw) * c) }
-  put(x: number, y: number, z: number) { Object.assign(this.body, { x, y, z, vx: 0, vy: 0, vz: 0 }); this.smoothY = y; this.peak = y }
+  put(x: number, y: number, z: number) { Object.assign(this.body, { x, y, z, vx: 0, vy: 0, vz: 0 }); this.smoothY = y; this.peak = y; this.seat = null; this.leave() }
   /** Whether the land all around the body is there. Missing land counts as solid. */
   landed() { const b = this.body, r = b.w / 2 + 0.1; return [-r, r].every((i) => [-r, r].every((k) => this.world.has(Math.floor(b.x + i), Math.floor(b.z + k)))) }
   /** Moves up until nothing is in the way. */
@@ -54,18 +56,131 @@ export class Player {
 
   /** Free flight through everything, for the editor. */
   ghost(dt: number, i: Input, up: number, v: number) {
+    this.leave(); this.seat = null
     const b = this.body, f = this.forward(), s = Math.sin(this.yaw), c = Math.cos(this.yaw), k = Math.min(1, dt * 12), q = this.world.bounds
     b.vx += ((f.x * i.z + c * i.x) * v - b.vx) * k; b.vy += ((f.y * i.z + up) * v - b.vy) * k; b.vz += ((f.z * i.z - s * i.x) * v - b.vz) * k
     b.x = Math.max(q.x0 - 60, Math.min(q.x1 + 60, b.x + b.vx * dt)); b.y = Math.max(1, Math.min(560, b.y + b.vy * dt)); b.z = Math.max(q.z0 - 60, Math.min(q.z1 + 60, b.z + b.vz * dt))
     this.smoothY = this.peak = b.y; this.rest = 0; this.crouch = this.swim = this.glide = false; this.eyeY = 1.62 * this.S
   }
 
+  // ------------------------------------------------------------ on things that move
+  /** Everything that moves in this world. */
+  rigs: Rigs | null = null
+  /** What the feet are on, if that moves. The body itself always stays in real coordinates. */
+  deck: Rig | null = null
+  /** The seat someone is in: its cell, in the yard or in the world. */
+  seat: { x: number; y: number; z: number; yaw: number } | null = null
+  /** Whether a real place is inside a hull that keeps the water out. */
+  dry: (x: number, y: number, z: number) => boolean = () => false
+  /** Hit by something that moves, at a speed. */
+  onRam: (v: number, r: Rig) => void = () => {}
+  /** Place and speed on the deck, how the deck was turned, and the speed it lent. */
+  private at: V3 = [0, 0, 0]; private lv: V3 = [0, 0, 0]; private heading = 0; private lent: V3 = [0, 0, 0]
+  /** Where the body was in the grid of each thing nearby. */
+  private rel = new Map<number, V3>()
+  private pressed: Rig | null = null
+  private fluid(x: number, y: number, z: number): 0 | 1 | 2 {
+    const f = fluidAt(this.world, x, y, z)
+    if (x < YARD) return f && this.rigs?.size && this.dry(x, y, z) ? 0 : f
+    if (f || !this.deck) return f
+    const q = this.deck.real(x, y, z), g = fluidAt(this.world, ...q)
+    return g && this.dry(...q) ? 0 : g
+  }
+  /** Where the body is on what it stands on, for others to see it there. */
+  aboard(): { rig: number; lx: number; ly: number; lz: number } { const d = this.deck, a = this.seat && d ? d.local(this.body.x, this.body.y, this.body.z) : this.at; return d ? { rig: d.id, lx: a[0], ly: a[1], lz: a[2] } : { rig: 0, lx: 0, ly: 0, lz: 0 } }
+  /** Steps onto something that moves. */
+  board(r: Rig, at?: V3) {
+    const b = this.body, c = r.speedAt(b.x, b.y, b.z)
+    this.deck = r; this.at = at ?? r.local(b.x, b.y, b.z); this.lv = unspin(r.O, [b.vx - c[0], b.vy - c[1], b.vz - c[2]]); this.heading = yawOf(r.O); this.lent = [b.vx, b.vy, b.vz]; this.rel.clear()
+  }
+  leave() { this.deck = null; this.rel.clear() }
   move(dt: number, i: Input) {
+    const R = this.rigs, b = this.body
+    if (this.deck && R?.get(this.deck.id) !== this.deck) this.leave()
+    if (this.seat) { this.sitting(dt); return }
+    if (!R?.size || this.ride || dt <= 0) { this.deck = null; this.walk(dt, i); return }
+    if (this.deck && (this.flying || spin(this.deck.O, [0, 1, 0])[1] < 0.55)) this.leave()
+    const from: V3 = [b.x, b.y, b.z], step = this.flying || this.glide ? 0 : 0.6 * this.size * this.world.scale
+    this.pressed = null
+    if (this.deck) this.onDeck(dt, i, from, step)
+    else this.walk(dt, i)
+    const near = R.near(b.x, b.y + b.h / 2, b.z, 2.5 + b.h)
+    for (const id of this.rel.keys()) if (!near.some((r) => r.id === id)) this.rel.delete(id)
+    for (const r of near) if (r !== this.deck) this.meet(r, dt, from, step)
+  }
+  /** Walks in the grid of what carries the body, and then goes along with it. */
+  private onDeck(dt: number, i: Input, from: V3, step: number) {
+    const r = this.deck!, b = this.body, h = yawOf(r.O), turn = Math.atan2(Math.sin(h - this.heading), Math.cos(h - this.heading)), hit = unspin(r.O, [b.vx - this.lent[0], b.vy - this.lent[1], b.vz - this.lent[2]]), up = this.at[1] - b.y
+    b.x = this.at[0]; b.y = this.at[1]; b.z = this.at[2]; b.vx = this.lv[0] + hit[0]; b.vy = this.lv[1] + hit[1]; b.vz = this.lv[2] + hit[2]
+    this.yaw += turn - h; this.smoothY += up; this.peak += up; this.heading = h
+    this.walk(dt, i)
+    // Nobody keeps their footing on a deck that lies very crooked.
+    const tilt = unspin(r.O, [0, -1, 0]), lean = Math.hypot(tilt[0], tilt[2]); if (lean > 0.42 && b.ground) { b.vx += tilt[0] * 26 * dt; b.vz += tilt[2] * 26 * dt; b.x += tilt[0] * (lean - 0.36) * 9 * dt; b.z += tilt[2] * (lean - 0.36) * 9 * dt }
+    this.at = [b.x, b.y, b.z]; this.lv = [b.vx, b.vy, b.vz]
+    const T = r.real(b.x, b.y, b.z), c = r.speedAt(...T), v = spin(r.O, this.lv), onIt = b.ground, dy = T[1] - b.y
+    this.yaw += h; this.smoothY += dy; this.peak += dy
+    // The land is in the way too: quays, tunnels, trees.
+    const g = { ...b, x: from[0], y: from[1], z: from[2], vx: (T[0] - from[0]) / dt, vy: (T[1] - from[1]) / dt, vz: (T[2] - from[2]) / dt, ground: true }
+    if (Math.hypot(g.vx, g.vy, g.vz) < 90) moveBody(this.world, g, dt, step); else Object.assign(g, { x: T[0], y: T[1], z: T[2], ground: false })
+    const off = Math.hypot(g.x - T[0], g.y - T[1], g.z - T[2])
+    b.x = g.x; b.y = g.y; b.z = g.z
+    if (off > 0.004) { this.at = r.local(g.x, g.y, g.z); this.smoothY += g.y - T[1] }
+    b.vx = v[0] + c[0]; b.vy = v[1] + c[1]; b.vz = v[2] + c[2]; this.lent = [b.vx, b.vy, b.vz]; b.ground = onIt || g.ground
+    const q = r.box, m = 0.9
+    if ((!onIt && g.ground && g.y >= T[1] - 0.004) || (this.wet >= 2 && !this.climb) || (!onIt && (this.at[0] < q[0] - m || this.at[0] > q[3] + m || this.at[2] < q[2] - m || this.at[2] > q[5] + m || this.at[1] < q[1] - m || this.at[1] > q[4] + 5))) { if (onIt || g.ground) { b.vx = v[0]; b.vy = 0; b.vz = v[2] } this.leave() }
+  }
+  /** Bumps into, is pushed by, or steps onto something that moves. */
+  private meet(r: Rig, dt: number, from: V3, step: number) {
+    const b = this.body, was = this.rel.get(r.id) ?? r.local(...from), now = r.local(b.x, b.y, b.z), q: Body = { x: was[0], y: was[1], z: was[2], vx: (now[0] - was[0]) / dt, vy: (now[1] - was[1]) / dt, vz: (now[2] - was[2]) / dt, w: b.w, h: b.h, ground: b.ground }
+    const level = spin(r.O, [0, 1, 0])[1] > 0.75, v0 = Math.hypot(q.vx, q.vy, q.vz)
+    if (v0 > 120) { this.rel.set(r.id, now); return }
+    const vx = q.vx, vy = q.vy, vz = q.vz, n = Math.max(1, Math.ceil((v0 * dt) / 0.4))
+    for (let k = 0; k < n; k++) moveBody(this.world, q, dt / n, level ? step : 0, false, 0)
+    const off = Math.hypot(q.x - now[0], q.y - now[1], q.z - now[2]), side = (vx && !q.vx) || (vz && !q.vz)
+    this.rel.set(r.id, [q.x, q.y, q.z])
+    const ladder = level && !this.flying && !this.deck && climbing(this.world, q)
+    if (off > 0.002) {
+      const T = r.real(q.x, q.y, q.z), c = r.speedAt(...T), g: Body = { ...b, vx: (T[0] - b.x) / dt, vy: (T[1] - b.y) / dt, vz: (T[2] - b.z) / dt }
+      moveBody(this.world, g, dt, 0)
+      const y0 = b.y, l = unspin(r.O, [b.vx - c[0], b.vy - c[1], b.vz - c[2]]), hard = Math.hypot(vx && !q.vx ? l[0] : 0, vy > 0 && !q.vy ? l[1] : 0, vz && !q.vz ? l[2] : 0)
+      if (vx && !q.vx) l[0] = 0; if (vy && !q.vy) l[1] = 0; if (vz && !q.vz) l[2] = 0
+      const v = spin(r.O, l); b.x = g.x; b.y = g.y; b.z = g.z; b.vx = v[0] + c[0]; b.vy = v[1] + c[1]; b.vz = v[2] + c[2]
+      if (Math.abs(b.y - y0) < 0.7) this.smoothY += b.y - y0
+      if (side) { this.pressed = r; this.blocked = true; const ram = Math.hypot(...c) > 5 ? hard : 0; if (ram > 6) this.onRam(ram, r) }
+    }
+    if (((q.ground && vy <= 0.01) || ladder) && level && !this.flying && !(this.deck && this.body.ground)) {
+      const fell = (this.peak - b.y) / this.S, stood = b.ground
+      this.board(r, [q.x, q.y, q.z]); b.ground = q.ground; if (q.ground) { this.lv[1] = 0; if (!stood && fell > 0.4 && !this.wet) { if (fell > 0.9) this.on.step(); this.on.land(fell) } this.peak = b.y }
+    }
+  }
+  /** Fixed to a seat, which may itself be on the move. */
+  private sitting(dt: number) {
+    const q = this.seat!, b = this.body, r = this.rigs?.at(q.x, q.z) ?? null, [x, y, z] = [q.x + 0.5, q.y + 0.36, q.z + 0.5], T: V3 = r ? r.real(x, y, z) : [x, y, z], c: V3 = r ? r.speedAt(...T) : [0, 0, 0]
+    if (this.deck !== r) { this.deck = r; this.heading = r ? yawOf(r.O) : 0 }
+    if (r) { const h = yawOf(r.O); this.yaw += Math.atan2(Math.sin(h - this.heading), Math.cos(h - this.heading)); this.heading = h; this.at = [x, y, z] }
+    b.x = T[0]; b.y = T[1]; b.z = T[2]; b.vx = c[0]; b.vy = c[1]; b.vz = c[2]; this.lent = c; this.lv = [0, 0, 0]; b.ground = true; b.h = 1.3 * this.S
+    this.crouch = this.swim = this.glide = this.flying = this.sprint = this.climb = false; this.wet = this.lava = 0; this.smoothY = this.peak = b.y; this.eyeY += (1.02 * this.S - this.eyeY) * Math.min(1, dt * 10)
+  }
+  /** Gets up, onto a place next to the seat that is free. */
+  rise() {
+    const q = this.seat; if (!q) return
+    this.seat = null; const r = this.rigs?.at(q.x, q.z), b = this.body, w = this.world; this.fit()
+    const c = Math.cos(q.yaw), s = Math.sin(q.yaw), ways = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-2, 0], [2, 0], [0, 0]]
+    for (const up of [0.02, 1.02, 2.02, -0.98]) for (const [a, k] of ways) {
+      const l: V3 = [q.x + 0.5 + a * c - k * s, q.y + up, q.z + 0.5 - a * s - k * c], T = r ? r.real(...l) : l
+      if (overlaps(w, ...l, 0.29 * this.S, 1.8 * this.S) || (r && overlaps(w, ...T, 0.29 * this.S, 1.8 * this.S))) continue
+      if (up > 1.5 || up < 0) { if (!overlaps(w, l[0], l[1] - 0.6, l[2], 0.29 * this.S, 0.5) && up < 0) continue }
+      b.x = T[0]; b.y = T[1]; b.z = T[2]; b.ground = false; this.smoothY = this.peak = b.y; if (r) { const v = r.speedAt(...T); b.vx = v[0]; b.vy = v[1]; b.vz = v[2]; this.board(r, l) } else b.vx = b.vy = b.vz = 0
+      return
+    }
+  }
+
+  private walk(dt: number, i: Input) {
     const b = this.body, w = this.world, S = this.S, R = this.rule
     if (!w.has(Math.floor(b.x), Math.floor(b.z)) && w.inside(Math.floor(b.x), 1, Math.floor(b.z))) { b.vx = b.vy = b.vz = 0; return } // wait for the land to arrive
     const l = Math.hypot(i.x, i.z) || 1, s = Math.sin(this.yaw), c = Math.cos(this.yaw), dx = (i.x * c - i.z * s) / l, dz = (-i.x * s - i.z * c) / l, moving = i.x || i.z ? 1 : 0
     if (this.ride) { this.riding(dt, i, dx * moving, dz * moving); return }
-    const at = (h: number) => fluidAt(w, b.x, b.y + h * S, b.z), flat = this.swim && b.h < 1.2 * S, feet = at(flat ? 0.08 : 0.2), waist = at(flat ? 0.3 : 0.75), head = fluidAt(w, b.x, b.y + this.eyeY - 0.05 * S, b.z), was = this.wet
+    const at = (h: number) => this.fluid(b.x, b.y + h * S, b.z), flat = this.swim && b.h < 1.2 * S, feet = at(flat ? 0.08 : 0.2), waist = at(flat ? 0.3 : 0.75), head = this.fluid(b.x, b.y + this.eyeY - 0.05 * S, b.z), was = this.wet
     this.wet = head === 1 ? 3 : waist === 1 ? 2 : feet === 1 ? 1 : 0
     this.lava = feet === 2 || waist === 2 ? 1 : 0
     if (!was && this.wet && b.vy < -3 * S) this.on.splash(-b.vy / S)
@@ -159,7 +274,8 @@ export class Player {
   private bank(dx: number, dz: number, moving: number, against: boolean) {
     if (!moving || !against) return false
     const b = this.body, S = this.S, x = b.x + dx * 0.4 * S, z = b.z + dz * 0.4 * S
-    for (let h = 0.25; h <= 2.3; h += 0.25) if (!overlaps(this.world, x, b.y + h * S, z, b.w / 2, b.h)) { this.leap = Math.sqrt(2 * 32 * (h + 0.2)) * S * 0.96; return true }
+    const r = this.pressed, free = (h: number) => !overlaps(this.world, x, b.y + h * S, z, b.w / 2, b.h) && (!r || !overlaps(this.world, ...r.local(x, b.y + h * S, z), b.w / 2, b.h))
+    for (let h = 0.25; h <= 2.3; h += 0.25) if (free(h)) { this.leap = Math.sqrt(2 * 32 * (h + 0.2)) * S * 0.96; return true }
     return false
   }
   private canHop(dx: number, dz: number) { const b = this.body, S = this.S, x = b.x + dx * 0.5 * S, z = b.z + dz * 0.5 * S; return overlaps(this.world, x, b.y, z, b.w / 2, 0.9 * S) && !overlaps(this.world, x, b.y + 1.02 * S, z, b.w / 2, b.h) && !overlaps(this.world, b.x, b.y + 0.2 * S, b.z, b.w / 2, b.h + 0.85 * S) }

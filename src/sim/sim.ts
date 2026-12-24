@@ -6,13 +6,14 @@ import { biomes, type TreeKind } from '../engine/gen/biomes'
 import { grow, isLeaf } from '../engine/gen/flora'
 import { CAGED, type Spawn } from '../engine/gen/structures'
 import { fallBody, raycast } from '../engine/physics'
-import { batchSize, chunkKey, colKey, colPos, CS, CY, forBatch, isShared, keyPos, posKey, WY, type Batch } from '../engine/world'
+import { batchSize, chunkKey, colKey, colPos, CS, CY, forBatch, inYard, isShared, keyPos, posKey, WY, type Batch } from '../engine/world'
 import { itemInfo } from '../game/items'
 import { breakCells, facing, soft } from '../game/placing'
 import { leafCells } from '../net/use'
 import type { Meta, MobSave, Slots } from '../net/codec'
 import { F, hourOf, type Player, type Session } from '../net/session'
 import { Blaze } from './blaze'
+import { Carried } from '../motion/carry'
 import { Creatures, raftItem, type Mob } from './creatures'
 import { Fluids } from './fluids'
 import { burning, idle, smelt } from './furnace'
@@ -75,6 +76,7 @@ export class Sim {
       players: () => this.players, all: (m) => s.all(m), tell: (p, m) => s.tell(p, m), spill: (id, n, x, y, z) => s.spill(id, n, x, y, z, (R() - 0.5) * 2, 2.6, (R() - 0.5) * 2),
       boom: (x, y, z, p, by) => this.explode(x, y, z, p, by, this.rules.grief !== false), shoot: (k, m, x, y, z, vx, vy, vz, n) => { const u = s.world.scale; this.fire(k, x, y, z, vx * u, vy * u, vz * u, n, null, m) }, door: (x, y, z, open) => this.door(x, y, z, open),
     })
+    this.mobs.carried = new Carried(s.world, s.rigs)
   }
   get rules() { return this.s.game.rules }
   private roll: Player[] = []
@@ -133,8 +135,10 @@ export class Sim {
   left(p: Player) { for (const [k, pid] of this.locks) if (pid === p.pid) this.locks.delete(k); this.mobs.off(p); this.sleepers.delete(p.pid) }
 
   // ------------------------------------------------------------ after a change
-  edited(b: Batch, before: Batch | null = null) {
+  /** `moved` means that the blocks only changed places, as when a vehicle is launched: nothing breaks off for want of support. */
+  edited(b: Batch, before: Batch | null = null, moved = false) {
     if (this.quiet) return
+    if (moved) { if (this.rules.flow !== false) forBatch(b, (x, y, z) => { if (!inYard(x)) this.fluids.touch(x, y, z) }); this.flush(); return }
     if (before) forBatch(before, (x, y, z, s) => { // half of a double chest is gone: the other half stands alone again
       if (defOf(s).key !== 'chest2' || defOf(this.s.world.get(x, y, z)).key === 'chest2') return
       const [i, k] = [[1, 0], [0, 1], [-1, 0], [0, -1]][s & 3], q = s & 4 ? -1 : 1, X = x + i * q, Z = z + k * q, n = this.s.world.get(X, y, Z)
@@ -317,7 +321,7 @@ export class Sim {
   }
 
   // ------------------------------------------------------------ chests and furnaces
-  private near(p: Player, x: number, y: number, z: number, d = 9) { return Math.hypot(p.x - x - 0.5, p.y + 1 - y, p.z - z - 0.5) < d * this.s.world.scale }
+  private near(p: Player, x: number, y: number, z: number, d = 9) { if (inYard(x)) { const q = this.s.rigs.real(x + 0.5, y, z + 0.5); x = q[0] - 0.5; y = q[1]; z = q[2] - 0.5 } return Math.hypot(p.x - x - 0.5, p.y + 1 - y, p.z - z - 0.5) < d * this.s.world.scale }
   /** Contents of a container, rolled the first time anyone looks. */
   private box(x: number, y: number, z: number): Meta | null {
     const w = this.s.world, s = w.get(x, y, z), d = defOf(s), k = posKey(x, y, z)

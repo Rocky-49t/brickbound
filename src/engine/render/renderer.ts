@@ -2,12 +2,13 @@ import * as THREE from 'three'
 import { GREEN_SIDES, tileData, TS } from '../../content/textures'
 import { tiles as TILES } from '../../content/blocks'
 import type { Pack } from './pack'
-import { chunkKey, chunkPos, CS, CY, WY, type Bounds } from '../world'
+import { chunkKey, chunkPos, CS, CY, WY, yardCol, type Bounds } from '../world'
 import { ALL_VIS, PAIR } from '../mesher'
 import type { MeshMsg } from '../worker'
 import { seenAlong, seenFrom } from '../facing'
 import { Bearer, Land, Probe, type Job, type Probed, type Slab } from './land'
 import { PRESETS, type Quality } from './quality'
+import { Bodies } from './bodies'
 import * as S from './shaders'
 
 export { PRESETS, type Quality } from './quality'
@@ -78,6 +79,7 @@ export class Renderer {
   private view: ChunkView[] = []
   private viewVP = new THREE.Matrix4()
   models = new THREE.Group() // things that cast shadows
+  bodies = new Bodies(this)
   /** Name tags and bubbles, drawn over the finished picture. */
   overlay = new THREE.Group()
   private over = new THREE.Scene()
@@ -229,7 +231,7 @@ export class Renderer {
       fBlend: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { FINE: 1, BLEND: 1, ...sw } as Record<string, unknown>, transparent: true, depthWrite: true }),
       dFine: this.raw(S.DEPTH_VS, S.DEPTH_FS, { defines: { FINE: 1, CUT: 1, ...sw } as Record<string, unknown>, side: THREE.DoubleSide, colorWrite: false }),
     }
-    if (old) { for (const c of this.chunks.values()) this.paint(c); for (const m of Object.values(old)) m.dispose() }
+    if (old) { for (const c of this.chunks.values()) this.paint(c); for (const m of Object.values(old)) m.dispose(); this.bodies.repaint() }
     if (!this.bearers.length) this.bearers = [new Bearer('data', this.mat.solid, 0.1), new Bearer('data', this.mat.cut, 1), new Bearer('data', this.mat.cut, 1.5), new Bearer('fine', this.mat.fSolid, 0.5), new Bearer('fine', this.mat.fCut, 1.2)]
     this.wear(false)
     if (!this.asker) { this.asker = new Bearer('data', this.mat.dSolid, 7); this.asker.onAfterRender = () => this.probe.ask(this.view, this.viewVP, this.origin.x, this.origin.z) }
@@ -287,6 +289,7 @@ export class Renderer {
   }
 
   setChunk(m: MeshMsg) {
+    if (yardCol(chunkPos(m.k)[0])) return this.bodies.set(m)
     if (m.vis === ALL_VIS ? this.vis.delete(m.k) : this.vis.get(m.k) !== m.vis) { if (m.vis !== ALL_VIS) this.vis.set(m.k, m.vis); this.visStale = true }
     let c = this.chunks.get(m.k)
     if (!m.passes.some((p) => p.length)) { if (c) this.dropChunk(c); return }
@@ -306,8 +309,8 @@ export class Renderer {
     this.paint(c)
   }
   private dropChunk(c: ChunkView) { for (const s of c.slabs) if (s) this.land.free(s); for (const p of c.parts) p?.geometry.dispose(); this.chunks.delete(c.k); this.visStale = true }
-  dropColumn(cx: number, cz: number) { for (let cy = 0; cy < CY; cy++) { const k = chunkKey(cx, cy, cz), c = this.chunks.get(k); this.vis.delete(k); if (c) this.dropChunk(c) } }
-  clearChunks() { for (const c of [...this.chunks.values()]) this.dropChunk(c); this.vis.clear(); this.open = []; this.chunkRoot.children = [] }
+  dropColumn(cx: number, cz: number) { if (yardCol(cx)) return this.bodies.dropColumn(cx, cz); for (let cy = 0; cy < CY; cy++) { const k = chunkKey(cx, cy, cz), c = this.chunks.get(k); this.vis.delete(k); if (c) this.dropChunk(c) } }
+  clearChunks() { this.bodies.clear(); for (const c of [...this.chunks.values()]) this.dropChunk(c); this.vis.clear(); this.open = []; this.chunkRoot.children = [] }
 
   /** Climate colours for one column: 8×8 samples of grass, foliage and water, three bytes each, 64 = unchanged. */
   setTint(cx: number, cz: number, t: Uint8Array | null) {

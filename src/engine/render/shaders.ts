@@ -143,6 +143,9 @@ layout(location = 0) in uvec4 fine;
 layout(location = 0) in uvec2 data;
 #endif
 out vec3 vUv; out vec3 vWorld; out vec3 vLight; flat out vec3 vN; flat out uint vFlag;
+#ifdef BODY
+out vec3 vAt; flat out vec3 vNl; uniform vec2 uBody;
+#endif
 ${NORMALS}${SWAY}
 const float D8 = 0.7071;
 const vec2 DIR8[8] = vec2[8](vec2(1,0),vec2(D8,D8),vec2(0,1),vec2(-D8,D8),vec2(-1,0),vec2(-D8,-D8),vec2(0,-1),vec2(D8,-D8));
@@ -154,7 +157,10 @@ void main() {
   #endif
   uint n = data.y & 15u;
   vN = NRM[n];
-  #ifdef ITEM
+  #ifdef BODY
+  vNl = vN; vAt = p; p = swayed(p, p, (data.y >> 25) & 3u); // everything that must not swim over the blocks is worked out in their own grid
+  #endif
+  #if defined(ITEM) || defined(BODY)
   vN = normalize(mat3(modelMatrix) * vN);
   #endif
   #ifdef FINE
@@ -184,7 +190,11 @@ void main() {
     vUv.z += float((int(uTime * 13.0) + int(ao) * 2) & 7);
   }
   vec4 w = modelMatrix * vec4(p, 1.0);
+  #ifdef BODY
+  vLight.x *= uBody.x; vLight.y = max(vLight.y, uBody.y);
+  #else
   w.xyz = swayed(w.xyz, p, vFlag & 3u);
+  #endif
   vWorld = w.xyz;
   #if !defined(ITEM) && !defined(BLEND)
   // Joined faces meet along edges without sharing corners, which leaves single bright pixels between them.
@@ -192,9 +202,16 @@ void main() {
   if (n < 6u && (vFlag & 1u) == 0u) {
     int k = gl_VertexID & 3, s = int(data.y >> 31), i = ((n == 0u || n == 2u || n == 5u) ? s + 4 - k : s + k) & 3;
     vec3 e = w.xyz - uCam; float far = max(length(e), 0.1);
+    #ifdef BODY
+    e = e * mat3(modelMatrix);
+    #endif
     vec2 c = vec2(i == 1 || i == 2 ? 1.0 : -1.0, i > 1 ? 1.0 : -1.0);
     vec3 a = far * 0.0003 + min(abs(e) * 0.00012 * far / max(abs(dot(e, NRM[n])), 0.05), vec3(0.25));
-    w.xyz += a * (n < 2u ? vec3(0.0, c.y, c.x) : n < 4u ? vec3(c.x, 0.0, c.y) : vec3(c.x, c.y, 0.0));
+    a *= n < 2u ? vec3(0.0, c.y, c.x) : n < 4u ? vec3(c.x, 0.0, c.y) : vec3(c.x, c.y, 0.0);
+    #ifdef BODY
+    a = mat3(modelMatrix) * a;
+    #endif
+    w.xyz += a;
   }
   #endif
   #ifdef ITEM
@@ -217,6 +234,14 @@ uniform sampler2DArray uBumps; uniform float uSnow;
 ${GLOSS}
 #endif
 in vec3 vUv; in vec3 vWorld; in vec3 vLight; flat in vec3 vN; flat in uint vFlag;
+#ifdef BODY
+in vec3 vAt; flat in vec3 vNl;
+#define PLACE vAt
+#define FACING vNl
+#else
+#define PLACE (vWorld + uOrigin)
+#define FACING vN
+#endif
 out vec4 outColor;
 void main() {
   uint kind = vFlag & 3u, tint = (vFlag >> 3) & 3u;
@@ -225,9 +250,9 @@ void main() {
   {
     vec2 dx = dFdx(vUv.xy), dy = dFdy(vUv.xy), f = vUv.xy, sg = vec2(1.0); bool sw = false; mat3 F = frame(vN, vWorld, dx, dy);
     #if !((defined(CUT) || defined(BLEND) || defined(ITEM)) && !defined(FRESH) && !defined(FINE))
-    if (kind == 2u && vN.y > 0.5) { // walls keep their pictures in line, which join without seams
+    if (kind == 2u && FACING.y > 0.5) { // walls keep their pictures in line, which join without seams
       vec2 b = floor(vUv.xy);
-      uint h = (uint(int(b.x)) * 374761393u + uint(int(b.y)) * 668265263u) ^ (uint(int(floor(dot(vWorld + uOrigin, abs(vN))+ 0.5)) & 255) * 2246822519u); h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16;
+      uint h = (uint(int(b.x)) * 374761393u + uint(int(b.y)) * 668265263u) ^ (uint(int(floor(dot(PLACE, abs(FACING)) + 0.5)) & 255) * 2246822519u); h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16;
       f = vUv.xy - b - 0.5; sw = (h & 1u) != 0u; if (sw) { f = f.yx; dx = dx.yx; dy = dy.yx; }
       sg = vec2((h & 2u) != 0u ? -1.0 : 1.0, (h & 4u) != 0u ? -1.0 : 1.0); f = f * sg + 0.5; dx *= sg; dy *= sg;
     }
@@ -245,7 +270,7 @@ void main() {
     vec2 s = (bump.xy * 2.0 - 1.004) * sg; if (sw) s = s.yx;
     nn = normalize(F[0] * s.x + F[1] * s.y + vN * sqrt(max(1.0 - dot(s, s), 0.05))); gloss = bump.a;
     #ifndef ITEM
-    vec3 wp = mod(vWorld + uOrigin, 3000.0); // broad stains and lighter patches, so that large areas do not repeat
+    vec3 wp = mod(PLACE, 3000.0); // broad stains and lighter patches, so that large areas do not repeat
     t.rgb *= 1.0 + 0.055 * (sin(wp.x * 0.83 + sin(wp.z * 0.57 + wp.y * 0.41) * 1.9) + sin(wp.z * 0.71 - wp.y * 0.93 + sin(wp.x * 0.37) * 2.3));
     float wet = uRain * (1.0 - uSnow) * step(0.5, vN.y) * smoothstep(0.85, 1.0, vLight.x) * smoothstep(0.02, 0.10, max(t.r, max(t.g, t.b)));
     t.rgb *= 1.0 - 0.36 * wet; gloss = mix(gloss, max(gloss, 0.74 - bump.b * 0.5), wet); nn = normalize(mix(nn, vN, wet * 0.6 * (1.0 - bump.b)));
@@ -257,7 +282,7 @@ void main() {
   vec4 t;
   if (kind == 2u) { // ground: turned or mirrored differently on every block
     vec2 b = floor(vUv.xy), f = vUv.xy - b - 0.5;
-    uint h = (uint(int(b.x)) * 374761393u + uint(int(b.y)) * 668265263u) ^ (uint(int(floor(dot(vWorld + uOrigin, abs(vN))+ 0.5)) & 255) * 2246822519u); h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16;
+    uint h = (uint(int(b.x)) * 374761393u + uint(int(b.y)) * 668265263u) ^ (uint(int(floor(dot(PLACE, abs(FACING)) + 0.5)) & 255) * 2246822519u); h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16;
     if ((h & 1u) != 0u) f = f.yx;
     f *= vec2((h & 2u) != 0u ? -1.0 : 1.0, (h & 4u) != 0u ? -1.0 : 1.0);
     t = textureGrad(uTiles, vec3(f + 0.5, vUv.z), dFdx(vUv.xy), dFdy(vUv.xy));
@@ -269,7 +294,7 @@ void main() {
   t.a = 1.0;
   #endif
   if (tint != 0u) {
-    #ifdef ITEM
+    #if defined(ITEM) || defined(BODY)
     vec3 k = vec3(1.0);
     #else
     vec3 k = texture(uTint, vec3(vWorld.xz / 1024.0, float(tint - 1u))).rgb * 3.984;

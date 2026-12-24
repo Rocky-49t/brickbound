@@ -27,6 +27,8 @@ function cells(tile: number): number[] {
 const any = <T>(l: T[]) => l[Math.floor(Math.random() * l.length)], sway = () => (Math.random() - 0.5) * 2
 
 export class Particles {
+  /** Where a place really is; blocks of moving things are given by their place in the yard. */
+  where: (x: number, y: number, z: number) => [number, number, number] = (x, y, z) => [x, y, z]
   private N = 1100
   private pos = new Float32Array(this.N * 3)
   private col = new Float32Array(this.N * 4)
@@ -45,6 +47,7 @@ export class Particles {
   }
   /** `up` and `side` are speeds, `size` is in blocks and `light` above 1 glows. */
   emit(x: number, y: number, z: number, rgb: number[], n: number, spread = 0.4, up = 3, size = 0.13, light = 1, side = 3, kind: Look = light >= 1.4 ? 'spark' : 'crumb', tile = 0) {
+    ;[x, y, z] = this.where(x, y, z)
     const l = LOOKS.indexOf(kind), w = WAY[l], c = kind === 'chip' ? cells(tile) : null
     for (let i = 0; i < n; i++) {
       const k = this.head; this.head = (this.head + 1) % this.N
