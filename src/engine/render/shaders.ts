@@ -540,7 +540,7 @@ uniform sampler2D uMap; uniform vec2 uLight; uniform int uMode;
 ${SKYFN}${LIGHTFN}
 in vec2 vUv; in vec3 vN; in vec3 vWorld; out vec4 outColor;
 void main() {
-  vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
+  vec3 n = normalize(vN); if (dot(n, uCam - vWorld) < 0.0) n = -n; // by the smooth normal: whole triangles would leave a jagged edge along folds
   vec3 a = texture(uMap, vUv).rgb;
   vec3 c = lit(a, uMode == 3 ? n : normalize(n + vec3(0.0, 0.55, 0.0)), vWorld, uLight, 1.0);
   outColor = vec4(applyFog(c, vWorld, uLight.x), 1.0);

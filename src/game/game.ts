@@ -16,7 +16,7 @@ import { realPack, type Pack } from '../engine/render/pack'
 import { Streamer } from '../engine/stream'
 import EngineWorker from '../engine/worker?worker'
 import { BatchBuilder, forBatch, keyPos, posKey, type Batch, type WorldDef } from '../engine/world'
-import { isBits, mainOf, readFine } from '../engine/fine'
+import { isBits, mainOf, readFine, readTag, tagsIn } from '../engine/fine'
 import type { Meta, Person, Waypoint } from '../net/codec'
 import { F, hourOf, RANK, Session, spawnOf } from '../net/session'
 import { LEAF, usable } from '../net/use'
@@ -53,6 +53,8 @@ const eased = (q: Quality, [p, d]: [number, number]): Quality => ({
 })
 interface OpenBox { x: number; y: number; z: number; kind: BoxKind; m: Meta; dirty: boolean; sent: number }
 
+/** Windows that hide the world almost entirely. */
+const COVERS = new Set(['loom', 'map'])
 export class Game {
   r: Renderer
   session: Session
@@ -555,6 +557,7 @@ export class Game {
     const h = this.hit, tool = itemInfo(this.inv.held?.id ?? '')?.tool, s = this.survive
     if (tool && this.tool(tool.id, 0, h, fresh)) { this.swing(); return }
     if (fresh && s.using) return
+    if (this.banner) { if (fresh) this.lower(this.banner); return }
     if (this.target && (!h || this.target.dist <= h.dist)) { if (fresh) { this.swing(); s.strike(this.target) } return }
     if (this.mode === 'survival') { if (fresh) { this.swing(); if (!h) s.miss() } return } // digging happens every frame
     if (fresh || h) this.swing()
@@ -563,6 +566,18 @@ export class Game {
     if (this.grave(h)) { if (fresh) toast('Someone’s things are in there. Right-click to take them out'); return }
     if (BOXES.has(defOf(h.state).key)) this.session.send({ t: 'spillbox', x: h.x, y: h.y, z: h.z })
     this.set(breakCells(this.session.world, h.x, h.y, h.z), 'break')
+  }
+  /** The flag that sneaking and clicking would take down. */
+  private banner: ReturnType<Flags['aim']> = null
+  /** Takes a flag down, from anywhere on its cloth. */
+  private lower(f: NonNullable<ReturnType<Flags['aim']>>) {
+    if (!this.session.can) return this.refused()
+    const w = this.session.world, s = w.get(f.x, f.y, f.z), id = f.piece ? readTag(tagsIn(this.session.metaAt(f.x, f.y, f.z)?.bits).find((q) => [q.x, q.y, q.z].join() === f.piece!.join())?.p.t).flag : this.session.metaAt(f.x, f.y, f.z)?.flag
+    const e = this.p.forward(), b = this.p.body, at = { x: b.x + e.x * f.dist, y: this.p.eye + e.y * f.dist, z: b.z + e.z * f.dist }
+    this.banner = null; this.flags.mark(null); this.swing(); sound.block('cloth', 'break', at)
+    if (f.piece) this.tiny.retag(f.x, f.y, f.z, f.piece, null)
+    else { this.parts.block(f.x, f.y, f.z, s, Math.max(0.25, this.lightAt(at.x, at.y, at.z)[0])); this.set([[f.x, f.y, f.z, 0]], 'take down flag') }
+    if (this.mode === 'survival' && id) this.session.send({ t: 'drop', list: [{ id, n: 1, x: at.x, y: at.y, z: at.z, vx: 0, vy: 1.5, vz: 0 }] })
   }
   /** Right button: use what is there, use what is held, or place it. */
   private right(fresh: boolean) {
@@ -885,6 +900,7 @@ export class Game {
   hoof(x: number, y: number, z: number, vol: number) { const k = this.ground(x, y, z); if (!k) return; const hard = ['stone', 'deep', 'brick', 'ceramic', 'wood', 'metal', 'crystal', 'glass'].includes(k); sound.fx(hard ? 'clop' : 'hoof', { x, y, z }, vol); if (!hard) sound.block(k, 'step', { x, y, z }, 0.8) }
 
   // ------------------------------------------------------------ frame
+  private drewAt = 0
   private frame = (now: number) => {
     this.raf = requestAnimationFrame(this.frame)
     const t0 = performance.now(), was = this.last
@@ -923,7 +939,9 @@ export class Game {
     else if (P.ride && !(P.ride.drive && P.ride.seat === 0)) { const a = this.cast.mobs.get(P.ride.id); if (a) Object.assign(P.ride, { x: a.x, y: a.y, z: a.z, yaw: a.yaw }) }
     this.shake = Math.max(0, this.shake - dt * 2.2)
     this.glow(); this.mist(dt)
-    if (this.shown) this.r.render(this.time)
+    // Behind a window that covers the screen the world is only drawn now and then, which leaves the computer to the window.
+    const covered = COVERS.has(hud.screen)
+    if (this.shown && (!covered || now - this.drewAt > 500)) { this.drewAt = now; this.r.render(this.time) }
     if ((this.mapT += dt) > 0.12) { this.mapT = 0; if (this.rules.map !== false && !ed.on) this.map.update(b.x, b.z, this.r.q.viewDistance); this.map.tend(hud.screen === 'map' ? 14 : 2) }
     if (now - this.uiT > 180) { this.uiT = now; this.ui(now) }
   }
@@ -1036,18 +1054,22 @@ export class Game {
     const s = this.survive, on = hud.screen === 'none' && !s.dead && !s.asleep && !hud.loading, w = this.session.world
     this.hit = on ? this.aim(this.reach, true) : null
     this.target = on ? this.cast.target(this.mode === 'survival' ? 3.2 : 5 * this.scale * this.p.size ** 0.8) : null
-    const h = this.hit, t = this.target && (!h || this.target.dist <= h.dist) ? this.target : null, key = h && !t && hud.locked ? `${h.x},${h.y},${h.z},${h.state},${this.tiny.framing}${isBits(h.state) ? `,${Math.floor(h.px * 16)},${Math.floor(h.py * 16)},${Math.floor(h.pz * 16)}` : ''}` : ''
+    this.banner = on && hud.locked && (this.p.crouch || this.crouchOn) ? this.flags.aim({ x: this.p.body.x, y: this.p.eye, z: this.p.body.z }, this.p.forward(), this.reach) : null
+    if (this.banner && ((this.hit && this.hit.dist < this.banner.dist - 0.35) || (this.target && this.target.dist < this.banner.dist))) this.banner = null
+    this.flags.mark(hud.hidden ? null : this.banner?.key ?? null, this.settings.colorblind ? 0xffd000 : 0xffffff)
+    const h = this.hit, t = this.target && (!h || this.target.dist <= h.dist) ? this.target : null, key = h && !t && !this.banner && hud.locked ? `${h.x},${h.y},${h.z},${h.state},${this.tiny.framing}${isBits(h.state) ? `,${Math.floor(h.px * 16)},${Math.floor(h.py * 16)},${Math.floor(h.pz * 16)}` : ''}` : ''
     if (key !== this.outlineKey) {
       this.outlineKey = key; this.clearOutline()
       if (h && key && !this.tiny.framing) { const S = this.settings; this.outline = outlineFor(h.state, connectMask(w.get, h.x, h.y, h.z, h.state), S.colorblind ? 0xffd000 : S.contrast ? 0xffffff : 0x0c0e14, S.contrast || S.colorblind); this.outline.position.set(h.x, h.y, h.z); this.r.root.add(this.outline) }
       hud.look = h ? this.tiny.name(h) : ''
     }
+    if (this.banner) hud.look = 'Take down'; else if (hud.look === 'Take down') hud.look = h ? this.tiny.name(h) : ''
     this.tiny.outline(h, !!key); this.tiny.hide(hud.hidden)
     if (this.outline) this.outline.visible = !hud.hidden
     hud.aim = !!t
     const act = on && hud.locked
     s.hold(dt, act && this.mouse[1])
-    if (this.mode === 'survival') { if (act && this.mouse[0] && !t) s.digging(dt, h); else s.stopDig() }
+    if (this.mode === 'survival') { if (act && this.mouse[0] && !t && !this.banner) s.digging(dt, h); else s.stopDig() }
     for (const i of [0, 1]) if (this.mouse[i] && act) { this.repeat[i] -= dt; if (this.repeat[i] <= 0) { if (i) this.right(false); else this.left(false) } }
   }
   private clearOutline() { if (this.outline) { this.outline.removeFromParent(); this.outline.geometry.dispose(); (this.outline.material as THREE.Material).dispose(); this.outline = null } }
@@ -1078,7 +1100,7 @@ export class Game {
   private tuneT = 0
   private easedAt = 0
   private tune(avg: number, now: number) {
-    if (++this.tuneT < 16 || document.hidden || hud.loading || !this.settings.dynamic || this.frames.length < 60 || now - this.began < 9000 || !document.hasFocus()) return
+    if (++this.tuneT < 16 || document.hidden || hud.loading || COVERS.has(hud.screen) || !this.settings.dynamic || this.frames.length < 60 || now - this.began < 9000 || !document.hasFocus()) return
     this.tuneT = 0
     const fps = 1 / avg, max = this.settings.fpsLimit || 60, full = 1000 / Math.min(60, max), gpu = this.r.gpuMs, [p, d] = this.ease
     if (fps < Math.min(42, max * 0.72)) {

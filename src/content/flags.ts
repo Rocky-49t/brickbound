@@ -1,25 +1,36 @@
 import { deflateSync, inflateSync } from 'fflate'
 import { CLOTH, ENAMEL, woolOf } from './blocks'
 
-// Flags: a picture of 30 × 20 pixels in the 16 cloth colours, in three sizes, wide or tall.
+// Flags: a picture of 30 × 20 pixels in the 16 cloth colours and up to 48 mixed ones, in three sizes, wide or tall.
 // The whole design is part of the item's name, so flags stack, drop, trade hands and are saved like anything else.
 export const FW = 30, FH = 20, CELLS = FW * FH
 export const COLORS = CLOTH.map(([k, name]) => ({ key: k, name, hex: k === 'white' ? '#f2efe8' : k === 'black' ? '#26282f' : ENAMEL.find((e) => e[0] === k)![2] }))
 export const SIZES = [{ key: 's', name: 'Small', w: 1.5, wool: 1 }, { key: 'm', name: 'Medium', w: 3, wool: 3 }, { key: 'l', name: 'Large', w: 6, wool: 6 }] as const
-/** Row by row, `tall` ones 20 wide and 30 high. */
-export interface Flag { size: 0 | 1 | 2; tall: boolean; px: Uint8Array }
+/** A picture row by row, `tall` ones 20 wide and 30 high. Numbers from 16 on stand for the mixed colours in `own` (0xrrggbb). */
+export interface Picture { tall: boolean; px: Uint8Array; own?: number[] }
+export interface Flag extends Picture { size: 0 | 1 | 2 }
+/** Mixed colours one flag can have. */
+export const MIXED = 48
 export const width = (f: { tall: boolean }) => (f.tall ? FH : FW), height = (f: { tall: boolean }) => (f.tall ? FW : FH)
 
 const url = (d: Uint8Array) => btoa(String.fromCharCode(...d)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const raw = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
 /** Only the picture, as designs are saved for other games. */
-export function packDesign(f: { tall: boolean; px: Uint8Array }) {
+export function packDesign(p: Picture) {
+  const f = tidy(p)
+  if (f.own?.length) return (f.tall ? 'T' : 'W') + url(deflateSync(Uint8Array.from([f.own.length, ...f.own.flatMap((c) => [c >> 16, (c >> 8) & 255, c & 255]), ...f.px]), { level: 9 }))
   const b = new Uint8Array(CELLS / 2)
   for (let i = 0; i < CELLS; i++) b[i >> 1] |= (f.px[i] & 15) << (i & 1 ? 4 : 0)
   return (f.tall ? 't' : 'w') + url(deflateSync(b, { level: 9 }))
 }
-export function readDesign(s: string): { tall: boolean; px: Uint8Array } | null {
+export function readDesign(s: string): Picture | null {
   try {
+    if (/^[TW][\w-]{2,1400}$/.test(s)) {
+      const b = inflateSync(raw(s.slice(1)), { out: new Uint8Array(1 + MIXED * 3 + CELLS) }), n = b[0], at = 1 + n * 3
+      if (!n || n > MIXED || b.length !== at + CELLS) return null
+      const px = b.slice(at); if (px.some((v) => v >= 16 + n)) return null
+      return { tall: s[0] === 'T', px, own: Array.from({ length: n }, (_, i) => (b[1 + i * 3] << 16) | (b[2 + i * 3] << 8) | b[3 + i * 3]) }
+    }
     if (!/^[wt][\w-]{2,500}$/.test(s)) return null
     const b = inflateSync(raw(s.slice(1)), { out: new Uint8Array(CELLS / 2) })
     if (b.length !== CELLS / 2) return null
@@ -37,27 +48,55 @@ export function readFlag(id: string): Flag | null {
   known.set(id, f)
   return f
 }
-/** Wool for the cloth, a stick for the pole, and one dye for every colour in the picture. Undyed wool is white already. */
+/** Wool for the cloth, a stick for the pole, and one dye for every colour in the picture. Undyed wool is white already, and mixed colours take the dye they look most like. */
 export function flagCost(f: Flag): [string, number][] {
-  const used = new Set(f.px); used.delete(0)
+  const used = new Set([...new Set(f.px)].map((i) => (i < 16 ? i : dyeOf(f.own![i - 16])))); used.delete(0)
   return [['#wool', SIZES[f.size].wool], ['stick', f.size + 1], ...[...used].sort((a, b) => a - b).map((c) => ['dye_' + COLORS[c].key, f.size === 2 ? 2 : 1] as [string, number])]
 }
 export const flagWools = CLOTH.map((c) => woolOf(c[0]))
 
 const rgb = COLORS.map((c) => [1, 3, 5].map((i) => parseInt(c.hex.slice(i, i + 2), 16)))
-/** RGBA pixels, top row first, with a hint of weave. */
-export function flagPixels(f: { tall: boolean; px: Uint8Array }): Uint8ClampedArray<ArrayBuffer> {
-  const w = width(f), d = new Uint8ClampedArray(CELLS * 4)
-  for (let i = 0; i < CELLS; i++) { const x = i % w, y = (i / w) | 0, k = 0.965 + ((x + y) & 1) * 0.035, c = rgb[f.px[i]]; d[i * 4] = c[0] * k; d[i * 4 + 1] = c[1] * k; d[i * 4 + 2] = c[2] * k; d[i * 4 + 3] = 255 }
+const split = (c: number) => [c >> 16, (c >> 8) & 255, c & 255]
+const colorsOf = (f: Picture) => (f.own?.length ? [...rgb, ...f.own.map(split)] : rgb)
+/** RGBA pixels, top row first: exactly the colours that were painted. */
+export function flagPixels(f: Picture): Uint8ClampedArray<ArrayBuffer> {
+  const d = new Uint8ClampedArray(CELLS * 4), all = colorsOf(f)
+  for (let i = 0; i < CELLS; i++) { const c = all[f.px[i]] ?? rgb[0]; d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255 }
   return d
 }
-/** A small flag on a stick, 16 × 16, for hands and piles on the ground. */
-export function flagSprite(id: string): Uint8Array {
-  const d = new Uint8Array(1024), f = readFlag(id), set = (x: number, y: number, c: number[], k = 1) => { const i = (y * 16 + x) * 4; d[i] = c[0] * k; d[i + 1] = c[1] * k; d[i + 2] = c[2] * k; d[i + 3] = 255 }
-  for (let y = 0; y < 16; y++) set(1, y, [145, 108, 62], y & 1 ? 0.9 : 1.1)
+const near = new Map<number, number>()
+/** The dye a mixed colour looks most like. */
+function dyeOf(c: number): number {
+  let b = near.get(c)
+  if (b === undefined) { const q = split(c); let bd = Infinity; b = 0; rgb.forEach((r, i) => { const d = (r[0] - q[0]) ** 2 * 0.5 + (r[1] - q[1]) ** 2 + (r[2] - q[2]) ** 2 * 0.35; if (d < bd) { bd = d; b = i } }); if (near.size > 2000) near.clear(); near.set(c, b) }
+  return b
+}
+/** A colour to paint with: the number of a cloth colour, or a mixed one as 0x1rrggbb. */
+export type Ink = number
+export const mixed = (hex: string): Ink => { const c = parseInt(hex.slice(1), 16), i = rgb.findIndex((r) => ((r[0] << 16) | (r[1] << 8) | r[2]) === c); return i >= 0 ? i : 0x1000000 | c }
+export const inkHex = (k: Ink) => (k < 16 ? COLORS[k].hex : '#' + (k & 0xffffff).toString(16).padStart(6, '0'))
+export const inkAt = (f: Picture, i: number): Ink => (f.px[i] < 16 ? f.px[i] : 0x1000000 | f.own![f.px[i] - 16])
+/** Drops mixed colours that are no longer anywhere in the picture. */
+function tidy<T extends Picture>(f: T): T {
+  if (!f.own?.length) return f
+  const used = [...new Set(f.px)].filter((v) => v > 15).sort((a, b) => a - b), to = new Map(used.map((v, i) => [v, 16 + i]))
+  return { ...f, px: f.px.map((v) => to.get(v) ?? v), own: used.map((v) => f.own![v - 16]) }
+}
+/** A copy of a picture that can be painted on with a colour, and the number that colour has in it. Null when it has too many mixed colours already. */
+export function dip<T extends Picture>(f: T, k: Ink): { f: T; n: number } | null {
+  if (k < 16) return { f: { ...f, px: f.px.slice() }, n: k }
+  const c = k & 0xffffff, at = f.own?.indexOf(c) ?? -1
+  if (at >= 0) return { f: { ...f, px: f.px.slice() }, n: 16 + at }
+  const g = (f.own?.length ?? 0) < MIXED ? { ...f, px: f.px.slice() } : tidy(f), own = g.own ?? []
+  return own.length < MIXED ? { f: { ...g, own: [...own, c] }, n: 16 + own.length } : null
+}
+/** A flag on a stick, `n` × `n`, for hands, slots and piles on the ground. With 32 the whole picture fits, pixel by pixel. */
+export function flagSprite(id: string, n: 16 | 32 = 16): Uint8Array {
+  const d = new Uint8Array(n * n * 4), f = readFlag(id), k = n / 16, set = (x: number, y: number, c: number[], v = 1) => { const i = (y * n + x) * 4; d[i] = c[0] * v; d[i + 1] = c[1] * v; d[i + 2] = c[2] * v; d[i + 3] = 255 }
+  for (let y = 0; y < n; y++) for (let x = 0; x < k; x++) set(2 - k + x, y, [145, 108, 62], ((y / k) | 0) & 1 ? 0.9 : 1.1)
   if (!f) return d
-  const W = f.tall ? 9 : 13, H = f.tall ? 13 : 9, w = width(f), h = height(f)
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) set(2 + x, 1 + y, rgb[f.px[Math.floor((y + 0.5) / H * h) * w + Math.floor((x + 0.5) / W * w)]])
+  const w = width(f), h = height(f), W = n === 32 ? w : f.tall ? 9 : 13, H = n === 32 ? h : f.tall ? 13 : 9, all = colorsOf(f)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) set(2 + x, 1 + y, all[f.px[Math.floor((y + 0.5) / H * h) * w + Math.floor((x + 0.5) / W * w)]] ?? rgb[0])
   return d
 }
 

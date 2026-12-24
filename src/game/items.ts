@@ -102,7 +102,7 @@ for (const t of TOOLS) add({ id: t.id, name: t.name, cat: 'Tools', max: 1, tool:
 function flagInfo(id: string): ItemInfo | undefined {
   const f = readFlag(id)
   if (!f) return
-  const i: ItemInfo = { id, name: `${SIZES[f.size].name} ${f.tall ? 'Banner' : 'Flag'}`, cat: 'Cloth', max: 16, state: byKey.get('flag')!.id << 6, only: 0, hint: 'Place it on the ground, a wall or a ceiling; sneak to lay it flat. Right-click it to turn it' }
+  const i: ItemInfo = { id, name: `${SIZES[f.size].name} ${f.tall ? 'Banner' : 'Flag'}`, cat: 'Cloth', max: 16, state: byKey.get('flag')!.id << 6, only: 0, hint: 'Place it on the ground, a wall or a ceiling; sneak to lay it flat. Right-click it to turn it. Sneak and left-click anywhere on the cloth to take it down' }
   if (flags.size > 600) flags.clear()
   flags.set(id, i)
   return i

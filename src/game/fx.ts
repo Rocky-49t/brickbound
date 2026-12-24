@@ -3,6 +3,7 @@ import { defOf, variantOf, ROT_DIR, DIR6, boxesOf } from '../content/blocks'
 import { paintTiles, tileColor } from '../content/textures'
 import { paintSprite } from '../content/sprites'
 import type { HdTile } from '../content/hd'
+import { flagSprite } from '../content/flags'
 import { hdSprite } from '../content/hditems'
 import type { Pack } from '../engine/render/pack'
 import { readTag, tagsIn, type Tag } from '../engine/fine'
@@ -14,7 +15,7 @@ import { keyPos, type World } from '../engine/world'
 import type { MetaMap } from '../net/codec'
 import type { Drop } from '../net/session'
 import { carvedMesh } from './carved'
-import { flatTile, hasArt, isCarved, itemInfo } from './items'
+import { flatTile, hasArt, isCarved, isFlag, itemInfo } from './items'
 import { toolGeometry } from './toolmodels'
 
 /** The chosen interface style's font and corners, for names and speech bubbles. */
@@ -157,15 +158,15 @@ function fineGeometry(t: HdTile, n: number) {
   return g
 }
 function pixelGeometry(id: string, tile: number, res: number) {
-  const key = pack ? `${id}@${(res = Math.min(res, pack.size))}` : id; let g = pixels.get(key)
+  const flag = isFlag(id), key = pack && !flag ? `${id}@${(res = Math.min(res, pack.size))}` : id; let g = pixels.get(key)
   if (g) return g
-  if (pack) { g = fineGeometry(tile < 0 ? hdSprite(paintSprite(id), res, id) : fromPack(pack, tile, res), res); g.userData.shared = true; pixels.set(key, g); return g }
-  const px = tile < 0 ? paintSprite(id) : paintTiles()[tile]
-  const pos: number[] = [], nor: number[] = [], col: number[] = [], on = (x: number, y: number) => x >= 0 && y >= 0 && x < 16 && y < 16 && px[(y * 16 + x) * 4 + 3] > 100, t = new THREE.Color(), T = 0.55 / 16
+  if (pack && !flag) { g = fineGeometry(tile < 0 ? hdSprite(paintSprite(id), res, id) : fromPack(pack, tile, res), res); g.userData.shared = true; pixels.set(key, g); return g }
+  const N = flag ? 32 : 16, px = flag ? flagSprite(id, 32) : tile < 0 ? paintSprite(id) : paintTiles()[tile]
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], on = (x: number, y: number) => x >= 0 && y >= 0 && x < N && y < N && px[(y * N + x) * 4 + 3] > 100, t = new THREE.Color(), T = 0.55 / 16
   const quad = (n: number[], ...p: number[][]) => { for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...p[i]); nor.push(...n); col.push(t.r, t.g, t.b) } }
-  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     if (!on(x, y)) continue
-    const i = (y * 16 + x) * 4, x0 = x / 16 - 0.5, x1 = x0 + 1 / 16, y1 = 0.5 - y / 16, y0 = y1 - 1 / 16
+    const i = (y * N + x) * 4, x0 = x / N - 0.5, x1 = x0 + 1 / N, y1 = 0.5 - y / N, y0 = y1 - 1 / N
     t.setRGB(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255, THREE.SRGBColorSpace)
     quad([0, 0, 1], [x0, y0, T], [x1, y0, T], [x1, y1, T], [x0, y1, T]); quad([0, 0, -1], [x1, y0, -T], [x0, y0, -T], [x0, y1, -T], [x1, y1, -T])
     if (!on(x - 1, y)) quad([-1, 0, 0], [x0, y0, -T], [x0, y0, T], [x0, y1, T], [x0, y1, -T])

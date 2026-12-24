@@ -78,10 +78,10 @@ Notes under an item say how it was done or what to know about it.
 - [x] B8 Editor Replace: drag an area, and choose "All" blocks to be replaced
 
 ## Loom and flags
-- [ ] G1 Loom painting is laggy
-- [ ] G2 RGB picker, and a tool to pick up colours already painted
-- [ ] G3 No checkerboard under flags: exactly the painted colours
-- [ ] G4 Easier to remove flags (e.g. Shift + left click anywhere on the flag), above all those on the floor
+- [x] G1 Loom painting is laggy
+- [x] G2 RGB picker, and a tool to pick up colours already painted
+- [x] G3 No checkerboard under flags: exactly the painted colours
+- [x] G4 Easier to remove flags (e.g. Shift + left click anywhere on the flag), above all those on the floor
 
 ## Map, commands, chat
 - [ ] M1 Remove "Unsaved changes"/"Saved" from the coordinates bar

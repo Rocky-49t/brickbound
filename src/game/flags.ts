@@ -1,14 +1,13 @@
 import * as THREE from 'three'
 import { defOf, variantOf } from '../content/blocks'
-import { paintSprite } from '../content/sprites'
-import { flagPixels, height, readFlag, SIZES, width } from '../content/flags'
+import { flagPixels, flagSprite, height, readFlag, SIZES, width } from '../content/flags'
 import { readTag, tagsIn, type Tag } from '../engine/fine'
 import type { Renderer } from '../engine/render/renderer'
 import * as S from '../engine/render/shaders'
 import { keyPos, type World } from '../engine/world'
 import type { MetaMap } from '../net/codec'
 
-const cloth = new THREE.PlaneGeometry(1, 1, 16, 8)
+const cloth = new THREE.PlaneGeometry(1, 1, 24, 8)
 cloth.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0.95)
 const textures = new Map<string, THREE.DataTexture>()
 /** The picture of a flag, shared by all flags that look the same. */
@@ -26,8 +25,8 @@ const urls = new Map<string, string>()
 export function flagUrl(id: string): string {
   let u = urls.get(id)
   if (u) return u
-  const c = document.createElement('canvas'); c.width = c.height = 16
-  c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(paintSprite(id)), 16, 16), 0, 0)
+  const c = document.createElement('canvas'); c.width = c.height = 32
+  c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(flagSprite(id, 32)), 32, 32), 0, 0)
   if (urls.size > 600) urls.clear()
   urls.set(id, (u = c.toDataURL()))
   return u
@@ -56,7 +55,7 @@ export class Flags {
   constructor(private r: Renderer) {}
   /** Does anything small fly a flag? */
   get small() { for (const k of this.made.keys()) if (k.includes('/')) return true; return false }
-  private drop(k: string) { const e = this.made.get(k); if (!e) return; e.o.removeFromParent(); e.cloth.material.dispose(); e.wood?.geometry.dispose(); e.wood?.material.dispose(); this.made.delete(k) }
+  private drop(k: string) { const e = this.made.get(k); if (!e) return; if (this.rim?.parent === e.cloth) this.mark(null); e.o.removeFromParent(); e.cloth.material.dispose(); e.wood?.geometry.dispose(); e.wood?.material.dispose(); this.made.delete(k) }
   sync(meta: MetaMap, w: World) {
     const seen = new Set<string>()
     for (const [k, m] of meta) {
@@ -99,6 +98,29 @@ export class Flags {
       this.made.set(k, { sig, o, cloth: c, wood: stick, p: o.position, far: (60 + W * 26) * Math.sqrt(K) })
       this.t = 0
     }
+  }
+  private ray = new THREE.Raycaster()
+  private rim: THREE.LineSegments | null = null
+  /** The flag looked at, wherever on its cloth or pole: its cell, the corner of the small piece in sixteenths if it is one, and how far away it is. */
+  aim(o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, max: number): { key: string; x: number; y: number; z: number; piece?: [number, number, number]; dist: number } | null {
+    let best: Made | null = null, key = '', dist = max
+    this.ray.ray.origin.set(o.x, o.y, o.z); this.ray.ray.direction.set(d.x, d.y, d.z)
+    for (const [k, e] of this.made) {
+      if (!e.o.visible || e.p.distanceTo(this.ray.ray.origin) > max + 9 * e.o.scale.x) continue
+      e.o.updateMatrixWorld()
+      for (const h of this.ray.intersectObjects(e.wood ? [e.cloth, e.wood] : [e.cloth], false)) if (h.distance < dist) { dist = h.distance; best = e; key = k }
+    }
+    if (!best) return null
+    const [c, q] = key.split('/'), [x, y, z] = keyPos(+c)
+    return { key, x, y, z, piece: q ? (q.split(',').map(Number) as [number, number, number]) : undefined, dist }
+  }
+  /** Draws a line around the cloth of the flag that is about to be taken down. */
+  mark(key: string | null, color = 0xffffff) {
+    const e = key ? this.made.get(key) : null
+    if (!e) { if (this.rim) { this.rim.removeFromParent(); this.rim.geometry.dispose(); (this.rim.material as THREE.Material).dispose(); this.rim = null } return }
+    if (this.rim?.parent === e.cloth) return
+    this.mark(null)
+    this.rim = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1.03, 1.03)), new THREE.LineBasicMaterial({ color })); this.rim.position.z = 0.02; e.cloth.add(this.rim)
   }
   update(dt: number, eye: THREE.Vector3, lightAt: (x: number, y: number, z: number) => [number, number]) {
     const fresh = (this.t -= dt) <= 0
