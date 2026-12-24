@@ -23,6 +23,11 @@ describe('cars', () => {
     g.ctl({ brake: 1 }); k.go(4); expect(Math.abs(d.speed)).toBeLessThan(0.3)
     const doors = g.find('hinge', r).filter((h) => Math.abs(Number(h.cfg.to)) === 68); expect(doors.length).toBe(2)
   })
+  it('nobody drives while the world rule is off', T, async () => {
+    const g = await garage('roadster', { before: field(-100) }), { k, r } = g, d = g.drive(r); g.ctl({ gas: 1 }); k.go(3); expect(r.pilot).toBe(k.who.pid); expect(d.speed).toBeGreaterThan(8)
+    k.s.game.rules.vehicles = false; k.fleet.step(0.1); expect(k.s.said).toEqual(['Vehicles are turned off in this world']); k.go(8); expect(r.pilot).toBe(0); expect(Math.abs(d.speed)).toBeLessThan(0.5)
+    k.s.game.rules.vehicles = true; k.fleet.step(0.1); k.go(3); expect(r.pilot).toBe(k.who.pid); expect(d.speed).toBeGreaterThan(5)
+  })
   it('the off-roader climbs steps a road car cannot', T, async () => {
     const g = await garage('off_roader', { before: field(-100) }), { k, r } = g; k.go(2); whole(g)
     k.build((p) => { for (let i = 0; i < 4; i++) for (let z = -20 - i * 5; z > -60; z--) for (let x = -8; x <= 8; x++) p(x, 64 + i, z, k.B.stone) })

@@ -46,7 +46,7 @@ export class Fleet {
     const at = this.rigs.real(x + 0.5, y + 0.5, z + 0.5); if (Math.hypot(at[0] - p.x, at[1] - p.y - 0.9, at[2] - p.z) > 12) return
     for (const [q, e] of S.seats) if (e === k && q !== p.pid) return this.no(p, 'Someone is sitting there')
     this.stand(p, true); S.seats.set(p.pid, k); S.tellSeats()
-    const r = this.rigs.at(x, z); if (r) this.lead(this.rigs.root(r))
+    const r = this.rigs.at(x, z); if (r) { this.lead(this.rigs.root(r)); if (!this.allowed && S.meta.get(k)?.cfg?.role === 'driver') this.no(p, 'Vehicles are turned off in this world') }
     S.works.signals?.touch(k)
   }
   stand(p: Player, quiet = false) {
@@ -149,7 +149,10 @@ export class Fleet {
   }
 
   private emptyT = 0
+  private could = true
   step(dt: number) {
+    // When the world rule changes, whoever drives lets go of the wheel or takes it again.
+    if (this.could !== this.allowed) { this.could = this.allowed; for (const r of [...this.rigs]) { const was = r.pilot; this.lead(r); if (was && !r.pilot) { const p = this.s.players.get(was); if (p) this.no(p, 'Vehicles are turned off in this world') } } }
     if ((this.emptyT += dt) < 1) return
     this.emptyT = 0; this.s.crashes.tidy(1)
     for (const r of [...this.rigs]) {
