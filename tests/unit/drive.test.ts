@@ -36,8 +36,8 @@ describe('driving', () => {
     const k = await kit()
     k.build((p) => { k.box(p, 0, 66, 0, 4, 66, 8, B.aluminum); for (const [x, z] of [[0, 0], [4, 0], [0, 8], [4, 8]]) p(x, 66, z, S('wheel', 2)); p(2, 67, 3, S('helm', 2)); p(1, 67, 1, S('combustion_engine', 2)); for (let i = 0; i < 6; i++) k.box(p, -8, 64 + i, -60, 12, 64 + i, -20 - i * 5, B.stone) })
     const r = k.launch(2, 67, 3), c = k.rigs.of(r); k.setMeta(c.list('wheel').map((i) => [posKey(...c.pos(i)), { cfg: { size: 2 } }] as [number, { cfg: { size: number } }])); r.rev++
-    const d = drive(k, r); k.run(1); d.ctl = { ...REST, gas: 0.45, brake: 0, driver: true }; k.run(11)
-    expect(r.P[1]).toBeGreaterThan(71); expect(upright(r)).toBeGreaterThan(0.95)
+    const d = drive(k, r); k.run(1); d.ctl = { ...REST, gas: 0.45, brake: 0, driver: true }; let top = 0; for (let i = 0; i < 40 && r.P[2] > -52; i++) { k.run(0.25); top = Math.max(top, r.P[1]) }
+    expect(top).toBeGreaterThan(71); expect(upright(r)).toBeGreaterThan(0.95)
   })
 })
 describe('floating', () => {

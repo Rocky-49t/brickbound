@@ -20,7 +20,7 @@ export const TOOLS: ToolDef[] = [
   { id: 'tool:stamp', name: 'Prefab Stamp', hint: 'Right-click to place a saved prefab', icon: 'stamp' },
 ]
 export type ItemCat = Category | 'Materials' | 'Food' | 'Gear' | 'Creatures' | 'Tools'
-export type Kind = 'pick' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'bow' | 'shears' | 'rod' | 'shield' | 'armor' | 'food' | 'bucket' | 'steel' | 'egg' | 'throw' | 'raft' | 'glider' | 'spyglass' | 'seed' | 'meal' | 'dye' | 'saddle' | 'map'
+export type Kind = 'pick' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'bow' | 'shears' | 'rod' | 'shield' | 'armor' | 'food' | 'bucket' | 'steel' | 'egg' | 'throw' | 'raft' | 'glider' | 'spyglass' | 'seed' | 'meal' | 'dye' | 'saddle' | 'map' | 'hook' | 'chute'
 export interface ItemInfo {
   id: string; name: string; cat: ItemCat; max: number
   /** Block this places, or 0. */
@@ -46,6 +46,10 @@ const mat = (id: string, name: string, art: string, ramp: string, o: Partial<Ite
 mat('stick', 'Stick', 'stick', 'wood'); mat('coal', 'Coal', 'lump', 'coal'); mat('charcoal', 'Charcoal', 'lump', 'char')
 mat('raw_copper', 'Raw Copper', 'raw', 'copper'); mat('raw_iron', 'Raw Iron', 'raw', 'leather'); mat('raw_gold', 'Raw Gold', 'raw', 'gold'); mat('raw_emberite', 'Raw Emberite', 'raw', 'emberite')
 mat('copper_ingot', 'Copper Ingot', 'ingot', 'copper'); mat('iron_ingot', 'Iron Ingot', 'ingot', 'iron'); mat('gold_ingot', 'Gold Ingot', 'ingot', 'gold'); mat('emberite_ingot', 'Emberite Ingot', 'ingot', 'emberite', { hint: 'Forged from ore found beside deep lava. Its tools smelt what they mine' })
+mat('brass_ingot', 'Brass Ingot', 'ingot', 'brass'); mat('aluminum_ingot', 'Aluminum Ingot', 'ingot', 'aluminum', { hint: 'Light and strong. For wings and aircraft' })
+mat('bauxite', 'Bauxite', 'raw', 'bauxite', { hint: 'Smelt it into aluminum' }); mat('sulfur', 'Sulfur', 'powder', 'sulfur', { hint: 'Mix it with coal for blast powder' }); mat('rubber_item', 'Rubber', 'lump', 'black', { hint: 'Right-click kapok logs with shears, or refine oil' })
+for (const [k, n] of [['iron', 'Iron'], ['copper', 'Copper'], ['gold', 'Gold'], ['aluminum', 'Aluminum']]) mat(`${k}_dust`, `${n} Dust`, 'powder', k, { hint: 'A Crusher turns one raw metal into two of these. Smelt them' })
+mat('plate', 'Iron Plate', 'plateitem', 'iron', { hint: 'Made in a Press' }); mat('gear', 'Gear', 'gearitem', 'brass', { hint: 'Made in a Press from brass' }); mat('circuit', 'Circuit', 'circuititem', 'green', { hint: 'Made in a Press from azurite, copper and a plate' }, 'gold')
 mat('iron_nugget', 'Iron Nugget', 'nugget', 'iron'); mat('gold_nugget', 'Gold Nugget', 'nugget', 'gold')
 mat('diamond', 'Diamond', 'gem', 'diamond'); mat('azurite', 'Azurite', 'gem', 'azurite'); mat('flint', 'Flint', 'flint', 'black')
 mat('clay_ball', 'Clay Ball', 'ball', 'clay'); mat('brick_item', 'Brick', 'brickitem', 'brick'); mat('paper', 'Paper', 'paper', 'white'); mat('book', 'Book', 'book', 'red')
@@ -92,8 +96,10 @@ export const PIECES = [['helmet', 'Helmet', 11], ['chest', 'Chestplate', 16], ['
 const SOFT = ['Cap', 'Tunic', 'Trousers', 'Boots']
 for (const [m, a] of Object.entries(ARMOR)) PIECES.forEach(([p, n, k], i) => gear(`${m}_${p}`, `${a.name} ${m === 'leather' ? SOFT[i] : n}`, p, a.ramp, { kind: 'armor', slot: i as 0, armor: a.v[i], tough: a.tough, dur: a.dur * k }))
 gear('bow', 'Bow', 'bow', 'wood', { kind: 'bow', dur: 384, hint: 'Hold right-click to draw, let go to shoot' }); gear('arrow', 'Arrow', 'arrow', 'black', { max: STACK }); gear('shield', 'Shield', 'shield', 'iron', { kind: 'shield', dur: 336, hint: 'Hold right-click to block' })
-gear('fishing_rod', 'Fishing Rod', 'rod', 'wood', { kind: 'rod', dur: 64, hint: 'Right-click to cast, and again when something bites' }); gear('shears', 'Shears', 'shears', 'iron', { kind: 'shears', dur: 238 }); gear('flint_steel', 'Flint and Steel', 'steel', 'iron', { kind: 'steel', dur: 64, hint: 'Sets blocks, creatures and TNT alight' })
+gear('fishing_rod', 'Fishing Rod', 'rod', 'wood', { kind: 'rod', dur: 64, hint: 'Right-click to cast, and again when something bites' }); gear('shears', 'Shears', 'shears', 'iron', { kind: 'shears', dur: 238, hint: 'For sheep, leaves, and the rubber in kapok logs' }); gear('flint_steel', 'Flint and Steel', 'steel', 'iron', { kind: 'steel', dur: 64, hint: 'Sets blocks, creatures and TNT alight' })
 gear('bucket', 'Bucket', 'bucket', 'iron', { kind: 'bucket', max: 16 }); gear('water_bucket', 'Water Bucket', 'bucketfull', 'iron', { kind: 'bucket' }, 'blue'); gear('lava_bucket', 'Lava Bucket', 'bucketfull', 'iron', { kind: 'bucket' }, 'emberite'); gear('milk_bucket', 'Milk Bucket', 'bucketfull', 'iron', { kind: 'food', food: [0, 0], after: 'bucket', effect: ['cure', 0], hint: 'Cures whatever ails you' }, 'white')
+gear('oil_bucket', 'Oil Bucket', 'bucketfull', 'iron', { kind: 'bucket' }, 'oil'); gear('fuel_bucket', 'Fuel Bucket', 'bucketfull', 'iron', { kind: 'bucket', hint: 'Right-click a tank or a combustion engine to fill it' }, 'fuel')
+gear('grappling_hook', 'Grappling Hook', 'hookitem', 'iron', { kind: 'hook', dur: 400, hint: 'Right-click to throw it. Hold jump to pull yourself up the rope, right-click again to let go' }, 'leather'); gear('parachute', 'Parachute', 'chuteitem', 'leather', { kind: 'chute', hint: 'Keep it in the hotbar and press jump while falling to open it' }, 'orange')
 gear('saddle', 'Saddle', 'saddle', 'leather', { kind: 'saddle', hint: 'Put it on a tamed horse to steer it' }); gear('old_map', 'Old Map', 'oldmap', 'clay', { kind: 'map', max: 16, hint: 'Right-click to read it. It shows the way to a forgotten place' }, 'azurite')
 for (const [i, [w, n]] of WOODS.entries()) gear(i ? `${w}_raft` : 'raft', `${n} Raft`, 'raft', 'of_' + w, { kind: 'raft', hint: 'Right-click water to launch it, then right-click it to climb aboard' }, SAIL[i])
 gear('glider', 'Cloth Glider', 'glider', 'red', { kind: 'glider', dur: 420, hint: 'Hold it and press jump while falling to glide' }); gear('spyglass', 'Spyglass', 'spyglass', 'gold', { kind: 'spyglass', hint: 'Hold right-click to look into the distance' })
@@ -144,7 +150,7 @@ export const hasArt = (id: string) => !!SPRITE[id] || isFlag(id)
 
 /** Seconds a fuel burns; one item takes ten. */
 export function fuelOf(id: string): number {
-  const f = ({ coal: 80, charcoal: 80, coal_block: 800, lava_bucket: 1000, ember_dust: 60, stick: 5, bowl: 5, ladder: 15, bow: 15, fishing_rod: 15, craft: 15, chest: 15, barrel: 15, crate: 15, shelf: 15, hay: 20, thatch: 10, wool: 5, dead_bush: 5 } as Record<string, number>)[id]
+  const f = ({ coal: 80, charcoal: 80, coal_block: 800, lava_bucket: 1000, fuel_bucket: 600, ember_dust: 60, stick: 5, bowl: 5, ladder: 15, bow: 15, fishing_rod: 15, craft: 15, chest: 15, barrel: 15, crate: 15, shelf: 15, hay: 20, thatch: 10, wool: 5, dead_bush: 5 } as Record<string, number>)[id]
   if (f) return f
   if (/_sapling$/.test(id)) return 5
   if (/raft$/.test(id)) return 60
@@ -155,6 +161,7 @@ export function fuelOf(id: string): number {
 }
 export const SMELT: Record<string, string> = {
   raw_copper: 'copper_ingot', raw_iron: 'iron_ingot', raw_gold: 'gold_ingot', raw_emberite: 'emberite_ingot', copper_ore: 'copper_ingot', iron_ore: 'iron_ingot', gold_ore: 'gold_ingot', deep_copper_ore: 'copper_ingot', deep_iron_ore: 'iron_ingot', deep_gold_ore: 'gold_ingot', deep_emberite_ore: 'emberite_ingot',
+  bauxite: 'aluminum_ingot', bauxite_ore: 'aluminum_ingot', deep_bauxite_ore: 'aluminum_ingot', iron_dust: 'iron_ingot', copper_dust: 'copper_ingot', gold_dust: 'gold_ingot', aluminum_dust: 'aluminum_ingot',
   sand: 'glass', redsand: 'glass', cobble: 'stone', deep_cobble: 'deepslate', stone_brick: 'cracked_brick', clay_ball: 'brick_item', clay: 'terra', cactus: 'dye_green', stone: 'smooth_stone', smooth_stone: 'marble', deepslate: 'slate',
   beef: 'steak', pork: 'cooked_pork', mutton: 'cooked_mutton', chicken: 'cooked_chicken', rabbit: 'cooked_rabbit', trout: 'cooked_trout', salmon: 'cooked_salmon', potato: 'baked_potato',
 }

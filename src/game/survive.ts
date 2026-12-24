@@ -3,7 +3,8 @@ import { B, BOXES, BURN, DIR6, defOf, isLava, isWater, SOLID, variantOf } from '
 import { breakTime, dropsOf, mineOf } from '../content/survival'
 import { isBits } from '../engine/fine'
 import { fluidAt, overlaps, type Hit } from '../engine/physics'
-import { BatchBuilder } from '../engine/world'
+import { BatchBuilder, posKey } from '../engine/world'
+import { TANK } from '../works/power'
 import type { Person } from '../net/codec'
 import { F } from '../net/session'
 import { BED_HEAD, turn } from '../net/use'
@@ -336,6 +337,15 @@ export class Survive {
   }
 
   // ------------------------------------------------------------ using things on the world
+  /** Fills or empties a tank with a bucket. */
+  private tank(slot: number, id: string, h: Hit): boolean {
+    const g = this.g, key = defOf(h.state).key, engine = key === 'combustion_engine'; if (key !== 'tank' && !engine) return false
+    const k = posKey(h.x, h.y, h.z), t = g.session.meta.get(k)?.tank, n = t?.[1] ?? 0, most = engine ? 4 : TANK, what = id.replace('_bucket', '')
+    if (id === 'bucket') { if (n < 0.99 || engine) { toast(engine ? 'It takes fuel from a tank, or from a Fuel Bucket' : n > 0.01 ? 'Less than a bucket is left in it' : 'The tank is empty'); return true } if (this.on) { const r = g.inv.turn(slot, `${t![0]}_bucket`); if (r) g.throwItem(r.id, r.n) } g.session.send({ t: 'tank', k, what: t![0], n: -1 }); sound.fx('fill'); g.swing(); return true }
+    if (!['oil', 'fuel', 'water'].includes(what) || (engine && what !== 'fuel')) { toast(engine ? 'It only takes fuel' : 'A tank holds water, oil or fuel'); return true }
+    if (n > 0.01 && t![0] !== what) { toast(`There is ${t![0]} in it`); return true } if (n > most - 0.99) { toast('It is full'); return true }
+    if (this.on) g.inv.turn(slot, 'bucket'); g.session.send({ t: 'tank', k, what, n: 1 }); sound.fx('pour'); g.swing(); return true
+  }
   /** Items with a job of their own. True when something was done. */
   apply(slot: number, h: Hit | null, fresh: boolean): boolean {
     const g = this.g, s = g.inv.slots[slot], i = s && itemInfo(s.id), w = this.w, can = g.session.can, spend = () => { if (this.on) g.inv.use(slot) }
@@ -358,6 +368,8 @@ export class Survive {
       }
       case 'bucket': {
         if (!fresh || !can) return true
+        if (h && this.tank(slot, i.id, h)) return true
+        if (i.id === 'oil_bucket' || i.id === 'fuel_bucket') { toast(i.id === 'oil_bucket' ? 'Pour it into a tank' : 'Pour it into a tank or a combustion engine'); return true }
         const liquid = i.id !== 'bucket', q = g.aim(5 * g.scale, !liquid ? false : true)
         if (!liquid) {
           if (!q || !(isWater(q.state) || isLava(q.state)) || variantOf(q.state)) return true
@@ -370,6 +382,7 @@ export class Survive {
         if ((!old || !SOLID[old]) && w.inside(x, y, z) && set(x, y, z, i.id === 'lava_bucket' ? B.lava : B.water)) { if (this.on) g.inv.turn(slot, 'bucket'); sound.fx(i.id === 'lava_bucket' ? 'lava' : 'pour') }
         return true
       }
+      case 'shears': if (h && fresh && defOf(h.state).key === 'kapok_log') { g.session.send({ t: 'tap', x: h.x, y: h.y, z: h.z }); if (this.on) this.wearSlot(slot, 1); sound.block('wood', 'dig', h); g.swing(); return true } return false
       case 'hoe': if (h && h.dir !== 3 && can && ['grass', 'dirt', 'path', 'coarse', 'podzol'].includes(defOf(h.state).key) && !w.get(h.x, h.y + 1, h.z)) { set(h.x, h.y, h.z, B.farmland); if (this.on) this.wearSlot(slot, 1); sound.block('dirt', 'break', h); g.swing(); return true } return false
       case 'shovel': if (h && h.dir !== 3 && can && ['grass', 'dirt', 'podzol', 'coarse'].includes(defOf(h.state).key) && !w.get(h.x, h.y + 1, h.z)) { set(h.x, h.y, h.z, B.path); if (this.on) this.wearSlot(slot, 1); sound.block('dirt', 'break', h); g.swing(); return true } return false
       case 'meal': if (h && fresh) { g.session.send({ t: 'meal', x: h.x, y: h.y, z: h.z }); if (/sapling|wheat|carrots|potatoes|stem|berry_bush|grass|mushroom/.test(defOf(h.state).key)) { spend(); g.swing(); sound.fx('grow'); g.parts.emit(h.x + 0.5, h.y + 0.6, h.z + 0.5, [140, 230, 110], 12, 0.4, 1.2, 0.07, 1.4) } return true } return false

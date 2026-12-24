@@ -24,6 +24,8 @@ import type { Meta, Person, Waypoint } from '../net/codec'
 import { F, hourOf, RANK, Session, spawnOf } from '../net/session'
 import { LEAF, usable } from '../net/use'
 import { smelt } from '../sim/furnace'
+import { tanksAt, toil } from '../works/shop'
+import { BURNS } from '../works/power'
 import { sound } from './audio'
 import { Cast, type Target } from './cast'
 import { oldMap, runCommand } from './commands'
@@ -376,10 +378,10 @@ export class Game {
   private openBox(m: any) {
     if (hud.screen === 'inventory') this.closeInv(); else if (hud.screen !== 'none') { this.session.send({ t: 'shut', x: m.x, y: m.y, z: m.z, items: m.items, fire: m.fire, heat: m.heat, cook: m.cook }); return }
     this.box = { x: m.x, y: m.y, z: m.z, kind: m.kind, m: { items: m.items, fire: m.fire, heat: m.heat, cook: m.cook }, dirty: false, sent: 0 }
-    hud.bench = m.kind; hud.owner = m.who ?? ''; this.inv.open({ box: m.kind, items: m.items }); this.cookShow(); this.open('inventory')
+    hud.bench = m.kind; hud.owner = m.who ?? ''; hud.mill = m.key ?? ''; this.inv.open({ box: m.kind, items: m.items }); this.cookShow(); this.open('inventory')
   }
   openTable(x: number, y: number, z: number) { this.bench = [x, y, z]; hud.bench = 'table'; this.inv.open({ grid: 3 }); this.open('inventory') }
-  private cookShow() { const m = this.box!.m; hud.cook = { fire: m.fire ?? 0, heat: m.heat ?? 0, at: (m.cook ?? 0) / 10 } }
+  private cookShow() { const b = this.box!, m = b.m; if (b.kind === 'mill') { hud.cook = { fire: this.session.works.power.share(posKey(b.x, b.y, b.z)), heat: 1, at: m.heat ? (m.cook ?? 0) / m.heat : 0 }; return } hud.cook = { fire: m.fire ?? 0, heat: m.heat ?? 0, at: (m.cook ?? 0) / 10 } }
   /** Whoever has a furnace open runs it. */
   private boxTick(dt: number) {
     const b = this.box, cell = b ? [b.x, b.y, b.z] : this.bench, at = cell && this.session.rigs.real(cell[0], cell[1], cell[2])
@@ -389,6 +391,11 @@ export class Game {
     if (!b) return
     if (b.kind === 'furnace') {
       if (smelt(b.m, dt)) { b.m.items!.forEach((s, i) => { this.inv.slots[BOX + i] = s ? { id: s[0], n: s[1], ...(s[2] ? { w: s[2] } : {}) } : null }); this.inv.changed(); b.dirty = true }
+      this.cookShow()
+    }
+    if (b.kind === 'mill') {
+      const k = posKey(b.x, b.y, b.z), W = this.session.works, v = W.val(k); b.m.items = this.inv.boxItems()
+      if (toil(hud.mill, b.m, dt, v !== undefined && Math.abs(v) < 0.5 ? 0 : W.power.share(k), hud.mill === 'refinery' ? tanksAt(W, this.session, k, -1, (what, n) => this.session.send({ t: 'tank', k, what, n })) : undefined)) { b.m.items!.forEach((s, i) => { this.inv.slots[BOX + i] = s ? { id: s[0], n: s[1], ...(s[2] ? { w: s[2] } : {}) } : null }); this.inv.changed(); b.dirty = true }
       this.cookShow()
     }
     const now = performance.now()
@@ -669,6 +676,7 @@ export class Game {
     if (d.key === 'grave' && !this.grave(h)) { if (!this.session.can) return false; this.editSign(h.x, h.y, h.z, this.session.metaAt(h.x, h.y, h.z) ?? {}); return true }
     if (BOXES.has(d.key)) { this.session.send({ t: 'open', ...at }); return true }
     if (d.key === 'seat') { if (this.pilot.at !== posKey(h.x, h.y, h.z)) this.pilot.sit(h.x, h.y, h.z); return true }
+    if (d.key === 'steam_engine' && BURNS[this.inv.held?.id ?? '']) { this.session.send({ t: 'stoke', k: posKey(h.x, h.y, h.z), id: this.inv.held!.id }); if (this.mode === 'survival') this.inv.use(this.inv.selected); sound.fx('fire', this.workshop.at(h), 0.6); this.swing(); return true }
     if (this.workshop.open(h)) return true
     if (d.key === 'crank') return true
     if (d.key === 'loom') { hud.loom = { x: h.x, y: h.y, z: h.z }; this.open('loom'); return true }
@@ -826,7 +834,9 @@ export class Game {
       case 'bob': if (o) o.bob = m.x === undefined ? null : [m.x, m.y, m.z]; return
       case 'boom': return this.boom(m.x, m.y, m.z, m.p)
       case 'hiss': sound.fx('hiss', at, m.g ?? 1); this.parts.smoke(m.x, m.y, m.z, 7, 0.3, 0.9, 0.26); return
-      case 'puff': sound.fx('puff', at, 0.6); if (m.k === 'ember') this.parts.emit(m.x, m.y + 0.4, m.z, [255, 150, 60], 14, 0.35, 1.6, 0.1, 2); else this.parts.smoke(m.x, m.y + 0.4, m.z, 14, 0.35, m.k === 'grave' ? 0.6 : 0.95, 0.24); return
+      case 'note': return toast(String(m.text))
+      case 'puff': if (m.k === 'dig') { this.parts.block(m.x - 0.5, m.y - 0.3, m.z - 0.5, m.s, Math.max(0.3, this.lightAt(m.x, m.y + 0.5, m.z)[0])); sound.block(defOf(m.s).sound, 'break', at); return }
+        sound.fx('puff', at, 0.6); if (m.k === 'ember') this.parts.emit(m.x, m.y + 0.4, m.z, [255, 150, 60], 14, 0.35, 1.6, 0.1, 2); else this.parts.smoke(m.x, m.y + 0.4, m.z, 14, 0.35, m.k === 'grave' ? 0.6 : 0.95, 0.24); return
       case 'creak': return m.k === 'button' || m.k === 'lever' ? sound.ui('click') : sound.door(m.open, at)
       case 'lid': return sound.fx(m.on ? 'chest' : 'chestshut', { x: m.x + 0.5, y: m.y + 0.5, z: m.z + 0.5 })
       case 'box': return this.openBox(m)

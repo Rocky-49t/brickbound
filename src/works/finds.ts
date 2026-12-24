@@ -37,6 +37,7 @@ export class Finds {
     }
   }
   of(key: string): Iterable<number> { return this.kinds.get(key) ?? NONE }
+  is(k: number, key: string) { return !!this.kinds.get(key)?.has(k) }
   count(key: string) { return this.kinds.get(key)?.size ?? 0 }
 }
 const NONE: number[] = []

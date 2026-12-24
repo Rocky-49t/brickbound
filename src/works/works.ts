@@ -1,6 +1,6 @@
 import { B, chestTwin, defOf, DIR6, SOLID, variantOf } from '../content/blocks'
 import { inYard, keyPos, posKey, type Batch } from '../engine/world'
-import { Drive, REST } from '../motion/drive'
+import { Drive, LIFT, REST } from '../motion/drive'
 import { floorAt } from '../motion/land'
 import { moverAxis, MOVERS, spunOn } from '../motion/groups'
 import { clamp, dot, spin, type V3 } from '../motion/math'
@@ -90,9 +90,11 @@ export class Works {
   drive(r: Rig): Drive {
     let d = this.drives.get(r.id); if (d && d.r === r) return d
     d = new Drive(r, this.s.world, this.s.rigs, (k) => this.s.meta.get(k)?.cfg, (q, p, axis) => spunOn(this.s.world, this.s.meta, this.s.rigs, q, p, axis))
-    d.got = (k) => this.power.share(k); d.sig = (k) => { const v = this.val(k); return v === undefined ? undefined : v / 100 }
+    d.got = (k) => this.got(k); d.sig = (k) => { const v = this.val(k); return v === undefined ? undefined : v / 100 }
     this.drives.set(r.id, d); return d
   }
+  /** What of its power a machine on a vehicle gets. A burner only needs something to burn. */
+  private got(k: number): number { if (!this.finds.is(k, 'burner')) return this.power.share(k); const v = this.val(k); return (v === undefined || Math.abs(v) >= 0.5) && (this.free || (this.s.meta.get(k)?.fire ?? 0) > 0) ? 1 : 0 }
   private hands = new Map<number, number>()
   /** Somebody turns a crank, for as long as they keep saying so. */
   hand(k: number, on: boolean) { if (!this.signals || defOf(this.s.world.get(...keyPos(k))).key !== 'crank') return; if (on) { this.hands.set(k, 0.9); this.signals.show(k + HAND, 100) } else if (this.hands.delete(k)) this.signals.hide(k + HAND) }
@@ -160,7 +162,7 @@ export class Works {
     for (const f of d.flaps) { const s = d.sig(f.k), w = s ?? clamp(f.pitch * L.pitch + f.roll * L.roll + f.yaw * L.yaw, -1, 1); f.d += clamp(w - f.d, -dt * 5, dt * 5) }
     for (const w of d.wheels) {
       const lim = Math.min(0.62, Math.atan((Math.max(2, d.size[2]) * 0.7 * 9) / Math.max(4, d.speed * d.speed)) + 0.015), want = L.steer * w.steers * (w.track ? 0 : lim); w.angle += clamp(want - w.angle, -dt * 2.6, dt * 2.6); w.roll += (d.speed * dt) / w.R
-      if (near && up[1] > 0.35) { const at = w.r.real(...w.p), h = floorAt(this.s.world, at[0], at[1] + 0.4, at[2], w.R + 1.6), S0 = (0.2 + 0.14 * w.R) * (0.6 + clamp(Number(w.cfg.soft ?? 1), 0, 2) * 0.4), dist = h ? at[1] - h[0] - w.R : S0; w.on = dist < S0; w.ground = h ? h[1] : 0; w.drop += (clamp(dist, -0.6, S0) - w.drop) * Math.min(1, dt * 14) }
+      if (near && up[1] > 0.35) { const at = w.r.real(...w.p), h = floorAt(this.s.world, at[0], at[1] + 0.4, at[2], w.R + 1.6), S0 = (0.2 + 0.14 * w.R) * (0.6 + clamp(Number(w.cfg.soft ?? 1), 0, 2) * 0.4), dist = h ? at[1] - h[0] - w.R : S0 + LIFT; w.on = dist < S0 + LIFT; w.ground = h ? h[1] : 0; w.drop += (clamp(dist, -0.6, S0 + LIFT) - w.drop) * Math.min(1, dt * 14) }
     }
     if (near) d.grounded = d.wheels.some((w) => w.on)
     const l = d.hull.total ? d.hull.level : -1e9; void l
@@ -197,7 +199,7 @@ export class Works {
     this.mills.set(k, { at: now + Math.random() * 500, v }); return v
   }
   /** One piece of coal for a steam engine, from beside it or from anywhere on a small vehicle. */
-  private coal(k: number, _n: PNet): string | null {
+  coal(k: number, _n?: PNet): string | null {
     const S = this.s, r = this.root(k), spots: V3[] = [], [x, y, z] = keyPos(k)
     for (const [i, j, l] of DIR6) spots.push([x + i, y + j, z + l])
     if (r) { let n = 0; const fam = S.rigs.family(r); for (const q of fam) n += S.rigs.of(q).n; if (n <= SMALL) for (const q of fam) { const c = S.rigs.of(q); for (let i = 0; i < c.n; i++) { const key = defOf(c.st[i]).key; if (key === 'chest' || key === 'chest2' || key === 'barrel') spots.push(c.pos(i)) } } }

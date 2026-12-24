@@ -167,7 +167,7 @@ export class Workshop {
     const b = new BatchBuilder(this.w); b.set(h.x, h.y, h.z, n)
     if (this.g.commit(b.build(this.w), 'turn')) { sound.block(d.sound, 'place', this.at(h)); this.g.swing() }
   }
-  private at(h: { x: number; y: number; z: number }) { const p = this.s.rigs.real(h.x + 0.5, h.y + 0.5, h.z + 0.5); return { x: p[0], y: p[1], z: p[2] } }
+  at(h: { x: number; y: number; z: number }) { const p = this.s.rigs.real(h.x + 0.5, h.y + 0.5, h.z + 0.5); return { x: p[0], y: p[1], z: p[2] } }
   /** Takes all glue off a block. */
   private free(h: Hit) { const l = new Map<number, Meta | null>(), M = this.over(l); for (let d = 0; d < 6; d++) if (bond(M, h.x, h.y, h.z, d)) for (const [k, m] of setBond(M, h.x, h.y, h.z, d, 0)) l.set(k, m); if (l.size && this.g.commit(new Map(), 'glue', [...l])) { sound.ui('click'); toast('Glue removed'); this.seenT = 0 } }
   private over(l: Map<number, Meta | null>) { const base = this.s.meta; return { get: (k: number) => (l.has(k) ? l.get(k) ?? undefined : base.get(k)) } as unknown as typeof base }

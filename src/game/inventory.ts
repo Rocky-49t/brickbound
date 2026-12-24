@@ -1,10 +1,11 @@
 import type { Slots } from '../net/codec'
 import { fuelOf, itemInfo, SMELT, STACK } from './items'
+import { MILL, MILL_IN } from '../works/makes'
 import { craft, leftover, type Recipe, options, type Ing } from './recipes'
 
 /** `w` is wear: uses already spent on a tool. */
 export type Stack = { id: string; n: number; w?: number } | null
-export type BoxKind = 'chest' | 'chest2' | 'barrel' | 'furnace' | 'grave'
+export type BoxKind = 'chest' | 'chest2' | 'barrel' | 'furnace' | 'grave' | 'mill'
 export const HOTBAR = 9
 export const SLOTS = 36 // 0–8 hotbar, 9–35 backpack
 export const ARMOR0 = 36, OFF = 40, GRID = 41, OUT = 50, BOX = 60, ALL = BOX + 54
@@ -39,9 +40,12 @@ export class Inventory {
     if (i >= ARMOR0 && i < OFF) return t.kind === 'armor' && t.slot === i - ARMOR0
     if (i === OUT) return false
     if (this.box === 'grave' && i >= BOX) return false // things only come out of it
+    if (this.box === 'mill' && i >= BOX) return i < BOX + MILL_IN
     if (this.box === 'furnace' && i >= BOX) return i === BOX ? true : i === BOX + 1 ? fuelOf(id) > 0 : false
     return true
   }
+  /** Slots that things only come out of. */
+  private outAt(i: number) { return this.box === 'furnace' ? i === BOX + 2 : this.box === 'mill' ? i >= BOX + MILL_IN && i < BOX + MILL : false }
   private room(i: number, id: string) { return i >= ARMOR0 && i < OFF ? 1 : maxOf(id) }
 
   // ------------------------------------------------------------ crafting
@@ -102,7 +106,7 @@ export class Inventory {
   left(i: number) {
     if (i === OUT) return this.takeOut(false)
     const s = this.slots[i], c = this.cursor
-    if (this.box === 'furnace' && i === BOX + 2) { if (s && (!c || (same(c, s) && c.n + s.n <= maxOf(s.id)))) { this.cursor = st(s.id, (c?.n ?? 0) + s.n); this.slots[i] = null; this.done(i) } return }
+    if (this.outAt(i)) { if (s && (!c || (same(c, s) && c.n + s.n <= maxOf(s.id)))) { this.cursor = st(s.id, (c?.n ?? 0) + s.n); this.slots[i] = null; this.done(i) } return }
     if (c && !this.takes(i, c.id)) return
     if (c && s && same(s, c) && maxOf(s.id) > 1) {
       const move = Math.min(c.n, this.room(i, s.id) - s.n)
@@ -113,7 +117,7 @@ export class Inventory {
   right(i: number) {
     if (i === OUT) return this.takeOut(false)
     const s = this.slots[i], c = this.cursor
-    if (this.box === 'furnace' && i === BOX + 2) return this.left(i)
+    if (this.outAt(i)) return this.left(i)
     if (c && !this.takes(i, c.id)) return
     if (!c) { if (s) { const take = Math.ceil(s.n / 2); this.cursor = st(s.id, take, s.w); this.slots[i] = st(s.id, s.n - take) } }
     else if (!s) { this.slots[i] = st(c.id, 1, c.w); this.cursor = st(c.id, c.n - 1) }
@@ -161,7 +165,7 @@ export class Inventory {
   spreadTargets(over: number[]) {
     const c = this.cursor
     if (!c) return []
-    return over.filter((i) => { const s = this.slots[i]; return i !== OUT && !(this.box === 'furnace' && i === BOX + 2) && this.takes(i, c.id) && (!s || (same(s, c) && s.n < maxOf(c.id))) }).slice(0, c.n)
+    return over.filter((i) => { const s = this.slots[i]; return i !== OUT && !this.outAt(i) && this.takes(i, c.id) && (!s || (same(s, c) && s.n < maxOf(c.id))) }).slice(0, c.n)
   }
   /** Preview or apply a drag. Left spreads evenly, right places one each. */
   spread(over: number[], button: 0 | 2, apply = true): Map<number, number> {
@@ -273,7 +277,7 @@ export class Inventory {
     this.result(); this.changed()
   }
   /** How many slots the open container has. */
-  private get room0() { return this.box === 'furnace' ? 3 : this.box === 'chest2' ? 54 : this.box === 'grave' ? GRID : 27 }
+  private get room0() { return this.box === 'furnace' ? 3 : this.box === 'chest2' ? 54 : this.box === 'grave' ? GRID : this.box === 'mill' ? MILL : 27 }
   /** Contents of the open container, for saving. */
   boxItems(): Slots { return this.slots.slice(BOX, BOX + this.room0).map(pack) }
   /** Closing the window returns the cursor stack and the grid; whatever does not fit is returned for dropping. */

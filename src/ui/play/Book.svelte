@@ -28,7 +28,7 @@
 </script>
 <div class="card book" role="region" aria-label="Recipes">
   <input bind:value={q} placeholder="Search recipes" aria-label="Search recipes" />
-  <div class="seg">{#each ['All', 'Building', 'Tools', 'Food', 'Other'] as g}<button class:on={group === g} onclick={() => { group = g; top = 0 }}>{g}</button>{/each}</div>
+  <div class="seg">{#each ['All', 'Building', 'Machines', 'Tools', 'Food', 'Other'] as g}<button class:on={group === g} onclick={() => { group = g; top = 0 }}>{g}</button>{/each}</div>
   <label class="check"><input type="checkbox" bind:checked={only} onchange={() => localStorage.setItem('bb-canmake', only ? '1' : '')} />Only what I can make</label>
   <div class="list" onscroll={(e) => (top = e.currentTarget.scrollTop)}><div style="height:{Math.max(3, Math.ceil(all.length / C)) * S}px;padding-top:{(from / C) * S}px">{#each shown as x (x.r.out)}<button class:no={!x.ok} class:on={seen === x.r} aria-label={itemInfo(x.r.out)?.name} onclick={(e) => use(x.r, e)} onpointerenter={() => hover(x.r.out)} onpointerleave={() => hover('')}><Item id={x.r.out} n={x.r.n} size={34} /></button>{:else}<p class="dim">{only ? 'Gather more materials and recipes will appear here.' : 'No recipe matches.'}</p>{/each}</div></div>
   {#if seen}<div class="need"><b>{itemInfo(seen.out)?.name}</b>{#each [...needs(seen)] as [i, n]}<span class:bad={have(i) < n}><Item id={options(i)[0]} size={24} />{n} × {i[0] === '#' ? TAG_NAME[i.slice(1)] : itemInfo(i)?.name}</span>{/each}</div>{/if}

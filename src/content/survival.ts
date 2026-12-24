@@ -32,6 +32,9 @@ function work(d: BlockDef): Mine {
   let hard = HARD[k] ?? HARD[b]
   if (['cross', 'tall', 'crop', 'fluid'].includes(d.shape) && hard === undefined) return { hard: d.shape === 'fluid' ? -1 : 0, level: -1, tool: s === 'plant' ? 'shears' : undefined }
   if (d.shape === 'fire') return { hard: 0, level: 0 }
+  // Machines come off by hand as well, so that nobody loses one for want of a pickaxe.
+  if (d.shape === 'cable') return { hard: 0.05, level: -1 }
+  if (d.cat === 'Machines' || d.cat === 'Vehicles') return { hard: s === 'cloth' ? 0.5 : 1.6, tool: s === 'wood' ? 'axe' : s === 'cloth' ? 'shears' : 'pick', level: -1 }
   if (d.shape.startsWith('door') || d.shape.startsWith('trapdoor')) return s === 'metal' ? { hard: 5, tool: 'pick', level: 0 } : { hard: 3, tool: 'axe', level: -1 }
   if (d.shape === 'bed' || d.shape === 'bed2') hard = 0.2
   if (d.shape === 'flat' && s === 'cloth') hard = 0.1
@@ -100,6 +103,8 @@ export function dropsOf(s: number, h: Holding, R: () => number = Math.random): L
     case 'gold_ore': case 'deep_gold_ore': add('raw_gold'); break
     case 'azurite_ore': case 'deep_azurite_ore': add('azurite', n(4, 9)); break
     case 'diamond_ore': case 'deep_diamond_ore': add('diamond'); break
+    case 'sulfur_ore': case 'deep_sulfur_ore': add('sulfur', n(2, 5)); break
+    case 'bauxite_ore': case 'deep_bauxite_ore': add('bauxite', n(1, 3)); break
     case 'deep_emberite_ore': add('raw_emberite'); break
     case 'tuft': case 'fern': case 'tall_grass': case 'tall_fern': if (h.kind === 'shears') add(k); else if (R() < 0.125) add('wheat_seeds'); break
     case 'dead_bush': if (h.kind === 'shears') add(k); else add('stick', n(0, 2)); break
@@ -119,6 +124,7 @@ export function dropsOf(s: number, h: Holding, R: () => number = Math.random): L
     default:
       if (d.sound === 'glass' && d.cat === 'Glass') { if (h.kind === 'shears') add(k); break }
       if (d.shape === 'slab' && v > 5) { add(k, 2); break }
+      if (d.shape === 'cable') { for (let i = 0; i < 6; i++) if (v & (1 << i)) add(k); break }
       add(k)
   }
   return out

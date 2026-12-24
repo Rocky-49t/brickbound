@@ -418,6 +418,8 @@ export class Session {
       case 'sit': return this.fleet?.sit(p, m.x | 0, m.y | 0, m.z | 0)
       case 'stand': return this.fleet?.stand(p)
       case 'crank': { const k = Number(m.k), q = this.rigs.real(...(keyPos(k) as [number, number, number])); if (Number.isSafeInteger(k) && Math.hypot(q[0] - p.x, q[1] - p.y, q[2] - p.z) < 12) this.works.hand(k, !!m.on); return }
+      case 'tank': return this.works.shop?.pour(p, Number(m.k), String(m.what), Math.max(-16, Math.min(16, +m.n || 0)))
+      case 'stoke': { const k = Number(m.k); if (Number.isSafeInteger(k) && defOf(this.world.get(...(keyPos(k) as [number, number, number]))).key === 'steam_engine') this.works.shop?.stoke(k, String(m.id)); return }
       case 'keys': { const k = this.seats.get(p.pid); if (k !== undefined) this.works.signals?.press(k, m.m | 0); return }
       default: this.sim?.request(p, m, rank)
     }

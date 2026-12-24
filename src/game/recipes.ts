@@ -4,7 +4,7 @@ import { ARMOR, itemInfo } from './items'
 
 /** An ingredient is an item, or a group written with #. */
 export type Ing = string
-export interface Recipe { out: string; n: number; w: number; h: number; cells: (Ing | null)[]; loose: boolean; group: 'Building' | 'Tools' | 'Food' | 'Other' }
+export interface Recipe { out: string; n: number; w: number; h: number; cells: (Ing | null)[]; loose: boolean; group: 'Building' | 'Machines' | 'Tools' | 'Food' | 'Other' }
 export type Cell = { id: string; n: number; w?: number } | null
 
 export const TAGS: Record<string, string[]> = {
@@ -94,13 +94,40 @@ for (const t of Object.keys(TIERS)) { const k = { X: STUFF[t], S: 'stick' }; sha
 for (const m of Object.keys(ARMOR)) { const k = { X: STUFF[m] }; shaped(`${m}_helmet`, 1, 'XXX/X X', k, 'Tools'); shaped(`${m}_chest`, 1, 'X X/XXX/XXX', k, 'Tools'); shaped(`${m}_legs`, 1, 'XXX/X X/X X', k, 'Tools'); shaped(`${m}_boots`, 1, 'X X/X X', k, 'Tools') }
 shaped('bow', 1, ' SW/S W/ SW', { S: 'stick', W: 'string' }, 'Tools'); shaped('arrow', 4, 'F/S/E', { F: 'flint', S: 'stick', E: 'feather' }, 'Tools'); shaped('shield', 1, 'PIP/PPP/ P ', { P: '#planks', I: 'iron_ingot' }, 'Tools'); shaped('fishing_rod', 1, '  S/ SW/S W', { S: 'stick', W: 'string' }, 'Tools'); shaped('shears', 1, ' I/I ', { I: 'iron_ingot' }, 'Tools'); loose('flint_steel', 1, ['iron_ingot', 'flint'], 'Tools')
 shaped('saddle', 1, 'LLL/LIL/S S', { L: 'leather', I: 'iron_ingot', S: 'string' }, 'Tools'); shaped('bucket', 1, 'I I/ I ', { I: 'iron_ingot' }, 'Tools'); shaped('spyglass', 1, 'G/C/C', { G: 'glass', C: 'copper_ingot' }, 'Tools'); shaped('glider', 1, 'LLL/SWS/S S', { L: 'leather', W: 'wool', S: 'stick' }, 'Tools'); shaped('charge', 3, 'PBP/BFB/PBP', { P: 'paper', B: 'blast_powder', F: 'flint' }, 'Tools'); loose('leather', 1, ['bog_gel', 'rotten_flesh', 'rotten_flesh', 'rotten_flesh'])
+// Machines, vehicles and what they are made of
+TAGS.cable = CLOTH.map((c) => 'cable_' + c[0]); TAG_NAME.cable = 'Any Cable'
+for (const [b, i] of [['rubber', 'rubber_item'], ['brass', 'brass_ingot']]) { shaped(b, 1, 'III/III/III', { I: i }, 'Building'); loose(i, 9, [b]) }
+shaped('aluminum', 4, 'II/II', { I: 'aluminum_ingot' }, 'Building'); shaped('riveted', 4, 'NSN/S S/NSN', { N: 'iron_nugget', S: 'steel' }, 'Building')
+const V: Recipe['group'] = 'Machines'
+loose('cable_white', 12, ['copper_ingot', 'copper_ingot', 'azurite'], V); for (const [c] of CLOTH) { loose('cable_' + c, 1, ['#cable', 'dye_' + c], V); shaped('cable_' + c, 8, 'WWW/WDW/WWW', { W: '#cable', D: 'dye_' + c }, V) }
+shaped('cable_bundle', 2, 'CCC/CSC/CCC', { C: '#cable', S: 'string' }, V); shaped('power_cable', 8, 'RRR/CCC/RRR', { R: 'rubber_item', C: 'copper_ingot' }, V); shaped('pipe', 8, 'CCC/   /CCC', { C: 'copper_ingot' }, V)
+shaped('logic', 2, 'CAC/SSS', { C: '#cable', A: 'azurite', S: 'stone' }, V); shaped('sensor', 1, ' G /CAC/SSS', { G: 'glass', C: '#cable', A: 'azurite', S: 'stone' }, V); shaped('gauge', 1, 'GPG/SCS', { G: 'glass', P: 'paper', S: 'stick', C: '#cable' }, V)
+shaped('radio', 1, 'I /IC/PP', { I: 'iron_ingot', C: 'circuit', P: 'copper_ingot' }, V); shaped('sounder', 1, 'G  /GGC/G  ', { G: 'copper_ingot', C: '#cable' }, V)
+shaped('piston', 1, 'PPP/CIC/CSC', { P: '#planks', C: '#cobble', I: 'iron_ingot', S: '#cable' }, V); shaped('slider', 1, 'PPP/III/CSC', { P: '#planks', C: '#cobble', I: 'iron_ingot', S: '#cable' }, V)
+shaped('hinge', 2, 'PIP/ICI', { P: '#planks', I: 'iron_ingot', C: '#cable' }, V); shaped('hub', 2, 'PPP/PIP/PPP', { P: '#planks', I: 'iron_ingot' }, V); shaped('coupling', 2, 'I I/ C /I I', { I: 'iron_ingot', C: 'chain' }, V)
+shaped('winch', 1, 'ISI/ISI/PCP', { I: 'iron_ingot', S: 'string', P: '#planks', C: '#cable' }, V); shaped('shaft', 6, 'S/I/S', { S: 'stick', I: 'iron_ingot' }, V); shaped('gearbox', 2, 'PSP/SIS/PSP', { P: '#planks', S: 'shaft', I: 'iron_ingot' }, V)
+shaped('crank', 1, 'SSS/  H/ PP', { S: 'stick', H: 'shaft', P: '#planks' }, V); shaped('steam_engine', 1, 'BBB/GFG/CCC', { B: 'brass_ingot', G: 'gear', F: 'furnace', C: 'copper_ingot' }, V)
+shaped('combustion_engine', 1, 'PHP/GSG/RSR', { P: 'plate', H: 'shaft', G: 'gear', S: 'steel', R: 'rubber_item' }, V); shaped('motor', 1, 'PHP/CGC/PEP', { P: 'plate', H: 'shaft', C: 'copper_ingot', G: 'gear', E: 'circuit' }, V)
+shaped('generator', 1, 'PHP/CGC/PCP', { P: 'plate', H: 'shaft', C: 'copper_ingot', G: 'gear' }, V); shaped('battery', 1, 'C C/PSP/PSP', { C: 'copper_ingot', P: 'plate', S: 'sulfur' }, V); shaped('solar_panel', 1, 'GGG/AAA/PCP', { G: 'glass', A: 'azurite', P: 'plate', C: 'circuit' }, V)
+shaped('tank', 1, 'CGC/G G/CGC', { C: 'copper_ingot', G: 'glass' }, V); shaped('pump', 1, ' C /PIP/ H ', { C: 'copper_ingot', P: 'pipe', I: 'iron_ingot', H: 'shaft' }, V)
+shaped('crusher', 1, 'ISI/CIC/CCC', { I: 'iron_ingot', S: 'shaft', C: '#cobble' }, V); shaped('press', 1, 'III/ P /CCC', { I: 'iron_ingot', P: 'piston', C: '#cobble' }, V); shaped('saw', 1, ' I /ISI/PPP', { I: 'iron_ingot', S: 'shaft', P: '#planks' }, V)
+shaped('mixer', 1, 'PSP/IBI/PIP', { P: '#planks', S: 'shaft', I: 'iron_ingot', B: 'bucket' }, V); shaped('refinery', 1, 'PTP/GFG/SSS', { P: 'pipe', T: 'tank', G: 'gear', F: 'furnace', S: 'plate' }, V)
+shaped('drill_head', 1, ' D /PGP/SSS', { D: 'diamond', P: 'plate', G: 'gear', S: 'steel' }, V); shaped('drill_head', 1, ' S /PGP/SSS', { P: 'plate', G: 'gear', S: 'steel' }, V); shaped('plow', 1, 'PPP/PPP/I I', { P: 'plate', I: 'iron_ingot' }, V)
+shaped('blueprint_table', 1, 'AAA/PPP/S S', { A: 'paper', P: '#planks', S: 'stick' }, V)
+shaped('helm', 1, 'SIS/PCP/PPP', { S: 'stick', I: 'iron_ingot', P: '#planks', C: '#cable' }, V); shaped('seat', 1, 'W /WW/PP', { W: '#wool', P: '#planks' }, V)
+shaped('wheel', 2, 'SPS/PIP/SPS', { S: 'stick', P: '#planks', I: 'iron_ingot' }, V); shaped('wheel', 4, 'RRR/RIR/RRR', { R: 'rubber_item', I: 'iron_ingot' }, V); shaped('rail_truck', 1, 'PPP/I I', { P: '#planks', I: 'iron_ingot' }, V)
+shaped('burner', 1, 'C C/CFC/PPP', { C: 'copper_ingot', F: '#coal', P: 'iron_ingot' }, V); shaped('headlight', 2, 'IGI/ILI', { I: 'iron_ingot', G: 'glass', L: 'lantern' }, V)
+shaped('wing', 4, 'AWA/AWA', { A: 'aluminum_ingot', W: '#wool' }, V); shaped('wing_slope', 3, 'W /WW', { W: 'wing' }, V); shaped('flap', 2, 'WHW', { W: 'wing', H: 'hinge' }, V); shaped('balloon', 4, 'WWW/WRW/WWW', { W: '#wool', R: 'rubber_item' }, V); shaped('balloon', 4, 'WWW/WLW/WWW', { W: '#wool', L: 'leather' }, V)
+shaped('rail_switch', 2, 'RCR', { R: 'rail', C: '#cable' }, V)
+shaped('tool:wrench', 1, 'I I/ I / I ', { I: 'iron_ingot' }, 'Tools'); shaped('tool:link', 1, 'C/A/I', { C: '#cable', A: 'azurite', I: 'iron_ingot' }, 'Tools'); shaped('tool:glue', 1, 'W/S/G', { W: '#wool', S: 'stick', G: 'bog_gel' }, 'Tools'); shaped('tool:glue', 1, 'W/S/G', { W: '#wool', S: 'stick', G: 'rubber_item' }, 'Tools')
+shaped('grappling_hook', 1, 'I I/ I /SSS', { I: 'iron_ingot', S: 'string' }, 'Tools'); shaped('parachute', 1, 'WWW/S S/ L ', { W: '#wool', S: 'string', L: 'leather' }, 'Tools')
 // Food and farming
 loose('bone_meal', 3, ['bone']); shaped('sugar', 1, 'R', { R: 'reeds' }); shaped('paper', 3, 'RRR', { R: 'reeds' }); loose('book', 1, ['paper', 'paper', 'paper', 'leather']); shaped('bread', 1, 'WWW', { W: 'wheat' }, 'Food'); shaped('cookie', 8, 'WSW', { W: 'wheat', S: 'sugar' }, 'Food'); loose('pumpkin_pie', 1, ['pumpkin', 'sugar', 'egg'], 'Food'); loose('trail_mix', 2, ['berries', 'wheat_seeds', 'sugar'], 'Food')
 loose('mushroom_stew', 1, ['mushroom_red', 'mushroom_brown', 'bowl'], 'Food'); loose('hearty_stew', 1, ['bowl', 'baked_potato', 'carrot', 'cooked_rabbit'], 'Food'); loose('hearty_stew', 1, ['bowl', 'baked_potato', 'carrot', 'cooked_mutton'], 'Food'); loose('ember_stew', 1, ['mushroom_stew', 'ember_dust', 'berries'], 'Food'); shaped('golden_apple', 1, 'GGG/GAG/GGG', { G: 'gold_ingot', A: 'apple' }, 'Food')
 loose('wheat_seeds', 1, ['wheat']); loose('pumpkin_seeds', 4, ['pumpkin']); loose('melon_seeds', 1, ['melon_slice']); shaped('melon', 1, 'MMM/MMM/MMM', { M: 'melon_slice' }, 'Building'); loose('string', 4, ['wool'])
 
 /** Items used to mend a tool or piece of armour. */
-export function mends(id: string): Ing | null { const i = itemInfo(id); if (!i?.dur) return null; if (i.tier) return STUFF[i.tier]; if (i.kind === 'armor') return STUFF[id.split('_')[0]]; return ({ bow: 'string', shield: '#planks', fishing_rod: 'string', shears: 'iron_ingot', flint_steel: 'iron_ingot', glider: 'leather' } as Record<string, string>)[id] ?? null }
+export function mends(id: string): Ing | null { const i = itemInfo(id); if (!i?.dur) return null; if (i.tier) return STUFF[i.tier]; if (i.kind === 'armor') return STUFF[id.split('_')[0]]; return ({ bow: 'string', shield: '#planks', grappling_hook: 'iron_ingot', fishing_rod: 'string', shears: 'iron_ingot', flint_steel: 'iron_ingot', glider: 'leather' } as Record<string, string>)[id] ?? null }
 
 export interface Made { out: { id: string; n: number; w?: number }; recipe: Recipe | null }
 /** What a crafting grid makes. `size` is 2 or 3. */
@@ -135,7 +162,7 @@ function matchLoose(need: Ing[], have: string[]): boolean {
   return false
 }
 /** What stays in the grid after crafting, such as empty buckets. */
-export const leftover = (id: string) => (['water_bucket', 'lava_bucket', 'milk_bucket'].includes(id) ? 'bucket' : id === 'mushroom_stew' ? '' : '')
+export const leftover = (id: string) => (['water_bucket', 'lava_bucket', 'milk_bucket', 'oil_bucket', 'fuel_bucket'].includes(id) ? 'bucket' : id === 'mushroom_stew' ? '' : '')
 /** Items each recipe needs, with how many. */
 export function needs(r: Recipe): Map<Ing, number> { const m = new Map<Ing, number>(); for (const c of r.cells) if (c) m.set(c, (m.get(c) ?? 0) + 1); return m }
 /** How often a recipe can be made from what someone carries. */

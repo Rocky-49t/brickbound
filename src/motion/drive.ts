@@ -24,6 +24,8 @@ export interface Flap extends Part { n: V3; pitch: number; roll: number; yaw: nu
 interface Wing { r: Rig; p: V3; n: V3 }
 
 /** Everything about one vehicle that makes it go, and the forces that follow from it. */
+/** How far the body stands above where its wheels were built, so that it does not scrape along the ground. */
+export const LIFT = 0.2
 export class Drive {
   hull = new Hull()
   wheels: Wheel[] = []; props: Prop[] = []; flaps: Flap[] = []; wings: Wing[] = []; burners: Part[] = []; engines: Part[] = []
@@ -160,13 +162,21 @@ export class Drive {
     if (this.level) this.steady(h, { m: m + load, up, fw, rt, V, g, twist, spinUp, share })
   }
 
+  /** How much of the weight each wheel carries, so that a vehicle stands level even with something heavy at one end. */
+  private loads(h: Held, fw: V3, rt: V3): number[] {
+    const n = this.wheels.length, q = this.wheels.map((w) => { const d = sub(w.r.real(...w.p), h.cw); return [dot(d, fw), dot(d, rt)] }); let a = 0, b = 0, xx = 0.01, xz = 0, zz = 0.01
+    for (const [x, z] of q) { a += x; b += z; xx += x * x; xz += x * z; zz += z * z }
+    a /= n; b /= n; xx = xx / n - a * a; xz = xz / n - a * b; zz = zz / n - b * b; const D = xx * zz - xz * xz; let p = 0, s = 0
+    if (D > 0.02) { p = -(a * zz - b * xz) / D; s = -(b * xx - a * xz) / D } else if (xx > 0.1) p = -a / xx; else if (zz > 0.1) s = -b / zz
+    const l = q.map(([x, z]) => clamp((1 + p * (x - a) + s * (z - b)) / n, 0.25 / n, 5 / n)), t = l.reduce((c, v) => c + v, 0); return l.map((v) => v / t)
+  }
   private rollOn(h: Held, dt: number, push: (f: V3, at: V3) => void, q: { m: number; up: V3; fw: V3; v: V3; g: number; twist: (t: V3) => void; spinUp: (a: V3) => number }) {
     const { m, up, fw, g } = q, c = this.ctl, r = this.r, n = this.wheels.length, V = Math.abs(this.speed), long = Math.max(2, this.size[2]), lim = Math.min(0.62, Math.atan((long * 0.7 * 9) / Math.max(4, V * V)) + 0.015), park = !c.driver && !this.towed
     const others = this.rigs.near(...r.middle(), r.radius + 2).filter((o) => this.rigs.root(o) !== r), brake = park ? 1 : Math.max(c.brake, c.gas && Math.sign(c.gas) !== Math.sign(this.speed) && V > 1.5 ? 0.8 : 0)
     if (up[1] < 0.35) { for (const w of this.wheels) { w.on = false; w.drop *= 0.9 } return }
-    let tracks = 0, hold = 0
-    for (const w of this.wheels) {
-      const at = w.r.real(...w.p), soft = clamp(Number(w.cfg.soft ?? 1), 0, 2), S0 = (0.2 + 0.14 * w.R) * (0.6 + soft * 0.4), Rv = Math.max(1.55, w.R * 1.25), reach = w.R + S0 + 0.7
+    let tracks = 0, hold = 0; const shares = this.loads(h, fw, norm(cross(up, fw)))
+    for (const [i, w] of this.wheels.entries()) {
+      const at = w.r.real(...w.p), soft = clamp(Number(w.cfg.soft ?? 1), 0, 2), S0 = (0.2 + 0.14 * w.R) * (0.6 + soft * 0.4), Rv = Math.max(1.55, w.R * 1.25), reach = w.R + S0 + LIFT + 0.7
       const want = c.steer * w.steers * (w.track ? 0 : lim); w.angle += clamp(want - w.angle, -dt * 2.6, dt * 2.6)
       const f0 = w.angle ? spin(about(up, -w.angle), fw) : fw, flat = norm([f0[0], 0, f0[2]]), side = norm(cross(f0, up))
       let E = -1e9, ground = 0, on: Rig | null = null
@@ -176,11 +186,11 @@ export class Drive {
         for (const g of others) { const d = unspin(g.O, [0, -1, 0]), t = raycast(this.w, ...g.local(x, top, z), ...d, reach + 1.6); if (t && t.dist > 0 && top - t.dist > y) { y = top - t.dist; s = t.state; u = g } }
         if (y - sag > E) { E = y - sag; ground = s; on = u }
       }
-      const d = at[1] - E, x = w.R + S0 - d, was = w.on; w.on = x > 0 && ground > 0; w.ground = ground
-      w.drop += (clamp(d - w.R, -0.6, S0) - w.drop) * Math.min(1, dt * 18)
+      const d = at[1] - E, x = w.R + S0 + LIFT - d, was = w.on; w.on = x > 0 && ground > 0; w.ground = ground
+      w.drop += (clamp(d - w.R, -0.6, S0 + LIFT) - w.drop) * Math.min(1, dt * 18)
       if (!w.on) { w.slip = 0; w.roll += ((this.speed * dt) / w.R) * 0.6; continue }
       this.grounded = true
-      const k = (m * g) / n / S0, vp = sub(add(r.v, cross(r.w, sub(at, r.P))), on ? on.speedAt(at[0], E, at[2]) : [0, 0, 0]), damp = 1.25 * Math.sqrt((k * m) / n), N = clamp(k * x * (x > S0 * 1.7 ? 1 + (x - S0 * 1.7) * 3 : 1) - damp * vp[1] * (was ? 1 : 0.6), 0, (m * g * 5) / n)
+      const k = (m * g * shares[i]) / S0, vp = sub(add(r.v, cross(r.w, sub(at, r.P))), on ? on.speedAt(at[0], E, at[2]) : [0, 0, 0]), damp = 1.25 * Math.sqrt(k * m * shares[i]), N = clamp(k * x * (x > S0 * 1.7 ? 1 + (x - S0 * 1.7) * 3 : 1) - damp * vp[1] * (was ? 1 : 0.6), 0, Math.max(5 / n, shares[i] * 4) * m * g)
       push([0, N, 0], at)
       const [mu0, drag] = grip(ground), wide = 0.7 + w.R * 0.3, mu = (w.track ? Math.max(0.95, mu0) : mu0 * Math.min(1.15, wide)) * 1.05, max = mu * N, vl = dot(vp, f0), vs = dot(vp, side)
       let F = 0

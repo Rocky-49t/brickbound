@@ -1,4 +1,4 @@
-import { aquatic, B, BOXES, byKey, chestTwin, defOf, FLUID, hanging, isWater, OPAQUE, S, SOLID, stateOf, variantOf, WOODS } from '../content/blocks'
+import { aquatic, B, BOXES, MILLS, byKey, chestTwin, defOf, FLUID, hanging, isWater, OPAQUE, S, SOLID, stateOf, variantOf, WOODS } from '../content/blocks'
 import { dropsOf, FALLS, mineOf } from '../content/survival'
 import { MOB } from '../content/mobs'
 import { biomes, type TreeKind } from '../engine/gen/biomes'
@@ -329,14 +329,28 @@ export class Sim {
     let m = this.s.meta.get(k)
     if (m?.items) return m
     if (d.key === 'grave') return null // only to look at
-    const v = variantOf(s), loot = d.key === 'chest' ? v >> 2 : d.key === 'barrel' ? v >> 2 : 0, furnace = d.key.startsWith('furnace')
-    m = { items: loot && !furnace && d.key !== 'chest2' ? rollLoot(loot, w.def.seed, x, y, z) : new Array(furnace ? 3 : 27).fill(null) }
+    const v = variantOf(s), loot = d.key === 'chest' ? v >> 2 : MILLS.has(d.key) ? 0 : d.key === 'barrel' ? v >> 2 : 0, furnace = d.key.startsWith('furnace')
+    m = { ...m, items: loot && !furnace && d.key !== 'chest2' ? rollLoot(loot, w.def.seed, x, y, z) : new Array(furnace ? 3 : MILLS.has(d.key) ? 6 : 27).fill(null) }
     if (loot && !furnace) { this.quiet = true; this.draft.set(x, y, z, stateOf(d.id, v & 3)); this.flush(); this.quiet = false }
     this.s.worldMeta([[k, m]])
     return m
   }
   /** What a container holds, for machines. Nothing while somebody has it open. */
   stock(x: number, y: number, z: number): Slots | null { const s = this.s.world.get(x, y, z), key = defOf(s).key; if (!BOXES.has(key) || key === 'grave') return null; const o = this.main(x, y, z); if (this.locks.has(posKey(...o)) && this.s.players.has(this.locks.get(posKey(...o))!)) return null; return this.box(x, y, z)?.items ?? null }
+  /** Has somebody got this open? */
+  busy(x: number, y: number, z: number) { const k = posKey(x, y, z); return this.locks.has(k) && this.s.players.has(this.locks.get(k)!) }
+  /** Hurts whoever is under a press. */
+  squash(x: number, y: number, z: number, R: number, n: number) {
+    for (const p of this.players) if (Math.hypot(p.x - x, p.z - z) < R && Math.abs(p.y + 0.5 - y) < 1.2) this.s.tell(p, { t: 'hurt', n, kind: 'press', from: [x, z] })
+    for (const m of [...this.mobs.list.values()]) if (Math.hypot(m.x - x, m.z - z) < R && Math.abs(m.y + 0.4 - y) < 1.2) this.mobs.strike(m, n, { kind: 'press' })
+  }
+  private taps = new Map<number, number>()
+  /** Rubber runs out of kapok logs, a little at a time. */
+  private tap(p: Player, x: number, y: number, z: number) {
+    const k = posKey(x, y, z), now = performance.now(); if (!this.near(p, x, y, z) || defOf(this.s.world.get(x, y, z)).key !== 'kapok_log') return
+    if ((this.taps.get(k) ?? 0) > now) return this.s.tell(p, { t: 'note', text: 'This log has to rest for a while' })
+    this.taps.set(k, now + 240e3); const d = Math.hypot(p.x - x - 0.5, p.z - z - 0.5) || 1; this.s.spill('rubber_item', 1 + (R() < 0.4 ? 1 : 0), x + 0.5 + ((p.x - x - 0.5) / d) * 0.75, y + 0.5, z + 0.5 + ((p.z - z - 0.5) / d) * 0.75, ((p.x - x - 0.5) / d) * 1.5, 1, ((p.z - z - 0.5) / d) * 1.5)
+  }
   /** Puts back what a machine has changed in there. */
   restock(x: number, y: number, z: number, items: Slots) { const k = posKey(x, y, z), m = this.s.meta.get(k), q = { ...m, items }; this.s.worldMeta([[k, q]]); if (defOf(this.s.world.get(x, y, z)).key.startsWith('furnace') && !idle(q)) this.fires.add(k) }
   /** The half of a double chest that speaks for both. */
@@ -349,6 +363,8 @@ export class Sim {
     const m = this.box(x, y, z), other = twin && this.box(...twin)
     if (!m) return
     this.locks.set(k, p.pid)
+    const key = defOf(this.s.world.get(x, y, z)).key
+    if (MILLS.has(key)) { this.s.tell(p, { t: 'box', x, y, z, kind: 'mill', key, items: m.items, heat: m.heat ?? 0, cook: m.cook ?? 0 }); return }
     this.s.tell(p, { t: 'box', x, y, z, kind: other ? 'chest2' : defOf(this.s.world.get(x, y, z)).key.replace('_lit', '').replace('chest2', 'chest'), items: other ? [...m.items!, ...other.items!] : m.items, fire: m.fire ?? 0, heat: m.heat ?? 0, cook: m.cook ?? 0, who: m.text })
     this.s.all({ t: 'lid', x, y, z, on: true })
   }
@@ -356,7 +372,8 @@ export class Sim {
     const [x, y, z] = [m.x | 0, m.y | 0, m.z | 0], k = posKey(x, y, z)
     if (this.locks.get(k) !== p.pid) return
     const key = defOf(this.s.world.get(x, y, z)).key
-    if (Array.isArray(m.items) && BOXES.has(key)) {
+    if (Array.isArray(m.items) && MILLS.has(key)) this.s.worldMeta([[k, { ...this.s.meta.get(k), items: clean(m.items, 6), heat: +m.heat || 0, cook: +m.cook || 0 }]])
+    else if (Array.isArray(m.items) && BOXES.has(key)) {
       const n = key.startsWith('furnace') ? 3 : key === 'grave' ? 41 : m.items.length > 27 ? 54 : 27, items = clean(m.items, n), q: Meta = { items }
       if (n === 41) {
         const had = this.s.meta.get(k)
@@ -372,7 +389,7 @@ export class Sim {
       if (twin) this.s.worldMeta([[k, { items: items.slice(0, 27) }], [posKey(...twin), { items: items.slice(27) }]])
       else this.s.worldMeta([[k, n === 54 ? { items: items.slice(0, 27) } : q]])
     }
-    if (shut) { this.locks.delete(k); this.s.all({ t: 'lid', x, y, z, on: false }) }
+    if (shut) { this.locks.delete(k); if (!MILLS.has(key)) this.s.all({ t: 'lid', x, y, z, on: false }) }
   }
   private glow(x: number, y: number, z: number, on: boolean) { const s = this.s.world.get(x, y, z), key = defOf(s).key, want = on ? 'furnace_lit' : 'furnace'; if (key.startsWith('furnace') && key !== want) { this.quiet = true; this.draft.set(x, y, z, S(want, variantOf(s))); this.flush(); this.quiet = false } }
   private furnaces(dt: number) {
@@ -551,6 +568,7 @@ export class Sim {
       case 'box': return this.put(p, m, false)
       case 'shut': return this.put(p, m, true)
       case 'grave': if (this.rules.graves !== false && this.near(p, x, y, z, 16)) this.bury(p, m); return
+      case 'tap': return this.tap(p, x | 0, y | 0, z | 0)
       case 'spillbox': return this.spillBox(p, x | 0, y | 0, z | 0)
       case 'hit': {
         const n = Math.max(0, Math.min(40, +m.n || 0)), kx = +m.kx || 0, kz = +m.kz || 0, kb = Math.min(3, +m.kb || 0)

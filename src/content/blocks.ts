@@ -351,7 +351,9 @@ for (const [k, n] of [['sulfur', 'Sulfur'], ['bauxite', 'Bauxite']]) { add(`${k}
 add('oil_shale', 'Oil Shale', 'Stone', { sound: 'deep' })
 
 /** Blocks with things inside them. */
-export const BOXES = new Set(['chest', 'chest2', 'barrel', 'furnace', 'furnace_lit', 'grave'])
+export const BOXES = new Set(['chest', 'chest2', 'barrel', 'furnace', 'furnace_lit', 'grave', 'crusher', 'press', 'saw', 'mixer', 'refinery'])
+/** Machines with room for what goes in and what comes out. */
+export const MILLS = new Set(['crusher', 'press', 'saw', 'mixer', 'refinery'])
 /** The other half of a double chest, or null when it stands alone. */
 export function chestTwin(get: (x: number, y: number, z: number) => number, x: number, y: number, z: number): [number, number, number] | null {
   const s = get(x, y, z), v = variantOf(s)
@@ -618,7 +620,7 @@ export const SIGNAL = new Uint8Array(1024), CURRENT = new Uint8Array(1024), LIQU
   set(SIGNAL, 'lamp lamp_off tnt logic sensor gauge radio sounder piston slider hinge hub coupling winch wheel flap gearbox pump steam_engine combustion_engine motor crusher press saw mixer refinery drill_head helm seat burner headlight rail_switch')
   set(CURRENT, 'power_cable motor generator battery solar_panel crusher press saw mixer refinery drill_head pump winch hinge hub piston slider')
   set(LIQUID, 'pipe tank pump combustion_engine steam_engine refinery burner hinge hub')
-  set(TURNS, 'shaft gearbox crank steam_engine combustion_engine motor generator hub wheel rail_truck crusher press saw mixer drill_head pump winch')
+  set(TURNS, 'shaft gearbox crank steam_engine combustion_engine motor generator hub wheel rail_truck crusher press saw mixer refinery drill_head pump winch')
 }
 const PIPE = byKey.get('pipe')!.id, WIRE = byKey.get('power_cable')!.id, BUNDLE = byKey.get('cable_bundle')!.id
 /** Does the cable lying on face `f` of a cell carry on in direction `d`? Says where to: 0 no, 1 the same cell, 2 next door, 3 around the outer edge. */
