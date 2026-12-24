@@ -111,7 +111,13 @@ const all = [
     await b.evaluate(() => __game.leave()); await until(c, () => __game.session.hosting, 0, 'the room moves after an orderly exit', 40000)
     ok((await c.at(5, 66, -4)) === S, 'nothing is lost on an orderly exit')
   }),
-  () => scenario('relay', async (user) => { const { b } = await together(user, '?relay'); ok(await b.evaluate(() => __game.session.relayed), 'the relay is in use') }),
+  () => scenario('relay', async (user) => {
+    const { a, b } = await together(user, '?relay'); ok(await b.evaluate(() => __game.session.relayed), 'the relay is in use')
+    // The guest drives a car, and the host sees it go and stop.
+    await wheels(a); await wheels(b); await park(a, 'roadster'); await until(b, () => car.count() > 60, 0, 'the guest sees the car')
+    await b.evaluate(() => car.near('driver')); await b.waitForTimeout(700); await b.evaluate(() => car.sit('driver')); await until(b, () => car.spot().own === __game.session.pid, 0, 'the guest has the wheel over the relay')
+    await b.evaluate(() => car.keys('KeyW')); await until(a, () => car.spot().z < -15, 0, 'the host sees the car drive off'); await b.evaluate(() => car.keys('Space')); await until(b, () => car.spot().v < 0.1, 0, 'the car brakes'); await same(a, b, 'it stops in the same place for both')
+  }),
   () => scenario('saving', async (user) => {
     const a = await user(), id = await make(a); await a.play(id); await a.put(-8, 70, -8, S)
     await a.reload(); await a.ready(); await a.see(-8, 70, -8, S, 'edits survive an immediate reload')
