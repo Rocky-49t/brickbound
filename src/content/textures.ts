@@ -1,4 +1,5 @@
 import { CLOTH, ENAMEL, tiles } from './blocks'
+import { machineTiles, NEW_ORES } from './machinetex'
 import { TONES } from './woods'
 
 // Every texture is drawn here in code: 16×16 pixels, row 0 at the top.
@@ -365,7 +366,7 @@ const ORE_CS: Record<string, [string[], 0 | 1 | 2]> = {
   coal: [['#17181b', '#24262a', '#33363c', '#4b4f57'], 0], copper: [['#8f4d2c', '#c4703f', '#de8f5a', '#7fc4a0'], 0], iron: [['#a9826a', '#cda58a', '#e2c0a7', '#f3dccb'], 0],
   gold: [['#b27a16', '#e0ab2b', '#f7cf4d', '#fff0a3'], 0], azurite: [['#1c3aa0', '#2c56cf', '#4a7cee', '#8fb4ff'], 2], diamond: [['#2a9da8', '#4bd0d6', '#84ecec', '#e2ffff'], 1], emberite: [['#a32408', '#f0501a', '#ff8f2e', '#ffe08a'], 2],
 }
-for (const [k, [cs, sh]] of Object.entries(ORE_CS)) { R[`${k}_ore`] = ore(STONE, cs, sh); R[`deep_${k}_ore`] = ore(DEEP, cs, sh) }
+for (const [k, [cs, sh]] of Object.entries({ ...ORE_CS, ...NEW_ORES })) { R[`${k}_ore`] = ore(STONE, cs, sh); R[`deep_${k}_ore`] = ore(DEEP, cs, sh) }
 for (const [k, c] of [['terra', '#a0604a'], ['terra_white', '#d8bca8'], ['terra_yellow', '#c79141'], ['terra_orange', '#b0632f'], ['terra_red', '#96402f'], ['terra_brown', '#5c3a2a']]) R[k] = (t) => { const b = hex(c), n = t.noise(8), r = Array.from({ length: 16 }, t.r); t.each((x, y) => mul(b, 0.93 + n(x, y) * 0.07 + r[y] * 0.06 + (t.r() - 0.5) * 0.04)) }
 for (let i = 0; i < 8; i++) R[`wheat_${i}`] = wheat(i)
 for (let i = 0; i < 4; i++) {
@@ -375,6 +376,8 @@ for (let i = 0; i < 4; i++) {
   for (const [m, c] of [['melon_stem', '#7fae3f'], ['pumpkin_stem', '#b49a3a']]) R[m + '_' + i] = crop(i, 4, (t, k) => { const h = 3 + k * 9, b = hex(i === 3 ? c : '#5d9a3c'); for (let y = 0; y < h; y++) { const x = 7 + Math.round(Math.sin(y * 0.8) * 1.4); t.set(x, 15 - y, mul(b, 0.85 + t.r() * 0.3)); if (y % 3 === 1) for (let q = 1; q < 2 + k * 3; q++) t.set(x + (y % 2 ? q : -q), 15 - y - (q >> 1), mul(b, 1.05)) } })
   R[`berry_bush_${i}`] = (t) => { const r = 2.6 + i * 1.5, p = pal(['#1f4f2c', '#2c6638', '#3b7d45', '#4d9354']); clear(t, '#2c6638'); t.each((x, y) => Math.hypot(x - 7.5, (y - (15.5 - r)) * 1.05) < r + (t.r() - 0.5) * 1.6 && t.r() > 0.08 ? [p(t.r() * 0.6 + (15 - y) / 30), 255] : [[44, 102, 56], 0]); if (i > 1) for (const [x, y] of [[4, 9], [10, 8], [7, 12], [11, 12], [6, 6], [3, 13]].slice(0, i === 2 ? 3 : 6)) { t.set(x, y, hex(i === 2 ? '#c96a7a' : '#d62f4b')); if (i === 3) { t.set(x + 1, y, hex('#a81e38')); t.set(x, y - 1, hex('#f0657a')) } } }
 }
+R.oil_shale = overlay(speckle(['#2a2623', '#332e2a', '#3d3732', '#463f39'], 4, 0.4), ['#0f0d0c', '#171412'], 0.34)
+machineTiles(R, { hex, mul, mix, pal, plate, speckle, planks, hue: (k) => (k === 'white' ? [236, 233, 226] : k === 'black' ? [46, 48, 56] : hex(ENAMEL.find((e) => e[0] === k)![2])) })
 const SMALL: Record<string, string[]> = { oak: OAK, birch: BIRCH, walnut: WALNUT, steel: ['#59626c', '#7d8791', '#8c96a0', '#9ba5af', '#aab3bc'], ...Object.fromEntries(ENDWOOD.map(([k, p]) => [k, p])) }
 for (const [k, cs] of Object.entries(SMALL)) R[`hatch_${k}`] = hatch(cs, k === 'steel')
 Object.assign(R, {

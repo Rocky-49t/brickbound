@@ -1,3 +1,5 @@
+import { pinState } from '../content/blocks'
+import { machineOf } from '../content/machines'
 import { AIR, aquatic, B, blockId, byKey, hanging, connectMask, defOf, DIR6, DIR_ROT, SOLID, stateOf, variantOf, boxesOf } from '../content/blocks'
 import type { Hit } from '../engine/physics'
 import type { World } from '../engine/world'
@@ -12,6 +14,9 @@ const SOFT = new Set(['cross', 'fluid', 'tall', 'crop', 'layer', 'rocks', 'fire'
 export const soft = (s: number) => s === AIR || (SOFT.has(defOf(s).shape) && defOf(s).key !== 'snow') || defOf(s).key === 'vine' || defOf(s).key === 'leaf_litter'
 const SOIL = new Set(['grass', 'dirt', 'moss', 'podzol', 'coarse', 'snowy_grass', 'mud', 'farmland', 'clay', 'ash'])
 
+/** Machines that look the way the builder looks; the others turn their front to the builder. */
+const AHEAD = new Set(['helm', 'wheel', 'rail_truck', 'plow'])
+
 /** Which cells to change when placing `state` at a hit, or null when it does not fit. */
 export function placeCells(w: World, state: number, h: Hit, yaw: number, vertical: boolean): Cell[] | null {
   const d = defOf(state), id = d.id, n = DIR6[h.dir], f = facing(yaw)
@@ -21,6 +26,11 @@ export function placeCells(w: World, state: number, h: Hit, yaw: number, vertica
   if (d.shape === 'slab' && hd.id === id) {
     const v = variantOf(h.state), open = [2, 3, 5, 0, 4, 1][v]
     if (h.dir === open) return [[h.x, h.y, h.z, stateOf(byKey.get(d.base)!.id)]]
+  }
+  if (d.shape === 'cable') { // lies against whatever was clicked, and shares a cell with more of its own color
+    const at = (x: number, y: number, z: number, f: number): Cell[] | null => { const s = w.get(x, y, z), own = s >> 6 === id, [i, j, k] = DIR6[f]; return w.inside(x, y, z) && y > 0 && (own ? !(s & (1 << f)) : soft(s)) && SOLID[w.get(x + i, y + j, z + k)] ? [[x, y, z, (own ? s : stateOf(id)) | (1 << f)]] : null }
+    if (hd.shape === 'cable') return at(h.x, h.y, h.z, h.dir) ?? at(h.x + n[0], h.y + n[1], h.z + n[2], h.dir ^ 1) ?? at(h.x + n[0], h.y + n[1], h.z + n[2], [0, 1, 2, 3, 4, 5].find((f) => hd.id === id && h.state & (1 << f) && f >> 1 !== h.dir >> 1) ?? 3)
+    return at(h.x + n[0], h.y + n[1], h.z + n[2], h.dir ^ 1)
   }
   if (d.shape === 'candle' && hd.id === id && variantOf(h.state) < 3) return [[h.x, h.y, h.z, h.state + 1]]
   if (d.shape === 'layer' && hd.id === id && variantOf(h.state) < 7) return [[h.x, h.y, h.z, variantOf(h.state) === 6 && d.key === 'snow_layer' ? B.snow : h.state + 1]]
@@ -32,6 +42,20 @@ export function placeCells(w: World, state: number, h: Hit, yaw: number, vertica
   switch (d.shape) {
     case 'cube': if (d.key.includes('leaves')) v = 1; break // placed by hand, so it never withers
     case 'log': v = [1, 0, 2][h.dir >> 1]; break
+    case 'mach': {
+      const t = machineOf.get(d.key)!.turns
+      v = t === 'dir' ? h.dir : t === 'axis' ? h.dir >> 1 : t === 'rot' ? (AHEAD.has(d.key) ? f : (f + 2) & 3) : 0
+      if (d.key === 'hinge') v = pinState(h.dir, h.dir >> 1 === 1 ? (f & 1 ? 2 : 0) : vertical ? (h.dir >> 1 ? 0 : 2) : 1)
+      break
+    }
+    case 'seat': v = f; break
+    case 'wing': v = d.key === 'wing_slope' ? f : hd.shape === 'wing' && hd.id === id ? variantOf(h.state) & 3 : vertical ? (f & 1 ? 2 : 1) : 0; if (hd.shape === 'wing') v |= variantOf(h.state) & 60; break
+    case 'flap': { // behind the wing it is put on, and as upright as that is
+      const side = h.dir >> 1 !== 1 ? DIR_ROT[h.dir ^ 1] : f, up = hd.shape === 'flap' ? !!(variantOf(h.state) & 4) : hd.shape === 'wing' && hd.key !== 'wing_slope' ? (variantOf(h.state) & 3) > 0 : vertical
+      v = (hd.shape === 'flap' ? variantOf(h.state) & 3 : side) | (up ? 4 : 0); break
+    }
+    case 'balloon': if (hd.id === id) v = variantOf(h.state); break
+    case 'track': if (!SOLID[w.get(x, y - 1, z)]) return null; v = d.key === 'rail' ? f & 1 : (f + 2) & 3; break
     case 'front': case 'grave': v = (f + 2) & 3; break
     case 'chest': {
       v = (f + 2) & 3
@@ -60,7 +84,7 @@ export function placeCells(w: World, state: number, h: Hit, yaw: number, vertica
     case 'cross': case 'crop': if (d.key === 'web') break; if (w.scale === 1 && !holds(w, d.key, x, y, z)) return null; break
     case 'rocks': if (!SOLID[w.get(x, y - 1, z)]) return null; v = (x * 7 + z * 13 + y) & 3; break
     case 'cactus': if (w.scale === 1) { const u = defOf(w.get(x, y - 1, z)); if (u.key !== 'cactus' && u.sound !== 'sand') return null } break
-    case 'layer': case 'flat': case 'campfire': if (d.key === 'lily' ? defOf(w.get(x, y - 1, z)).key !== 'water' : !SOLID[w.get(x, y - 1, z)]) return null; if (d.key === 'rail') v = f & 1; break
+    case 'layer': case 'flat': case 'campfire': if (d.key === 'lily' ? defOf(w.get(x, y - 1, z)).key !== 'water' : !SOLID[w.get(x, y - 1, z)]) return null; break
     case 'tall': if (!SOLID[w.get(x, y - 1, z)] || !w.inside(x, y + 1, z) || !soft(w.get(x, y + 1, z))) return null; return [[x, y, z, stateOf(id, 0)], [x, y + 1, z, stateOf(id, 1)]]
     case 'bed': {
       const [i, k] = BED_HEAD[f], a = x + i, c = z + k

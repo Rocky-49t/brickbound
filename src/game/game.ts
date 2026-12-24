@@ -903,7 +903,7 @@ export class Game {
   private ground(x: number, y: number, z: number) {
     const w = this.session.world, X = Math.floor(x), Z = Math.floor(z), here = w.fineAt(X, Math.floor(y - 0.01), Z)
     if (here) return defOf(mainOf(here)).sound
-    const at = w.get(X, Math.floor(y + 0.05), Z), s = at && !isFluid(at) && ['layer', 'flat', 'ladder', 'slab', 'stairs', 'bed', 'bed2'].includes(defOf(at).shape) ? at : w.get(X, Math.floor(y - 0.1), Z)
+    const at = w.get(X, Math.floor(y + 0.05), Z), s = at && !isFluid(at) && ['layer', 'flat', 'track', 'ladder', 'slab', 'stairs', 'bed', 'bed2'].includes(defOf(at).shape) ? at : w.get(X, Math.floor(y - 0.1), Z)
     return s && !isFluid(s) ? defOf(s).sound : null
   }
   footstep(x: number, y: number, z: number, size = 1) { const k = this.ground(x, y, z); if (k) sound.block(k, 'step', { x, y, z }, Math.max(0.6, Math.min(1.7, size ** -0.25))) }

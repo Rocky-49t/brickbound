@@ -126,8 +126,8 @@ export const itemInfo = (id: string) => info.get(id) ?? (isFlag(id) ? flags.get(
 export const ALL_ITEMS = [...info.values()]
 /** Items that make sense in a world of this scale. */
 export const itemsFor = (scale: 1 | 2) => ALL_ITEMS.filter((i) => !i.only || i.only === scale)
-export const CATEGORIES = ['All', 'Natural', 'Wood', 'Stone', 'Building', 'Glass', 'Enamel', 'Cloth', 'Lights', 'Working', 'Gear', 'Food', 'Materials', 'Creatures', 'Tools'] as const
-export const CAT_ICON: Record<string, string> = { Natural: 'grass', Wood: 'oak_planks', Stone: 'stone_brick', Building: 'brick', Glass: 'glass_azure', Enamel: 'enamel_red', Cloth: 'wool_blue', Lights: 'lantern', Working: 'chest', Gear: 'iron_pick', Food: 'apple', Materials: 'diamond', Creatures: 'spawn_cow', Tools: 'tool:wand' }
+export const CATEGORIES = ['All', 'Natural', 'Wood', 'Stone', 'Building', 'Glass', 'Enamel', 'Cloth', 'Lights', 'Working', 'Machines', 'Vehicles', 'Gear', 'Food', 'Materials', 'Creatures', 'Tools'] as const
+export const CAT_ICON: Record<string, string> = { Natural: 'grass', Wood: 'oak_planks', Stone: 'stone_brick', Building: 'brick', Glass: 'glass_azure', Enamel: 'enamel_red', Cloth: 'wool_blue', Lights: 'lantern', Working: 'chest', Machines: 'gearbox', Vehicles: 'helm', Gear: 'iron_pick', Food: 'apple', Materials: 'diamond', Creatures: 'spawn_cow', Tools: 'tool:wand' }
 const FROM: Record<string, string> = { chest2: 'chest', lamp_off: 'lamp', furnace_lit: 'furnace', farmland: 'dirt', wheat: 'wheat_seeds', carrots: 'carrot', potatoes: 'potato', melon_stem: 'melon_seeds', pumpkin_stem: 'pumpkin_seeds' }
 export const itemForState = (s: number) => { const k = blocks[s >> 6].key; return FROM[k] ?? k }
 /** How brightly something shines in the hand, 0–31. */
@@ -136,7 +136,7 @@ export const stateForItem = (id: string) => itemInfo(id)?.state ?? 0
 /** Name for the editor, where empty space is a material too. */
 export const partName = (id: string) => (id === 'air' ? 'Air' : itemInfo(id)?.name ?? id)
 /** Blocks shown as a flat picture rather than a small model. */
-const FLAT = new Set(['cross', 'tall', 'ladder', 'flat', 'crop', 'chain'])
+const FLAT = new Set(['cross', 'tall', 'ladder', 'flat', 'crop', 'chain', 'track'])
 export const flatTile = (i: ItemInfo) => (i.state && !SPRITE[i.id] && FLAT.has(defOf(i.state).shape) && !i.id.startsWith('rug_') ? defOf(i.state).side : -1)
 export const hasArt = (id: string) => !!SPRITE[id] || isFlag(id)
 

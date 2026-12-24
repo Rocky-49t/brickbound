@@ -1,3 +1,4 @@
+import { machineOf } from '../../src/content/machines'
 import { describe, expect, it } from 'vitest'
 import { B, blocks, mirrorState, rotateState, stateOf, variantOf, boxesOf } from '../../src/content/blocks'
 import { BatchBuilder, forBatch, posKey, keyPos } from '../../src/engine/world'
@@ -91,11 +92,14 @@ describe('mesher', () => {
     const vol = (s: number) => boxesOf(s).map((b) => b.join()).sort().join('|')
     for (const d of blocks) for (const v of [0, 1, 2, 3, 4, 5, 6, 7]) {
       if (d.shape === 'slab' && v > 5 || (d.shape === 'log' || d.shape === 'chain') && v > 2 || d.shape === 'torch' && v > 4 || (d.shape === 'button' || d.shape === 'lever') && v > 5 || d.shape === 'campfire' || d.shape === 'rocks' || d.shape === 'candle' || d.shape === 'flag') continue
+      const m0 = machineOf.get(d.key)
+      if (d.key === 'hinge' && v > 5) continue
+      if (m0 && (m0.turns === 'dir' ? v > 5 : m0.turns === 'axis' ? v > 2 : false)) continue
       const s = stateOf(d.id, v)
       let r = s; for (let i = 0; i < 4; i++) r = rotateState(r)
       if (r !== s && variantOf(s)) throw new Error('rot ' + d.key + v)
       for (const ax of [0, 1, 2] as const) expect(mirrorState(mirrorState(s, ax), ax)).toBe(s)
-      if (d.shape !== 'log' && d.shape !== 'chain' && d.shape !== 'pane' && d.shape !== 'fence' && d.shape !== 'lever' && d.shape !== 'button') {
+      if (d.shape !== 'mach' && !(d.shape === 'cable' && !v) && d.shape !== 'log' && d.shape !== 'chain' && d.shape !== 'pane' && d.shape !== 'fence' && d.shape !== 'lever' && d.shape !== 'button') {
         const m = boxesOf(s).map(([a, b, c, e, f, g]) => [16 - g, b, a, 16 - c, f, e].join()).sort().join('|')
         if (vol(rotateState(s)) !== m) throw new Error('geom ' + d.key + v)
         const mx = boxesOf(s).map(([a, b, c, e, f, g]) => [16 - e, b, c, 16 - a, f, g].join()).sort().join('|')

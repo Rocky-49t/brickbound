@@ -1,5 +1,6 @@
 // Block registry. A block *state* is a 16-bit number: 10 bits of block id, 6 bits of variant.
 // Saves refer to blocks by key, so entries may be added or reordered freely.
+import { machineOf, MACHINES, ON } from './machines'
 
 export type Shape =
   | 'cube' | 'log' | 'slab' | 'stairs' | 'slope' | 'pane' | 'fence' | 'door' | 'trapdoor'
@@ -7,10 +8,11 @@ export type Shape =
   | 'fluid' | 'layer' | 'tall' | 'crop' | 'ladder' | 'bed' | 'bed2' | 'chest' | 'front' | 'cactus' | 'farmland'
   | 'campfire' | 'flat' | 'smalllamp' | 'door1' | 'trapdoor1' | 'gate' | 'rocks'
   | 'candle' | 'pot' | 'chain' | 'flag' | 'bits' | 'fire' | 'grave'
+  | 'mach' | 'cable' | 'seat' | 'wing' | 'balloon' | 'flap' | 'track'
 export type Pass = 0 | 1 | 2 // solid, cut-out, translucent
 export type SoundKind = 'stone' | 'wood' | 'grass' | 'sand' | 'glass' | 'metal' | 'snow' | 'cloth'
   | 'dirt' | 'gravel' | 'plant' | 'leaves' | 'deep' | 'brick' | 'mud' | 'water' | 'crystal' | 'ceramic'
-export type Category = 'Natural' | 'Wood' | 'Stone' | 'Building' | 'Glass' | 'Enamel' | 'Cloth' | 'Lights' | 'Working'
+export type Category = 'Natural' | 'Wood' | 'Stone' | 'Building' | 'Glass' | 'Enamel' | 'Cloth' | 'Lights' | 'Working' | 'Machines' | 'Vehicles'
 
 export interface BlockDef {
   id: number
@@ -279,7 +281,7 @@ add('glow_vine', 'Glow Vine', 'Natural', { ...PLANT, emit: 18 })
 add('crystal', 'Crystal Cluster', 'Natural', { ...PLANT, sway: 0, emit: 14, sound: 'crystal' })
 add('crystal_block', 'Crystal Block', 'Stone', { sound: 'crystal', emit: 6, shapes: CUT })
 add('bone_block', 'Bone Block', 'Stone', { shape: 'log', t: 'bone_end', s: 'bone_side' })
-add('rail', 'Rails', 'Working', { shape: 'flat', pass: 1, solid: false, sound: 'metal' })
+add('rail', 'Rails', 'Working', { shape: 'track', pass: 1, solid: false, sound: 'metal' })
 
 /** The colours that cloth can be dyed. White wool is the block called `carpet`, from before there were others. */
 export const CLOTH: [string, string][] = [
@@ -327,6 +329,27 @@ export const aquatic = (key: string) => key === 'seagrass' || key === 'kelp' || 
 /** Hangs from what is above it. */
 export const hanging = (key: string) => key === 'stalactite' || key === 'icicle' || key === 'glow_vine'
 
+// ---------------------------------------------------------------- the machine update
+/** Cables lie on the faces of a cell; the variant says which ones, one bit for each of DIR6. */
+for (const [k, n] of CLOTH) add(`cable_${k}`, `${n} Cable`, 'Machines', { shape: 'cable', solid: false, sound: 'metal' })
+for (const m of MACHINES) add(m.key, m.name, m.cat, m.whole ? { sound: m.sound, s: m.tile } : { shape: 'mach', s: m.parts![0][6], t: m.parts![0][7] ?? m.parts![0][6], sound: m.sound ?? 'metal', solid: m.solid ?? true })
+for (const m of MACHINES) for (const l of [m.parts, m.lit]) for (const q of l ?? []) { tile(q[6]); if (q[7]) tile(q[7]) }
+add('seat', 'Seat', 'Vehicles', { shape: 'seat', s: 'wool_red', sound: 'cloth' })
+for (const [k] of CLOTH) { tile(`balloon_${k}`); tile(`wing_${k}`) }
+add('wing', 'Wing', 'Vehicles', { shape: 'wing', s: 'wing_white', sound: 'metal' })
+add('wing_slope', 'Sloped Wing', 'Vehicles', { shape: 'wing', s: 'wing_white', sound: 'metal' })
+add('flap', 'Flap', 'Vehicles', { shape: 'flap', s: 'flap', sound: 'metal' })
+add('balloon', 'Balloon', 'Vehicles', { shape: 'balloon', s: 'balloon_white', sound: 'cloth' })
+for (let i = 0; i < 4; i++) tile(`rail_curve_${i}`)
+for (let i = 0; i < 8; i++) tile(`rail_switch_${i}`)
+add('rail_switch', 'Rail Switch', 'Machines', { shape: 'track', pass: 1, solid: false, s: 'rail_switch_0', sound: 'metal' })
+add('rubber', 'Rubber Block', 'Building', { sound: 'cloth' })
+add('brass', 'Brass Plate', 'Building', { sound: 'metal', shapes: ALL })
+add('riveted', 'Riveted Steel', 'Building', { sound: 'metal', shapes: ALL })
+add('aluminum', 'Aluminum Panel', 'Building', { sound: 'metal', shapes: ALL })
+for (const [k, n] of [['sulfur', 'Sulfur'], ['bauxite', 'Bauxite']]) { add(`${k}_ore`, `${n} Ore`, 'Stone'); add(`deep_${k}_ore`, `Deep ${n} Ore`, 'Stone', { sound: 'deep' }) }
+add('oil_shale', 'Oil Shale', 'Stone', { sound: 'deep' })
+
 /** Blocks with things inside them. */
 export const BOXES = new Set(['chest', 'chest2', 'barrel', 'furnace', 'furnace_lit', 'grave'])
 /** The other half of a double chest, or null when it stands alone. */
@@ -350,7 +373,7 @@ export const DIR6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0
 export const ROT_DIR = [4, 1, 5, 0]
 export const DIR_ROT = [3, 1, -1, -1, 0, 2]
 
-export type Box = [number, number, number, number, number, number] // in 1/16 block
+export type Box = [number, number, number, number, number, number] // in 1/16 block; machines carry two more numbers, the pictures on the sides and on both ends
 
 const rotBox = (b: Box, r: number): Box => {
   let [x0, y0, z0, x1, y1, z1] = b
@@ -373,6 +396,42 @@ const mountBox = (b: Box, dir: number): Box => {
 
 const half = (d: number, y0: number, y1: number): Box => d === 0 ? [8, y0, 0, 16, y1, 16] : d === 1 ? [0, y0, 0, 8, y1, 16] : d === 4 ? [0, y0, 8, 16, y1, 16] : [0, y0, 0, 16, y1, 8]
 const cut = (a: Box, b: Box): Box => [Math.max(a[0], b[0]), a[1], Math.max(a[2], b[2]), Math.min(a[3], b[3]), a[4], Math.min(a[5], b[5])]
+/** Boxes of a machine that faces `v`, each with the pictures it wears: seventh the sides, eighth top and bottom. */
+const built = new Map<number, Box[]>()
+function machBoxes(d: BlockDef, v: number, mask: number): Box[] {
+  const m = machineOf.get(d.key)!
+  if (m.key === 'pipe' || m.key === 'power_cable') {
+    const a = m.key === 'pipe' ? 5 : 6, e = 16 - a, t = d.side, out = [[a, a, a, e, e, e, t, t]] as unknown as Box[], straight = mask === 3 || mask === 12 || mask === 48
+    if (straight) out.length = 0
+    for (let i = 0; i < 6; i++) if (mask & (1 << i)) { const b = [a, a, a, e, e, e, t, t], n = i >> 1; if (straight) { b[n] = 0; b[n + 3] = 16 } else if (i & 1) { b[n] = 0; b[n + 3] = a } else { b[n] = e; b[n + 3] = 16 } out.push(b as unknown as Box); if (straight) break }
+    return out
+  }
+  const key = (d.id << 6) | v, had = built.get(key)
+  if (had) return had
+  const swap = m.key === 'hinge' && !!(v & 8)
+  const on = !!(v & ON[m.turns]), out = (on && m.lit ? m.lit : m.parts!).map((q) => {
+    const b = (swap ? [q[2], q[1], q[0], q[5], q[4], q[3]] : q.slice(0, 6)) as unknown as Box, s = tile(q[6]), t = tile(q[7] ?? q[6]), r = m.turns === 'rot' ? rotBox(b, v & 3) : m.turns === 'dir' ? mountBox(b, (v & 7) > 5 ? 2 : v & 7) : m.turns === 'axis' ? mountBox(b, [0, 2, 4][v & 3] ?? 2) : b
+    return [...r, s, t] as unknown as Box
+  })
+  built.set(key, out)
+  return out
+}
+/** The axis (0 x, 1 y, 2 z) a hinge turns around. */
+export function pinOf(v: number) { const b = mountBox(v & 8 ? [7, 7, 0, 9, 9, 16] : [0, 7, 7, 16, 9, 9], (v & 7) > 5 ? 2 : v & 7); return b[3] - b[0] > 9 ? 0 : b[4] - b[1] > 9 ? 1 : 2 }
+/** A hinge that faces `dir` and turns around `axis`. */
+export const pinState = (dir: number, axis: number) => (pinOf(dir) === axis ? dir : dir | 8)
+/** The four directions along a face, in the order the bits of a cable's arms come. */
+export const ALONG = [[2, 3, 4, 5], [2, 3, 4, 5], [0, 1, 4, 5], [0, 1, 4, 5], [0, 1, 2, 3], [0, 1, 2, 3]]
+function cableBoxes(v: number, mask: number): Box[] {
+  const out: Box[] = []
+  for (let f = 0; f < 6; f++) {
+    if (!(v & (1 << f))) continue
+    const n = f >> 1, lo = f & 1 ? 0 : 15, put = (i: number, from: number, to: number, w: number) => { const b = [8 - w, 8 - w, 8 - w, 8 + w, 8 + w, 8 + w]; b[n] = lo; b[n + 3] = lo + 1; if (i >= 0) { b[i] = from; b[i + 3] = to } out.push(b as unknown as Box) }
+    put(-1, 0, 0, 2)
+    ALONG[f].forEach((d, i) => { if (mask & (1 << (f * 4 + i))) put(d >> 1, d & 1 ? 0 : 10, d & 1 ? 6 : 16, 1) })
+  }
+  return out.length ? out : [[6, 0, 6, 10, 1, 10], [0, 0, 7, 6, 1, 9], [10, 0, 7, 16, 1, 9]] // as an item
+}
 /** Fluid surface height in sixteenths, by variant. */
 export const fluidTop = (v: number) => (v & 8 ? 16 : 14 - (v & 7) * 1.75)
 
@@ -470,7 +529,14 @@ export function boxesOf(state: number, mask = 0): Box[] {
     case 'text': return [[2, 4, 2, 14, 12, 14]]
     case 'fire': return [[0, 0, 0, 16, 14, 16]]
     case 'grave': return ([[1, 0, 4, 15, 3, 14], [2, 3, 6, 14, 13, 11], [3, 13, 6, 13, 15, 11], [5, 15, 6, 11, 16, 11]] as Box[]).map((b) => rotBox(b, v & 3))
-    case 'bits': return [[0, 0, 0, 16, 16, 16]]
+    case 'bits': case 'balloon': return [[0, 0, 0, 16, 16, 16]]
+    case 'mach': return machBoxes(d, v, mask)
+    case 'cable': return cableBoxes(v, mask)
+    case 'seat': return ([[4, 0, 4, 12, 3, 12], [2, 3, 2, 14, 8, 14], [2, 8, 1, 14, 16, 4]] as Box[]).map((b) => rotBox(b, v & 3))
+    case 'wing': if (d.key === 'wing_slope') return [0, 1, 2, 3].map((i) => rotBox([0, i * 4, i * 4, 16, Math.min(16, i * 4 + 5), i * 4 + 4], v & 3)); return [([[0, 6, 0, 16, 10, 16], [6, 0, 0, 10, 16, 16], [0, 0, 6, 16, 16, 10]] as Box[])[v & 3] ?? [0, 6, 0, 16, 10, 16]]
+    // bit 2 stands it up, bit 3 leaves the panel out for the one that moves
+    case 'flap': { const l: Box[] = [[0, 6, 13, 16, 10, 16], [0, 7, 0, 16, 9, 13]]; return (v & 8 ? l.slice(0, 1) : l).map((b) => rotBox(v & 4 ? [b[1], b[0], b[2], b[4], b[3], b[5]] : b, v & 3)) }
+    case 'track': return [[0, 0, 0, 16, d.key === 'rail' && v > 5 ? 8 : 1, 16]]
   }
 }
 
@@ -489,10 +555,11 @@ export const GLOW = [0, 6, 10, 14, 18, 22, 26, 31]
 for (const b of blocks) {
   for (let v = 0; v < 64; v++) {
     const s = stateOf(b.id, v)
-    const cube = b.shape === 'cube' || b.shape === 'log' || b.shape === 'front'
+    const cube = b.shape === 'cube' || b.shape === 'log' || b.shape === 'front' || b.shape === 'balloon'
     CUBE[s] = cube && b.id !== 0 ? 1 : 0
     OPAQUE[s] = cube && b.pass === 0 && b.id !== 0 ? 1 : 0
-    EMIT[s] = b.shape === 'candle' ? 11 + (v & 3) * 5 : b.emit
+    const mach = machineOf.get(b.key)
+    EMIT[s] = b.shape === 'candle' ? 11 + (v & 3) * 5 : mach?.emit && v & ON[mach.turns] ? mach.emit : b.emit
     DIM[s] = b.dim
     FLUID[s] = b.key === 'water' || aquatic(b.key) ? 1 : b.key === 'lava' ? 2 : 0
     SOLID[s] = b.solid || (b.shape === 'layer' && (v & 7) > 3) ? 1 : 0
@@ -513,7 +580,7 @@ export const IGNITE = new Uint8Array(1024), BURN = new Uint8Array(1024)
 for (const b of blocks) {
   const k = b.key, s = b.sound
   const [i, n] = k === 'tnt' ? [15, 100] : k === 'shelf' ? [30, 20] : k === 'coal_block' ? [5, 5] : b.base === 'thatch' || k === 'hay' ? [60, 20]
-    : ['craft', 'chest', 'chest2', 'barrel', 'loom', 'sign', 'torch', 'campfire', 'lever', 'melon', 'pumpkin', 'jack', 'flag', 'fire'].includes(k) || b.shape === 'bed' || b.shape === 'bed2' || b.shape === 'sign' ? [0, 0]
+    : b.cat === 'Machines' || ['craft', 'chest', 'chest2', 'barrel', 'loom', 'sign', 'torch', 'campfire', 'lever', 'melon', 'pumpkin', 'jack', 'flag', 'fire'].includes(k) || b.shape === 'bed' || b.shape === 'bed2' || b.shape === 'sign' ? [0, 0]
     : b.shape === 'log' && s === 'wood' ? [5, 5] : s === 'wood' ? [5, 20] : k === 'leaf_litter' || k === 'web' ? [60, 100] : s === 'leaves' ? [30, 60]
     : k === 'vine' || k === 'glow_vine' ? [15, 100] : b.shape === 'flat' && s === 'cloth' ? [60, 20] : b.base.startsWith('wool_') || b.base === 'carpet' ? [30, 60]
     : s === 'plant' && (b.shape === 'cross' || b.shape === 'tall' || k === 'berry_bush') && !aquatic(k) && !k.endsWith('_sapling') && !k.startsWith('mushroom') && k !== 'reeds' ? [60, 100] : [0, 0]
@@ -522,6 +589,9 @@ for (const b of blocks) {
 export const isWater = (s: number) => FLUID[s] === 1
 export const isLava = (s: number) => FLUID[s] === 2
 
+/** Seats, wings and balloons keep their color in the upper bits of the variant. */
+export const DYED = new Set(['seat', 'wing', 'wing_slope', 'balloon'])
+export const hueOf = (s: number) => CLOTH[(s >> 2) & 15][0]
 /** Should a pane or fence at `self` reach towards neighbour state `n`? */
 export function connects(self: number, n: number) {
   if (OPAQUE[n]) return true
@@ -530,6 +600,32 @@ export function connects(self: number, n: number) {
   return a === 'pane' && b.key === 'glass' || (a === 'fence' && (b.shape === 'pane' || b.shape === 'gate'))
 }
 type Get = (x: number, y: number, z: number) => number
+/** Blocks that signal cables, power cables, pipes and shafts reach out to, by block id. */
+export const SIGNAL = new Uint8Array(1024), CURRENT = new Uint8Array(1024), LIQUID = new Uint8Array(1024), TURNS = new Uint8Array(1024)
+{
+  const set = (t: Uint8Array, l: string) => { for (const k of l.split(' ')) t[byKey.get(k)!.id] = 1 }
+  for (const b of blocks) if (['button', 'lever', 'door', 'door1', 'trapdoor', 'trapdoor1', 'gate'].includes(b.shape)) SIGNAL[b.id] = 1
+  set(SIGNAL, 'lamp lamp_off tnt logic sensor gauge radio sounder piston slider hinge hub coupling winch pump steam_engine combustion_engine motor crusher press saw mixer refinery drill_head helm seat burner headlight rail_switch')
+  set(CURRENT, 'power_cable motor generator battery solar_panel crusher press saw mixer refinery drill_head pump winch')
+  set(LIQUID, 'pipe tank pump combustion_engine steam_engine refinery burner')
+  set(TURNS, 'shaft gearbox crank steam_engine combustion_engine motor generator hub crusher press saw mixer drill_head')
+}
+const PIPE = byKey.get('pipe')!.id, WIRE = byKey.get('power_cable')!.id, BUNDLE = byKey.get('cable_bundle')!.id
+/** Does the cable lying on face `f` of a cell carry on in direction `d`? Says where to: 0 no, 1 the same cell, 2 next door, 3 around the outer edge. */
+export function cableWay(get: Get, x: number, y: number, z: number, s: number, f: number, d: number): 0 | 1 | 2 | 3 {
+  if (s & (1 << d)) return 1
+  const [i, j, k] = DIR6[d], q = get(x + i, y + j, z + k), id = q >> 6
+  if (id === s >> 6 && q & (1 << f)) return 2
+  if (id === BUNDLE || SIGNAL[id]) return 2
+  if (OPAQUE[q]) return 0
+  const [a, b, c] = DIR6[f], r = get(x + i + a, y + j + b, z + k + c)
+  return r >> 6 === s >> 6 && r & (1 << (d ^ 1)) ? 3 : 0
+}
+function cableMask(get: Get, x: number, y: number, z: number, s: number) {
+  let m = 0
+  for (let f = 0; f < 6; f++) if (s & (1 << f)) for (let i = 0; i < 4; i++) if (cableWay(get, x, y, z, s, f, ALONG[f][i])) m |= 1 << (f * 4 + i)
+  return m
+}
 /** How stairs bend to meet the ones around them; see boxesOf for the code. */
 function stairShape(get: Get, x: number, y: number, z: number, s: number) {
   const v = variantOf(s), f = ROT_DIR[v & 3], F = DIR6[f]
@@ -548,13 +644,20 @@ export function connectMask(get: Get, x: number, y: number, z: number, s: number
     const n = (i: number, j: number, k: number, b: number) => (IGNITE[get(x + i, y + j, z + k) >> 6] ? b : 0), under = get(x, y - 1, z)
     return n(1, 0, 0, 1) | n(-1, 0, 0, 2) | n(0, 0, 1, 4) | n(0, 0, -1, 8) | n(0, 1, 0, 16) | (SOLID[under] || IGNITE[under >> 6] ? 32 : 0)
   }
+  if (sh === 'cable') return cableMask(get, x, y, z, s)
+  if (sh === 'mach') {
+    const id = s >> 6, table = id === PIPE ? LIQUID : id === WIRE ? CURRENT : null
+    let m = 0
+    if (table) for (let i = 0; i < 6; i++) if (table[get(x + DIR6[i][0], y + DIR6[i][1], z + DIR6[i][2]) >> 6]) m |= 1 << i
+    return m
+  }
   if (sh !== 'pane' && sh !== 'fence') return 0
   return (connects(s, get(x + 1, y, z)) ? 1 : 0) | (connects(s, get(x - 1, y, z)) ? 2 : 0) |
     (connects(s, get(x, y, z + 1)) ? 4 : 0) | (connects(s, get(x, y, z - 1)) ? 8 : 0)
 }
 
 // ---------------------------------------------------------------- transforms for the editor
-const turnDir = (d: number) => [4, 5, 2, 3, 1, 0][d] // +x→+z→-x→-z
+const turnDir = (d: number) => [4, 5, 2, 3, 1, 0][d] ?? d // +x→+z→-x→-z
 const SLAB_DIR = [3, 2, 4, 1, 5, 0]
 /** Rotates a state a quarter turn about Y, matching (x,z) → (-z,x). */
 export function rotateState(s: number): number {
@@ -565,7 +668,11 @@ export function rotateState(s: number): number {
     case 'slab': return v < 2 ? s : stateOf(id, SLAB_DIR.indexOf(turnDir(SLAB_DIR[v])))
     case 'stairs': case 'slope': case 'door': case 'trapdoor': case 'sign': case 'door1': case 'trapdoor1': case 'gate': case 'chest': case 'front': case 'bed': case 'bed2': case 'ladder': case 'grave': return stateOf(id, (v & ~3) | ((v + 1) & 3))
     case 'pane': return stateOf(id, v ^ 1)
-    case 'flat': return d.key === 'rail' ? stateOf(id, v ^ 1) : s
+    case 'track': return stateOf(id, d.key === 'rail_switch' ? (v & ~3) | ((v + 1) & 3) : v < 2 ? v ^ 1 : v < 6 ? 2 + ((v - 1) & 3) : 6 + ((v - 5) & 3))
+    case 'mach': { if (d.key === 'hinge') return stateOf(id, pinState(turnDir(v & 7), 2 - pinOf(v))); const t = machineOf.get(d.key)!.turns; return t === 'rot' ? stateOf(id, (v & ~3) | ((v + 1) & 3)) : t === 'dir' ? stateOf(id, (v & ~7) | turnDir(v & 7)) : t === 'axis' ? stateOf(id, (v & ~3) | [2, 1, 0, 3][v & 3]) : s }
+    case 'cable': { let m = 0; for (let i = 0; i < 6; i++) if (v & (1 << i)) m |= 1 << turnDir(i); return stateOf(id, m) }
+    case 'seat': case 'flap': return stateOf(id, (v & ~3) | ((v + 1) & 3))
+    case 'wing': return stateOf(id, d.key === 'wing_slope' ? (v & ~3) | ((v + 1) & 3) : (v & ~3) | [0, 2, 1, 3][v & 3])
     case 'button': case 'lever': return stateOf(id, (v & 8) | turnDir(v & 7))
     case 'torch': return v ? stateOf(id, 1 + (v & 3)) : s
     default: return s
@@ -587,6 +694,11 @@ export function mirrorState(s: number, axis: 0 | 1 | 2): number {
     case 'bed2': return axis === 1 ? s : stateOf(id, ((v & ~3) | flipRot(v)) ^ 4)
     case 'sign': case 'gate': case 'front': case 'bed': case 'ladder': case 'grave': return axis === 1 ? s : stateOf(id, (v & ~3) | flipRot(v))
     case 'button': case 'lever': return stateOf(id, (v & 8) | flipDir(v & 7))
+    case 'track': { if (axis === 1) return s; if (d.key === 'rail_switch') return stateOf(id, ((v & ~3) | flipRot(v)) ^ 8); if (v < 2) return s; return stateOf(id, v < 6 ? 2 + (axis === 0 ? [1, 0, 3, 2] : [3, 2, 1, 0])[v - 2] : 6 + flipRot(v - 6)) }
+    case 'mach': { if (d.key === 'hinge') return stateOf(id, pinState(flipDir(v & 7), pinOf(v))); const t = machineOf.get(d.key)!.turns; return t === 'rot' ? (axis === 1 ? s : stateOf(id, (v & ~3) | flipRot(v))) : t === 'dir' ? stateOf(id, (v & ~7) | flipDir(v & 7)) : s }
+    case 'cable': { let m = 0; for (let i = 0; i < 6; i++) if (v & (1 << i)) m |= 1 << flipDir(i); return stateOf(id, m) }
+    case 'seat': case 'flap': return axis === 1 ? s : stateOf(id, (v & ~3) | flipRot(v))
+    case 'wing': return d.key === 'wing_slope' && axis !== 1 ? stateOf(id, (v & ~3) | flipRot(v)) : s
     case 'torch': return v && axis !== 1 ? stateOf(id, 1 + flipRot(v - 1)) : s
     default: return s
   }

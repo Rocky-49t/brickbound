@@ -1,4 +1,5 @@
-import { blocks, boxesOf, byKey, connectMask, CUBE, defOf, FLUID, HIDE, OPAQUE, POTTED, ROT_DIR, tile, tiles, variantOf, type BlockDef } from '../content/blocks'
+import { blocks, boxesOf, byKey, CLOTH, connectMask, CUBE, defOf, FLUID, HIDE, OPAQUE, POTTED, ROT_DIR, tile, tiles, variantOf, type BlockDef } from '../content/blocks'
+import { machineOf } from '../content/machines'
 import type { Space } from './fine'
 import { FineBuf, fineMesh } from './finemesh'
 import { chunkKey, CS, uniform, VOL } from './world'
@@ -41,7 +42,9 @@ for (const k of ['grass_top', 'dirt', 'coarse', 'podzol_top', 'moss', 'mud', 'cl
 export const hiBits = (n: number, t: number, light: number, d: BlockDef, turn = 0, tint: number = d.tint) =>
   n | (t << 4) | ((light & 31) << 14) | ((light >> 5) << 19) | (turn << 24) | ((d.pass === 0 ? d.sway || LOOSE[t] : d.sway) << 25) | ((d.emit > 14 && d.shape !== 'front' && d.shape !== 'campfire' && d.key !== 'emberite_block' ? 1 : 0) << 27) | (tint << 28)
 
-const T = { planks: tile('oak_planks'), pillow: tile('enamel_white'), cobble: tile('cobble'), latch: tile('gold'), ash: tile('ember'), flame: tile('wick'), cactus: tile('cactus_side') }
+const T = { planks: tile('oak_planks'), pillow: tile('enamel_white'), cobble: tile('cobble'), latch: tile('gold'), ash: tile('ember'), flame: tile('wick'), cactus: tile('cactus_side'), dark: tile('iron_dark'), curve: tile('rail_curve_0'), hue: { wool: CLOTH.map((c) => tile('wool_' + c[0])), wing: CLOTH.map((c) => tile('wing_' + c[0])), balloon: CLOTH.map((c) => tile('balloon_' + c[0])) } }
+/** Pictures on machines that shine by themselves. */
+const SHINES = new Set(['headlight_on', 'engine_fire', 'glow', 'logic_top_on', 'sensor_eye_on'].map(tile))
 /** Tile and quarter-turn flag for one face of a block. */
 export function faceTile(s: number, dir: number, box = 0): [number, number] {
   const d = defOf(s), v = variantOf(s)
@@ -59,7 +62,12 @@ export function faceTile(s: number, dir: number, box = 0): [number, number] {
     case 'bed': case 'bed2': return [box === 0 ? T.planks : box === 1 ? d.side : T.pillow, 0]
     case 'chest': return [box === 2 ? T.latch : dir >> 1 === 1 ? d.top : d.side, 0]
     case 'lever': return [box === 0 ? T.cobble : d.side, 0]
-    case 'flat': return [d.side, d.key === 'rail' && v & 1 ? 1 : 0]
+    case 'flat': return [d.side, 0]
+    case 'track': return d.key === 'rail' ? (v < 2 || v > 5 ? [d.side, (v < 2 ? v : v - 6) & 1] : [T.curve + v - 2, 0]) : [d.side + (v & 3) + (v & 8 ? 4 : 0), 0]
+    case 'seat': return [box ? T.hue.wool[(v >> 2) & 15] : T.dark, 0]
+    case 'wing': return [T.hue.wing[(v >> 2) & 15], 0]
+    case 'balloon': return [T.hue.balloon[(v >> 2) & 15], 0]
+    case 'flap': return [box || !(v & 8) ? d.side : T.dark, 0]
     case 'campfire': return [d.side, box < 2 ? (dir >> 1 === 1 ? 0 : 1) : 1]
     case 'candle': return [box & 1 ? T.flame : d.side, 0]
     case 'grave': return [dir === 2 ? d.top : box && dir === ROT_DIR[v & 3] ? d.front : d.side, 0]
@@ -67,6 +75,9 @@ export function faceTile(s: number, dir: number, box = 0): [number, number] {
     default: return [dir === 2 ? d.top : dir === 3 ? d.bottom : d.side, 0]
   }
 }
+
+/** The axis a machine stands along. */
+const upAxis = (key: string, v: number) => { const t = machineOf.get(key)!.turns; return t === 'dir' ? (v & 7) >> 1 : t === 'axis' ? v & 3 : 1 }
 
 // Per direction: the axis (0 x, 1 y, 2 z) of normal, u and v. Quads are wound counter-clockwise from outside.
 export const AX = [[0, 2, 1], [0, 2, 1], [1, 0, 2], [1, 0, 2], [2, 0, 1], [2, 0, 1]]
@@ -384,7 +395,13 @@ export function shapeMesh(out: VertexBuf, s: number, x: number, y: number, z: nu
     for (let dir = 0; dir < 6; dir++) quad(out, dir, x + (dir === 0 ? 16 : 0), y + (dir === 2 ? 14 : 0), z + (dir === 4 ? 16 : 0), 16, dir >> 1 === 1 ? 16 : 14, NONE, [light, light, light, light], hiBits(dir, d.side, 0, d))
     return
   }
-  const L4 = [0, 0, 0, 0], o = [0, 0, 0]
+  if (sh === 'track' && d.key === 'rail' && v > 5) { // a ramp, seen from above and below
+    const r = (v - 6) & 3, f = ROT_DIR[r], q = ([[0, 0], [0, 16], [16, 16], [16, 0]] as const).map(([i, k]) => [x + i, y + 1 + (f === 0 ? i : f === 1 ? 16 - i : f === 4 ? k : 16 - k), z + k])
+    for (const p of q) out.v(p[0], p[1], p[2], 3, hiBits(6 + r, d.side, light, d, v & 1))
+    for (const p of q.reverse()) out.v(p[0], p[1], p[2], 3, hiBits(10 + ((r + 2) & 3), d.side, light, d, v & 1))
+    return
+  }
+  const L4 = [0, 0, 0, 0], o = [0, 0, 0], up = sh === 'mach' ? upAxis(d.key, v) : 1
   boxesOf(s, mask).forEach((b, bi) => {
     for (let dir = 0; dir < 6; dir++) {
       const [na, ua, va] = AX[dir], pos = !(dir & 1)
@@ -392,9 +409,9 @@ export function shapeMesh(out: VertexBuf, s: number, x: number, y: number, z: nu
       if (edge && hidden(dir)) continue
       o[0] = x + b[0]; o[1] = y + b[1]; o[2] = z + b[2]
       if (pos) o[na] += b[na + 3] - b[na]
-      const [t, turn] = faceTile(s, dir, bi)
+      const [t, turn] = sh === 'mach' ? [(b as number[])[dir >> 1 === up ? 7 : 6], 0] : faceTile(s, dir, bi)
       L4.fill(edge || sh === 'farmland' ? max2(light, nl(dir)) : light)
-      quad(out, dir, o[0], o[1], o[2], b[ua + 3] - b[ua], b[va + 3] - b[va], NONE, L4, hiBits(dir, t, 0, d, turn) | (sh === 'candle' && bi & 1 ? 1 << 27 : 0))
+      quad(out, dir, o[0], o[1], o[2], b[ua + 3] - b[ua], b[va + 3] - b[va], NONE, L4, hiBits(dir, t, 0, d, turn) | (sh === 'candle' && bi & 1 || sh === 'mach' && SHINES.has(t) ? 1 << 27 : 0))
     }
   })
   if (sh === 'campfire') { const h = hiBits(4, d.top, light, d, 0, 1) | (1 << 27); sheet(h, 2, 2, 14, 14); sheet(h, 2, 14, 14, 2) }

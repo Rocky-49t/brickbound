@@ -179,7 +179,7 @@ export class Sim {
       case 'tall': return v & 1 ? under >> 6 === s >> 6 : !!SOLID[under] && get(x, y + 1, z) >> 6 === s >> 6
       case 'crop': return d.key === 'berry_bush' ? SOIL.has(defOf(under).key) : defOf(under).key === 'farmland'
       case 'candle': return !!SOLID[under]
-      case 'layer': case 'flat': case 'rocks': return d.key === 'lily' ? isWater(under) : !!SOLID[under]
+      case 'layer': case 'flat': case 'track': case 'rocks': return d.key === 'lily' ? isWater(under) : !!SOLID[under]
       case 'cactus': return under >> 6 === s >> 6 || defOf(under).sound === 'sand'
       case 'door1': return v & 16 ? under >> 6 === s >> 6 && !!(variantOf(under) & 16) === false : !!SOLID[under] && get(x, y + 1, z) >> 6 === s >> 6
       case 'bed': { const o = [[0, 1], [-1, 0], [0, -1], [1, 0]][v & 3], q = v & 4 ? -1 : 1; return get(x + o[0] * q, y, z + o[1] * q) >> 6 === s >> 6 }
