@@ -1,13 +1,14 @@
 import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate'
 import { blocks, byKey } from '../content/blocks'
 import type { RigSave } from '../motion/rigs'
+import type { Plan } from '../works/plans'
 import { chunkKey, chunkPos, flatColumn, posKey, VOL, yardCol, type Batch, type World } from '../engine/world'
 
 /** One pile of items: key, how many, and wear for tools. */
 export type Stack = [string, number, number?]
 export type Slots = (Stack | null)[]
 /** Extra data attached to a block: text, wiring, or what is inside it. */
-export type Meta = { text?: string; color?: string; size?: number; links?: number[]; /** For each link the output it starts from and the input it leads to; missing means the plain one. */ ends?: [string, string][]; /** What a tank or battery holds, and how much. */ tank?: [string, number]; items?: Slots; fire?: number; heat?: number; cook?: number; at?: number; /** The design of a flag, and its quarter turns. */ flag?: string; turn?: number; /** Smaller blocks inside this one; see engine/fine.ts. */ bits?: string; /** Painted colours of grass, leaves and water; see engine/looks.ts. */ look?: string; /** Glue: bits 0–5 join it to the neighbour on that side, bits 6–11 part them. */ g?: number; /** What a machine is set to; see works/forms.ts. */ cfg?: Cfg; /** The other coupling this one holds on to, or the cell a winch has on its hook, and where in that cell. */ tie?: number; hook?: [number, number, number] }
+export type Meta = { text?: string; color?: string; size?: number; links?: number[]; /** For each link the output it starts from and the input it leads to; missing means the plain one. */ ends?: [string, string][]; /** What a tank or battery holds, and how much. */ tank?: [string, number]; items?: Slots; fire?: number; heat?: number; cook?: number; at?: number; /** The design of a flag, and its quarter turns. */ flag?: string; turn?: number; /** Smaller blocks inside this one; see engine/fine.ts. */ bits?: string; /** Painted colours of grass, leaves and water; see engine/looks.ts. */ look?: string; /** Glue: bits 0–5 join it to the neighbour on that side, bits 6–11 part them. */ g?: number; /** What a machine is set to; see works/forms.ts. */ cfg?: Cfg; /** What a Blueprint Table wants to have built; see works/plans.ts. */ plan?: Plan; /** The other coupling this one holds on to, or the cell a winch has on its hook, and where in that cell. */ tie?: number; hook?: [number, number, number] }
 export type Cfg = Record<string, unknown>
 export type MetaMap = Map<number, Meta>
 export interface Waypoint { id: number; name: string; x: number; y: number; z: number; color: string; from?: string; /** Not shown in the world or on the compass for now. */ off?: boolean; /** Marks a gravestone, with the moment of death. */ grave?: number }

@@ -10,7 +10,7 @@ const FREIGHT: [string, string, string][] = [['white', 'blue', 'blue'], ['forest
 const SKY: [string, string, string, string][] = [['red', 'silver', 'cherry', 'maroon'], ['blue', 'white', 'walnut', 'navy'], ['orange', 'yellow', 'walnut', 'rust'], ['purple', 'white', 'birch', 'purple'], ['teal', 'white', 'cherry', 'teal'], ['green', 'yellow', 'walnut', 'forest']]
 const BUSH: [string, string, string][] = [['yellow', 'black', 'black'], ['orange', 'white', 'orange'], ['white', 'teal', 'teal'], ['red', 'silver', 'red'], ['navy', 'yellow', 'yellow']]
 /** What to add to the variant of a wing, a seat or a balloon to dye it. */
-const dye = (hue: string) => Math.max(0, CLOTH.findIndex((c) => c[0] === hue)) << 2
+export const dye = (hue: string) => Math.max(0, CLOTH.findIndex((c) => c[0] === hue)) << 2
 
 /** Which of the flag colors one of the cloth colors is. */
 const hue = (k: string) => Math.max(0, COLORS.findIndex((c) => c.key === k))

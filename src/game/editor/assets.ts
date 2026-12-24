@@ -32,7 +32,7 @@ export class Model implements Plot, Brushy {
 }
 export interface Asset { id: string; name: string; group: string; base: boolean; /** What it shows, for the library. */ text?: string; /** A vehicle, set going where it is placed. */ goes?: boolean; make: (seed: number) => Clip }
 export const ASSETS: Asset[] = []
-export const GROUPS = ['Trees', 'Plants', 'Rocks and land', 'Buildings', 'Landmarks', 'Streets', 'Outdoors', 'Vehicles', 'Contraptions', 'Working vehicles']
+export const GROUPS = ['Trees', 'Plants', 'Rocks and land', 'Buildings', 'Landmarks', 'Streets', 'Outdoors', 'Vehicles', 'Contraptions', 'Working vehicles', 'Examples']
 export const slug = (n: string) => n.toLowerCase().replace(/[^a-z0-9]+/g, '_')
 type Draw = (s: Site, r: Rng, m: Model, seed: number) => void
 const add = (group: string, name: string, draw: Draw, base = false) => { ASSETS.push({ id: slug(name), name, group, base, make: (seed) => { const m = new Model(); draw(new Site(m, 0, 0, 0), new Rng(seed * 7919 + 13), m, seed); return m.clip(base) } }) }

@@ -93,8 +93,8 @@ export class Bench {
 }
 
 
-export interface Preset { name: string; group: 'Contraptions' | 'Working vehicles'; text: string; /** Things in it have a helm of their own and are set going when it is placed. */ goes?: boolean; /** Raises the whole drawing, for things whose wheels are drawn below zero: what is below that when it is placed goes into the ground. */ up?: number; draw: (b: Bench) => void }
+export interface Preset { /** What it is called in worlds and pages, if not after its name. */ id?: string; name: string; group: 'Contraptions' | 'Working vehicles' | 'Examples'; text: string; /** Things in it have a helm of their own and are set going when it is placed. */ goes?: boolean; /** Raises the whole drawing, for things whose wheels are drawn below zero: what is below that when it is placed goes into the ground. */ up?: number; draw: (b: Bench) => void }
 /** Puts a preset into the library. */
 export function preset(p: Preset, model: () => Model, rng: (n: number) => Rng) {
-  ASSETS.push({ id: slug(p.name), name: p.name, group: p.group, base: false, text: p.text, goes: p.goes ?? p.group === 'Working vehicles', make: (seed) => { const m = model(), b = new Bench(m, rng(seed * 7919 + 13), seed); if (p.up) b.shifted(0, p.up, 0, p.draw); else p.draw(b); b.done(); return m.clip(false) } })
+  ASSETS.push({ id: p.id ?? slug(p.name), name: p.name, group: p.group, base: false, text: p.text, goes: p.goes ?? p.group === 'Working vehicles', make: (seed) => { const m = model(), b = new Bench(m, rng(seed * 7919 + 13), seed); if (p.up) b.shifted(0, p.up, 0, p.draw); else p.draw(b); b.done(); return m.clip(false) } })
 }

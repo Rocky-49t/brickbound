@@ -356,6 +356,8 @@ export class Game {
   private relockT = 0
   private relock() { if (!this.wantLock || performance.now() - this.wantLock > 2500) { this.wantLock = 0; return } clearTimeout(this.relockT); this.relockT = window.setTimeout(() => { if (!this.dead && this.wantLock && hud.screen === 'none' && !ed.on) this.lock() }, 220) }
   unlock() { this.wantLock = 0; if (document.pointerLockElement) document.exitPointerLock() }
+  /** Opens the handbook, at a page if one is given and else where it was closed. */
+  read(page?: string) { if (page) hud.page = page; this.open('handbook') }
   open(s: Screen) {
     this.keys.clear(); this.mouse = [false, false]
     if (hud.screen === 'inventory' && s !== 'inventory') this.closeInv()
@@ -364,7 +366,7 @@ export class Game {
     if (s === 'inventory' && hud.screen !== 'inventory' && !this.box && !this.bench) this.inv.open({ grid: 2 })
     hud.screen = s
     if (s !== 'none') this.unlock()
-    if (s === 'inventory' || s === 'pause' || s === 'map') sound.ui('open')
+    if (s === 'inventory' || s === 'pause' || s === 'map' || s === 'handbook') sound.ui('open')
   }
   /** Back to the game. */
   resume() {
@@ -424,7 +426,7 @@ export class Game {
     }
     if (typing || hud.screen === 'dead') return
     if (a === 'roster') { e.preventDefault(); if (hud.screen === 'none') hud.roster = true; return }
-    if ((hud.screen === 'inventory' && a === 'inventory') || (hud.screen === 'emotes' && a === 'emotes') || (hud.screen === 'players' && a === 'players') || (hud.screen === 'map' && a === 'map')) { e.preventDefault(); this.resume(); return }
+    if ((hud.screen === 'inventory' && a === 'inventory') || (hud.screen === 'emotes' && a === 'emotes') || (hud.screen === 'players' && a === 'players') || (hud.screen === 'map' && a === 'map') || (hud.screen === 'handbook' && a === 'handbook')) { e.preventDefault(); this.resume(); return }
     if (hud.screen !== 'none') return
     if (this.survive.asleep) { e.preventDefault(); if (['jump', 'crouch', 'forward', 'back', 'left', 'right'].includes(a ?? '')) this.survive.wake(); if (a !== 'chat' && a !== 'command') return }
     if ((e.ctrlKey || e.metaKey) && ['KeyZ', 'KeyY'].includes(e.code)) { e.preventDefault(); if (e.code === 'KeyY' || e.shiftKey) this.redo(); else this.undo(); return }
@@ -435,6 +437,7 @@ export class Game {
     if (a || e.code === 'Space' || /^F[1-3]$/.test(e.code)) e.preventDefault()
     if (!ed.on && !hud.locked && !e.repeat) this.lock()
     if (e.repeat) return
+    if (this.workshop.plans.key(e.code, a)) return
     this.keys.add(e.code)
     if (this.pilot.at) { // keys belong to the seat, except those that have nothing to do with moving
       if (a === 'swap') return this.pilot.leave()
@@ -468,6 +471,7 @@ export class Game {
       case 'feedback': this.open('feedback'); break
       case 'smaller': case 'larger': if (!ed.on) this.tiny.step(a === 'larger' ? 1 : -1); break
       case 'merge': if (!ed.on) this.tiny.toggleMerge(); break
+      case 'handbook': this.read(); break
       case 'overlay': hud.overlay = !hud.overlay; if (!hud.overlay) hud.view = null; sound.ui('click'); break
       case 'debug': hud.debug = hud.debug.length ? [] : ['…']; break
     }
@@ -600,6 +604,7 @@ export class Game {
     if (i) this.right(true); else this.left(true)
   }
   private pick() {
+    if (this.workshop.plans.pick()) return
     const t = this.target, h = this.hit, make = this.mode === 'creative'
     if (t && (!h || t.dist < h.dist)) { if (t.kind === 'mob' && itemInfo('spawn_' + t.name)) this.inv.pick('spawn_' + t.name, make); return }
     if (h && isBits(h.state)) { const id = this.tiny.pick(h); if (id) this.inv.pick(id, make); return }
@@ -609,6 +614,7 @@ export class Game {
   private left(fresh: boolean) {
     this.repeat[0] = fresh ? 0.26 : 0.15
     if (this.pilot.busy || this.pilot.outside) return
+    if (this.workshop.plans.click(0, fresh)) return
     const h = this.hit, tool = itemInfo(this.inv.held?.id ?? '')?.tool, s = this.survive
     if (tool && this.tool(tool.id, 0, h, fresh)) { this.swing(); return }
     if (fresh && s.using) return
@@ -642,6 +648,7 @@ export class Game {
     const h = this.hit, held = this.inv.held, info = itemInfo(held?.id ?? ''), s = this.survive, near = !!this.target && (!h || this.target.dist <= h.dist)
     if (fresh) s.more = false
     if (s.using) return
+    if (this.workshop.plans.click(2, fresh)) return
     if (fresh && this.feedMount(held?.id ?? '')) return
     if (info?.tool && this.tool(info.tool.id, 2, h, fresh)) { this.swing(); return }
     if (fresh && near && this.target!.kind === 'mob' && this.pet(this.target!, held?.id ?? '')) return
@@ -843,6 +850,7 @@ export class Game {
       case 'hiss': sound.fx('hiss', at, m.g ?? 1); this.parts.smoke(m.x, m.y, m.z, 7, 0.3, 0.9, 0.26); return
       case 'note': return toast(String(m.text))
       case 'puff': if (m.k === 'clank' || m.k === 'unclank') { sound.fx(m.k === 'clank' ? 'clank' : 'snap', at); if (m.k === 'clank') this.parts.emit(m.x, m.y, m.z, [255, 200, 120], 6, 0.2, 2.2, 0.05, 1); return }
+        if (m.k === 'place') { sound.block(defOf(m.s).sound, 'place', at); return }
         if (m.k === 'dig') { this.parts.block(m.x - 0.5, m.y - 0.3, m.z - 0.5, m.s, Math.max(0.3, this.lightAt(m.x, m.y + 0.5, m.z)[0])); sound.block(defOf(m.s).sound, 'break', at); return }
         sound.fx('puff', at, 0.6); if (m.k === 'ember') this.parts.emit(m.x, m.y + 0.4, m.z, [255, 150, 60], 14, 0.35, 1.6, 0.1, 2); else this.parts.smoke(m.x, m.y + 0.4, m.z, 14, 0.35, m.k === 'grave' ? 0.6 : 0.95, 0.24); return
       case 'creak': return m.k === 'button' || m.k === 'lever' ? sound.ui('click') : sound.door(m.open, at)
@@ -1149,6 +1157,7 @@ export class Game {
       if (h && key && !this.tiny.framing) { const S = this.settings; this.outline = outlineFor(h.state, connectMask(w.get, h.x, h.y, h.z, h.state), S.colorblind ? 0xffd000 : S.contrast ? 0xffffff : 0x0c0e14, S.contrast || S.colorblind); this.outline.position.set(h.x, h.y, h.z); this.r.root.add(this.outline) }
       hud.look = h ? this.tiny.name(h) : ''
     }
+    hud.want = on ? this.workshop.plans.text : ''
     if (this.banner) hud.look = 'Take down'; else if (hud.look === 'Take down') hud.look = h ? this.tiny.name(h) : ''
     this.tiny.outline(h, !!key); this.tiny.hide(hud.hidden)
     if (this.outline) { this.outline.visible = !hud.hidden; if (h) this.fix(this.outline, h.x, h.y, h.z) }

@@ -478,7 +478,7 @@ export class Editor {
   remove() { const r = this.sel(); if (!r) return; this.guard(volumeOf(r), () => { const p = this.painter(false); this.each(r, (x, y, z) => p.put(x, y, z, AIR)); this.apply(p, 'delete') }) }
   hollow() { const r = this.sel(); if (!r) return; const p = this.painter(false), full = (x: number, y: number, z: number) => this.w.get(x, y, z) !== AIR; this.each(r, (x, y, z) => { if (full(x, y, z) && DIR6.every(([a, b, c]) => full(x + a, y + b, z + c))) p.put(x, y, z, AIR) }); this.apply(p, 'hollow') }
   walls() { const r = this.sel(); if (!r) return; const p = this.painter(), m = this.mix(r); this.each(r, (x, y, z) => { if (x === r.min[0] || x === r.max[0] || z === r.min[2] || z === r.max[2]) p.put(x, y, z, m(x, y, z)) }); this.apply(p, 'walls') }
-  copy() { const r = this.sel(); if (!r) return; const c = this.take(r), t = c && trimClip(c); if (!t) return toast('There is nothing in that area'); this.clip = t; this.asset = null; ed.clip = true; toast('Copied. Ctrl+V to paste.') }
+  copy() { const r = this.sel(); if (!r) return; const c = this.take(r), t = c && trimClip(c); if (!t) return toast('There is nothing in that area'); this.clip = t; this.asset = null; ed.goes = false; ed.clip = true; toast('Copied. Ctrl+V to paste.') }
   cut() { this.copy(); if (this.clip && ed.region) this.remove() }
   stack(n: number, dir: V3) { const r = this.sel(); if (!r) return; const c = this.take(r); if (!c) return; const s = sizeOf(r); this.guard(volumeOf(r) * n, () => { const p = this.painter(false); let m: [number, Meta][] = []; for (let i = 1; i <= n; i++) m = m.concat(pasteClip(p, c, r.min.map((v, k) => v + dir[k] * s[k] * i) as V3)); this.apply(p, 'stack', m) }) }
   stackForward(n: number) { this.stack(n, this.camAxis(0)) }
@@ -505,7 +505,7 @@ export class Editor {
   private stamp() {
     const q = this.stampAt(this.at!); if (!q) return toast('That would be too large')
     const p = this.painter(), m = pasteClip(p, q.clip, q.at, ed.scale > 0), a = this.asset && assetOf(this.asset.id); if (q.clip.base) footing(p, q.clip, q.at)
-    this.apply(p, a ? a.name.toLowerCase() : 'paste', m, a?.goes && ed.ready ? this.starts(p, a.name, q.at, q.clip.size) : undefined); if (this.asset) this.next()
+    this.apply(p, a ? a.name.toLowerCase() : 'paste', m, ed.goes && ed.ready ? this.starts(p, a?.name ?? '', q.at, q.clip.size) : undefined); if (this.asset) this.next()
   }
   /** Sets every vehicle going that is about to be placed, and takes it away again when that is undone. */
   private starts(p: Painter, name: string, at: V3, size: V3): Also | undefined {
@@ -517,7 +517,7 @@ export class Editor {
   private next() { const a = this.asset!, g = assetOf(a.id)!.group; if (ed.vary) a.seed = Math.floor(Math.random() * 10); if (ed.spin && (g === 'Trees' || g === 'Plants' || g === 'Rocks and land')) a.turns = Math.floor(Math.random() * 4); this.clip = this.build(a.id, a.seed, a.turns); this.dirty = true }
   /** Holds something from the built-in library, ready to be placed. */
   place(id: string) { if (!ed.on) this.toggle(); if (!ed.on) return; this.cancel(); this.asset = { id, seed: 0, turns: 0 }; this.clip = this.build(id, 0, 0); ed.goes = !!assetOf(id)?.goes; ed.clip = false; ed.tool = 'stamp'; ed.phase = 'stamp'; this.dirty = true }
-  setClip(c: Clip) { this.clip = c; this.asset = null; ed.goes = false; ed.clip = true; if (!ed.on) this.toggle(); if (ed.on) { ed.tool = 'stamp'; ed.phase = 'stamp'; this.dirty = true } }
+  setClip(c: Clip) { this.clip = c; this.asset = null; ed.goes = c.data.some((s) => s !== SKIP && defOf(s).key === 'helm'); ed.clip = true; if (!ed.on) this.toggle(); if (ed.on) { ed.tool = 'stamp'; ed.phase = 'stamp'; this.dirty = true } }
   centerSymmetry() { const c = this.at ?? [Math.floor(this.g.body.x), 0, Math.floor(this.g.body.z)]; ed.sym = ed.region ? [ed.region.min[0] + ed.region.max[0], ed.region.min[2] + ed.region.max[2]] : [c[0] * 2, c[2] * 2]; toast('Symmetry centre moved') }
   dispose() { ed.on = false; ed.region = null; ed.phase = 'idle'; ed.confirm = null; ed.undo = ed.redo = 0; ed.clip = false }
 }

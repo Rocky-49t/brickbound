@@ -5,6 +5,8 @@ import type { Meta } from '../net/codec'
 import type { Player, Session } from '../net/session'
 import { DIR, gather } from './gather'
 import { dot, len, mul, sub, type V3 } from './math'
+import type { Cell } from '../game/placing'
+import { bare } from '../works/plans'
 import type { Rig } from './rigs'
 
 /** Slower than this nothing breaks, in blocks a second. */
@@ -71,7 +73,27 @@ export class Crashes {
     return gone.length
   }
   /** Notes what is missing, so that the Wrench can show it and put it back. */
-  private recall(r: Rig, gone: [V3, number][]) { if (r.kind !== 'craft') return; r.cfg.lost = [...((r.cfg.lost as number[] | undefined) ?? []), ...gone.flatMap(([p, s]) => [...p, s])].slice(-800); this.s.fleet?.tell(r) }
+  private recall(r: Rig, gone: [V3, number][]) {
+    if (r.kind !== 'craft' || !gone.length) return; const S = this.s, l = new Map<number, number>(), notes = new Map((r.cfg.notes as [number, Meta][] | undefined) ?? []), had = (r.cfg.lost as number[] | undefined) ?? []
+    for (let i = 0; i < had.length; i += 4) if (!S.world.get(had[i], had[i + 1], had[i + 2])) l.set(posKey(had[i], had[i + 1], had[i + 2]), had[i + 3])
+    for (const [p, s] of gone) { const k = posKey(...p), m = S.meta.get(k), b = m && bare(m, defOf(s).key); l.set(k, s); if (b) notes.set(k, b); else notes.delete(k) }
+    const keep = [...l].slice(-200); r.cfg.lost = keep.flatMap(([k, s]) => [...keyPos(k), s]); const n = keep.filter(([k]) => notes.has(k)).map(([k]) => [k, notes.get(k)!]); if (n.length) r.cfg.notes = n; else delete r.cfg.notes
+    S.fleet?.tell(r)
+  }
+  /** Host: puts back what is missing, as far as it is asked for and holds on to something. */
+  mend(r: Rig, keys: number[]) {
+    const S = this.s, w = S.world, want = new Set(keys), had = (r.cfg.lost as number[] | undefined) ?? [], notes = new Map((r.cfg.notes as [number, Meta][] | undefined) ?? []); let left: Cell[] = []
+    for (let i = 0; i < had.length; i += 4) if (!w.get(had[i], had[i + 1], had[i + 2])) left.push([had[i], had[i + 1], had[i + 2], had[i + 3]])
+    const b = new BatchBuilder(w), meta: [number, Meta | null][] = [], put = new Set<number>()
+    for (let any = true; any;) {
+      any = false
+      for (const c of left) { const k = posKey(c[0], c[1], c[2]); if (!want.has(k) || put.has(k) || !DIR.some(([i, j, l]) => w.get(c[0] + i, c[1] + j, c[2] + l) || put.has(posKey(c[0] + i, c[1] + j, c[2] + l)))) continue; put.add(k); b.set(...c); const m = notes.get(k); if (m) meta.push([k, m]); any = true }
+    }
+    if (!put.size) return
+    if (meta.length) S.worldMeta(meta); S.worldEdit(b.build(w)); left = left.filter((c) => !put.has(posKey(c[0], c[1], c[2])))
+    if (left.length) { r.cfg.lost = left.flat(); r.cfg.notes = [...notes].filter(([k]) => !put.has(k)) } else { delete r.cfg.lost; delete r.cfg.notes }
+    S.fleet?.tell(r)
+  }
   /** Lets go of everything that is no longer joined to the main part. `near` are places next to which something was taken away. */
   split(r: Rig, near: V3[]) {
     const S = this.s, w = S.world, seen = new Set<number>(), parts: { cells: number[]; box: number[]; main: boolean }[] = []

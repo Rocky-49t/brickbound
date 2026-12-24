@@ -1,6 +1,7 @@
 <script lang="ts">
   // The window of a machine: what it does, how it is set, and what it is doing right now.
   import { byKey, CLOTH } from '../../content/blocks'
+  import { pageFor } from '../../content/handbook'
   import { FORMS, INS, OUTS, type Field } from '../../works/forms'
   import { LOGIC, SENSES } from '../../works/logic'
   import type { Cfg } from '../../net/codec'
@@ -8,11 +9,12 @@
   import { hud } from '../../game/hud.svelte'
   import type { View } from '../../game/workshop'
   import type { Survey } from '../../motion/survey'
+  import Icon from '../Icon.svelte'
   import Item from './Item.svelte'
   let { game }: { game: Game } = $props()
-  const M = hud.machine!, W = game.workshop, form = FORMS[M.key], block = byKey.get(M.key)!
+  const M = hud.machine!, W = game.workshop, form = FORMS[M.key], page = pageFor(M.key), block = byKey.get(M.key)!
   let c = $state<Cfg>({ ...W.cfg(M.k) }), v = $state.raw<View>(W.about(M.k)), j = $state.raw<Survey | null>(null), why = $state(''), name = $state(''), cables = $state(false)
-  const rig = $derived.by(() => { void v; return W.rig(M.k) }), helm = M.key === 'helm'
+  const rig = $derived.by(() => { void v; return W.rig(M.k) }), helm = M.key === 'helm', lost = $derived.by(() => { void v; return rig ? W.plans.lost(rig) : 0 })
   const look = () => { v = W.about(M.k); if (helm) { why = W.rig(M.k) ? '' : W.trouble(M.k); j = why ? null : W.judge(M.k) } }
   look(); name = W.rig(M.k)?.name ?? ''
   $effect(() => { const t = setInterval(() => { if (game.session.world.get(M.x, M.y, M.z) >> 6 !== block.id) return game.resume(); look() }, 250); return () => clearInterval(t) })
@@ -30,7 +32,7 @@
 {#snippet number(id: string, name: string, x: number, min: number, max: number, step: number, unit: string)}<div class="f"><span id="f-{id}">{name}</span><span class="n"><input type="range" aria-labelledby="f-{id}" {min} {max} {step} value={x} oninput={(e) => (c = { ...c, [id]: +e.currentTarget.value })} onchange={(e) => set(id, +e.currentTarget.value)} /><input class="num" type="number" aria-labelledby="f-{id}" {min} {max} {step} value={x} onchange={(e) => typed({ id, min, max }, e.currentTarget.value)} /><small>{unit}</small></span></div>{/snippet}
 <div class="wrap" role="presentation" onmousedown={(e) => { if (e.target === e.currentTarget) game.resume() }}>
   <div class="card pad stack win" class:wide={M.key === 'logic'} role="dialog" aria-label={block.name}>
-    <div class="spread"><span class="row" style="flex-wrap:nowrap"><Item id={M.key} n={1} size={40} /><h2>{helm && rig?.name ? rig.name : block.name}</h2></span><button class="btn small" onclick={() => game.resume()}>Close</button></div>
+    <div class="spread"><span class="row" style="flex-wrap:nowrap"><Item id={M.key} n={1} size={40} /><h2>{helm && rig?.name ? rig.name : block.name}</h2></span><span class="row" style="flex-wrap:nowrap">{#if page}<button class="btn small" aria-label="Read about it in the handbook" data-tip="Read about it in the handbook" onclick={() => game.read(page.id)}><Icon name="book" size={16} /></button>{/if}<button class="btn small" onclick={() => game.resume()}>Close</button></span></div>
     {#if helm}
       {#if why}<p class="bad">{why}</p>
       {:else if j}
@@ -41,11 +43,13 @@
       {#if rig}
         <div class="f"><span>Quiet help</span><span class="seg" role="group" aria-label="Quiet help">{#each ['Off', 'Normal', 'Strong'] as t, i}<button class="btn small" class:on={(rig.cfg.steady ?? 1) === i} onclick={() => { W.send('cfg', M.k, { cfg: { steady: i } }); setTimeout(look, 120) }}>{t}</button>{/each}</span></div>
         <div class="row"><button class="btn main" onclick={() => { W.send('dock', M.k); game.resume() }}>Set down</button><button class="btn" onclick={() => { W.send('right', M.k); game.resume() }}>Set upright</button></div>
+        {#if lost}<div class="f"><span>Damage</span><span class="row"><span class="num">{lost} {lost === 1 ? 'block is' : 'blocks are'} gone</span><button class="btn small" onclick={() => { W.plans.repair(rig!, true, null); setTimeout(look, 200) }}>Repair</button></span></div>{/if}
         <p class="dim small">Setting it down lines it up with the land and makes it ordinary blocks again.</p>
       {:else}
         {@render pick('turn', 'Its front is', [['', 'where the helm looks'], ['1', 'to the right of that'], ['2', 'behind that'], ['3', 'to the left of that']], '')}
         <button class="btn main" disabled={!!why} onclick={() => W.launch(M.k, name.trim())}>Launch</button>
       {/if}
+      {#if j}<button class="btn small more" onclick={() => W.saveRig(M.k)}>Save as a blueprint</button>{/if}
     {:else if M.key === 'logic'}
       <p class="dim">{L.text}</p>
       {#each ['Decide', 'Time', 'Remember', 'Calculate'] as g}<div class="grp"><small>{g}</small><div class="fns">{#each Object.entries(LOGIC).filter(([, q]) => q.group === g) as [id, q]}<button class="btn small" class:on={fn === id} aria-pressed={fn === id} onclick={() => { c = { ...c, fn: id, n: undefined }; W.save(M.k, { fn: id === 'and' ? undefined : id, n: undefined }) }}>{q.name}</button>{/each}</div></div>{/each}

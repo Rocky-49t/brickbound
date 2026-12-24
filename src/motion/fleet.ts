@@ -28,9 +28,10 @@ export class Fleet {
       case 'untag': { for (const r of [...this.rigs]) if (m.tag && r.cfg.tag === m.tag && !r.parent) this.remove(r); return }
       case 'dock': { const r = this.rigs.get(m.id | 0); if (r) this.dock(p, this.rigs.root(r)); return }
       case 'right': { const r = this.rigs.get(m.id | 0); if (r) this.right(p, this.rigs.root(r)); return }
+      case 'mend': { const r = this.rigs.get(m.id | 0); if (r && Array.isArray(m.k)) this.s.crashes.mend(r, m.k.slice(0, 200).map(Number)); return }
       case 'remove': { const r = this.rigs.get(m.id | 0); if (r) this.remove(this.rigs.root(r)); return }
       case 'name': { const r = this.rigs.get(m.id | 0); if (r) { r.name = String(m.name ?? '').slice(0, 40); this.tell(r) } return }
-      case 'cfg': { const r = this.rigs.get(m.id | 0); if (r && m.cfg && typeof m.cfg === 'object' && JSON.stringify(m.cfg).length < 4000) { r.cfg = { ...r.cfg, ...m.cfg }; this.tell(r) } return }
+      case 'cfg': { const r = this.rigs.get(m.id | 0); if (r && m.cfg && typeof m.cfg === 'object' && !('lost' in m.cfg) && JSON.stringify(m.cfg).length < 4000) { r.cfg = { ...r.cfg, ...m.cfg }; this.tell(r) } return }
     }
   }
   left(p: Player) { this.stand(p); for (const r of this.rigs) if (r.owner === p.pid) { r.pilot = 0; this.give(r, 0) } }

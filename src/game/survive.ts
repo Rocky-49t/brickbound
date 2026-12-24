@@ -356,6 +356,7 @@ export class Survive {
     switch (i.kind) {
       case 'food': if (i.state && h && defOf(h.state).key === 'farmland' && h.dir === 2) return this.sow(i.state, h, spend); return i.id === 'berries' && h && h.dir === 2 && ['grass', 'dirt', 'podzol', 'coarse', 'snowy_grass', 'moss'].includes(defOf(h.state).key) && g.p.crouch ? this.sow(i.state, h, spend) : false
       case 'seed': return !!h && this.sow(i.state, h, spend)
+      case 'handbook': if (fresh) g.read(); return true
       case 'map': if (fresh) void g.readMap(spend); return true
       case 'rod': if (fresh) this.cast(); return true
       case 'hook': if (fresh) g.grapple.use(); return true

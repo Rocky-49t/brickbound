@@ -11,7 +11,7 @@ export const TOOLS: ToolDef[] = [
   { id: 'tool:paint', name: 'Paint Roller', hint: 'Right-click paints a block with the block in the next slot; left-click samples', icon: 'paint' },
   { id: 'tool:teleport', name: 'Blink Wand', hint: 'Right-click to jump to where you are looking', icon: 'blink' },
   { id: 'tool:link', name: 'Link Tool', hint: 'Click something that gives a signal, then what it should work. Click it again for its other outputs', icon: 'link' },
-  { id: 'tool:wrench', name: 'Wrench', hint: 'Right-click opens a machine, left-click turns a block. Shows weight, power and signals while you hold it', icon: 'wrench' },
+  { id: 'tool:wrench', name: 'Wrench', hint: 'Right-click opens a machine, left-click turns a block. Shows weight, power, signals and damage, and puts lost blocks back', icon: 'wrench' },
   { id: 'tool:glue', name: 'Glue Brush', hint: 'Right-click and drag glues blocks together, left-click and drag parts them from what they touch. Sneak and click takes glue away', icon: 'glue' },
   { id: 'tool:camera', name: 'Camera', hint: 'Right-click to take the game thumbnail', icon: 'camera' },
   { id: 'tool:grow', name: 'Growing Wand', hint: 'Right-click to grow a step, left-click to shrink a step. Sneak and click for your usual size', icon: 'grow' },
@@ -20,7 +20,7 @@ export const TOOLS: ToolDef[] = [
   { id: 'tool:stamp', name: 'Prefab Stamp', hint: 'Right-click to place a saved prefab', icon: 'stamp' },
 ]
 export type ItemCat = Category | 'Materials' | 'Food' | 'Gear' | 'Creatures' | 'Tools'
-export type Kind = 'pick' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'bow' | 'shears' | 'rod' | 'shield' | 'armor' | 'food' | 'bucket' | 'steel' | 'egg' | 'throw' | 'raft' | 'glider' | 'spyglass' | 'seed' | 'meal' | 'dye' | 'saddle' | 'map' | 'hook' | 'chute'
+export type Kind = 'pick' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'bow' | 'shears' | 'rod' | 'shield' | 'armor' | 'food' | 'bucket' | 'steel' | 'egg' | 'throw' | 'raft' | 'glider' | 'spyglass' | 'seed' | 'meal' | 'dye' | 'saddle' | 'map' | 'hook' | 'chute' | 'handbook'
 export interface ItemInfo {
   id: string; name: string; cat: ItemCat; max: number
   /** Block this places, or 0. */
@@ -100,7 +100,7 @@ gear('fishing_rod', 'Fishing Rod', 'rod', 'wood', { kind: 'rod', dur: 64, hint: 
 gear('bucket', 'Bucket', 'bucket', 'iron', { kind: 'bucket', max: 16 }); gear('water_bucket', 'Water Bucket', 'bucketfull', 'iron', { kind: 'bucket' }, 'blue'); gear('lava_bucket', 'Lava Bucket', 'bucketfull', 'iron', { kind: 'bucket' }, 'emberite'); gear('milk_bucket', 'Milk Bucket', 'bucketfull', 'iron', { kind: 'food', food: [0, 0], after: 'bucket', effect: ['cure', 0], hint: 'Cures whatever ails you' }, 'white')
 gear('oil_bucket', 'Oil Bucket', 'bucketfull', 'iron', { kind: 'bucket' }, 'oil'); gear('fuel_bucket', 'Fuel Bucket', 'bucketfull', 'iron', { kind: 'bucket', hint: 'Right-click a tank or a combustion engine to fill it' }, 'fuel')
 gear('grappling_hook', 'Grappling Hook', 'hookitem', 'iron', { kind: 'hook', dur: 400, hint: 'Right-click to throw it. Hold jump to pull yourself up the rope, right-click again to let go' }, 'leather'); gear('parachute', 'Parachute', 'chuteitem', 'leather', { kind: 'chute', hint: 'Keep it in the hotbar and press jump while falling to open it' }, 'orange')
-gear('saddle', 'Saddle', 'saddle', 'leather', { kind: 'saddle', hint: 'Put it on a tamed horse to steer it' }); gear('old_map', 'Old Map', 'oldmap', 'clay', { kind: 'map', max: 16, hint: 'Right-click to read it. It shows the way to a forgotten place' }, 'azurite')
+gear('saddle', 'Saddle', 'saddle', 'leather', { kind: 'saddle', hint: 'Put it on a tamed horse to steer it' }); gear('handbook', 'Handbook', 'book', 'azurite', { kind: 'handbook', hint: 'Right-click to read about signals, machines and vehicles' }); gear('old_map', 'Old Map', 'oldmap', 'clay', { kind: 'map', max: 16, hint: 'Right-click to read it. It shows the way to a forgotten place' }, 'azurite')
 for (const [i, [w, n]] of WOODS.entries()) gear(i ? `${w}_raft` : 'raft', `${n} Raft`, 'raft', 'of_' + w, { kind: 'raft', hint: 'Right-click water to launch it, then right-click it to climb aboard' }, SAIL[i])
 gear('glider', 'Cloth Glider', 'glider', 'red', { kind: 'glider', dur: 420, hint: 'Hold it and press jump while falling to glide' }); gear('spyglass', 'Spyglass', 'spyglass', 'gold', { kind: 'spyglass', hint: 'Hold right-click to look into the distance' })
 gear('egg', 'Egg', 'egg', 'white', { kind: 'throw', max: 16 }); gear('snowball', 'Snowball', 'ball', 'white', { kind: 'throw', max: 16 }); gear('charge', 'Blast Charge', 'charge', 'black', { kind: 'throw', max: 16, hint: 'Throw it and stand back. Good for mining' }); gear('blink_shard', 'Blink Shard', 'shard', 'shard', { kind: 'throw', max: 16, hint: 'Takes you to wherever it lands' })

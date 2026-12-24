@@ -7,7 +7,7 @@ import type { Meta, Waypoint } from '../net/codec'
 import type { Panel } from './pilot'
 import type { View } from './workshop'
 
-export type Screen = 'none' | 'pause' | 'inventory' | 'chat' | 'emotes' | 'players' | 'map' | 'sign' | 'options' | 'game' | 'prefabs' | 'dead' | 'sleep' | 'feedback' | 'trade' | 'loom' | 'machine'
+export type Screen = 'none' | 'pause' | 'inventory' | 'chat' | 'emotes' | 'players' | 'map' | 'sign' | 'options' | 'game' | 'prefabs' | 'dead' | 'sleep' | 'feedback' | 'trade' | 'loom' | 'machine' | 'blueprint' | 'handbook'
 export type Bench = '' | 'table' | 'chest' | 'chest2' | 'barrel' | 'furnace' | 'grave' | 'mill'
 export interface ChatLine { id: number; from: string; text: string; kind: 'chat' | 'info' | 'announce' | 'whisper'; role?: Role; to?: string; sent?: boolean; at: number }
 export interface Seat { pid: number; name: string; role: Role; admin: boolean; ping: number; host: boolean; me: boolean; relayed: boolean; avatar: Avatar }
@@ -36,6 +36,8 @@ const START = {
   drive: null as null | Panel, nose: null as null | [number, number],
   /** The machine whose window is open, whether the overlay is on, and what it says. */
   machine: null as null | { k: number; key: string; x: number; y: number; z: number }, overlay: false, view: null as null | View,
+  /** An outline in hand, or the corner to click next; what is being saved; what the outline one points at needs; the page the handbook is open at. */
+  hold: null as null | { name: string; corner?: 1 | 2 }, saving: null as null | { k: number; size: number[] }, want: '', page: '',
   ways: [] as Waypoint[], points: [] as { name: string; color: string; dist: number; angle: number }[],
   icons: null as null | { url: string; index: Map<string, number>; rows: number; pack?: number },
   packing: 0, // how much of the texture pack is still to be drawn: 0 when there is nothing to do

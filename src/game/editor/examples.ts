@@ -1,0 +1,101 @@
+import { pinState } from '../../content/blocks'
+import type { At, Bench, Preset } from './bench'
+import { dye } from './flyers'
+
+// One small working thing for each page of the handbook. They stand on flat ground, seen from −z, and vehicles face −z.
+const EAST = 0, WEST = 1, UP = 2, DOWN = 3, SOUTH = 4, NORTH = 5
+const G = 'Examples' as const
+/** Current from a full battery at one place to a motor at another, by cable. */
+function current(b: Bench, bat: At, motor: At, rot: number) { b.battery(...bat); b.put(...motor, 'motor', rot); const [x, y, z] = bat, d = Math.sign(motor[0] - x); for (let i = x + d; i !== motor[0]; i += d) b.put(i, y, z, 'power_cable') }
+/** A machine that makes something, with a motor on a full battery, a chest to put things into and one for what comes out. */
+function works(b: Bench, key: string, items: [string, number][]) {
+  current(b, [3, 0, 0], [1, 0, 0], 1); b.put(0, 0, 0, key, 2); b.chest(-1, 0, 0, NORTH, items); b.chest(0, 0, -1, NORTH)
+  b.put(0, 0, 1, 'oak_planks'); b.put(0, 1, 1, 'oak_planks'); b.sign(0, 1, 0, NORTH, 'In: left\nOut: front')
+}
+/** Four wheels under a floor. */
+const wheels = (b: Bench, x: number, y: number, z0: number, z1: number) => { for (const z of [z0, z1]) { b.put(-x, y, z, 'wheel', 1); b.put(x, y, z, 'wheel', 3) } }
+
+export const EXAMPLES: Preset[] = [
+  // ------------------------------------------------------------ signals
+  { id: 'ex_cable', name: 'A lever, a cable, a lamp', group: G, text: 'Throw the lever: the signal runs along the cable.', draw(b) { b.put(0, 0, 0, 'lever', UP); b.cable('red', DOWN, [1, 0, 0], [4, 0, 0], [4, 0, 2]); b.put(4, 0, 3, 'lamp_off') } },
+  { id: 'ex_cable_bundle', name: 'Two colors through one wall', group: G, text: 'The bundle carries red and blue side by side. Each lamp listens to its own color.', draw(b) {
+    b.box(-1, 0, 1, 3, 2, 1, 'brick'); b.box(1, 0, 0, 1, 0, 2, 'cable_bundle')
+    b.put(-1, 0, 0, 'lever', UP); b.cable('red', DOWN, [0, 0, 0]); b.put(3, 0, 0, 'lever', UP); b.cable('blue', DOWN, [2, 0, 0])
+    b.cable('red', DOWN, [0, 0, 2]); b.put(-1, 0, 2, 'lamp_off'); b.cable('blue', DOWN, [2, 0, 2]); b.put(3, 0, 2, 'lamp_off')
+  } },
+  { id: 'ex_link', name: 'A link across a gap', group: G, text: 'No cable: the Link Tool joined the lever to the lamp.', draw(b) { const l = b.put(0, 0, 0, 'lever', UP); b.box(5, 0, 0, 5, 1, 0, 'oak_planks_fence'); b.link(l, b.put(5, 2, 0, 'lamp_off')) } },
+  { id: 'ex_logic', name: 'Both levers at once', group: G, text: 'An And block: the lamp shines only while both levers are on.', draw(b) { const n = b.logic(1, 0, 1, 'and', {}, UP, SOUTH); b.link(b.put(0, 0, 0, 'lever', UP), n); b.link(b.put(2, 0, 0, 'lever', UP), n); b.link(n, b.put(1, 0, 3, 'lamp_off')) } },
+  { id: 'ex_sensor', name: 'A lamp that sees you', group: G, text: 'Come closer than four blocks, and it lights up.', draw(b) { b.link(b.put(0, 0, 0, 'sensor', UP, { what: 'player', range: 4 }), b.put(0, 0, 2, 'lamp_off')) } },
+  { id: 'ex_gauge', name: 'How full is the chest?', group: G, text: 'A sensor on the chest gives 0 to 100, and the gauge shows it. Take something out.', draw(b) { b.chest(0, 0, 0, NORTH, Array.from({ length: 14 }, () => ['cobble', 64])); b.box(1, 0, 1, 1, 1, 1, 'oak_planks'); b.link(b.put(0, 1, 0, 'sensor', UP, { what: 'fill', mode: 'value' }), b.put(1, 1, 0, 'gauge', NORTH, { look: 'bar' })); b.put(1, 0, 0, 'oak_planks') } },
+  { id: 'ex_radio', name: 'A signal through the air', group: G, text: 'One radio sends on a channel, the other listens to it.', draw(b) { b.link(b.put(0, 0, 0, 'lever', UP), b.put(1, 0, 0, 'radio', UP, { mode: 'send', ch: 'handbook' })); b.link(b.put(7, 0, 0, 'radio', UP, { mode: 'receive', ch: 'handbook' }), b.put(8, 0, 0, 'lamp_off')) } },
+  { id: 'ex_sounder', name: 'A doorbell with a tune', group: G, text: 'Three notes, each a little later than the last.', draw(b) {
+    const go = b.put(0, 0, 0, 'button', UP); [12, 16, 19].forEach((note, i) => { const s = b.put(1 + i, 0, 2, 'sounder', UP, { sound: 'note', note }); if (!i) return b.link(go, s); const d = b.logic(1 + i, 0, 1, 'delay', { t: i * 0.35 }, UP, SOUTH); b.link(go, d); b.link(d, s) })
+  } },
+  // ------------------------------------------------------------ movers
+  { id: 'ex_glue', name: 'With glue and without', group: G, text: 'Both columns touch the floor, so the piston takes only the block in front of it. The yellow column is glued together and comes along whole.', draw(b) {
+    b.box(0, 0, 0, 5, 0, 2, 'oak_planks'); const l = b.put(0, 1, 1, 'lever', UP); for (const z of [0, 2]) { b.put(0, 1, z, 'oak_log'); b.link(l, b.put(1, 1, z, 'piston', EAST, { to: 2 })); b.box(2, 1, z, 2, 2, z, z ? 'wool_yellow' : 'wool_silver') } b.glue([2, 1, 2, 2, 2, 2])
+  } },
+  { id: 'ex_piston', name: 'A step that rises', group: G, text: 'Stand on the planks and press the button.', draw(b) { b.put(0, 0, 0, 'piston', UP, { to: 3, speed: 3 }); b.put(0, 1, 0, 'oak_planks'); const s = b.logic(1, 0, 0, 'stay', { t: 2 }, UP, WEST); b.link(b.put(1, 0, -1, 'button', UP), s); b.link(s, [0, 0, 0]) } },
+  { id: 'ex_slider', name: 'A sliding gate', group: G, text: 'The slider carries one block, and the glued bars go with it.', draw(b) {
+    b.box(0, 0, 0, 5, 2, 0, (x, y) => ((x === 2 || x === 3) && y < 2 ? null : 'stone_brick')); b.put(3, 2, 1, 'steel'); b.box(2, 0, 1, 3, 1, 1, 'aluminum_pane'); b.glue([2, 0, 1, 3, 2, 1])
+    b.link(b.put(1, 1, -1, 'lever', NORTH), b.put(2, 2, 1, 'slider', EAST, { to: 2 }))
+  } },
+  { id: 'ex_hinge', name: 'A garden gate', group: G, text: 'The pin of the hinge stands upright, so the gate swings to the side.', draw(b) { b.box(-1, 0, 0, -1, 1, 0, 'oak_log'); const h = b.put(0, 0, 0, 'hinge', pinState(EAST, 1), { to: 90, speed: 90 }); b.box(1, 0, 0, 2, 1, 0, 'oak_planks'); b.glue([1, 0, 0, 2, 1, 0]); b.box(3, 0, 0, 3, 1, 0, 'oak_log'); b.link(b.put(-1, 2, 0, 'lever', UP), h) } },
+  { id: 'ex_hub', name: 'A small windmill', group: G, text: 'Four sails on a hub turn in the wind, and the shaft behind them drives a crusher.', draw(b) {
+    b.put(0, 4, 0, 'hub', NORTH, { speed: 40 }); b.put(0, 4, -1, 'oak_log', 2); for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let i = 1; i < 4; i++) { b.put(u * i, 4 + v * i, -1, 'wing', 2); if (i > 1) b.put(u * i - v, 4 + v * i + u, -1, 'wing', 2) } b.glue([-3, 1, -1, 3, 7, -1])
+    b.box(0, 0, 0, 0, 3, 0, 'oak_log'); b.put(0, 4, 1, 'gearbox'); b.box(0, 1, 1, 0, 3, 1, 'shaft', 1); b.put(0, 0, 1, 'crusher', 0); b.chest(-1, 0, 1, WEST, [['cobble', 32]]); b.chest(0, 0, 2, SOUTH)
+  } },
+  { id: 'ex_winch', name: 'A hook on a rope', group: G, text: 'One lever lets the rope out. The other one gives −100 and winds it in. A winch needs power: here a battery touches it.', draw(b) {
+    b.box(0, 0, 0, 0, 5, 0, 'oak_log'); b.put(1, 5, 0, 'oak_log', 1); b.battery(2, 5, 0); const w = b.put(2, 4, 0, 'winch', DOWN, { most: 6, speed: 2 }); b.box(-1, 0, 0, -1, 0, 1, 'oak_planks')
+    b.link(b.put(-1, 1, 0, 'lever', UP), w); const back = b.logic(0, 0, 1, 'scale', { n: -100 }, UP, SOUTH); b.link(b.put(-1, 1, 1, 'lever', UP), back); b.link(back, w); b.sign(0, 2, -1, NORTH, 'Front: down\nBack: up')
+  } },
+  // ------------------------------------------------------------ power
+  { id: 'ex_shaft', name: 'Sawing by hand', group: G, text: 'Turn the crank with the right mouse button. The gearbox takes the turning around the corner.', draw(b) { b.put(0, 1, 0, 'crank', UP); b.put(0, 0, 0, 'gearbox'); b.box(1, 0, 0, 2, 0, 0, 'shaft', 0); b.put(3, 0, 0, 'saw', 2); b.chest(4, 0, 0, NORTH, [['oak_log', 16]]); b.chest(3, 0, -1, NORTH) } },
+  { id: 'ex_gearbox', name: 'Slow side, fast side', group: G, text: 'One motor, two turntables: the gearbox turns its east side three times as fast.', draw(b) {
+    b.put(0, 0, 0, 'gearbox', 0, { fast: '0', gear: 3 }); b.put(0, 0, 1, 'motor', 2); b.battery(0, 0, 2)
+    for (const s of [-1, 1]) { b.put(s, 0, 0, 'shaft', 0); b.put(s * 2, 0, 0, 'gearbox'); b.put(s * 2, 1, 0, 'hub', UP, { speed: 120 }); b.put(s * 2, 2, 0, s < 0 ? 'wool_blue' : 'wool_red'); b.put(s * 2 + 1, 2, 0, 'oak_planks_slab'); b.put(s * 2 - 1, 2, 0, 'oak_planks_slab'); b.glue([s * 2 - 1, 2, 0, s * 2 + 1, 2, 0]) }
+  } },
+  { id: 'ex_steam', name: 'Steam for a crusher', group: G, text: 'The engine takes coal from the chest beside it by itself.', draw(b) { b.chest(0, 0, 1, SOUTH, [['coal', 16]]); b.put(0, 0, 0, 'steam_engine', 2); b.box(1, 0, 0, 2, 0, 0, 'shaft', 0); b.put(3, 0, 0, 'crusher', 2); b.chest(4, 0, 0, NORTH, [['cobble', 48]]); b.chest(3, 0, -1, NORTH) } },
+  { id: 'ex_combustion', name: 'An engine and its tank', group: G, text: 'It takes fuel from any tank that touches it, or through pipes. The lever stops it.', draw(b) { b.tank(-1, 0, 0); b.put(0, 0, 0, 'combustion_engine', 2); b.box(1, 0, 0, 2, 0, 0, 'shaft', 0); b.put(3, 0, 0, 'press', 2); b.chest(4, 0, 0, NORTH, [['iron_ingot', 32]]); b.chest(3, 0, -1, NORTH); b.put(0, 0, 1, 'oak_planks'); b.link(b.put(0, 1, 1, 'lever', 8 | UP), [0, 0, 0]) } },
+  { id: 'ex_generator', name: 'Current from an engine', group: G, text: 'The engine turns the generator, and the generator fills the battery. The gauge shows how full it is.', draw(b) { b.tank(-1, 0, 0); b.put(0, 0, 0, 'combustion_engine', 2); b.put(1, 0, 0, 'shaft', 0); b.put(2, 0, 0, 'generator', 1); b.put(3, 0, 0, 'power_cable'); b.battery(4, 0, 0, 0.05); b.put(5, 0, 0, 'oak_planks'); b.put(5, 1, 0, 'gauge', UP, { look: 'bar' }); b.link(b.put(4, 1, 0, 'sensor', UP, { what: 'fill', mode: 'value' }), [5, 1, 0]) } },
+  { id: 'ex_solar', name: 'Power from the sun', group: G, text: 'Four panels fill the battery by day, and the turntable keeps going at night.', draw(b) { b.box(0, 0, 0, 3, 0, 0, 'solar_panel'); b.put(4, 0, 0, 'power_cable'); b.battery(5, 0, 0, 0.3); b.put(6, 0, 0, 'power_cable'); b.put(7, 0, 0, 'motor', 1); b.put(8, 0, 0, 'gearbox'); b.put(8, 1, 0, 'hub', UP, { speed: 90 }); b.box(7, 2, 0, 9, 2, 0, 'oak_planks_slab'); b.put(8, 2, 0, 'glow'); b.glue([7, 2, 0, 9, 2, 0]) } },
+  { id: 'ex_pump', name: 'Water into a tank', group: G, text: 'The pump looks into the pool. A pipe takes the water to the tank.', draw(b) { b.box(-1, -2, -1, 1, -1, 1, (x, y, z) => (y === -2 || x || z ? 'cobble' : 'water')); b.box(-1, -1, -1, 1, -1, 1, (x, _, z) => (x || z ? 'cobble' : 'water')); b.put(0, 0, 0, 'pump', DOWN); b.put(0, 1, 0, 'pipe'); b.put(1, 1, 0, 'pipe'); b.put(2, 1, 0, 'pipe'); b.put(2, 0, 0, 'tank'); b.put(-1, 0, 0, 'motor', 3); b.battery(-2, 0, 0); b.put(3, 0, 0, 'oak_planks'); b.link(b.put(2, 0, -1, 'sensor', NORTH, { what: 'fill', mode: 'value' }), b.put(3, 0, -1, 'gauge', NORTH, { look: 'bar' })) } },
+  // ------------------------------------------------------------ machines
+  { id: 'ex_crusher', name: 'Ore to dust', group: G, text: 'A piece of raw ore gives two of dust.', draw: (b) => works(b, 'crusher', [['raw_iron', 16]]) },
+  { id: 'ex_press', name: 'Ingots to plates', group: G, text: 'Iron becomes plates, brass becomes gears.', draw: (b) => works(b, 'press', [['iron_ingot', 16], ['brass_ingot', 8]]) },
+  { id: 'ex_saw', name: 'Logs to planks', group: G, text: 'Six planks from a log, half as many again as by hand.', draw: (b) => works(b, 'saw', [['oak_log', 16]]) },
+  { id: 'ex_mixer', name: 'Brass and steel', group: G, text: 'Copper and gold dust become brass; iron and coal become steel.', draw: (b) => works(b, 'mixer', [['copper_ingot', 12], ['gold_dust', 4], ['iron_ingot', 16], ['coal', 4]]) },
+  { id: 'ex_refinery', name: 'Oil to fuel and rubber', group: G, text: 'Oil comes from one tank, fuel goes into the other, and rubber into the chest.', draw(b) { current(b, [3, 0, 0], [1, 0, 0], 1); b.put(0, 0, 0, 'refinery', 2); b.tank(0, 0, 1, 'oil', 12); b.put(-1, 0, 0, 'tank'); b.chest(0, 0, -1, NORTH) } },
+  { id: 'ex_drill', name: 'A drill on a slider', group: G, text: 'The slider pushes the drill into the rock, and the chest behind it takes what comes loose.', draw(b) {
+    b.box(3, 0, -1, 8, 2, 1, (x, y, z) => (y === 1 && !z && x === 5 ? 'iron_ore' : 'stone'))
+    const s = b.put(-1, 1, 0, 'slider', EAST, { to: 5, speed: 0.5 }); b.put(-1, 0, 0, 'oak_log'); b.chest(0, 1, 0, NORTH); b.put(1, 1, 0, 'motor', 1); b.put(2, 1, 0, 'drill_head', EAST); b.battery(1, 2, 0); b.glue([0, 1, 0, 2, 2, 0]); b.link(b.put(-1, 0, -1, 'lever', NORTH), s)
+  } },
+  // ------------------------------------------------------------ vehicles
+  { id: 'ex_car', name: 'The smallest car', group: G, goes: true, up: 1, text: 'A floor, a helm, a seat, an engine with its tank, and four wheels.', draw(b) { b.box(-1, 0, 0, 1, 0, 5, 'oak_planks'); wheels(b, 2, 0, 0, 5); b.put(0, 1, 1, 'helm', 2, { name: 'Small car' }); b.put(0, 1, 2, 'seat', 2, { role: 'driver' }); b.put(0, 1, 4, 'combustion_engine', 2); b.tank(1, 1, 4); b.put(-1, 1, 4, 'oak_planks_slab'); b.put(-1, 1, 0, 'headlight', UP); b.put(1, 1, 0, 'headlight', UP) } },
+  { id: 'ex_trailer', name: 'A tractor and its cart', group: G, goes: true, up: 1, text: 'Two couplings close to each other join by themselves. Key 1 lets the cart go.', draw(b) {
+    b.box(-1, 0, 0, 1, 0, 4, 'oak_planks'); wheels(b, 2, 0, 0, 4); b.put(0, 1, 1, 'helm', 2, { name: 'Tractor' }); const seat = b.put(0, 1, 2, 'seat', 2, { role: 'driver' }); b.put(0, 1, 0, 'combustion_engine', 2); b.tank(1, 1, 0); const c = b.put(0, 0, 5, 'coupling', SOUTH); b.link(seat, c, '1')
+    b.put(0, 0, 6, 'coupling', NORTH); b.box(-1, 0, 7, 1, 0, 11, 'pine_planks'); wheels(b, 2, 0, 8, 10); b.walls(-1, 1, 7, 1, 1, 11, 'oak_planks_slab'); b.put(0, 1, 9, 'helm', 2, { name: 'Cart' }); b.put(0, 1, 8, 'hay'); b.put(0, 1, 10, 'hay')
+  } },
+  { id: 'ex_seat', name: 'Keys as signals', group: G, text: 'Sit down. 1 lights the lamp, 2 rings the bell, and W moves the needle.', draw(b) { const s = b.put(0, 0, 0, 'seat', 2, { role: 'passenger' }); b.link(s, b.put(-1, 0, -2, 'lamp_off'), '1'); b.link(s, b.put(1, 0, -2, 'sounder', UP, { sound: 'bell' }), '2'); b.put(0, 0, -2, 'oak_planks'); b.link(s, b.put(0, 1, -2, 'gauge', UP), 'gas') } },
+  { id: 'ex_boat', name: 'The smallest boat', group: G, goes: true, up: 1, text: 'Wood floats. A hub with blades at the back pushes it along.', draw(b) {
+    b.box(-1, 0, 0, 1, 0, 6, 'oak_log', 2); b.put(0, 0, -1, 'oak_planks_slope', 0); b.put(0, 1, 1, 'helm', 2, { name: 'Raft' }); b.put(0, 1, 2, 'seat', 2, { role: 'driver' }); b.put(0, 1, 5, 'combustion_engine', 2); b.tank(1, 1, 5); b.put(0, 0, 7, 'hub', SOUTH, { speed: 360 }); b.put(0, 0, 8, 'brass'); for (const [x, y] of [[-1, 0], [1, 0], [0, 1], [0, -1]]) b.put(x, y, 8, 'brass_slab', 4); b.glue([-1, -1, 8, 1, 1, 8])
+  } },
+  { id: 'ex_plane', name: 'The smallest plane', group: G, goes: true, up: 2, text: 'Wings, a tail with flaps, a propeller and three wheels. Look up a little to take off.', draw(b) {
+    const A = 'aluminum'; b.box(0, 0, 0, 0, 0, 12, A); b.box(-1, 0, 3, 1, 1, 6, A); for (const s of [-1, 1]) { b.box(s * 2, 1, 3, s * 7, 1, 6, 'wing'); b.box(s * 5, 1, 7, s * 6, 1, 7, 'flap') } b.put(0, 2, 4, 'helm', 2, { name: 'Small plane' }); b.put(0, 2, 5, 'seat', 2, { role: 'driver' }); b.put(0, 1, 2, 'combustion_engine', 2); b.put(0, 1, 1, 'combustion_engine', 2); b.put(0, 1, 0, A); b.tank(0, 1, 7)
+    b.put(0, 0, -1, 'hub', NORTH); b.put(0, 0, -2, 'brass'); for (const [x, y] of [[1, 0], [2, 0], [-1, 0], [-2, 0], [0, 1], [0, 2]]) b.put(x, y, -2, 'wing', 2); b.glue([-2, 0, -2, 2, 0, -2], [0, 0, -2, 0, 2, -2])
+    b.box(-2, 0, 11, 2, 0, 11, (x) => (x ? 'wing' : A)); for (const x of [-2, -1, 1, 2]) b.put(x, 0, 12, 'flap'); b.box(0, 1, 11, 0, 2, 11, 'wing', 1); b.box(0, 1, 12, 0, 2, 12, 'flap', 4)
+    b.box(-2, 0, 2, 2, 0, 2, A); b.put(-2, -1, 2, 'wheel', 1); b.put(2, -1, 2, 'wheel', 3); b.put(0, -1, 11, 'wheel', 1)
+  } },
+  { id: 'ex_balloon', name: 'A small hot-air balloon', group: G, goes: true, text: 'Jump heats the air under the cloth, sneak lets it cool.', draw(b) {
+    b.box(-1, 0, -1, 1, 0, 1, 'oak_planks'); b.walls(-1, 1, -1, 1, 1, 1, 'oak_planks_fence'); for (const x of [-1, 1]) for (const z of [-1, 1]) b.box(x, 2, z, x, 3, z, 'oak_planks_fence')
+    // striped like a beach ball: a neck, five high, and a round top
+    b.box(-3, 4, -3, 3, 10, 3, (x, y, z) => { const X = Math.abs(x), Z = Math.abs(z), m = Math.max(X, Z), stripe = Math.abs(Math.round((Math.atan2(z, x) / Math.PI) * 4)) % 2; return (y === 4 ? X + Z > 1 && X + Z < 5 : y === 10 ? X + Z < 5 : m === 3 && X + Z < 6) ? ['balloon', dye(y === 4 || y === 10 ? 'red' : stripe ? 'red' : 'white')] : null }); b.put(0, 1, -1, 'helm', 2, { name: 'Balloon' }); b.put(0, 1, 0, 'seat', 2, { role: 'driver' }); b.tank(0, 1, 1); b.put(0, 2, 1, 'burner')
+  } },
+  { id: 'ex_rail', name: 'A railcar and a switch', group: G, goes: true, text: 'Two rail trucks under a floor. The lever sends the car to the other track.', draw(b) {
+    b.box(0, -1, -14, 0, -1, 9, 'gravel'); b.box(0, 0, -14, 0, 0, 9, 'rail'); const sw = b.put(0, 0, -5, 'rail_switch', 0); b.box(1, -1, -5, 6, -1, -5, 'gravel'); b.box(1, 0, -5, 6, 0, -5, 'rail', 1); b.box(7, 0, -6, 7, 0, -4, 'oak_log', 2); b.box(-1, 0, -15, 1, 0, -15, 'oak_log', 1); b.box(-1, 0, 10, 1, 0, 10, 'oak_log', 1); b.link(b.put(-2, 0, -4, 'lever', UP), sw)
+    for (const z of [2, 5]) b.put(0, 1, z, 'rail_truck'); b.box(-1, 2, 1, 1, 2, 6, 'oak_planks'); b.put(0, 3, 2, 'helm', 2, { name: 'Railcar' }); b.put(0, 3, 3, 'seat', 2, { role: 'driver' }); b.put(0, 3, 5, 'combustion_engine', 2); b.tank(1, 3, 5)
+  } },
+  { id: 'ex_headlight', name: 'A street lamp', group: G, text: 'A sensor for the night switches the headlight on at dusk.', draw(b) { b.box(0, 0, 0, 0, 3, 0, 'steel_fence'); b.put(0, 4, 0, 'steel'); b.put(1, 4, 0, 'steel'); b.link(b.put(0, 5, 0, 'sensor', UP, { what: 'dark' }), b.put(1, 3, 0, 'headlight', DOWN)) } },
+  { id: 'ex_blueprint', name: 'A Blueprint Table at work', group: G, text: 'Choose a blueprint at the table. It is built by itself from what lies in the chests beside it.', draw(b) { b.put(0, 0, 0, 'blueprint_table', 2); b.chest(1, 0, 0, NORTH, [['oak_planks', 64], ['cobble', 64], ['glass', 16]]); b.put(-1, 0, 0, 'barrel') } },
+  { id: 'ex_tower', name: 'A tower to jump from', group: G, text: 'A parachute and a grappling hook lie in the chest at its foot.', draw(b) { b.box(0, 0, 0, 0, 15, 0, 'oak_log'); b.box(0, 0, -1, 0, 15, -1, 'ladder', 2); b.box(-1, 16, -2, 1, 16, 1, 'oak_planks'); b.air(0, 16, -1); b.put(0, 16, -1, 'ladder', 2); b.put(0, 16, 0, 'oak_log'); b.chest(1, 0, 0, NORTH, [['parachute', 1], ['grappling_hook', 1]]) } },
+]

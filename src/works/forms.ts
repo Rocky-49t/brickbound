@@ -40,7 +40,7 @@ export const FORMS: Record<string, Form> = {
   combustion_engine: { text: 'Burns fuel from a tank. Light and quick.', fields: [] },
   motor: { text: 'Turns current into turning, without fuel or smoke.', fields: [] },
   generator: { text: 'Makes current while something turns it.', fields: [] },
-  battery: { text: 'Keeps current for later.', fields: [] }, solar_panel: { text: 'Makes current in daylight.', fields: [] }, tank: { text: 'Holds 16 buckets of water, oil or fuel. Use a bucket on it to fill or empty it.', fields: [] },
+  battery: { text: 'Keeps current for later.', fields: [] }, solar_panel: { text: 'Makes current while the sun shines on it.', fields: [] }, tank: { text: 'Holds 16 buckets of water, oil or fuel. Use a bucket on it to fill or empty it.', fields: [] },
   shaft: { text: 'Carries turning along its line.', fields: [] }, pipe: { text: 'Joins tanks, pumps and engines.', fields: [] }, power_cable: { text: 'Carries current.', fields: [] }, cable_bundle: { text: 'All sixteen colors of cable in one block.', fields: [] },
   rail_truck: { text: 'Follows the rails and carries what is built on it.', fields: [{ id: 'drive', name: 'Driven', type: 'pick', def: '', of: [['', 'yes'], ['no', 'no']] }] },
   crank: { text: 'Hold the right mouse button to turn it.', fields: [] },

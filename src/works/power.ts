@@ -60,8 +60,10 @@ export class Power {
   private revs = new Map<number, string>()
   /** How hard each engine works, 0–1, and how much each generator gives. */
   load = new Map<number, number>()
+  /** Seconds until a cold steam engine looks for coal again. */
+  private lit = new Map<number, number>()
   constructor(private h: Host) {}
-  clear() { for (const m of this.nets) m.clear(); for (const s of this.all) s.clear(); this.load.clear(); this.revs.clear() }
+  clear() { for (const m of this.nets) m.clear(); for (const s of this.all) s.clear(); this.load.clear(); this.lit.clear(); this.revs.clear() }
   private cfg(k: number): Cfg { return this.h.meta.get(k)?.cfg ?? NOCFG }
   /** The net a machine is part of. */
   net(k: number, kind: Kind): PNet | null {
@@ -175,6 +177,8 @@ export class Power {
       const cap = run.reduce((a, r) => a + r[2], 0), extra = Math.min(genNeed, Math.max(0, first + run.reduce((a, r) => a + (r[1] === 'motor' ? 0 : r[2]), 0) - need)), all = need + extra, give = first + cap
       n.need = all; n.give = give; n.ratio = all > 0.01 ? Math.min(1, give / all) : 1
       let left = Math.max(0, Math.min(all, give) - first)
+      // A cold steam engine is lit when something asks for it and coal is at hand.
+      if (all > first + 0.5) for (const [k, key] of n.parts) if (key === 'steam_engine' && !((H.meta.get(k)?.fire ?? 0) > 0)) { const v = H.sig(k), t = this.lit.get(k) ?? 0; if ((v === undefined || Math.abs(v) >= 0.5) && t <= 0) { this.lit.set(k, 2); this.stoke(k) } else this.lit.set(k, t - dt) }
       run.sort((a, b) => RANK[a[1]] - RANK[b[1]])
       for (const [k, key, g] of run) { const u = Math.min(left, g), l = g ? u / GIVES[key] : 0; left -= u; this.load.set(k, l); this.burn(k, key, l, dt, n) }
       for (const [k, key] of n.parts) if (key in GIVES && !run.some((r) => r[0] === k)) this.load.delete(k)

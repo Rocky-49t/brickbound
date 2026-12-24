@@ -18,8 +18,11 @@ import { sound } from './audio'
 import type { Game } from './game'
 import { hud, toast } from './hud.svelte'
 import { Marks } from './marks'
+import { Plans } from './plans'
 import { usable } from '../net/use'
 import { breakCells } from './placing'
+import { copyRig } from '../works/copies'
+import { copyRegion, SKIP, type Clip } from './editor/ops'
 
 /** Machines whose window only opens with an empty hand or the wrench, so that one can build on them. */
 const QUIET = new Set(['shaft', 'pipe', 'power_cable', 'cable_bundle', 'gearbox', 'wheel', 'flap', 'battery', 'solar_panel', 'tank', 'generator', 'motor', 'rail_truck', 'burner', 'coupling', 'plow', 'steam_engine', 'combustion_engine', 'headlight'])
@@ -30,27 +33,28 @@ export interface View { title: string; lines: { name: string; value: string; par
 /** Everything one does to machines by hand: their windows, glue, links, the wrench, and the overlay that shows how a build will fare. */
 export class Workshop {
   marks: Marks
+  plans: Plans
   /** Where a link starts, and which output. */
   from: { k: number; out: number } | null = null
   private glue: { a: V3; b: V3; join: number } | null = null
   private view: Cables; private t = 0; private nets = new Set<Net>()
   private judged: { id: string; s: Survey; at: number } | null = null
   constructor(private g: Game) {
-    this.marks = new Marks(g.r)
+    this.marks = new Marks(g.r); this.plans = new Plans(g)
     this.view = new Cables(() => g.session.world)
   }
   private get w() { return this.g.session.world }
   private get s() { return this.g.session }
   private rigOf(k: number): Rig | null { const p = keyPos(k); return this.s.rigs.at(p[0], p[2]) ?? null }
   /** Blocks changed: cables lie differently now. */
-  change(b: Parameters<Cables['change']>[0]) { this.view.change(b); this.judged = null }
-  reset() { this.view.clear(); this.judged = null }
+  change(b: Parameters<Cables['change']>[0]) { this.view.change(b); this.judged = null; this.plans.change() }
+  reset() { this.view.clear(); this.judged = null; this.plans.reset() }
 
   // ------------------------------------------------------------ windows
   /** Opens the window of a machine, if it has one. */
   open(h: { x: number; y: number; z: number; state: number }, sure = false): boolean {
     const d = defOf(h.state), key = d.key, k = posKey(h.x, h.y, h.z)
-    if (!FORMS[key] && key !== 'logic' && key !== 'sensor' && key !== 'helm' && key !== 'rail_switch') return false
+    if (!FORMS[key] && key !== 'logic' && key !== 'sensor' && key !== 'helm' && key !== 'rail_switch' && key !== 'blueprint_table') return false
     if (!sure && QUIET.has(key) && this.g.inv.held) return false
     if (!sure && key === 'crank') return false
     if (key === 'rail_switch') { if (sure || this.g.inv.held) return false; this.s.send({ t: 'use', x: h.x, y: h.y, z: h.z }); return true }
@@ -90,6 +94,13 @@ export class Workshop {
   /** Why a helm cannot be launched here, or nothing. */
   trouble(k: number): string { const p = keyPos(k) as V3; if (this.s.game.rules.vehicles === false) return 'Vehicles are turned off in this world.'; if (this.w.scale !== 1) return 'Vehicles need full-size blocks. In this world everything is smaller.'; const f = this.found(p); return f.over === 'many' ? `More than ${MOST.toLocaleString('en')} blocks hang together here. Part it from its surroundings with the Glue Brush.` : f.over === 'wide' ? 'It is more than 96 blocks across. Part it from its surroundings with the Glue Brush.' : f.cells.length < 2 ? 'Build something around the helm first.' : '' }
   launch(k: number, name: string) { const p = keyPos(k); this.s.send({ t: 'rig', op: 'launch', x: p[0], y: p[1], z: p[2], ...(name ? { name } : {}) }); this.g.resume(); sound.ui('pop') }
+  /** Takes a copy of a vehicle, launched or not, to be saved under a name. */
+  saveRig(k: number) {
+    const r = this.rig(k); let c: Clip | null
+    if (r) c = copyRig(this.s, r); else { const f = this.found(keyPos(k) as V3); if (f.over) return; const set = new Set(f.cells), b = f.box; c = copyRegion(this.w, this.s.meta, { min: [b[0], b[1], b[2]], max: [b[3] - 1, b[4] - 1, b[5] - 1] }); let i = 0; const at = new Map(c.meta); for (let y = b[1]; y < b[4]; y++) for (let z = b[2]; z < b[5]; z++) for (let x = b[0]; x < b[3]; x++, i++) if (!set.has(posKey(x, y, z))) { c.data[i] = SKIP; at.delete(i) } c.meta = [...at] }
+    if (!c) { toast('Something on it stands crooked. Let it come to rest first'); return }
+    this.plans.save(c)
+  }
   rig(k: number) { const r = this.rigOf(k); return r ? this.s.rigs.root(r) : null }
   send(op: string, k: number, o: Record<string, unknown> = {}) { const r = this.rig(k); if (r) this.s.send({ t: 'rig', op, id: r.id, ...o }) }
 
@@ -218,7 +229,7 @@ export class Workshop {
   private seenT = 0; private bonds: { a: V3; b: V3; on: boolean; k: number }[] = []; private viewT = 0; private groupKey = ''
   update(dt: number) {
     const g = this.g, held = g.inv.held?.id ?? '', h = g.hit, M = this.marks, hide = hud.hidden || g.editing
-    M.group.visible = !hide
+    M.group.visible = !hide; this.plans.update(dt)
     if ((this.t -= dt) <= 0) { this.t = 0.2; if (!document.hidden) this.look() }
     if (hud.machine && hud.screen !== 'machine') { hud.machine = null; M.around('one', null); M.around('ship', null); M.around('group', null) }
     this.turnCrank(dt)
@@ -261,7 +272,7 @@ export class Workshop {
     if (k !== this.crank) { if (this.crank) this.s.send({ t: 'crank', k: this.crank, on: 0 }); this.crank = k; this.crankT = 0 }
     if ((this.crankT -= dt) <= 0) { this.crankT = 0.5; this.s.send({ t: 'crank', k, on: 1 }); g.survive.tire(0.05); g.swing() }
   }
-  dispose() { this.marks.dispose() }
+  dispose() { this.plans.dispose(); this.marks.dispose() }
 }
 const BOXED = new Set(['chest', 'chest2', 'barrel', 'furnace', 'furnace_lit', 'craft', 'loom'])
 const posOf = (k: number) => { const p = keyPos(k); return { x: p[0], y: p[1], z: p[2] } }

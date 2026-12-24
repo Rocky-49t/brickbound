@@ -1,11 +1,11 @@
 import { B, defOf, DIR6, FLUID, pinOf, SOLID, tipState, variantOf } from '../content/blocks'
 import { machineOf, ON } from '../content/machines'
-import { BatchBuilder, keyPos, posKey } from '../engine/world'
+import { BatchBuilder, keyPos, posKey, type World } from '../engine/world'
 import { soft } from '../game/placing'
 import { bond, carry, setBond, swapSides, turnMeta, type Shift } from '../motion/gather'
 import { around, groupOf, moverAxis, moverDir, MOVERS, plateAt } from '../motion/groups'
 import { about, add, clamp, dot, len, mad, mul, NOTURN, qmul, spin, sub, type Quat, type V3 } from '../motion/math'
-import type { Rig, RigSave } from '../motion/rigs'
+import type { Rig, Rigs, RigSave } from '../motion/rigs'
 import type { Cfg, Meta } from '../net/codec'
 import type { Session } from '../net/session'
 import { overlaps } from '../engine/physics'
@@ -100,18 +100,12 @@ export class Movers {
   }
   /** Puts a group that stands in line with the grid back as ordinary blocks. */
   settle(r: Rig, t: number): boolean {
-    const at = keyPos(r.at), s = this.w.get(...at), c = this.rigs.of(r); if (!c.n || !MOVERS.has(defOf(s).key)) return false
-    const key = defOf(s).key, turnsRound = key === 'hinge' || key === 'hub', axis = moverAxis(s), nx = axis.findIndex((v) => v !== 0), sg = axis[nx] < 0 ? -1 : 1
-    const quarters = turnsRound ? (((Math.round(t / 90) - Number(r.cfg.n0 ?? 0)) * sg) % 4 + 4) & 3 : 0
-    const pv = r.pv, o = poseAt(s, at, t).p, cells: number[] = [], to = new Map<number, V3>(), st = new Map<number, number>()
-    for (let i = 0; i < c.n; i++) {
-      const p = c.pos(i), rel: V3 = [p[0] + 0.5 - pv[0], p[1] + 0.5 - pv[1], p[2] + 0.5 - pv[2]], e = around(rel, [0, 0, 0], nx, quarters), q: V3 = [Math.round(o[0] + e[0] - 0.5), Math.round(o[1] + e[1] - 0.5), Math.round(o[2] + e[2] - 0.5)], k = posKey(...p), have = this.w.get(...q)
-      let v = c.st[i]; for (let j = 0; j < quarters && v >= 0; j++) v = tipState(v, nx)
-      if (v < 0) return false
-      const kind = (this.rigs.at(q[0], q[2])?.id ?? 0) === r.parent
+    const at = keyPos(r.at), s = this.w.get(...at), h = homeOf(this.w, this.rigs, r, t); if (!h) return false
+    const { cells, to, st, nx, quarters } = h
+    for (const k of cells) {
+      const q = to.get(k)!, have = this.w.get(...q), kind = (this.rigs.at(q[0], q[2])?.id ?? 0) === r.parent
       if (!kind || !(soft(have) || FLUID[have] || !have) || (r.parent && !this.rigs.room(...q)) || (!r.parent && !this.w.inside(...q))) return false
       if (nx !== 1 && quarters && this.s.meta.get(k)?.bits) return false
-      cells.push(k); to.set(k, q); st.set(k, v)
     }
     const x = carry(this.w, this.s.meta, cells, (a, b, e) => to.get(posKey(a, b, e))!, 0)
     if (quarters) {
@@ -244,10 +238,23 @@ export class Movers {
   get busy() { return this.run.size }
   moves(k: number) { return this.run.has(k) }
 }
+/** Where the blocks of a moving part would go if it were put back into the grid at `t`, and how they would lie there. */
+export function homeOf(w: World, rigs: Rigs, r: Rig, t: number) {
+  const at = keyPos(r.at), s = w.get(...at), c = rigs.of(r), key = defOf(s).key; if (!c.n || !MOVERS.has(key)) return null
+  const turnsRound = key === 'hinge' || key === 'hub', axis = moverAxis(s), nx = axis.findIndex((v) => v !== 0), sg = axis[nx] < 0 ? -1 : 1
+  const quarters = turnsRound ? (((Math.round(t / 90) - Number(r.cfg.n0 ?? 0)) * sg) % 4 + 4) & 3 : 0, pv = r.pv, o = poseAt(s, at, t).p, cells: number[] = [], to = new Map<number, V3>(), st = new Map<number, number>()
+  for (let i = 0; i < c.n; i++) {
+    const p = c.pos(i), e = around([p[0] + 0.5 - pv[0], p[1] + 0.5 - pv[1], p[2] + 0.5 - pv[2]], [0, 0, 0], nx, quarters), k = posKey(...p)
+    let v = c.st[i]; for (let j = 0; j < quarters && v >= 0; j++) v = tipState(v, nx)
+    if (v < 0) return null
+    cells.push(k); to.set(k, [Math.round(o[0] + e[0] - 0.5), Math.round(o[1] + e[1] - 0.5), Math.round(o[2] + e[2] - 0.5)]); st.set(k, v)
+  }
+  return { cells, to, st, nx, quarters }
+}
 const xz = (k: number): [number, number] => { const p = keyPos(k); return [p[0], p[2]] }
 const CORNERS: V3[] = [[1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1], [-1, 1, 1], [-1, 1, -1], [-1, -1, 1], [-1, -1, -1]]
 /** Turns what is written about a block along with it, around any axis. */
-function tipMeta(m: Meta, axis: number, n: number): Meta {
+export function tipMeta(m: Meta, axis: number, n: number): Meta {
   if (axis === 1) return turnMeta(m, (4 - n) & 3)
   let o = m; for (let i = 0; i < n; i++) o = one(o, axis); return o
 }
