@@ -53,6 +53,9 @@ uniform float uBright;
 float gSun = 0.0;         // how much of the sun reached the point last lit
 uniform vec4 uLamps[6];   // lights that players carry: place and strength
 uniform int uLampCount;
+uniform vec4 uSpotAt[4];  // headlights: place and strength, direction and reach
+uniform vec4 uSpotTo[4];
+uniform int uSpotCount;
 float shadowAt(vec3 w, vec3 n, float open) {
   if (uCascades == 0) return open;
   float d = distance(w, uCam);
@@ -88,9 +91,14 @@ vec3 lit(vec3 albedo, vec3 n, vec3 w, vec2 light, float ao) {
   gSun = sh;
   vec3 hemi = uAmb * (0.72 + 0.28 * n.y + 0.06 * abs(n.x));
   for (int i = 0; i < 6; i++) { if (i >= uLampCount) break; vec3 to = uLamps[i].xyz - w; float d = length(to); light.y = max(light.y, (uLamps[i].w - d / 15.5) * (0.82 + 0.18 * dot(n, to) / max(d, 0.01))); }
-  float lamp = pow(light.y, 1.6);
+  float lamp = pow(light.y, 1.6), spot = 0.0;
+  for (int i = 0; i < 4; i++) {
+    if (i >= uSpotCount) break;
+    vec3 to = w - uSpotAt[i].xyz; float d = max(length(to), 0.05), c = dot(to, uSpotTo[i].xyz) / d, near = clamp(1.0 - d / uSpotTo[i].w, 0.0, 1.0), f = -dot(n, to) / d;
+    spot = max(spot, uSpotAt[i].w * smoothstep(0.87, 0.985, c) * near * near * smoothstep(-0.08, 0.04, f) * (0.6 + 0.4 * f));
+  }
   vec3 warm = mix(vec3(1.0, 0.67, 0.43), vec3(1.0, 0.85, 0.65), lamp) * lamp * 1.25;
-  vec3 l = hemi * sky + uSunCol * nl * sh + warm * (0.86 + 0.14 * n.y) + uBright * vec3(0.8, 0.9, 1.0);
+  vec3 l = hemi * sky + uSunCol * nl * sh + warm * (0.86 + 0.14 * n.y) + uBright * vec3(0.8, 0.9, 1.0) + vec3(1.0, 0.95, 0.83) * spot * 1.15;
   return albedo * l * mix(1.0, ao, 0.85);
 }
 `

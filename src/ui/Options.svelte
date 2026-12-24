@@ -84,7 +84,7 @@
     {:else}
       {@render flag('High-contrast outlines', () => s.contrast, (v) => { app.settings.contrast = v; set() })}
       {@render flag('Colorblind-safe highlights', () => s.colorblind, (v) => { app.settings.colorblind = v; set() })}
-      {@render flag('Reduce motion', () => s.reducedMotion, (v) => { app.settings.reducedMotion = v; set() })}
+      {@render flag('Reduce motion', () => s.reducedMotion, (v) => { app.settings.reducedMotion = v; set() }, 'No camera shake, no tilting along with vehicles')}
       {@render flag('Camera bobs while walking', () => s.viewBob, (v) => { app.settings.viewBob = v; set() })}
       {@render flag('Easier-to-read font', () => s.readable, (v) => { app.settings.readable = v; set() })}
     {/if}

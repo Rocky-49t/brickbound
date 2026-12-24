@@ -89,6 +89,8 @@ export class Renderer {
   medium: [number, number, number, number] | null = null
   /** Lights that move with their owners: x, y, z in the world and strength 0–1. */
   lamps: [number, number, number, number][] = []
+  /** Headlights: place, strength, direction and reach. */
+  spots: number[][] = []
   /** 0 outdoors, 1 deep underground. */
   deep = 0
   day = 0
@@ -103,7 +105,7 @@ export class Renderer {
     uZenith: { value: v3() }, uHorizon: { value: v3() }, uGlow: { value: v3() }, uAmb: { value: v3(1, 1, 1) }, uNight: { value: 0 }, uRain: { value: 0 },
     uFog: { value: new THREE.Vector2(100, 256) }, uTiles: { value: null as THREE.Texture | null }, uBumps: { value: null as THREE.Texture | null },
     uShadow: { value: null as THREE.Texture | null }, uShadowMat: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) }, uCascade: { value: new THREE.Vector4() },
-    uCascades: { value: 0 }, uShadowTexel: { value: 1 / 2048 }, uBright: { value: 0.03 }, uLamps: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uLampCount: { value: 0 }, uAlpha: { value: 1 }, uHeldLight: { value: new THREE.Vector2(1, 0) },
+    uCascades: { value: 0 }, uShadowTexel: { value: 1 / 2048 }, uBright: { value: 0.03 }, uLamps: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uLampCount: { value: 0 }, uSpotAt: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, uSpotTo: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, uSpotCount: { value: 0 }, uAlpha: { value: 1 }, uHeldLight: { value: new THREE.Vector2(1, 0) },
     uTint: { value: null as THREE.Texture | null }, uOrigin: { value: v3() }, uMedium: { value: new THREE.Vector4() }, uDeep: { value: 0 }, uDry: { value: null as THREE.Texture | null }, uDryN: { value: 0 }, uDryM: { value: [0, 1, 2].map(() => new THREE.Matrix4()) }, uDryB: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uPhase: { value: 0 }, uCloudH: { value: 230 }, uInvVP: { value: new THREE.Matrix4() }, uClouds: { value: 1 }, uScale: { value: 500 }, uSnow: { value: 0 }, uRoof: { value: null as THREE.Texture | null }, uSceneDepth: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2(1, 1) },
   }
   mat!: Record<'solid' | 'cut' | 'blend' | 'dSolid' | 'dCut' | 'fSolid' | 'fCut' | 'fBlend' | 'dFine', THREE.RawShaderMaterial>
@@ -522,7 +524,8 @@ export class Renderer {
     const eye = U.uCam.value.copy(cam.position)
     if (this.medium) U.uMedium.value.fromArray(this.medium); else U.uMedium.value.set(0, 0, 0, 0)
     U.uDeep.value = this.deep
-    U.uLampCount.value = Math.min(6, this.lamps.length)
+    U.uLampCount.value = Math.min(6, this.lamps.length); U.uSpotCount.value = Math.min(4, this.spots.length)
+    for (let i = 0; i < U.uSpotCount.value; i++) { const s = this.spots[i]; U.uSpotAt.value[i].set(s[0] - this.origin.x, s[1], s[2] - this.origin.z, s[3]); U.uSpotTo.value[i].set(s[4], s[5], s[6], s[7]) }
     for (let i = 0; i < U.uLampCount.value; i++) { const l = this.lamps[i]; U.uLamps.value[i].set(l[0] - this.origin.x, l[1], l[2] - this.origin.z, l[3]) }
     const seeing = Math.min(q.viewDistance, this.haze); U.uFog.value.set(seeing * 0.62, seeing * 0.98)
     U.uScale.value = this.rt.height * cam.projectionMatrix.elements[5] * 0.5

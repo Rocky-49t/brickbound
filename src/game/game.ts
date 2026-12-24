@@ -1051,8 +1051,7 @@ export class Game {
   /** Torches and other lights in someone's hands shine on what is around them. */
   private glow() {
     const out = this.r.lamps, b = this.p.body, eye = this.r.camera.position
-    out.length = 0; for (const l of this.gadgets?.lights ?? []) out.push([...l])
-    if (out.length > 4) out.sort((p, q) => Math.hypot(p[0] - eye.x, p[2] - eye.z) - Math.hypot(q[0] - eye.x, q[2] - eye.z)).splice(4)
+    out.length = 0
     if (!this.settings.heldLight) return
     const add = (a: string | undefined, c: string | undefined, x: number, y: number, z: number, S: number) => {
       const e = Math.max(lightOf(a), lightOf(c))

@@ -146,7 +146,7 @@ export class Gadgets {
   private phase = new WeakMap<PNet, number>()
   private origin: V3 = [0, 0, 0]
   /** Lights at the front of vehicles, for the few lamps that the shaders know. */
-  lights: [number, number, number, number][] = []
+  private beams: { p: V3; d: V3; n: number; far: number }[] = []
   constructor(private g: Game, private r: Renderer) {
     this.mat = r.raw(S.MODEL_VS, S.MODEL_FS, { defines: { MANY: 1 }, side: THREE.DoubleSide }, { uFlash: { value: 0 }, uGrain: { value: 0 } })
     this.poolMat = r.raw(S.MODEL_VS, S.MODEL_FS, { defines: { MANY: 1, WATERY: 1 }, side: THREE.DoubleSide, transparent: true, depthWrite: false }, { uFlash: { value: 0 }, uGrain: { value: 0 } })
@@ -176,12 +176,13 @@ export class Gadgets {
     const g = this.g, W = g.session.works, R = g.session.rigs, cam = g.r.camera.position; this.clock += dt; this.eye = [cam.x, cam.y, cam.z]
     const o = this.origin; if (Math.hypot(cam.x - o[0], cam.z - o[2]) > 64) { o[0] = Math.round(cam.x); o[1] = 0; o[2] = Math.round(cam.z); this.group.position.set(...o); this.glow.position.set(...o) }
     if ((this.t -= dt) <= 0) { this.t = 0.4; this.look() }
-    this.lights = []
+    this.beams = []
     // Nets turn on.
     const seen = new Set<PNet>(); for (const s of this.spots) { const n = W.power.net(s.k, 0); if (n && !seen.has(n)) { seen.add(n); this.phase.set(n, ((this.phase.get(n) ?? 0) + n.speed * dt * Math.PI * 2) % (Math.PI * 2000)) } }
     const kids = new Map<number, Rig>(); for (const r of R) if (r.at) kids.set(r.at, r)
     for (const s of this.spots) if (!s.r || g.r.bodies.views.get(s.r.id)?.group.visible) this.machine(s, dt, kids)
     for (const [id, d] of W.drives) { const r = R.get(id), v = r && g.r.bodies.views.get(id); if (!r || !v?.group.visible) continue; this.craft(d, r, [v.light.x, v.light.y], dt) }
+    g.r.spots = this.beams.sort((a, b) => a.far - b.far).slice(0, 4).map((b) => [...b.p, Math.min(2.6, 1.7 + b.n * 0.2), ...b.d, 60])
     // Wheels lying about as blocks have their tires as well.
     for (const k of W.finds.of('wheel')) { const p = keyPos(k); if (R.at(p[0], p[2]) || Math.hypot(p[0] - cam.x, p[1] - cam.y, p[2] - cam.z) > 90) continue; const s = g.session.world.get(...p), c = g.session.meta.get(k)?.cfg, size = clamp(Number(c?.size ?? 1), 1, 3), at: V3 = [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5]; this.put(TREAD(c), at, qmul(ROT[variantOf(s) & 3], about(Y, Math.PI / 2)), g.lightAt(...at), 0.75 + size * 0.25, size, size) }
     // Couplings that hold on to each other, and ropes with something on the hook.
@@ -233,8 +234,8 @@ export class Gadgets {
         const a = T.at(s.k), h = T.hang(s.k).p; this.line(a, h, 0, lit); this.put('hook', [h[0], h[1] - 0.42, h[2]], NOTURN, lit); break }
       case 'headlight': {
         if (!on || s.s & 48) break // only white ones light the way
-        const d = spin(q, Y), p = at(8, 13, 8), dark = clamp(0.1 + this.r.u.uNight.value + (1 - lit[0]) * 0.8, 0.1, 1); this.put('beam', p, q, [dark * 0.34, 0], 3.4, 15, 3.4)
-        if (s.d < 120) this.lights.push([p[0] + d[0] * 5, p[1] + d[1] * 5, p[2] + d[2] * 5, 1.05]); break
+        const d = spin(q, Y), p = at(8, 13, 8), dark = clamp(0.1 + this.r.u.uNight.value + (1 - lit[0]) * 0.8, 0.1, 1); this.put('beam', p, q, [dark * 0.13, 0], 3.4, 15, 3.4)
+        if (s.d < 140) this.beam(p, d, s.d); break
       }
       case 'piston': case 'slider': {
         const kid = kids.get(s.k), t = kid ? kid.t : Number(this.g.session.meta.get(s.k)?.cfg?.t ?? 0); if (t < 0.01 && !kid) break
@@ -243,6 +244,11 @@ export class Gadgets {
     }
   }
 
+  /** Headlights that look the same way from nearly the same place count as one, so that a few cones light everything. */
+  private beam(p: V3, d: V3, far: number) {
+    for (const b of this.beams) if (dot(b.d, d) > 0.96 && len(sub(b.p, p)) < 8) { b.n++; b.p = b.p.map((v, i) => v + (p[i] - v) / b.n) as V3; return }
+    this.beams.push({ p: [...p], d, n: 1, far })
+  }
   /** Tires, tracks and flaps of one vehicle. */
   private craft(d: Drive, root: Rig, lit: [number, number], dt: number) {
     void dt
@@ -290,7 +296,7 @@ export class Gadgets {
     const d = sub(b, a), l = len(d), n = Math.min(24, Math.max(1, Math.round(sag > 0.02 ? l * 0.8 : 1))); let p = a
     for (let i = 1; i <= n; i++) { const t = i / n, q = mad(a, d, t); q[1] -= sag * 4 * t * (1 - t); const e = sub(q, p); this.put(name, p, upTo(norm(e)), lit, w, len(e), w); p = q }
   }
-  clear() { this.spots = []; for (const m of this.many.values()) { m.n = 0; m.done() } }
+  clear() { this.spots = []; this.g.r.spots = []; for (const m of this.many.values()) { m.n = 0; m.done() } }
   dispose() { for (const m of this.many.values()) m.dispose(); this.many.clear(); this.mat.dispose(); this.beamMat.dispose(); this.poolMat.dispose(); this.r.models.remove(this.group); this.r.models.remove(this.glow) }
 }
 /** A turn that lays x along the side of a vehicle and −z towards its front. */
