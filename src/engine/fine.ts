@@ -358,6 +358,10 @@ export class Sculpt implements Space {
     return { cells, meta }
   }
 }
+/** What small blocks write into a cell, with the glue that was there before. Only a cell that is empty now forgets it. */
+export function keepGlue<M extends { g?: number }>(meta: [number, M | null][], had: (k: number) => { g?: number } | undefined, empty: (k: number) => boolean): [number, M | null][] {
+  return meta.map(([k, m]) => { const g = had(k)?.g; return [k, g && !empty(k) ? ({ ...m, g } as M) : m] })
+}
 /** Small signs and flags in a cell, with what is on them. Quick to say no. */
 export const tagsIn = (bits: string | undefined): Prop[] => { if (!bits?.includes('~')) return []; const f = readFine(bits); return f ? propsOf(f).filter((q) => q.p.t) : [] }
 /** The ordinary block a cell amounts to, or -1. */

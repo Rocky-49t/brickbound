@@ -1,9 +1,9 @@
 import * as THREE from 'three'
 import { B, boxesOf, connectMask, CUBE, defOf, DIR6, SOLID } from '../content/blocks'
 import { dropsOf } from '../content/survival'
-import { carvable, emptyFine, fineBoxes, isBits, mainOf, Mini, packFine, packTag, pal, propsOf, readFine, readTag, rotateFine, Sculpt, shrinks, sizeOf, tagged, type Fine, type Pal, type Tag } from '../engine/fine'
+import { carvable, emptyFine, fineBoxes, isBits, keepGlue, mainOf, Mini, packFine, packTag, pal, propsOf, readFine, readTag, rotateFine, Sculpt, shrinks, sizeOf, tagged, type Fine, type Pal, type Tag } from '../engine/fine'
 import { isFluid, overlaps, raycast, type Hit } from '../engine/physics'
-import { keyPos, type World } from '../engine/world'
+import { keyPos, posKey, type World } from '../engine/world'
 import type { Meta } from '../net/codec'
 import { LEAF, leafCells, tapFine } from '../net/use'
 import { sound } from './audio'
@@ -144,9 +144,9 @@ export class Tiny {
 
   // ------------------------------------------------------------ building
   private apply(sc: Sculpt, label: string): boolean {
-    const { cells, meta } = sc.done()
+    const { cells, meta: raw } = sc.done(), now = new Map(cells.map(([x, y, z, s]) => [posKey(x, y, z), s])), meta = keepGlue(raw as [number, Meta | null][], (k) => this.g.session.meta.get(k), (k) => (now.get(k) ?? this.w.get(...(keyPos(k) as [number, number, number]))) === 0)
     this.quiet = performance.now() + 400
-    return (cells.length || meta.length) ? this.g.set(cells, label, meta as [number, Meta | null][]) : false
+    return (cells.length || meta.length) ? this.g.set(cells, label, meta) : false
   }
   private quiet = 0
   /** Others are working on small blocks nearby. */

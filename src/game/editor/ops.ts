@@ -247,7 +247,12 @@ export function pasteClip(p: Painter, c: Clip, at: V3, add = false): [number, Me
     if (s === SKIP) continue
     const q: V3 = [at[0] + x, at[1] + y, at[2] + z]
     const e = m.get(i), g = isBits(s) ? readFine(e?.bits) : null
-    if (g) { p.fine(...q, g, add ? 'add' : ''); continue }
+    if (g) {
+      p.fine(...q, g, add ? 'add' : '')
+      // What it is glued to or parted from goes along with small blocks, too.
+      const { bits: _, ...rest } = e!, k = posKey(...q), had = p.bits.get(k); if (Object.keys(rest).length && p.w.inside(...q)) { if (had) p.bits.set(k, { ...rest, ...had }); else out.push([k, rest]) }
+      continue
+    }
     if (isBits(s)) continue
     p.put(...q, s)
     if (e && p.w.inside(...q)) out.push([posKey(...q), e.links ? { ...e, links: e.links.map((k) => { const [a, b, d] = unpackRel(k); return posKey(q[0] + a, q[1] + b, q[2] + d) }) } : e])

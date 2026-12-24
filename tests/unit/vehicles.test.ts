@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { keepGlue } from '../../src/engine/fine'
+import { posKey } from '../../src/engine/world'
+import { ASSETS } from '../../src/game/editor/assets'
+import '../../src/game/editor/presets'
 import { yawOf } from '../../src/motion/math'
 import { field, garage, upright } from './garage'
+import { place } from './presetkit'
 
 // The vehicles of the library on land: they set off whole, stand upright and do what their labels say.
 const T = { timeout: 60000 }
@@ -53,5 +58,27 @@ describe('machines', () => {
     const g = await garage('steam_train', { before: field(-60) }), { k } = g; k.go(2); expect(g.left.filter((l) => !l.startsWith('rail'))).toEqual([]); expect(k.s.said).toEqual([]); for (const q of g.rigs) expect(upright(q)).toBeGreaterThan(0.99); expect(g.rigs.length).toBe(4); expect(k.s.ties.list.length).toBe(3)
     const r = g.rigs.find((q) => q.name === 'Locomotive')!, d = g.drive(r); g.ctl({ gas: 1 }); k.go(4); expect(d.speed).toBeGreaterThan(3); const x = r.P[0]; expect(Math.abs(x - g.rigs[0].P[0])).toBeLessThan(0.3); expect(k.s.ties.list.length).toBe(3)
     g.ctl({ brake: 1 }); k.go(4); expect(Math.abs(d.speed)).toBeLessThan(0.5)
+  })
+})
+
+describe('several vehicles in one preset', () => {
+  // The editor sets them going in whatever order its blocks come in, so what stands on or beside something else must never be swallowed by it.
+  it('come apart the same way, whichever is set going first', T, async () => {
+    let many = 0
+    for (const a of ASSETS.filter((q) => q.goes)) {
+      const go = async (back: boolean) => {
+        const { k, clip: c, real } = await place(a.id, { now: true }), o = real(...(c.from as [number, number, number])), box = [...o, o[0] + c.size[0], o[1] + c.size[1], o[2] + c.size[2]] as [number, number, number, number, number, number], h: [number, number, number][] = []
+        for (let y = box[1]; y < box[4]; y++) for (let z = box[2]; z < box[5]; z++) for (let x = box[0]; x < box[3]; x++) if (k.key(x, y, z) === 'helm') h.push([x, y, z])
+        if (back) h.reverse()
+        return h.map((p) => { const n = String(k.meta.get(posKey(...p))?.cfg?.name ?? ''), r = k.key(...p) === 'helm' ? k.fleet.launch(k.who, p, n, box) : null; return r ? `${n} ${k.rigs.of(r).n}` : `${n} is gone` }).sort()
+      }
+      const one = await go(false); if (one.length < 2) continue
+      many++; expect(one.join(), a.id).not.toMatch(/gone/); expect(await go(true), a.id).toEqual(one)
+    }
+    expect(many).toBeGreaterThan(4)
+  })
+  it('small blocks keep their glue when they are changed, and lose it with the last of them', () => {
+    const had = new Map([[1, { g: 5 }], [2, { g: 9 }]]), l = keepGlue<{ g?: number; bits?: string }>([[1, { bits: 'a' }], [2, null], [3, { bits: 'b' }]], (k) => had.get(k), (k) => k === 2)
+    expect(l).toEqual([[1, { bits: 'a', g: 5 }], [2, null], [3, { bits: 'b' }]])
   })
 })
