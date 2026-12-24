@@ -1,4 +1,5 @@
 import { tiles } from './blocks'
+import { dyed, PARTS } from './hdparts'
 import { heat, paintTiles, recipes, type RGB } from './textures'
 
 /*
@@ -140,7 +141,7 @@ function blur(f: Field, r: number): Field {
 const ramp = (cs: string[]) => { const p = cs.map(hex); return (t: number): RGB => { t = clamp(t) * (p.length - 1); const i = Math.min(p.length - 2, Math.floor(t)); return p.length < 2 ? p[0] : mixc(p[i], p[i + 1], t - i) } }
 
 // ------------------------------------------------------------ materials
-type Paint = (t: Sheet) => void
+export type Paint = (t: Sheet) => void
 const soil = (cs: string[], o: { stones?: number; wet?: number; rough?: number; stone?: string } = {}): Paint => (t) => {
   const p = ramp(cs), a = t.n(4, 4, 6, 0.55), f = t.n(24, 24, 3, 0.6), c = t.c(14), q = t.c(7, 1), st = hex(o.stone ?? '#8d857b'), rough = o.rough ?? 1, few = 1 - (o.stones ?? 0.12)
   t.px((x, y, i) => {
@@ -184,7 +185,7 @@ const turf = (cs: string[], o: { alpha?: number; n?: number; len?: number; w?: n
   t.px((x, y, i) => { t.set(i, p(0.05), 0.55 + a(x, y) * 0.2); t.h[i] = 0; t.a[i] = A })
   for (let k = 0; k < n; k++) { const x = t.R() * N, y = t.R() * N, v = a(Math.floor(x), Math.floor(y)), z = (k / n) * 0.05 + v * 0.03; t.stroke(x, y, t.R() * TAU, (o.len ?? 13) * S * (0.6 + t.R() * 0.8), (o.w ?? 1.5) * S, p(0.12 + (k / n) * 0.42 + v * 0.25 + (t.R() - 0.5) * 0.35), z, { bend: (t.R() - 0.5) * 1.6, rise: 0.022, tipCol: p(0.4 + (k / n) * 0.35 + t.R() * 0.2), alpha: A, shine: 0.1 }) }
 }
-const boards = (cs: string[], o: { rows?: number; joint?: boolean; nails?: boolean; upright?: boolean; gap?: number } = {}): Paint => (t) => {
+export const boards = (cs: string[], o: { rows?: number; joint?: boolean; nails?: boolean; upright?: boolean; gap?: number } = {}): Paint => (t) => {
   const p = ramp(cs), rows = o.rows ?? 4, g = t.n(2, 26, 4, 0.6), w = t.n(2, 5, 3), fine = t.n(4, 64, 1), bh = N / rows, tone = Array.from({ length: rows * 2 }, () => t.R()), joint = Array.from({ length: rows }, (_, i) => Math.floor((((i * 7 + 3) % 16) / 16) * N)), kn = Array.from({ length: rows }, () => [t.R() * N, 0.3 + t.R() * 0.4, t.R()]), gap = (o.gap ?? 1.6) * S
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = o.upright ? x * N + y : y * N + x, row = Math.floor(y / bh), yy = y - row * bh, X = o.joint === false ? 0 : (x - joint[row] + N) % N, half = row * 2 + (o.joint === false ? 0 : X < N / 2 ? 0 : 1)
@@ -552,7 +553,7 @@ export function hdTile(name: string, size: number): HdTile {
   if (hdSize !== size) { bank.clear(); cellBank.clear(); hdSize = size }
   const t = new Sheet(name), r = recipes[name], a = r?.args ?? []
   const wo = /^wool_/.test(name), base = paintTiles()[tiles.indexOf(name)], avg = (): RGB => { let q = [0, 0, 0]; for (let i = 0; i < 1024; i += 4) { q[0] += base[i]; q[1] += base[i + 1]; q[2] += base[i + 2] } return q.map((v) => v / 256) as RGB }
-  let p: Paint | undefined = own[name]
+  let p: Paint | undefined = own[name] ?? PARTS[name] ?? (/^(wing|balloon|cable)_/.test(name) ? dyed(name, avg()) : undefined)
   if (!p && wo) p = wool(avg().map((v) => Math.min(255, v * 1.16)) as RGB)
   if (!p && /^terra/.test(name)) { const c = avg(), h = (k: number) => '#' + c.map((v) => Math.round(Math.min(255, v * k)).toString(16).padStart(2, '0')).join(''); p = (s) => { stucco(s, [h(0.82), h(0.95), h(1.05), h(1.16)]); s.s.fill(0.14) } }
   if (!p) p = byKind(r?.kind, a, name)
@@ -563,7 +564,7 @@ let hdSize = 0
 /** Everything after this is drawn at `size` pixels a block. */
 export function sized(size: number) { N = size; M = size - 1; S = size / 128; if (hdSize !== size) { bank.clear(); cellBank.clear(); hdSize = size } }
 /** Whether a tile has no recipe of its own here. */
-export const refined = (n: string) => !own[n] && !/^(wool_|terra)/.test(n) && !byKind(recipes[n]?.kind, recipes[n]?.args ?? [], n)
+export const refined = (n: string) => !own[n] && !PARTS[n] && !/^(wing|balloon|cable)_/.test(n) && !/^(wool_|terra)/.test(n) && !byKind(recipes[n]?.kind, recipes[n]?.args ?? [], n)
 function byKind(kind: string | undefined, a: any[], name: string): Paint | undefined {
   const round = /birch|maple|cherry|gold/.test(name)
   if (/^wheat_\d/.test(name)) return wheatAt(+name.slice(-1))
