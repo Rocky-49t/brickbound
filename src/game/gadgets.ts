@@ -75,6 +75,7 @@ const SHAPES: Record<string, () => Shape> = {
   ram: () => boxes(shape(), [[-2, 1, -2, 2, 5, 2, STEEL, M], [-4, -1, -4, 4, 1, 4, STEEL, M]]),
   drill: () => { const o = shape(); boxes(o, [[-5, -3, -5, 5, 0.5, 5, '#8e98a3', M], [-3, 0.5, -3, 3, 4.5, 3, '#a9b3bd', M], [-1, 4.5, -1, 1, 8, 1, '#c6ced6', M]]); return boxes(o, [[-6, -2, -1, 6, -0.5, 1, BRASS, M], [-1, 1, -4, 1, 2.4, 4, BRASS, M]]) },
   conrod: () => boxes(shape(), [[-1.3, 0, -1.3, 1.3, 16, 1.3, '#c4ccd4', M]]), pin: () => drum(shape(), 1.7, -1.6, 1.6, BRASS, M, 10),
+  valve: () => boxes(shape(), [[-1.7, 0, -6.2, 1.7, 1.3, 6.2, DARK, M], [-0.8, 1.3, -4.6, 0.8, 2, -2.6, BRASS, M], [-0.8, 1.3, -1, 0.8, 2, 1, BRASS, M], [-0.8, 1.3, 2.6, 0.8, 2, 4.6, BRASS, M]]),
   rod: () => boxes(shape(), [[-2, 0, -2, 2, 16, 2, STEEL, M]]),
   thin: () => boxes(shape(), [[-1, 0, -1, 1, 16, 1, STEEL, M]]),
   plate: () => boxes(shape(), [[-8, -3, -8, 8, 0, 8, WOOD, MAT.cloth]]),
@@ -215,8 +216,15 @@ export class Gadgets {
       case 'mixer': this.put('cog', at(8, 14, 8), qmul(along(Y, a), Z90), lit); break
       case 'press': { const b = W.val(s.k + 0.625) ?? 0; if (b > 0) s.at += dt * 1.2; const c = b > 0 ? Math.max(0, Math.sin(s.at * 5)) ** 3 : 0; this.put('ram', at(8, 8 - c * 3, 8), q, lit); break }
       case 'drill_head': this.put('drill', at(8, 8, 8), along(Y, a * 1.5), lit); break
-      case 'steam_engine': this.put('cog', at(15.4, 8.5, 8), along(X, a), lit, 1.2); break
-      case 'combustion_engine': this.put('cog', at(8, 6, 15.6), qmul(along([0, 0, 1], a), Y90), lit, 0.85); break
+      case 'steam_engine': {
+        // The rod out of the boiler goes to and fro with a pin on the wheel.
+        this.put('cog', at(15.4, 8.5, 8), along(X, a), lit, 1.2); const pin: V3 = [16.6, 8.5 + Math.cos(a) * 3, 8 + Math.sin(a) * 3], p = at(...pin), z = at(16.6, 11.6 + Math.sin(a * 2) * 0.1, 1.5), d = sub(p, z); this.put('conrod', z, upTo(norm(d)), lit, 0.55, len(d), 0.55); break
+      }
+      case 'combustion_engine': {
+        // The caps on its two rows of cylinders hammer in turn, faster under load.
+        this.put('cog', at(8, 6, 15.6), qmul(along([0, 0, 1], a), Y90), lit, 0.85); const t = this.clock * (17 + Math.min(12, Math.abs(rate) * 2)) + s.k % 5
+        for (const [x, o] of [[4.5, 0], [11.5, Math.PI]]) this.put('valve', at(x, 14.05 + (going ? Math.max(0, Math.sin(t + o)) * 0.75 : 0), 8), going ? along([0, 0, 1], Math.sin(t * 1.3 + o) * 0.05) : q, lit); break
+      }
       case 'motor': case 'generator': this.put('cog', at(8, 9, 15.3), qmul(along([0, 0, 1], a), Y90), lit, 0.7); break
       case 'rail_truck': { const d = r && this.g.session.works.drives.get(this.g.session.rigs.root(r).id); const w = d?.wheels.find((e) => e.k === s.k), roll = w?.roll ?? 0, sw = w && d ? qmul(r!.O, qmul(frame(d.side, d.fwd), about(Y, w.angle))) : q; for (const x of [-0.41, 0.41]) for (const z of [-0.25, 0.25]) this.put('rail', add(mid, spin(sw, [x, -3 / 16, z])), qmul(sw, about(X, -roll)), lit); break }
       case 'gauge': {

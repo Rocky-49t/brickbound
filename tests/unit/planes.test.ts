@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { REST } from '../../src/motion/drive'
 import { yawOf } from '../../src/motion/math'
 import { field, garage, lake, upright } from './garage'
 
@@ -25,6 +26,10 @@ describe('planes', () => {
     const g = await garage('propeller_plane', { before: field() }), { k, r } = g; k.go(2); whole(g); const legs = g.find('hinge', r); expect(legs.length).toBe(3)
     const { y, n } = fly(g, 110); g.keys('2'); k.go(2); for (const l of legs) expect(Math.abs(angle(g, l.k))).toBeGreaterThan(85)
     land(g, y, n); for (const l of legs) expect(Math.abs(angle(g, l.k) || 0)).toBeLessThan(5)
+  })
+  it('glides down by itself and stays whole when its pilot is gone', T, async () => {
+    const g = await garage('propeller_plane', { before: field() }), { k, r } = g; k.go(2); const d = g.drive(r), n = all(g); g.ctl({ gas: 1, aim: [0, 0.2] }); k.go(14); expect(r.P[1]).toBeGreaterThan(90)
+    k.s.ctl = { ...REST }; Object.assign(d.ctl, REST); let sinks = 0; k.go(30, () => { d.ctl.driver = false; sinks = Math.min(sinks, r.v[1]) }); expect(d.grounded).toBe(true); expect(sinks).toBeGreaterThan(-4); expect(Math.abs(d.speed)).toBeLessThan(0.5); expect(upright(r)).toBeGreaterThan(0.98); expect(all(g)).toBe(n)
   })
   it('slows down in the air for land that is late, stays up, and flies on as fast as before', T, async () => {
     const g = await garage('propeller_plane', { before: field() }), { k, r } = g; k.go(2); const d = g.drive(r); g.ctl({ gas: 1, aim: [0, 0.2] }); k.go(12); g.ctl({ gas: 1, aim: [0, 0] }); k.go(3)
