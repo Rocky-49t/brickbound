@@ -171,6 +171,25 @@ const woodDoor = kind('woodDoor', (cs: string[], metal = false) => (t: Tex) => {
   for (let y = 0; y < H; y++) { t.shade(0, y, 0.75); t.shade(W - 1, y, 0.75); t.shade(15, y, 0.7); t.shade(16, y, 1.1) }
 })
 
+/** Noise that comes round again after `w` steps across and `h` steps up. */
+function weave(name: string, w: number, h: number) {
+  const r = new Tex(1, 1, name).r, g = Array.from({ length: w * h }, r), sm = (t: number) => t * t * (3 - 2 * t)
+  return (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), u = sm(x - i), v = sm(y - j), at = (a: number, b: number) => g[(((b % h) + h) % h) * w + (((a % w) + w) % w)]; return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v }
+}
+const sparks = [weave('flame a', 5, 8), weave('flame b', 9, 16), weave('flame c', 3, 8)]
+/**
+ * How hot a flame is at a place in its picture, below 0 where there is none. `x` runs across and `y` up, both 0 to 1, and
+ * `t` is the time, after 1 of which it has come back to where it was. A narrow flame stands alone, a wide one is part of a blaze.
+ */
+export function heat(x: number, y: number, t: number, narrow: boolean): number {
+  const [a, b, c] = sparks, w = x + (c(x * 3, y * 2 - t * 8) - 0.5) * 0.4 * y, m = Math.abs(w - 0.5) * 2
+  const tall = narrow ? 0.94 * (1 - m * m * 1.25) + (c(w * 3 + 0.4, t * 8) - 0.5) * 0.24 : 0.14 + 0.5 * c(w * 3, t * 8) + 0.42 * a(w * 5 + 0.5, t * 8 + 3)
+  if (tall <= 0) return -1
+  const up = y / Math.min(0.97, tall)
+  return 0.86 - up * 0.92 + (a(w * 5, y * 4 - t * 8) - 0.5) * (0.35 + up * 0.7) + (b(w * 9, y * 8 - t * 16) - 0.5) * 0.36 * (0.5 + up) - up * up * 0.14
+}
+const flame = (i: number, narrow: boolean): Recipe => (t) => t.each((x, y) => { const h = heat((x + 0.5) / 16, (15.5 - y) / 16, i / 8, narrow); return [hex(h > 0.74 ? '#fff6c4' : h > 0.52 ? '#ffdc5e' : h > 0.33 ? '#ffad30' : h > 0.15 ? '#fb7a1e' : '#dd4a14'), h > 0.02 ? 255 : 0] })
+
 const { oak: OAK, birch: BIRCH, walnut: WALNUT, pine: PINE, kapok: KAPOK, acacia: ACACIA, redwood: REDWOOD, maple: MAPLE, cherry: CHERRY, palm: PALM } = TONES
 const STONE = ['#74787f', '#80848b', '#8b8f95', '#969a9f']
 const GRASS = ['#4a8534', '#57953e', '#64a449', '#74b557']
@@ -369,8 +388,8 @@ Object.assign(R, {
   packed_ice: (t) => { const n = t.noise(4); t.each((x, y) => mix([132, 176, 236], [172, 206, 250], n(x, y) * 0.8 + t.r() * 0.15)); for (let i = 0; i < 6; i++) { t.set(2 + i, 9 - i, [206, 228, 254]); t.set(9 + i, 14 - i, [206, 228, 254]) } },
   ash: speckle(['#4c4a4d', '#575558', '#625f63', '#6f6c70'], 4, 0.6),
   lava: (t) => { const n = t.noise(4), m = t.noise(8); t.each((x, y) => { const v = Math.abs(n(x, y) - 0.5) * 2; return v < 0.16 ? [255, 214, 92] : mix([255, 138, 28], [204, 58, 10], Math.min(1, v * 1.2) * (0.5 + m(x, y) * 0.6)) }) },
-  fern: fronds(['#3d7a30', '#4f923c', '#68ab4f'], 11, 12), tall_fern_0: fronds(['#3d7a30', '#4f923c', '#68ab4f'], 14, 16), tall_fern_1: fronds(['#3d7a30', '#4f923c', '#68ab4f'], 12, 12),
-  tall_grass_0: blades(['#3f7d2f', '#52943c', '#68ab4b', '#7cbd5a'], 11, 16, 17), tall_grass_1: blades(['#52943c', '#68ab4b', '#7cbd5a', '#93cd6d'], 9, 5, 14, true),
+  fern: fronds(['#3d7a30', '#4f923c', '#68ab4f'], 11, 12),
+ 
   dead_bush: (t) => { clear(t, '#8a6538'); const b = hex('#8a6538'); const br = (x: number, y: number, a: number, l: number) => { for (let i = 0; i < l; i++) { t.set(Math.round(x), Math.round(y), mul(b, 0.75 + t.r() * 0.4)); x += Math.cos(a); y += Math.sin(a) } return [x, y] }; const [x, y] = br(7, 15, -1.57, 5); for (const a of [-2.6, -2.0, -1.2, -0.6]) { const [q, r] = br(x, y, a, 5 + t.ri(3)); br(q, r, a - 0.6, 3); br(q, r, a + 0.7, 2) } },
   tulip: stemmed((t, g) => { dots(t, '#f2a03c', [[6, 4], [7, 4], [8, 4], [6, 5], [7, 5], [8, 5], [6, 6], [7, 6], [8, 6], [7, 7]]); dots(t, '#ffc266', [[6, 3], [8, 3], [6, 4]]); dots(t, '#d9802a', [[8, 6], [8, 5]]); for (const [x, y] of [[5, 11], [5, 10], [6, 12], [9, 12], [9, 11], [8, 13]]) t.set(x, y, g(0.8)) }),
   rose: stemmed((t, g) => { for (const [x, y] of [[7, 4], [4, 8], [10, 7]]) { dots(t, '#d42c55', [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1], [x - 1, y], [x, y - 1]]); t.set(x, y, hex('#ff6f8f')); t.set(x + 1, y + 1, hex('#9c1a3a')) } for (const [x, y] of [[5, 10], [6, 11], [9, 9], [8, 10], [5, 12], [9, 13], [10, 12]]) t.set(x, y, g(t.r())) }),
@@ -416,7 +435,6 @@ Object.assign(R, {
   hay_side: (t) => { const p = pal(['#a37a1c', '#c1962a', '#d6ae3e', '#e8c55a']), c = Array.from({ length: 16 }, t.r); t.each((x, y) => (y === 3 || y === 4 || y === 11 || y === 12 ? mul([150, 62, 40], 0.9 + t.r() * 0.2 - (y % 8 === 4 ? 0.2 : 0)) : p(c[x] * 0.6 + t.r() * 0.4))) },
   hay_end: (t) => { const p = pal(['#a37a1c', '#c1962a', '#d6ae3e', '#e8c55a']); t.each((x, y) => p(((x * 7 + y * 13) % 5) / 5 * 0.4 + t.r() * 0.6)) },
   hand_lantern: (t) => t.each((x, y) => { const e = x < 6 || x > 9 || y > 14 || y < 9; return x >= 5 && x <= 10 && y >= 9 ? (e && (x === 5 || x === 10 || y === 15 || y === 9) ? mul([66, 60, 66], 0.9 + t.r() * 0.25) : mix([255, 240, 176], [250, 160, 56], Math.abs(y - 12) / 4 + t.r() * 0.15)) : mul([66, 60, 66], 0.85 + t.r() * 0.3) }),
-  flame: (t) => { clear(t, '#ff9a2e'); for (let x = 1; x < 15; x++) { const h = (13 - Math.abs(x - 7.5) * 1.5) * (0.65 + ((x * 5) % 4) * 0.13); for (let y = 0; y < h; y++) t.set(x, 15 - y, hex(y < h * 0.35 ? '#fff0a8' : y < h * 0.7 ? '#ffb53a' : '#f26a1c')) } },
   craft_top: (t) => { planks(OAK)(t); const d = hex('#5b3d20'); for (let i = 0; i < 16; i++) { for (const [x, y] of [[i, 0], [i, 15], [0, i], [15, i]]) t.set(x, y, mul(d, 0.95 + t.r() * 0.15)); if (i > 1 && i < 14) for (const k of [2, 6, 9, 13]) { t.set(i, k, mul(d, 1.2)); t.set(k, i, mul(d, 1.2)) } } },
   craft_side: (t) => { planks(OAK)(t); const d = hex('#5b3d20'); for (let i = 0; i < 16; i++) { t.set(i, 0, d); t.set(i, 1, mul(d, 1.25)); t.set(0, i, d); t.set(15, i, d) } for (let i = 0; i < 6; i++) { t.set(3 + i, 4, [168, 174, 182]); t.set(3 + i, 5, i % 2 ? [120, 126, 134] : [168, 174, 182]) } t.set(2, 4, d); t.set(2, 5, d); for (let i = 0; i < 6; i++) t.set(11, 6 + i, mul(d, 1.3)); for (let x = 9; x < 14; x++) { t.set(x, 5, [176, 182, 190]); t.set(x, 6, [122, 128, 136]) } },
   furnace_side: furnace(0), furnace_top: (t) => { furnace(0)(t); for (let i = 0; i < 16; i++) { t.set(0, i, [128, 131, 137]); t.set(15, i, [74, 77, 83]) } }, furnace_front: furnace(1), furnace_fire: furnace(2),
@@ -477,6 +495,48 @@ Object.assign(R, {
   rail: (t) => { clear(t, '#8d949c'); const w = pal(['#5f4526', '#74562f', '#8a683a']), m = pal(['#7d848c', '#a5acb4', '#c9cfd5']); for (const y of [2, 6, 10, 14]) for (let x = 1; x < 15; x++) { t.set(x, y, w(t.r())); t.set(x, y + 1, w(t.r() * 0.6)) } for (let y = 0; y < 16; y++) for (const x of [3, 12]) { t.set(x, y, m(0.5 + t.r() * 0.5)); t.set(x + 1, y, m(t.r() * 0.4)) } },
 } as Record<string, (t: Tex) => void>)
 
+for (let i = 0; i < 8; i++) { R[`fire_${i}`] = flame(i, false); R[`flame_${i}`] = flame(i, true) }
+/** Upright picture of a tall plant, drawn in one go and cut in two, so that every blade runs through both halves. */
+const TALL: Record<string, (t: Tex) => void> = {
+  tall_grass: (t) => {
+    clear(t, '#52943c'); const p = pal(['#336b27', '#3f7d2f', '#52943c', '#68ab4b', '#7cbd5a', '#93cd6d'])
+    // Short dark blades first, then the tall ones in front of them.
+    for (const [x0, h, lean, seed] of [[4, 9, -2, 0], [6, 13, 0.6, 0], [9, 11, -0.6, 0], [11, 14, 1, 0], [12, 8, 2, 0], [3, 19, -1.4, 0], [5, 27, -2.4, 1], [6, 22, 1.2, 0], [8, 30, 0.8, 1], [9, 20, 2.6, 0], [10, 25, 3, 0], [12, 29, 1.6, 1], [13, 17, 1.2, 0]] as const) {
+      const back = h < 15, tall = h - t.r() * 2
+      let was: number = x0
+      for (let y = 0; y < tall; y++) {
+        const k = y / tall, x = Math.max(1, Math.min(14, Math.round(x0 + lean * k * k * 1.5 - (lean > 0 ? 0.2 : -0.2) * (1 - k))))
+        t.set(x, 31 - y, p((back ? 0.02 : 0.2) + k * (back ? 0.45 : 0.75) + (t.r() - 0.5) * 0.12)); if (x !== was) t.set(was, 31 - y, p((back ? 0.02 : 0.1) + k * 0.5)); was = x
+      }
+      if (seed) for (const [a, b] of [[0, 0], [0, 1], [0, 2], [1, 1], [-1, 2]]) if (was + a > 0 && was + a < 15) t.set(was + a, 32 - Math.ceil(tall) + b, mul(hex('#cdbb7a'), 0.88 + t.r() * 0.2))
+    }
+  },
+  tall_fern: (t) => {
+    clear(t, '#4f923c'); const p = pal(['#2f6526', '#3d7a30', '#4f923c', '#68ab4f', '#7dbd62'])
+    for (let y = 1; y < 32; y++) t.set(7, y, p(0.05 + (1 - y / 32) * 0.35 + t.r() * 0.12))
+    for (let i = 0; i < 12; i++) {
+      const y0 = 29 - i * 2.45, len = Math.min(6.6, 3.4 + i * 1.1) * Math.min(1, (13 - i) / 7.5)
+      for (const side of [-1, 1]) for (let k = 1; k <= len; k++) {
+        const u = k / len, x = 7 + side * k, y = Math.round(y0 - k * 0.9 + u * u * len * 0.62 + (side > 0 ? 1 : 0))
+        if (x < 1 || x > 14 || y < 0 || y > 31) continue
+        t.set(x, y, p(0.42 + u * 0.5)); if (y < 31 && k < len - 0.6) t.set(x, y + 1, p(k % 2 ? 0.05 : 0.22))
+      }
+    }
+  },
+}
+const GRAVE = ['#6f737a', '#7d8188', '#8b8f96', '#9a9ea4']
+Object.assign(R, {
+  grave_side: speckle(GRAVE, 4, 0.4),
+  grave_top: overlay(speckle(GRAVE, 4, 0.4), MOSS, 0.2),
+  grave_front: (t) => {
+    speckle(GRAVE, 4, 0.4)(t)
+    // The face that shows is the part from the third row to the thirteenth. A border, a flower and lines like worn words.
+    for (let x = 3; x < 13; x++) { t.shade(x, 3, 1.14); t.shade(x, 12, 0.8) }
+    for (let y = 4; y < 12; y++) { t.shade(3, y, 1.08); t.shade(12, y, 0.82) }
+    for (const [x, y] of [[4, 12], [3, 11], [11, 12], [12, 10], [5, 12]]) t.set(x, y, mul(hex(MOSS[(x + y) % 3]), 0.95))
+  },
+} as Record<string, (t: Tex) => void>)
+
 const DOORS: Record<string, [string[], boolean]> = { oak: [OAK, false], walnut: [WALNUT, false], steel: [['#59626c', '#7d8791', '#8c96a0', '#9ba5af', '#aab3bc'], true] }
 
 export const TS = 16
@@ -501,6 +561,12 @@ export function paintTiles(): Uint8ClampedArray[] {
       let t = big.get(name.slice(0, -1))
       if (!t) { t = new Tex(16, 32, name.slice(0, -1)); smallDoor(SMALL[sm[1]], sm[1] === 'steel')(t); big.set(name.slice(0, -1), t) }
       return t.d.slice(+sm[2] ? 0 : 1024, +sm[2] ? 1024 : 2048)
+    }
+    const tp = /^(tall_\w+)_(\d)$/.exec(name)
+    if (tp) {
+      let t = big.get(tp[1])
+      if (!t) { t = new Tex(16, 32, tp[1]); TALL[tp[1]](t); big.set(tp[1], t) }
+      return t.d.slice(+tp[2] ? 0 : 1024, +tp[2] ? 1024 : 2048)
     }
     const t = new Tex(16, 16, name)
     const f = R[name]

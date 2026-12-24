@@ -7,9 +7,9 @@ export type Cell = [number, number, number, number]
 const spin = (x: number, z: number, r: number) => { for (let i = 0; i < r; i++) [x, z] = [-z, x]; return [x, z] }
 /** Rotation (0–3) the camera is looking towards; matches ROT_DIR. */
 export const facing = (yaw: number) => { const fx = -Math.sin(yaw), fz = -Math.cos(yaw); return Math.abs(fx) > Math.abs(fz) ? (fx > 0 ? 3 : 1) : fz > 0 ? 0 : 2 }
-const SOFT = new Set(['cross', 'fluid', 'tall', 'crop', 'layer', 'rocks'])
+const SOFT = new Set(['cross', 'fluid', 'tall', 'crop', 'layer', 'rocks', 'fire'])
 /** Gives way to whatever is placed there. */
-const soft = (s: number) => s === AIR || (SOFT.has(defOf(s).shape) && defOf(s).key !== 'snow') || defOf(s).key === 'vine' || defOf(s).key === 'leaf_litter'
+export const soft = (s: number) => s === AIR || (SOFT.has(defOf(s).shape) && defOf(s).key !== 'snow') || defOf(s).key === 'vine' || defOf(s).key === 'leaf_litter'
 const SOIL = new Set(['grass', 'dirt', 'moss', 'podzol', 'coarse', 'snowy_grass', 'mud', 'farmland', 'clay', 'ash'])
 
 /** Which cells to change when placing `state` at a hit, or null when it does not fit. */
@@ -32,7 +32,7 @@ export function placeCells(w: World, state: number, h: Hit, yaw: number, vertica
   switch (d.shape) {
     case 'cube': if (d.key.includes('leaves')) v = 1; break // placed by hand, so it never withers
     case 'log': v = [1, 0, 2][h.dir >> 1]; break
-    case 'front': v = (f + 2) & 3; break
+    case 'front': case 'grave': v = (f + 2) & 3; break
     case 'chest': {
       v = (f + 2) & 3
       // Next to another chest looking the same way: one big chest. Sneaking keeps them apart.

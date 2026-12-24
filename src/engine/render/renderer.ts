@@ -200,7 +200,7 @@ export class Renderer {
   }
   raw(vs: string, fs: string, o: Partial<THREE.ShaderMaterialParameters> = {}, extra: Record<string, THREE.IUniform> = {}) {
     const m = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...this.u, ...extra }, ...o })
-    if (fs === S.CHUNK_FS || fs === S.MODEL_FS || fs === S.SKY_FS) { if (this.pack) m.defines = { ...m.defines, HD: 1 }; this.skins.add(m); m.addEventListener('dispose', () => this.skins.delete(m)) }
+    if (fs === S.CHUNK_FS || fs === S.MODEL_FS || fs === S.SKY_FS || fs === S.POINT_FS) { if (this.pack) m.defines = { ...m.defines, HD: 1 }; this.skins.add(m); m.addEventListener('dispose', () => this.skins.delete(m)) }
     return m
   }
   modelMaterial(held = false) {

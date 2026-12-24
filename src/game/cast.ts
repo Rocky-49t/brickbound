@@ -132,7 +132,7 @@ export class Cast {
       o.dead = fl & F.dead ? o.dead + dt : 0
       const away = Math.hypot(q.x - cam.x, q.y + tall / 2 - cam.y, q.z - cam.z), low = !!(fl & (F.swim | F.sleep))
       const show = !(fl & F.hidden) && o.dead < 1.1 && (mine ? g.view !== 0 && !g.editing : away > (low ? 0.6 : 1.05) * S && away < g.r.q.viewDistance * 1.1) // never look out from inside someone
-      if (o.dead >= 1.1 && o.dead - dt < 1.1 && !mine) g.parts.emit(q.x, q.y + 0.4 * S, q.z, [235, 235, 240], 16, 0.4 * S, 1.6, 0.14)
+      if (o.dead >= 1.1 && o.dead - dt < 1.1 && !mine) g.parts.smoke(q.x, q.y + 0.4 * S, q.z, 14, 0.4 * S, 0.95, 0.24 * S)
       if (o.bubble && (o.bubbleT -= dt) <= 0) { freeSprite(o.bubble); o.bubble = null } // also while nobody can see it
       o.fig.root.visible = show; o.tag.visible = !mine && show && !hud.hidden && !(fl & F.dead)
       if (!show) { if (o.bubble) o.bubble.visible = false; if (o.cork) o.cork.m.visible = o.cork.l.visible = false; continue }
@@ -200,11 +200,11 @@ export class Cast {
       case 'fuse': sound.fx('fuse', at); break
       case 'pop': this.drop(m.id); break
       case 'blink': sound.fx('blink', at); for (const q of [[m.x, m.y, m.z], m.to]) if (q) g.parts.emit(q[0], q[1] + 1.2, q[2], [120, 90, 210], 18, 0.5, 0.6, 0.09, 1.6); a.buf = []; break
-      case 'love': case 'born': g.parts.emit(at.x, a.y + h + 0.2, at.z, [240, 90, 120], 7, 0.35, 1.8, 0.1, 1.6); if (m.e === 'born') sound.mob(v, 'idle', at, true); break
-      case 'munch': sound.fx('chew', at); g.parts.emit(at.x, a.y + h + 0.1, at.z, [240, 90, 120], 5, 0.35, 1.6, 0.1, 1.6); break
+      case 'love': case 'born': g.parts.emit(at.x, a.y + h + 0.2, at.z, [240, 90, 120], 7, 0.35, 1.8, 0.2, 1.3, 1.4, 'heart'); if (m.e === 'born') sound.mob(v, 'idle', at, true); break
+      case 'munch': sound.fx('chew', at); g.parts.emit(at.x, a.y + h + 0.1, at.z, [240, 90, 120], 5, 0.35, 1.6, 0.2, 1.3, 1.4, 'heart'); break
       case 'shear': sound.fx('shear', at); g.parts.emit(at.x, at.y, at.z, [240, 240, 235], 12, 0.4, 2, 0.1); break
       case 'wool': sound.block('cloth', 'place', at); break
-      case 'no': g.parts.emit(at.x, a.y + h + 0.1, at.z, [120, 120, 126], 7, 0.3, 1, 0.1); break
+      case 'no': g.parts.emit(at.x, a.y + h + 0.1, at.z, [120, 120, 126], 7, 0.3, 1, 0.16, 1, 1, 'smoke'); break
       case 'buck': sound.mob(v, 'call', at); g.parts.emit(at.x, a.y + 0.3, at.z, [180, 160, 130], 10, 0.6, 1.4, 0.12); break
       case 'rank': sound.fx('grow', at); sound.mob(v, 'idle', at); g.parts.emit(at.x, a.y + h * 0.7, at.z, [120, 230, 110], 22, 0.45, 1.8, 0.09, 1.8); break
       case 'lay': sound.fx('tap', at); sound.mob(v, 'idle', at); break
@@ -215,7 +215,7 @@ export class Cast {
   private creatures(dt: number, now: number) {
     const g = this.g, cam = g.r.camera.position, f = g.r.camera.getWorldDirection(new THREE.Vector3()), far = Math.min(g.r.q.viewDistance, 128), lag = g.session.hosting ? 75 : g.session.relayed ? 480 : 140, me = g.p.ride
     for (const [id, a] of this.mobs) {
-      if (a.gone >= 0) { a.gone += dt; if (a.gone > 0.95) { g.parts.emit(a.x, a.y + 0.3, a.z, [232, 232, 238], 14, a.c.def.w * 0.5, 1.8, 0.13, Math.max(0.3, g.lightAt(a.x, a.y + 0.5, a.z)[0])); this.drop(id); continue } }
+      if (a.gone >= 0) { a.gone += dt; if (a.gone > 0.95) { g.parts.smoke(a.x, a.y + 0.3, a.z, 14, a.c.def.w * 0.5, 0.95, 0.24, Math.max(0.3, ...g.lightAt(a.x, a.y + 0.5, a.z))); this.drop(id); continue } }
       else if (now - a.seen > (g.session.relayed ? 2600 : 900)) { this.drop(id); continue }
       const b = a.buf, t = now - lag
       if (!b.length) continue
@@ -236,9 +236,9 @@ export class Cast {
       a.c.update(dt, { speed: sp, flags: c.flags, head: p.s.head + (c.head - p.s.head) * k, pitch: c.pitch, v: c.v })
       if (this.dust <= 0 && d < 40) {
         if (c.flags & M.fire) g.parts.flame(a.x, a.y + Math.random() * a.c.def.h, a.z, a.c.def.w * 0.4)
-        if (c.flags & M.love && Math.random() < 0.12) g.parts.emit(a.x, a.y + a.c.def.h + 0.2, a.z, [240, 90, 120], 1, 0.3, 1.4, 0.1, 1.6)
+        if (c.flags & M.love && Math.random() < 0.12) g.parts.emit(a.x, a.y + a.c.def.h + 0.2, a.z, [240, 90, 120], 1, 0.3, 1.4, 0.2, 1.3, 1, 'heart')
         if (a.c.kind === 'hollow' && Math.random() < 0.35) g.parts.emit(a.x, a.y + Math.random() * 2.4, a.z, [110, 80, 190], 1, 0.4, 0.2, 0.07, 1.4)
-        if (a.c.kind === 'raft' && sp > 2) g.parts.emit(a.x, a.y + 0.15, a.z, [200, 226, 250], 2, 0.7, 1, 0.07)
+        if (a.c.kind === 'raft' && sp > 2) g.parts.emit(a.x, a.y + 0.15, a.z, [200, 226, 250], 2, 0.7, 1, 0.08, 1, 3, 'drop')
       }
     }
   }
@@ -300,7 +300,7 @@ export class Cast {
       const left = q.fuse - q.t, L = this.g.lightAt(q.x, q.y + 0.6, q.z)
       q.glow.visible = Math.floor(q.t * (left < 1.2 ? 10 : 4)) % 2 === 0
       q.o.scale.setScalar(left < 0.3 ? 1 + (0.3 - left) * 0.7 : 1); q.o.position.set(q.x, q.y, q.z); (this.shotFuse.uniforms.uHeldLight.value as THREE.Vector2).set(L[0], L[1])
-      if (Math.random() < dt * 24) this.g.parts.emit(q.x, q.y + 1.08, q.z, Math.random() < 0.4 ? [255, 200, 90] : [120, 116, 112], 1, 0.05, 1, 0.07, 1.4)
+      if (Math.random() < dt * 24) this.g.parts.emit(q.x, q.y + 1.08, q.z, [255, 200, 90], 1, 0.05, 1.6, 0.06, 1.8)
     }
   }
   /** Sand and gravel start to fall: `[x, from, to, z, state…]`. The world already holds them at the bottom. */

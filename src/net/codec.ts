@@ -8,7 +8,7 @@ export type Slots = (Stack | null)[]
 /** Extra data attached to a block: text, wiring, or what is inside it. */
 export type Meta = { text?: string; color?: string; size?: number; links?: number[]; items?: Slots; fire?: number; heat?: number; cook?: number; at?: number; /** The design of a flag, and its quarter turns. */ flag?: string; turn?: number; /** Smaller blocks inside this one; see engine/fine.ts. */ bits?: string }
 export type MetaMap = Map<number, Meta>
-export interface Waypoint { id: number; name: string; x: number; y: number; z: number; color: string; from?: string }
+export interface Waypoint { id: number; name: string; x: number; y: number; z: number; color: string; from?: string; /** Not shown in the world or on the compass for now. */ off?: boolean; /** Marks a gravestone, with the moment of death. */ grave?: number }
 /** What a world remembers about each player. */
 export interface Person { name: string; size?: number; mode?: 'creative' | 'survival'; inv?: Slots; armor?: Slots; off?: Stack | null; hp?: number; food?: number; sat?: number; pos?: [number, number, number, number]; spawn?: [number, number, number]; ways?: Waypoint[]; seen?: string }
 export interface MobSave { k: string; x: number; y: number; z: number; h?: number; d?: Record<string, unknown> }

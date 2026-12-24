@@ -80,6 +80,11 @@ export class Signs {
         const off = v & 4 ? -0.43 : 0.012
         p.position.set(x + 0.5 + dir[0] * off, y + (v & 4 ? 0.5 : 0.69), z + 0.5 + dir[2] * off); p.rotation.y = Math.atan2(dir[0], dir[2]); p.renderOrder = 12
         o = p
+      } else if (d.shape === 'grave') { // cut into the stone
+        const dir = DIR6[ROT_DIR[variantOf(s) & 3]], name = m.text.length > 34 ? m.text.slice(0, 33) + '…' : m.text, { t, w: tw, h: th } = textTexture(name, { size: 46, color: '#24272d', max: 300, ui: true }), k2 = Math.min(0.56 / tw, 0.34 / th)
+        const p = new THREE.Mesh(new THREE.PlaneGeometry(tw * k2, th * k2), new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.86, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }))
+        p.position.set(x + 0.5 + dir[0] * 0.195, y + 0.56, z + 0.5 + dir[2] * 0.195); p.rotation.y = Math.atan2(dir[0], dir[2]); p.renderOrder = 12
+        o = p
       } else { o = new Label(this.r, textTexture(m.text, { size: 60, color: m.color ?? '#ffffff', outline: true, ui: true }), 0.0055 * w.scale * (m.size ?? 2)); o.position.set(x + 0.5, y + 0.5, z + 0.5) }
       if (!(o instanceof Label)) this.group.add(o)
       this.made.set(k, { sig, o, p: o.position })
@@ -90,53 +95,7 @@ export class Signs {
   cull(c: THREE.Vector3) { for (const e of this.made.values()) e.o.visible = e.p.distanceTo(c) < 140 }
 }
 
-export class Particles {
-  private N = 900
-  private pos = new Float32Array(this.N * 3)
-  private col = new Float32Array(this.N * 4)
-  private vel = new Float32Array(this.N * 3)
-  private life = new Float32Array(this.N)
-  private head = 0
-  private geo = new THREE.BufferGeometry()
-  private live = 0
-  private pts: THREE.Points
-  constructor(r: Renderer) {
-    this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); this.geo.setAttribute('color', new THREE.BufferAttribute(this.col, 4))
-    this.pts = new THREE.Points(this.geo, r.raw(S.POINT_VS, S.POINT_FS)); this.pts.frustumCulled = false; this.pts.renderOrder = 6; r.root.add(this.pts)
-  }
-  emit(x: number, y: number, z: number, rgb: number[], n: number, spread = 0.4, up = 3, size = 0.13, light = 1, side = 3) {
-    for (let i = 0; i < n; i++) {
-      const k = this.head; this.head = (this.head + 1) % this.N
-      const j = () => (Math.random() - 0.5) * 2, t = (0.75 + Math.random() * 0.4) * light
-      this.pos.set([x + j() * spread, y + j() * spread, z + j() * spread], k * 3); this.vel.set([j() * side, up * (0.4 + Math.random()), j() * side], k * 3)
-      this.col.set([(rgb[0] / 255) ** 2.2 * t, (rgb[1] / 255) ** 2.2 * t, (rgb[2] / 255) ** 2.2 * t, size * (0.6 + Math.random() * 0.8)], k * 4); this.life[k] = 0.5 + Math.random() * 0.5
-    }
-    this.live = 1.2
-  }
-  /** A lick of fire. */
-  flame(x: number, y: number, z: number, r: number) { const k = Math.random(); this.emit(x, y, z, k < 0.4 ? [255, 210, 80] : k < 0.8 ? [255, 130, 40] : [90, 80, 80], 1, r, 2.4, 0.15, k < 0.8 ? 2.2 : 0.7) }
-  /** Bits flying off the face being dug into. */
-  chip(x: number, y: number, z: number, dir: number, s: number, light: number) { const n = DIR6[dir], c = this.colors(s); const p = [x + 0.5 + n[0] * 0.55, y + 0.5 + n[1] * 0.55, z + 0.5 + n[2] * 0.55]; this.emit(p[0], p[1], p[2], c, 2, 0.32, 1.4, 0.07, light) }
-  private colors(s: number) { return tileColor(defOf(s).side) }
-  /** Bits of a broken block, `n` blocks wide. */
-  block(x: number, y: number, z: number, s: number, light: number, n = 1) { const k = Math.sqrt(n); this.emit(x + n / 2, y + n / 2, z + n / 2, tileColor(defOf(s).side), n < 1 ? 7 : 14 * n, 0.4 * n, 3.4 * k, 0.13 * k, light, 3 * k) }
-  update(dt: number, w: World) {
-    this.pts.visible = this.live > 0
-    if (this.live <= 0) return
-    this.live -= dt
-    for (let i = 0; i < this.N; i++) {
-      if (this.life[i] <= 0) continue
-      this.life[i] -= dt
-      if (this.life[i] <= 0) { this.col[i * 4 + 3] = 0; continue }
-      this.vel[i * 3 + 1] -= 20 * dt
-      const x = this.pos[i * 3], y = this.pos[i * 3 + 1] + this.vel[i * 3 + 1] * dt, z = this.pos[i * 3 + 2]
-      if (boxesOfSolid(w, x, y, z)) { this.vel[i * 3 + 1] = 0; this.vel[i * 3] *= 0.7; this.vel[i * 3 + 2] *= 0.7 } else this.pos[i * 3 + 1] = y
-      this.pos[i * 3] += this.vel[i * 3] * dt; this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt
-    }
-    this.geo.attributes.position.needsUpdate = this.geo.attributes.color.needsUpdate = true
-  }
-}
-const boxesOfSolid = (w: World, x: number, y: number, z: number) => { const s = w.get(Math.floor(x), Math.floor(y), Math.floor(z)); return s && defOf(s).solid }
+export { Particles } from './particles'
 
 // Flat pictures become thin pixel models, one block wide and a sixteenth thick.
 const pixels = new Map<string, THREE.BufferGeometry>()

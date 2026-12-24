@@ -5,7 +5,7 @@ export interface Walker { tall: number; fire?: boolean; doors?: boolean; dry?: b
 export type P3 = [number, number, number]
 const BAD = new Uint8Array(65536), TALLB = new Uint8Array(65536), DOOR = new Uint8Array(65536)
 {
-  for (let s = 0; s < 65536; s++) { const d = defOf(s); if (!d) continue; if (d.shape === 'cactus' || d.shape === 'campfire' || d.key === 'web') BAD[s] = 1; if (d.shape === 'fence' || d.shape === 'gate' || d.shape === 'pane') TALLB[s] = 1; if (d.shape === 'door1' && d.sound === 'wood') DOOR[s] = 1 }
+  for (let s = 0; s < 65536; s++) { const d = defOf(s); if (!d) continue; if (d.shape === 'cactus' || d.shape === 'campfire' || d.shape === 'fire' || d.key === 'web') BAD[s] = 1; if (d.shape === 'fence' || d.shape === 'gate' || d.shape === 'pane') TALLB[s] = 1; if (d.shape === 'door1' && d.sound === 'wood') DOOR[s] = 1 }
 }
 export const isDoor = (s: number) => DOOR[s] === 1
 /** Can a creature be here, feet in this block? 0 no, 1 on ground, 2 in water. */

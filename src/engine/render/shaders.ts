@@ -179,6 +179,10 @@ void main() {
   vLight.z = 0.4 + 0.2 * float(ao);
   // kind 0-1, glow 2, tint 3-4, moving 5
   vFlag = (data.y >> 25) & 63u;
+  if ((vFlag & 28u) == 12u) { // a flame: one picture after another, each fire at its own moment
+    vFlag = (vFlag & 7u) | 64u;
+    vUv.z += float((int(uTime * 13.0) + int(ao) * 2) & 7);
+  }
   vec4 w = modelMatrix * vec4(p, 1.0);
   w.xyz = swayed(w.xyz, p, vFlag & 3u);
   vWorld = w.xyz;
@@ -292,7 +296,8 @@ void main() {
     #endif
     float a = sin(q.x * 2.1 + uTime * 0.5 + sin(q.y * 1.7 - uTime * 0.3) * 1.6) * sin(q.y * 2.3 - uTime * 0.4 + sin(q.x * 1.3) * 1.4);
     c = t.rgb * (1.5 + a * 0.55) + vec3(0.5, 0.1, 0.0) * smoothstep(0.4, 1.0, a);
-  } else if ((vFlag & 4u) != 0u) c = t.rgb * mix(1.25, 2.6, pow(max(t.r, max(t.g, t.b)), 4.0));
+  } else if ((vFlag & 64u) != 0u) c = t.rgb * mix(vec3(1.25, 0.85, 0.6), vec3(1.7, 1.45, 1.1), t.g); // fire stays orange however bright it is
+  else if ((vFlag & 4u) != 0u) c = t.rgb * mix(1.25, 2.6, pow(max(t.r, max(t.g, t.b)), 4.0));
   #ifdef HD
   else { c = lit(t.rgb, nn, vWorld, light.xy, light.z); if (kind != 2u || vN.y < 0.5 || uRain > 0.0) c = shine(c, t.rgb, nn, vWorld, gloss, light.xy); else c = shine(c, t.rgb, nn, vWorld, min(gloss, 0.3), light.xy); }
   #else
@@ -361,6 +366,7 @@ void main() {
   vec4 w = modelMatrix * vec4(p, 1.0);
   w.xyz = swayed(w.xyz, p, (data.y >> 25) & 3u);
   gl_Position = projectionMatrix * viewMatrix * w;
+  if (((data.y >> 27) & 7u) == 3u) gl_Position = vec4(0.0, 0.0, -9.0, 1.0); // flames throw no shadow
 }`
 export const DEPTH_FS = /* glsl */ `
 precision highp float; precision highp sampler2DArray;
@@ -739,12 +745,67 @@ void main() {
 export const POINT_VS = /* glsl */ `
 ${COMMON}
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform float uScale;
-in vec3 position; in vec4 color; out vec4 vC; out vec3 vWorld;
-void main() { vC = color; vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; vec4 v = viewMatrix * w; gl_Position = projectionMatrix * v; gl_PointSize = color.a * uScale / max(-v.z, 0.1); }`
+in vec3 position; in vec4 color, look; out vec4 vC; out vec3 vWorld; flat out vec4 vLook;
+void main() {
+  vC = color; vLook = look; vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; vec4 v = viewMatrix * w; gl_Position = projectionMatrix * v;
+  float grow = look.x == 2.0 ? 2.1 - look.y * 1.3 : look.x == 1.0 ? 0.45 + look.y * 0.75 : look.x == 3.0 ? 1.7 : 1.0;
+  if (color.a <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  gl_PointSize = color.a * grow * uScale / max(-v.z, 0.1);
+}`
+/** What each kind of particle looks like. The classic pack draws them in coarse pixels, the realistic one smoothly. */
 export const POINT_FS = /* glsl */ `
 ${COMMON}
 ${SKYFN}
-in vec4 vC; in vec3 vWorld; out vec4 o; void main() { o = vec4(applyFog(vC.rgb, vWorld), 1.0); }`
+uniform sampler2DArray uTiles;
+in vec4 vC; in vec3 vWorld; flat in vec4 vLook; out vec4 o;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+float vnoise(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y); }
+void main() {
+  int kind = int(vLook.x + 0.5); float left = vLook.y, own = fract(vLook.z), a = 1.0;
+  vec2 p = vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y); vec3 c = vC.rgb;
+#ifdef HD
+  const float fine = 1.0;
+#else
+  const float fine = 0.0; if (kind != 0) p = (floor(p * 9.0) + 0.5) / 9.0;
+#endif
+  vec2 q = p * 2.0 - 1.0;
+  if (kind == 0) { // cut out of the block it came from
+    vec2 r = p;
+#ifdef HD
+    float t = own * 6.28 + (1.0 - left) * (own - 0.5) * 9.0; r = mat2(cos(t), sin(t), -sin(t), cos(t)) * q * 0.72 + 0.5;
+    if (max(abs(r.x - 0.5), abs(r.y - 0.5)) > 0.5 - 0.16 * vnoise(r * 5.0 + own * 40.0)) discard;
+#endif
+    float n = floor(vLook.z); vec4 s = textureLod(uTiles, vec3((mod(n, 4.0) + r.x) * 0.25, 1.0 - (floor(n * 0.25) + 1.0 - r.y) * 0.25, vLook.w), fine);
+    if (s.a < 0.4) discard;
+    c *= s.rgb * (0.86 + 0.3 * r.y);
+  } else if (kind == 1) { // a tongue of fire, hot in the middle
+    float w = (0.95 - p.y) * 0.8 * smoothstep(-0.05, 0.3, p.y) , sway = (vnoise(vec2(p.y * 3.0 + own * 50.0 - uTime * 5.0, own * 9.0)) - 0.5) * 0.7 * p.y, d = abs(q.x + sway) / max(w, 0.001);
+    if (d > 1.0) discard;
+    float heat = (1.0 - d) * (1.1 - p.y * 0.6) * (0.45 + 0.75 * left);
+    c = mix(vec3(0.75, 0.05, 0.01), vec3(1.0, 0.33, 0.03), smoothstep(0.1, 0.4, heat)); c = mix(c, vec3(1.0, 0.82, 0.34), smoothstep(0.42, 0.85, heat)); c *= max(vC.r, 0.4) * 1.3;
+    a = mix(1.0, smoothstep(0.0, 0.4, 1.0 - d), fine) * smoothstep(0.0, 0.3, left);
+  } else if (kind == 2) { // a puff that comes apart
+    float n = vnoise(q * 2.3 + own * 60.0) * 0.6 + vnoise(q * 5.0 - own * 31.0) * 0.4, d = length(q) + (n - 0.5) * 0.8, edge = 0.35 + left * 0.45;
+    if (d > edge) discard;
+    c *= 0.8 + 0.35 * n + 0.18 * (q.y - q.x); a = mix(0.85, smoothstep(edge, edge - 0.45, d) * 0.75, fine) * smoothstep(0.0, 0.55, left);
+  } else if (kind == 3) { // a glint with four points
+    float t = 0.75 + 0.25 * sin(uTime * 21.0 + own * 60.0), d = abs(q.x * q.y) * 9.0 + length(q) * (1.55 - 0.55 * left * t);
+    if (d > 0.8) discard;
+    c = mix(c, vec3(max(max(c.r, c.g), c.b)) * 1.25, smoothstep(0.4, 0.0, d)); a = mix(1.0, smoothstep(0.8, 0.25, d), fine) * smoothstep(0.0, 0.25, left);
+  } else if (kind == 5) { // water, with the sky caught in it
+    float d = length(vec2(q.x * (1.0 + max(q.y, 0.0) * 0.9), q.y)); if (d > 0.85) discard;
+    c *= 0.62 + 0.5 * smoothstep(0.75, -0.75, q.y); c += vec3(0.7) * vC.g * smoothstep(0.32, 0.12, length(q - vec2(-0.22, 0.2))); a = 0.82;
+  } else if (kind == 6) { // a heart
+    vec2 h = vec2(abs(q.x) * 1.12, q.y * 1.15 + 0.12); float d = h.y > 0.24 ? length(h - vec2(0.42, 0.3)) - 0.42 : (h.x + (0.24 - h.y) * 0.92) - 0.84;
+    if (d > 0.0) discard;
+    c *= 0.72 + 0.45 * p.y + 0.55 * smoothstep(0.24, 0.05, length(q - vec2(-0.4, 0.32))); a = smoothstep(0.0, 0.2, left);
+  } else { // a crumb, rough and lit from above
+    vec2 g = floor(p * mix(4.0, 9.0, fine)); float n = hash(g + own * 91.0);
+    if (max(abs(q.x), abs(q.y)) > 0.99 - 0.3 * vnoise(q * 2.0 + own * 50.0) * fine || (fine < 0.5 && abs(q.x) + abs(q.y) > 1.6)) discard;
+    c *= 0.74 + 0.36 * n + 0.22 * q.y;
+  }
+  o = vec4(applyFog(c, vWorld), a);
+}`
 /** Rain and snow end at the first thing in their way: \`uRoof\` holds how high each column of blocks around the camera reaches. */
 const ROOF = /* glsl */ `
 uniform sampler2D uRoof;

@@ -158,9 +158,9 @@ export class Game {
     this.inv.crafted = () => sound.ui('pop')
     const on = this.p.on
     on.land = (m) => { if (this.gently) this.gently = false; else this.survive.landed(m) }; on.step = () => this.p.ride ? this.hoof(this.p.ride.x, this.p.ride.y, this.p.ride.z, 0.8) : this.footstep(this.p.body.x, this.p.body.y, this.p.body.z, this.p.size)
-    on.splash = (v) => { const b = this.p.body; sound.fx('splash', undefined, Math.min(1, v / 14)); this.parts.emit(b.x, b.y + 0.6, b.z, [200, 226, 250], 18, 0.4, Math.min(6, v * 0.5), 0.08) }
+    on.splash = (v) => { const b = this.p.body; sound.fx('splash', undefined, Math.min(1, v / 14)); this.parts.emit(b.x, b.y + 0.6, b.z, [200, 226, 250], 20, 0.4, Math.min(6, v * 0.5), 0.1, 1, 3, 'drop') }
     on.bounce = () => { const b = this.p.body; sound.fx('boing', undefined, 0.7); this.parts.emit(b.x, b.y + 0.1, b.z, [150, 220, 120], 8, 0.4, 2, 0.08) }
-    on.stroke = () => sound.fx('swim', undefined, 0.5); on.jumped = () => this.survive.exhaust(this.p.sprint ? 0.2 : 0.05)
+    on.stroke = () => sound.fx('swim', undefined, 0.5); on.jumped = () => this.survive.exhaust(this.p.sprint ? 0.15 : 0.04)
     this.applySettings(settings, true)
     this.listen()
   }
@@ -350,7 +350,7 @@ export class Game {
   private openBox(m: any) {
     if (hud.screen === 'inventory') this.closeInv(); else if (hud.screen !== 'none') { this.session.send({ t: 'shut', x: m.x, y: m.y, z: m.z, items: m.items, fire: m.fire, heat: m.heat, cook: m.cook }); return }
     this.box = { x: m.x, y: m.y, z: m.z, kind: m.kind, m: { items: m.items, fire: m.fire, heat: m.heat, cook: m.cook }, dirty: false, sent: 0 }
-    hud.bench = m.kind; this.inv.open({ box: m.kind, items: m.items }); this.cookShow(); this.open('inventory')
+    hud.bench = m.kind; hud.owner = m.who ?? ''; this.inv.open({ box: m.kind, items: m.items }); this.cookShow(); this.open('inventory')
   }
   openTable(x: number, y: number, z: number) { this.bench = [x, y, z]; hud.bench = 'table'; this.inv.open({ grid: 3 }); this.open('inventory') }
   private cookShow() { const m = this.box!.m; hud.cook = { fire: m.fire ?? 0, heat: m.heat ?? 0, at: (m.cook ?? 0) / 10 } }
@@ -474,9 +474,21 @@ export class Game {
 
   // ------------------------------------------------------------ waypoints
   get waypoints() { return this.ways }
+  /** Everything carried is in a gravestone now, and the map shows the way there. */
+  private buried(x: number, y: number, z: number) {
+    const old = this.ways.filter((w) => w.grave).sort((a, b) => b.grave! - a.grave!)
+    this.ways = this.ways.filter((w) => !w.grave || old.indexOf(w) < 14).map((w) => (w.grave ? { ...w, name: 'Old grave', color: GRAVE[1] } : w))
+    this.ways.push({ id: Math.max(0, ...this.ways.map((w) => w.id)) + 1, name: 'Latest grave', x, y, z, color: GRAVE[0], grave: Date.now() }); this.showWays()
+    this.info(`Your things are in a gravestone at ${x}, ${y}, ${z}. It is marked on your map`)
+  }
+  /** Marks of gravestones that have been emptied go away once their place can be seen. */
+  private graves() {
+    const w = this.session.world, gone = this.ways.filter((q) => q.grave && Date.now() - q.grave > 4000 && w.has(q.x, q.z) && this.stream.lightAt(q.x, q.y, q.z) >= 0 && defOf(w.get(q.x, q.y, q.z)).key !== 'grave')
+    if (gone.length) { this.ways = this.ways.filter((q) => !gone.includes(q)); this.showWays() }
+  }
   private showWays() { hud.ways = [...this.ways]; this.mine = true; this.keep(true) }
   addWay(name: string, x: number, y: number, z: number, color = WAY[this.ways.length % WAY.length], from?: string) {
-    if (this.ways.length >= 60) return toast('That is as many waypoints as you can have')
+    if (this.ways.filter((w) => !w.grave).length >= 60) return toast('That is as many waypoints as you can have')
     this.ways.push({ id: Math.max(0, ...this.ways.map((w) => w.id)) + 1, name: name.trim().slice(0, 30) || 'Marked place', x: Math.round(x), y: Math.round(y), z: Math.round(z), color, ...(from ? { from } : {}) }); this.showWays()
   }
   setWay(id: number, o: Partial<Waypoint>) { this.ways = this.ways.map((w) => (w.id === id ? { ...w, ...o } : w)); this.showWays() }
@@ -546,6 +558,7 @@ export class Game {
     if (fresh || h) this.swing()
     if (!h) { if (fresh) s.miss(); return }
     if (this.tiny.cut(h)) return
+    if (this.grave(h)) { if (fresh) toast('Someone’s things are in there. Right-click to take them out'); return }
     if (BOXES.has(defOf(h.state).key)) this.session.send({ t: 'spillbox', x: h.x, y: h.y, z: h.z })
     this.set(breakCells(this.session.world, h.x, h.y, h.z), 'break')
   }
@@ -585,11 +598,14 @@ export class Game {
     this.session.send({ t: 'touch', id: t.id, item }); this.swing()
     return true
   }
+  /** A gravestone that still holds something. Nothing but emptying it takes it away. */
+  grave(h: Hit) { return defOf(h.state).key === 'grave' && !!this.session.metaAt(h.x, h.y, h.z)?.items }
   /** Doors, chests, beds and the like. */
   private useBlock(h: Hit): boolean {
     if (isBits(h.state)) return this.tiny.use(h)
     const d = defOf(h.state), at = { x: h.x, y: h.y, z: h.z }
     if (usable(h.state) && d.base !== 'lamp') { this.session.send({ t: 'use', ...at }); this.swing(); return true }
+    if (d.key === 'grave' && !this.grave(h)) { if (!this.session.can) return false; this.editSign(h.x, h.y, h.z, this.session.metaAt(h.x, h.y, h.z) ?? {}); return true }
     if (BOXES.has(d.key)) { this.session.send({ t: 'open', ...at }); return true }
     if (d.key === 'loom') { hud.loom = { x: h.x, y: h.y, z: h.z }; this.open('loom'); return true }
     if (d.key === 'pot' && this.session.can) return this.potted(h)
@@ -632,7 +648,7 @@ export class Game {
     if (!this.set(cells, 'place ' + (itemInfo(it.id)?.name ?? ''), meta)) return true
     this.swing()
     if (this.mode === 'survival') this.inv.use(slot)
-    if (['sign', 'text'].includes(defOf(cells[0][3]).shape)) this.editSign(cells[0][0], cells[0][1], cells[0][2], {})
+    if (['sign', 'text', 'grave'].includes(defOf(cells[0][3]).shape)) this.editSign(cells[0][0], cells[0][1], cells[0][2], {})
     return true
   }
   private editSign(x: number, y: number, z: number, meta: Meta) { hud.sign = { x, y, z, meta: { ...meta }, floating: defOf(this.session.world.get(x, y, z)).shape === 'text' }; this.open('sign') }
@@ -741,11 +757,12 @@ export class Game {
       case 'ouch': if (o) { o.red = 1; sound.fx('hurt', o) } return
       case 'bob': if (o) o.bob = m.x === undefined ? null : [m.x, m.y, m.z]; return
       case 'boom': return this.boom(m.x, m.y, m.z, m.p)
-      case 'hiss': sound.fx('hiss', at); this.parts.emit(m.x, m.y, m.z, [225, 225, 230], 8, 0.3, 1.6, 0.13, 1); return
-      case 'puff': sound.fx('puff', at, 0.6); this.parts.emit(m.x, m.y + 0.4, m.z, m.k === 'ember' ? [255, 150, 60] : [235, 235, 238], 12, 0.35, 1.6, 0.12, m.k === 'ember' ? 2 : 1); return
+      case 'hiss': sound.fx('hiss', at, m.g ?? 1); this.parts.smoke(m.x, m.y, m.z, 7, 0.3, 0.9, 0.26); return
+      case 'puff': sound.fx('puff', at, 0.6); if (m.k === 'ember') this.parts.emit(m.x, m.y + 0.4, m.z, [255, 150, 60], 14, 0.35, 1.6, 0.1, 2); else this.parts.smoke(m.x, m.y + 0.4, m.z, 14, 0.35, m.k === 'grave' ? 0.6 : 0.95, 0.24); return
       case 'creak': return m.k === 'button' || m.k === 'lever' ? sound.ui('click') : sound.door(m.open, at)
       case 'lid': return sound.fx(m.on ? 'chest' : 'chestshut', { x: m.x + 0.5, y: m.y + 0.5, z: m.z + 0.5 })
       case 'box': return this.openBox(m)
+      case 'grave': return this.buried(m.x, m.y, m.z)
       case 'busy': return toast(`${m.by} is using that`)
       case 'boxgone': this.box = null; if (hud.screen === 'inventory') this.resume(); return
       case 'ride': if (m.id) { if (m.seats?.length) this.cast.riders.set(m.id, m.seats); else this.cast.riders.delete(m.id) } return this.ride(m)
@@ -825,7 +842,7 @@ export class Game {
   private boom(x: number, y: number, z: number, p: number) {
     const d = Math.hypot(x - this.p.body.x, y - this.p.body.y, z - this.p.body.z)
     sound.fx('boom', { x, y, z }, Math.min(1.4, 0.5 + p * 0.2)); this.shake = Math.max(this.shake, Math.min(1.6, (p * 5) / Math.max(4, d)))
-    for (const [c, n, sp, up, sz, l] of [[[255, 240, 190], 26, 0.5, 6, 0.42, 3], [[255, 150, 60], 40, 1, 7, 0.34, 2.4], [[120, 112, 108], 46, 1.4, 5, 0.42, 1], [[60, 56, 56], 26, 1.6, 3, 0.5, 0.8]] as [number[], number, number, number, number, number][]) this.parts.emit(x, y + 0.3, z, c, n, sp * p * 0.42, up, sz, l)
+    this.parts.blast(x, y + 0.3, z, p)
   }
 
   // ------------------------------------------------------------ world changes
@@ -843,7 +860,8 @@ export class Game {
       const o = old[n++], p = { x: x + 0.5, y: y + 0.5, z: z + 0.5 }
       if (isFluid(s) || (isFluid(o) && !s) || Math.hypot(p.x - e.x, p.y - e.y, p.z - e.z) > 40 * Math.max(1, S) || isBits(s) || isBits(o)) return
       const d = defOf(s), was = defOf(o)
-      if (o && !s) { this.parts.block(x, y, z, o, Math.max(0.25, this.lightAt(p.x, p.y + 0.6, p.z)[0])); if (heard++ < 4) sound.block(was.sound, 'break', p) }
+      if (o && !s && was.shape === 'fire') { this.parts.smoke(p.x, p.y, p.z, 4, 0.25, 0.4); if (by && heard++ < 1) sound.fx('hiss', p, 0.35) }
+      else if (o && !s) { this.parts.block(x, y, z, o, Math.max(0.25, this.lightAt(p.x, p.y + 0.6, p.z)[0])); if (heard++ < 4) sound.block(was.sound, 'break', p) }
       else if (s && heard++ < 1) {
         if (o >> 6 === s >> 6) { if (LEAF.has(d.shape)) sound.door(!!(s & 4), p); else if (d.shape === 'button' || d.shape === 'lever') sound.ui('click') }
         else if (by || !(d.shape === 'crop' || d.key === 'grass' || d.key === 'dirt' || d.base === was.base)) sound.block(d.sound, 'place', p)
@@ -895,7 +913,7 @@ export class Game {
     // Signs can only be written once the land they stand on is there.
     if (this.signsT && (this.signsT = Math.max(0, this.signsT - dt)) === 0) { this.signs.sync(this.session.meta, w); this.flags.sync(this.session.meta, w) }
     this.signs.cull(eye); this.flags.update(dt, eye, (x, y, z) => this.lightAt(x, y, z))
-    this.air(dt)
+    this.air(dt); this.embers(dt)
     this.r.setTime(this.hour(), dt)
     sound.ear = { x: eye.x, y: eye.y, z: eye.z, yaw: P.yaw }
     if (P.ride?.seat === 0 && P.ride.drive && (this.rowT += dt) > 0.066) { this.rowT = 0; const r = P.ride; this.session.send({ t: 'row', id: r.id, x: r.x, y: r.y, z: r.z, yaw: r.yaw, ...(r.fell > 6 ? { fell: r.fell } : {}) }); r.fell = 0 }
@@ -941,6 +959,23 @@ export class Game {
     for (const [pid, o] of this.cast.others) if (o.fig.root.visible && pid !== this.session.pid) add(o.held, o.off, o.x, o.y, o.z, this.scale * o.size)
     if (out.length > 6) out.sort((p, q) => Math.hypot(p[0] - eye.x, p[2] - eye.z) - Math.hypot(q[0] - eye.x, q[2] - eye.z))
   }
+  /** Fires crackle and smoke. A handful of blocks around the player is looked at every now and then, so many fires cost no more than one. */
+  private embers(dt: number) {
+    if ((this.emberT += dt) < 0.1 || document.hidden) return
+    this.emberT = 0
+    const w = this.session.world, b = this.p.body, P = this.parts, r = Math.random
+    for (let i = 0; i < 150; i++) {
+      const R = i < 60 ? 5 : 13, x = Math.floor(b.x + (r() + r() - 1) * R), y = Math.floor(b.y + 1 + (r() + r() - 1) * R * 0.6), z = Math.floor(b.z + (r() + r() - 1) * R), s = w.get(x, y, z)
+      if (!s) continue
+      const d = defOf(s), sh = d.shape
+      if (sh === 'fire') { P.smoke(x + 0.5, y + 0.9, z + 0.5, 1, 0.3, 0.1, 0.3, 1, 1.8); if (r() < 0.5) P.emit(x + r(), y + 0.4 + r() * 0.5, z + r(), [255, 170, 70], 1, 0.1, 2.6, 0.05, 2.6, 0.8, 'spark'); if (r() < 0.4) sound.fx('fire', { x, y, z }, 0.8) }
+      else if (sh === 'campfire') { P.smoke(x + 0.5, y + 1, z + 0.5, 2, 0.12, 0.5, 0.34, 1, 2.6); if (r() < 0.6) P.emit(x + 0.5, y + 0.5, z + 0.5, [255, 180, 80], 1, 0.2, 2.4, 0.05, 2.6, 0.6, 'spark'); if (r() < 0.6) sound.fx('fire', { x, y, z }, 0.55) }
+      else if (d.key === 'furnace_lit') { if (r() < 0.5) sound.fx('fire', { x, y, z }, 0.35); P.smoke(x + 0.5, y + 1.05, z + 0.5, 1, 0.2, 0.25, 0.16) }
+      else if (isLava(s) && !w.get(x, y + 1, z) && r() < 0.12) P.emit(x + r(), y + 1, z + r(), [255, 140, 40], 1, 0.05, 5.5, 0.09, 2.6, 1.2, 'spark')
+      else if (sh === 'torch' && r() < 0.5) P.smoke(x + 0.5, y + 0.75, z + 0.5, 1, 0.05, 0.2, 0.08, 1, 0.6)
+    }
+  }
+  private emberT = 0
   /** What the camera is surrounded by: water, lava, or the dark of a cave. */
   private air(dt: number) {
     const e = this.r.camera.position, w = this.session.world, f = fluidAt(w, e.x, e.y, e.z), L = this.lightAt(e.x, e.y, e.z), bi = this.stream.biomeAt(Math.floor(e.x), Math.floor(e.z)), B = biomes[bi]
@@ -1030,7 +1065,7 @@ export class Game {
     if (hud.screen !== 'pause') sound.ambient(this.hour(), this.r.u.uRain.value * (this.r.weather === 'clear' ? 0 : 1), this.lightAt(b.x, b.y + 1.5 * S, b.z)[0], this.r.weather === 'snow', under)
     if (this.mode === 'survival' || this.map.fresh) this.mine = true
     this.keep()
-    if (++this.slow % 10 === 0) this.roster()
+    if (++this.slow % 10 === 0) { this.roster(); if (this.ways.some((w) => w.grave)) this.graves() }
     if (now - this.inputAt < 60000) this.active += 0.18
     if (now - this.pulseT > 60500) void this.pulse()
     this.tune(avg, now)
@@ -1076,4 +1111,6 @@ export class Game {
     resetHud()
   }
 }
+/** Colours of the latest gravestone on the map, and of those before it. */
+const GRAVE = ['#ff5a4f', '#8f98a8']
 export const WAY = ['#f5c04f', '#5dc98a', '#7cb8f5', '#ee6c3f', '#c58af0', '#ff7a9a', '#55d6cf', '#ffffff']

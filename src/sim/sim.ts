@@ -1,15 +1,17 @@
 import { aquatic, B, BOXES, byKey, chestTwin, defOf, FLUID, hanging, isWater, OPAQUE, S, SOLID, stateOf, variantOf, WOODS } from '../content/blocks'
 import { dropsOf, FALLS, mineOf } from '../content/survival'
 import { MOB } from '../content/mobs'
-import type { TreeKind } from '../engine/gen/biomes'
+import { biomes, type TreeKind } from '../engine/gen/biomes'
 
 import { grow, isLeaf } from '../engine/gen/flora'
 import { CAGED, type Spawn } from '../engine/gen/structures'
 import { fallBody, raycast } from '../engine/physics'
-import { batchSize, chunkKey, colKey, colPos, CS, CY, forBatch, isShared, keyPos, posKey, type Batch } from '../engine/world'
+import { batchSize, chunkKey, colKey, colPos, CS, CY, forBatch, isShared, keyPos, posKey, WY, type Batch } from '../engine/world'
 import { itemInfo } from '../game/items'
+import { breakCells, facing, soft } from '../game/placing'
 import type { Meta, MobSave, Slots } from '../net/codec'
 import { F, hourOf, type Player, type Session } from '../net/session'
+import { Blaze } from './blaze'
 import { Creatures, raftItem, type Mob } from './creatures'
 import { Fluids } from './fluids'
 import { burning, idle, smelt } from './furnace'
@@ -20,12 +22,16 @@ const R = Math.random, SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const WALL = [[0, -1], [1, 0], [0, 1], [-1, 0]] // where the block behind a wall torch of each rotation is
 /** Blocks that change by themselves. */
 const LIVELY = new Uint8Array(1024)
-for (const [k, d] of byKey) if (k.endsWith('_sapling') || d.shape === 'crop' || ['grass', 'farmland', 'reeds', 'cactus', 'dirt'].includes(k)) LIVELY[d.id] = 1
+for (const [k, d] of byKey) if (k.endsWith('_sapling') || d.shape === 'crop' || ['grass', 'farmland', 'reeds', 'cactus', 'dirt', 'lava'].includes(k)) LIVELY[d.id] = 1
 const TREE: Record<string, [TreeKind, number][]> = { oak: [['oak', 5], ['bigoak', 1]], birch: [['birch', 5], ['tallbirch', 1]], walnut: [['walnut', 1]], pine: [['pine', 6], ['bigpine', 1]], redwood: [['redwood', 1]], maple: [['maple', 1]], cherry: [['cherry', 1]], kapok: [['jungle', 5], ['junglebig', 1]], acacia: [['acacia', 1]], palm: [['palm', 1]], willow: [['willow', 1]] }
 /** How many blocks from its wood a leaf of each kind grows. */
 const HOLD: Record<string, number> = { oak_leaves: 4, birch_leaves: 2, walnut_leaves: 4, pine_leaves: 3, redwood_leaves: 4, maple_leaves: 3, cherry_leaves: 5, kapok_leaves: 5, acacia_leaves: 3, palm_leaves: 4 }
+/** Lands without rain. */
+const DRY = new Set(['desert', 'badlands', 'ashlands', 'oasis'])
 const SOIL = new Set(['grass', 'dirt', 'coarse', 'podzol', 'snowy_grass', 'moss', 'mud', 'farmland'])
 
+/** A list of item piles from another player's game, with everything odd taken out. */
+const clean = (l: any[], n: number): Slots => Array.from({ length: n }, (_, i) => { const e = l[i]; return Array.isArray(e) && itemInfo(e[0]) && e[1] > 0 ? (e[2] ? [e[0], Math.min(64, e[1] | 0), e[2] | 0] : [e[0], Math.min(64, e[1] | 0)]) : null })
 interface Shot { id: number; k: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; n: number; by: Player | null; m: Mob | null; keep: boolean; t: number }
 export const GRAV: Record<string, number> = { arrow: 20, ember: 3.2, egg: 12, snowball: 12, blink_shard: 12, charge: 14 }
 
@@ -33,6 +39,7 @@ export const GRAV: Record<string, number> = { arrow: 20, ember: 3.2, egg: 12, sn
 export class Sim {
   draft: Draft
   fluids: Fluids
+  blaze: Blaze
   mobs: Creatures
   private pop = new Map<number, Uint32Array>()
   private t = 0
@@ -56,6 +63,10 @@ export class Sim {
       washed: (x, y, z, st) => { if (this.physics) for (const [id, n] of dropsOf(st, {})) this.s.spill(id, n, x + 0.5, y + 0.3, z + 0.5) },
       hiss: (x, y, z) => this.s.all({ t: 'hiss', x: x + 0.5, y: y + 1, z: z + 0.5 }),
     })
+    this.blaze = new Blaze(this.draft, {
+      wet: (x, y, z) => this.rained(x, y, z), spreads: () => this.rules.fire !== false, prime: (x, y, z) => this.prime(x, y, z, 4, ''),
+      whole: (x, y, z) => breakCells(this.s.world, x, y, z).map((c) => [c[0], c[1], c[2]]), hiss: (x, y, z) => this.s.all({ t: 'hiss', x: x + 0.5, y: y + 0.5, z: z + 0.5, g: 0.4 }),
+    })
     this.mobs = new Creatures({
       world: s.world, light: (x, y, z) => s.lightAt(x, y, z), biome: (x, z) => s.biomeAt(x, z), hour: () => hourOf(s.env), wet: () => s.env.weather !== 'clear', diff: () => (this.rules.mode === 'survival' || this.rules.diff !== undefined ? this.rules.diff ?? 2 : 2),
       horde: () => ([0.4, 1, 2][this.rules.horde ?? 1] ?? 1),
@@ -72,7 +83,7 @@ export class Sim {
 
   // ------------------------------------------------------------ saving
   load(mobs: MobSave[], pop: string[]) {
-    this.pop.clear(); this.fresh.clear(); this.locks.clear(); this.fires.clear(); this.fluids.clear()
+    this.pop.clear(); this.fresh.clear(); this.locks.clear(); this.fires.clear(); this.fluids.clear(); this.blaze.clear()
     for (const p of pop) { const [k, d] = p.split(':'), b = Uint8Array.from(atob(d), (c) => c.charCodeAt(0)); this.pop.set(+k, new Uint32Array(b.buffer)) }
     this.mobs.load(mobs)
     for (const [k, m] of this.s.meta) if (m.items?.length === 3 && !idle(m)) this.fires.add(k)
@@ -92,7 +103,7 @@ export class Sim {
   /** Land arrived around someone. */
   column(cx: number, cz: number, spawns: Spawn[]) {
     const k = colKey(cx, cz)
-    this.lively.delete(k)
+    this.lively.delete(k); this.blaze.column(this.s.world, cx, cz)
     if (this.s.world.def.type !== 'standard') return
     if (spawns.length) this.fresh.set(k, spawns)
     for (let cy = 0; cy < 5; cy++) { const a = this.s.world.chunks.get(chunkKey(cx, cy, cz)); if (!a || isShared(a)) continue; CAGED.forEach((kind, v) => { let i = -1; while ((i = a.indexOf(S('cage', v), i + 1)) >= 0) this.mobs.cage(cx * CS + (i & 31), cy * CS + (i >> 10), cz * CS + ((i >> 5) & 31), kind) }) }
@@ -115,7 +126,7 @@ export class Sim {
       }
     }
   }
-  dropped(cx: number, cz: number) { this.fresh.delete(colKey(cx, cz)); this.mobs.drop(colKey(cx, cz)); this.lively.delete(colKey(cx, cz)) }
+  dropped(cx: number, cz: number) { this.blaze.dropped(cx, cz); this.fresh.delete(colKey(cx, cz)); this.mobs.drop(colKey(cx, cz)); this.lively.delete(colKey(cx, cz)) }
   left(p: Player) { for (const [k, pid] of this.locks) if (pid === p.pid) this.locks.delete(k); this.mobs.off(p); this.sleepers.delete(p.pid) }
 
   // ------------------------------------------------------------ after a change
@@ -133,6 +144,7 @@ export class Sim {
     forBatch(b, (x, y, z, s) => {
       if (n < 100 && defOf(s).key === 'sponge') this.soak(x, y, z)
       if (flow && (n < 4000 || FLUID[s])) this.fluids.touch(x, y, z)
+      if (n < 4000 || s === B.fire) this.blaze.touch(x, y, z, s)
       if (!phys || n > 4000) return
       if (FALLS.has(s >> 6)) this.falls.add(posKey(x, y, z))
       if (FALLS.has(w.get(x, y + 1, z) >> 6)) this.falls.add(posKey(x, y + 1, z))
@@ -213,7 +225,10 @@ export class Sim {
       this.rot.delete(k)
       const [x, y, z] = keyPos(k), s = this.draft.get(x, y, z)
       if (!isLeaf(s) || !this.s.world.has(x, z)) continue
-      if (spill) this.break(x, y, z); else this.draft.set(x, y, z, 0)
+      if (spill) { this.break(x, y, z); if (++n >= 30) break; continue }
+      // Where nothing else drops, a tree still leaves the odd sapling behind to plant again.
+      this.draft.set(x, y, z, 0)
+      for (const [id, c] of dropsOf(s, {})) if (id.endsWith('_sapling')) this.s.spill(id, c, x + 0.5, y + 0.3, z + 0.5, (R() - 0.5) * 2, 1, (R() - 0.5) * 2)
       if (++n >= 30) break
     }
   }
@@ -256,6 +271,7 @@ export class Sim {
   }
   private tick(x: number, y: number, z: number) {
     const g = this.draft, s = g.get(x, y, z), d = defOf(s), v = variantOf(s), up = g.get(x, y + 1, z), lit = () => { const l = this.s.lightAt(x, y + (SOLID[s] ? 1 : 0), z); return Math.max((l >> 4) - (hourOf(this.s.env) > 19 || hourOf(this.s.env) < 5 ? 11 : 0), l & 15) }
+    if (d.key === 'lava') { if (!v) this.blaze.spark(x, y, z); return }
     if (d.key === 'grass') { if (OPAQUE[up] || (FLUID[up] && !variantOf(up))) g.set(x, y, z, B.dirt); return }
     if (d.key === 'dirt') { if (up && (OPAQUE[up] || FLUID[up])) return; if (lit() >= 9) for (let i = 0; i < 4; i++) { const X = x + Math.floor(R() * 3) - 1, Z = z + Math.floor(R() * 3) - 1, Y = y + Math.floor(R() * 4) - 2; if ((X !== x || Z !== z) && g.get(X, Y, Z) === B.grass) { g.set(x, y, z, B.grass); return } } return }
     if (d.key === 'farmland') {
@@ -305,6 +321,7 @@ export class Sim {
     if (!BOXES.has(d.key)) return null
     let m = this.s.meta.get(k)
     if (m?.items) return m
+    if (d.key === 'grave') return null // only to look at
     const v = variantOf(s), loot = d.key === 'chest' ? v >> 2 : d.key === 'barrel' ? v >> 2 : 0, furnace = d.key.startsWith('furnace')
     m = { items: loot && !furnace && d.key !== 'chest2' ? rollLoot(loot, w.def.seed, x, y, z) : new Array(furnace ? 3 : 27).fill(null) }
     if (loot && !furnace) { this.quiet = true; this.draft.set(x, y, z, stateOf(d.id, v & 3)); this.flush(); this.quiet = false }
@@ -321,7 +338,7 @@ export class Sim {
     const m = this.box(x, y, z), other = twin && this.box(...twin)
     if (!m) return
     this.locks.set(k, p.pid)
-    this.s.tell(p, { t: 'box', x, y, z, kind: other ? 'chest2' : defOf(this.s.world.get(x, y, z)).key.replace('_lit', '').replace('chest2', 'chest'), items: other ? [...m.items!, ...other.items!] : m.items, fire: m.fire ?? 0, heat: m.heat ?? 0, cook: m.cook ?? 0 })
+    this.s.tell(p, { t: 'box', x, y, z, kind: other ? 'chest2' : defOf(this.s.world.get(x, y, z)).key.replace('_lit', '').replace('chest2', 'chest'), items: other ? [...m.items!, ...other.items!] : m.items, fire: m.fire ?? 0, heat: m.heat ?? 0, cook: m.cook ?? 0, who: m.text })
     this.s.all({ t: 'lid', x, y, z, on: true })
   }
   private put(p: Player, m: any, shut: boolean) {
@@ -329,7 +346,16 @@ export class Sim {
     if (this.locks.get(k) !== p.pid) return
     const key = defOf(this.s.world.get(x, y, z)).key
     if (Array.isArray(m.items) && BOXES.has(key)) {
-      const n = key.startsWith('furnace') ? 3 : m.items.length > 27 ? 54 : 27, items: Slots = Array.from({ length: n }, (_, i) => { const e = m.items[i]; return Array.isArray(e) && itemInfo(e[0]) && e[1] > 0 ? (e[2] ? [e[0], Math.min(64, e[1] | 0), e[2] | 0] : [e[0], Math.min(64, e[1] | 0)]) : null }), q: Meta = { items }
+      const n = key.startsWith('furnace') ? 3 : key === 'grave' ? 41 : m.items.length > 27 ? 54 : 27, items = clean(m.items, n), q: Meta = { items }
+      if (n === 41) {
+        const had = this.s.meta.get(k)
+        if (items.every((e) => !e)) { // nothing left to look after
+          this.locks.delete(k); this.quiet = true; this.draft.set(x, y, z, 0); this.flush(); this.quiet = false; this.s.worldMeta([[k, null]])
+          this.s.tell(p, { t: 'boxgone' }); this.s.all({ t: 'puff', x: x + 0.5, y, z: z + 0.5, k: 'grave' })
+          return
+        }
+        if (had) { q.text = had.text; q.at = had.at }
+      }
       if (n === 3) { q.fire = +m.fire || 0; q.heat = +m.heat || 0; q.cook = +m.cook || 0; if (!idle(q)) this.fires.add(k); this.glow(x, y, z, burning(q)) }
       const twin = n === 54 && chestTwin(this.s.world.get, x, y, z)
       if (twin) this.s.worldMeta([[k, { items: items.slice(0, 27) }], [posKey(...twin), { items: items.slice(27) }]])
@@ -352,13 +378,32 @@ export class Sim {
     }
   }
   private spillBox(p: Player, x: number, y: number, z: number) {
-    if (!this.near(p, x, y, z)) return
+    if (!this.near(p, x, y, z) || defOf(this.s.world.get(x, y, z)).key === 'grave') return
     const m = this.box(x, y, z), k = posKey(x, y, z), lock = posKey(...this.main(x, y, z)), who = this.locks.get(lock)
     if (!m) return
     if (who && who !== p.pid) { const q = this.s.players.get(who); if (q) this.s.tell(q, { t: 'boxgone' }) }
     this.locks.delete(lock); this.fires.delete(k)
     for (const e of m.items ?? []) if (e) this.s.spill(e[0], e[1], x + 0.5, y + 0.4, z + 0.5, (R() - 0.5) * 4, 2 + R() * 2, (R() - 0.5) * 4, 0, e[2])
     this.s.worldMeta([[k, null]])
+  }
+  /** Puts up a gravestone holding what someone carried, as near as there is room to where they fell. */
+  private bury(p: Player, m: any) {
+    const items = clean(Array.isArray(m.items) ? m.items : [], 41), w = this.s.world, X = Math.floor(+m.x), Z = Math.floor(+m.z), Y = Math.max(1, Math.min(WY - 2, Math.floor(+m.y + 0.2)))
+    if (items.every((e) => !e) || ![X, Y, Z].every(Number.isFinite)) return
+    const free = (x: number, y: number, z: number) => { const s = w.get(x, y, z); return soft(s) && FLUID[s] !== 2 }
+    let at: [number, number, number] | null = null
+    for (let r = 0; r < 5 && !at; r++) for (let i = -r; i <= r && !at; i++) for (let k = -r; k <= r && !at; k++) {
+      const x = X + i, z = Z + k
+      if (Math.max(Math.abs(i), Math.abs(k)) !== r || !w.inside(x, Y, z) || !w.has(x, z)) continue
+      let y = Y
+      if (free(x, y, z)) while (y > 1 && free(x, y - 1, z)) y--; else while (y < WY - 2 && y < Y + 40 && !free(x, y, z)) y++
+      if (free(x, y, z)) at = [x, y, z]
+    }
+    if (!at) { for (const e of items) if (e) this.s.spill(e[0], e[1], +m.x, +m.y + 0.8, +m.z, (R() - 0.5) * 5, 2 + R() * 3, (R() - 0.5) * 5, 0, e[2]); return }
+    for (const [a, b, c] of breakCells(w, ...at)) this.draft.set(a, b, c, 0)
+    this.draft.set(...at, S('grave', (facing(+m.yaw || 0) + 2) & 3)); this.flush()
+    this.s.worldMeta([[posKey(...at), { items, text: p.name, at: Date.now() }]])
+    this.s.tell(p, { t: 'grave', x: at[0], y: at[1], z: at[2] }); this.s.touchSave()
   }
   private door(x: number, y: number, z: number, open: boolean) {
     const s = this.s.world.get(x, y, z), d = defOf(s)
@@ -406,13 +451,22 @@ export class Sim {
     if (s.k === 'charge') { this.explode(s.x, s.y, s.z, 3.4, name, true, true); return }
     if (s.k === 'blink_shard') { if (s.by) this.s.tell(s.by, { t: 'blink', x: s.x - kx * 0.4, y: s.y + 0.1, z: s.z - kz * 0.4 }); return }
     if (s.k === 'egg' && R() < 0.125) this.mobs.add('chicken', s.x, s.y + 0.1, s.z, { baby: 1200 })
-    if (s.k === 'ember' && wall && s.m) this.s.all({ t: 'puff', x: s.x, y: s.y, z: s.z, k: 'ember' })
+    if (s.k === 'ember' && wall) {
+      if (s.m) this.s.all({ t: 'puff', x: s.x, y: s.y, z: s.z, k: 'ember' })
+      const l = Math.hypot(s.vx, s.vy, s.vz) || 1
+      if (this.rules.grief !== false && this.rules.fire !== false && this.blaze.light(Math.floor(s.x - (s.vx / l) * 0.2), Math.floor(s.y - (s.vy / l) * 0.2), Math.floor(s.z - (s.vz / l) * 0.2))) this.flush()
+    }
     const n = s.k === 'arrow' ? s.n : s.k === 'ember' ? s.n : 0
     if (mob) { if (n) this.mobs.strike(mob, n, { by, kx, kz, kb, kind: s.k, fire: s.k === 'ember' ? 4 : 0 }); else if (by) { this.mobs.noise(s.x, s.y, s.z, 5); this.mobs.strike(mob, 0.01, { by, kx, kz, kb, kind: s.k }) } }
     else if (p && (!s.by || this.pvp)) this.s.tell(p, { t: 'hurt', n: n || 0.01, kind: s.k === 'ember' ? 'ember' : 'arrow', by: name, kx, kz, kb, from: [s.x - s.vx, s.z - s.vz], ...(s.k === 'ember' ? { fire: 4 } : {}) })
     else if (s.k === 'arrow' && s.keep && wall) this.s.spill('arrow', 1, s.x - kx * 0.15, s.y, s.z - kz * 0.15)
   }
   get pvp() { return this.rules.pvp ?? this.rules.mode === 'survival' }
+  /** Rain that reaches this place. Deserts have none. */
+  private rained(x: number, y: number, z: number) {
+    if (this.s.env.weather === 'clear' || this.s.lightAt(x, y, z) >> 4 < 15) return false
+    return this.s.world.def.type !== 'standard' || !DRY.has(biomes[this.s.biomeAt(x, z)]?.key ?? '')
+  }
   /** Rays outwards from the middle, each losing strength to what it passes through. */
   explode(x: number, y: number, z: number, power: number, by: string, grief: boolean, all = false) {
     const w = this.s.world, gone = new Map<number, [number, number, number, number]>()
@@ -423,7 +477,7 @@ export class Sim {
       for (let X = x, Y = y, Z = z; f > 0; f -= 0.225, X += dx * 0.3, Y += dy * 0.3, Z += dz * 0.3) {
         const i = Math.floor(X), j = Math.floor(Y), k = Math.floor(Z), s = w.get(i, j, k)
         if (!s || !w.inside(i, j, k)) continue
-        const h = mineOf(defOf(s)).hard, res = FLUID[s] ? 100 : h < 0 ? 1e9 : h >= 50 ? 1200 : h >= 1.5 ? 6 : h
+        const h = defOf(s).key === 'grave' && this.s.meta.get(posKey(i, j, k))?.items ? -1 : mineOf(defOf(s)).hard, res = FLUID[s] ? 100 : h < 0 ? 1e9 : h >= 50 ? 1200 : h >= 1.5 ? 6 : h
         f -= (res + 0.3) * 0.3
         if (f > 0 && FLUID[s] === 0) gone.set(posKey(i, j, k), [i, j, k, s])
       }
@@ -486,6 +540,7 @@ export class Sim {
       case 'open': return this.open(p, x | 0, y | 0, z | 0)
       case 'box': return this.put(p, m, false)
       case 'shut': return this.put(p, m, true)
+      case 'grave': if (this.rules.graves !== false && this.near(p, x, y, z, 16)) this.bury(p, m); return
       case 'spillbox': return this.spillBox(p, x | 0, y | 0, z | 0)
       case 'hit': {
         const n = Math.max(0, Math.min(40, +m.n || 0)), kx = +m.kx || 0, kz = +m.kz || 0, kb = Math.min(3, +m.kb || 0)
@@ -525,7 +580,7 @@ export class Sim {
     this.t += dt
     if (this.soon.length) { const now = this.soon.filter((q) => q.t <= this.t); if (now.length) { this.soon = this.soon.filter((q) => q.t > this.t); for (const q of now) q.f() } }
     if (this.rules.flow !== false) this.fluids.step(dt)
-    this.random(dt); this.leaves(dt)
+    this.random(dt); this.leaves(dt); this.blaze.step(dt)
     this.flush()
     this.drop(dt); this.furnaces(dt); this.fly(dt); this.burn(dt)
     this.meet(dt); this.mobs.step(dt)

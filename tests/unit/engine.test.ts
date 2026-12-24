@@ -70,7 +70,7 @@ const N6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
 describe('mesher', () => {
   it('winds every face of every state outwards', () => {
     for (const d of blocks) for (let v = 0; v < 64; v++) {
-      if (!d.id || ['cross', 'crop', 'tall', 'campfire', 'pot', 'chain'].includes(d.shape)) continue // plants and flames are seen from both sides
+      if (!d.id || ['cross', 'crop', 'tall', 'campfire', 'fire', 'pot', 'chain'].includes(d.shape)) continue // plants and flames are seen from both sides
       const a = blockMesh(stateOf(d.id, v))
       for (let q = 0; q < a.length / 8; q++) {
         const [p0, p1, p2] = [0, 1, 2].map((k) => dec(a, q * 4 + k).p), n = dec(a, q * 4).n

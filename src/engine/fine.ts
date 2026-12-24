@@ -68,11 +68,11 @@ const RASTER = new Set(['cube', 'log', 'front', 'slab', 'stairs', 'slope', 'pane
 const WHOLE = new Set(['chest', 'chest2', 'barrel', 'furnace', 'furnace_lit', 'loom', 'craft'])
 export const carvable = (s: number) => RASTER.has(defOf(s).shape) && !WHOLE.has(defOf(s).key)
 /** Things that give way when a small block is put where they stand. */
-const SOFT = new Set(['cross', 'tall', 'crop', 'rocks'])
+const SOFT = new Set(['cross', 'tall', 'crop', 'rocks', 'fire'])
 const softAt = (s: number) => !s || !!FLUID[s] || (SOFT.has(defOf(s).shape) && defOf(s).key !== 'web') || defOf(s).key === 'leaf_litter'
 const cubeOf = (s: number) => { if (CUBE[s]) return s; const d = defOf(s), b = byKey.get(d.base); return b && CUBE[b.id << 6] ? b.id << 6 : B.stone }
 /** Blocks that have no small version: their words or patterns belong to a whole cell. */
-export const shrinks = (s: number) => !['text', 'flag', 'sign', 'fluid', 'bits'].includes(defOf(s).shape)
+export const shrinks = (s: number) => !['text', 'flag', 'sign', 'fluid', 'bits', 'fire'].includes(defOf(s).shape)
 
 /** The state of the block that stands for a cell: how much it glows and which ways light cannot pass. */
 export function stateFor(f: Fine): number {

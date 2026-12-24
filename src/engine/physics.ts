@@ -47,8 +47,8 @@ function sweep(b: Body, bs: AABB[], axis: 0 | 1 | 2, d: number): number {
   }
   return d
 }
-/** Moves a body with collision; climbs ledges up to `step` when grounded. */
-export function moveBody(w: World, b: Body, dt: number, step: number, sneak = false) {
+/** Moves a body with collision; climbs ledges up to `step` when grounded, and scrapes over an edge up to `lip` above the feet in mid-air. */
+export function moveBody(w: World, b: Body, dt: number, step: number, sneak = false, lip = 0) {
   let dx = b.vx * dt, dz = b.vz * dt
   const dy = b.vy * dt, r = b.w / 2
   const near = (up: number) => solidsIn(w, b.x - r - Math.abs(dx), b.y + Math.min(0, dy) - 0.1, b.z - r - Math.abs(dz), b.x + r + Math.abs(dx), b.y + b.h + Math.max(0, dy) + up, b.z + r + Math.abs(dz))
@@ -66,13 +66,14 @@ export function moveBody(w: World, b: Body, dt: number, step: number, sneak = fa
   const flat = () => { const mx = sweep(b, bs, 0, dx); b.x += mx; const mz = sweep(b, bs, 2, dz); b.z += mz; return [mx, mz] }
   const [mx, mz] = flat()
   const blocked = Math.abs(mx - dx) > E || Math.abs(mz - dz) > E
-  if (blocked && step && (was || b.ground)) {
+  const up = was || b.ground ? step : lip
+  if (blocked && up) {
     const end = { x: b.x, y: b.y, z: b.z }, got = mx * mx + mz * mz
     Object.assign(b, start)
-    b.y += sweep(b, bs, 1, step)
+    b.y += sweep(b, bs, 1, up)
     const [sx, sz] = flat()
     b.y += sweep(b, bs, 1, -(b.y - start.y))
-    if (sx * sx + sz * sz > got + E) { b.ground = true; if (Math.abs(sx - dx) > E) b.vx = 0; if (Math.abs(sz - dz) > E) b.vz = 0 }
+    if (sx * sx + sz * sz > got + E) { b.ground = true; if (up !== step) b.vy = 0; if (Math.abs(sx - dx) > E) b.vx = 0; if (Math.abs(sz - dz) > E) b.vz = 0 }
     else { Object.assign(b, end); if (Math.abs(mx - dx) > E) b.vx = 0; if (Math.abs(mz - dz) > E) b.vz = 0 }
   } else if (blocked) { if (Math.abs(mx - dx) > E) b.vx = 0; if (Math.abs(mz - dz) > E) b.vz = 0 }
   // Stay glued to stairs and slopes going down.

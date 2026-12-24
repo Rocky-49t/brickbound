@@ -63,7 +63,7 @@ export class Player {
     if (!w.has(Math.floor(b.x), Math.floor(b.z)) && w.inside(Math.floor(b.x), 1, Math.floor(b.z))) { b.vx = b.vy = b.vz = 0; return } // wait for the land to arrive
     const l = Math.hypot(i.x, i.z) || 1, s = Math.sin(this.yaw), c = Math.cos(this.yaw), dx = (i.x * c - i.z * s) / l, dz = (-i.x * s - i.z * c) / l, moving = i.x || i.z ? 1 : 0
     if (this.ride) { this.riding(dt, i, dx * moving, dz * moving); return }
-    const at = (h: number) => fluidAt(w, b.x, b.y + h * S, b.z), feet = at(0.2), waist = at(0.75), head = fluidAt(w, b.x, b.y + this.eyeY - 0.05 * S, b.z), was = this.wet
+    const at = (h: number) => fluidAt(w, b.x, b.y + h * S, b.z), flat = this.swim && b.h < 1.2 * S, feet = at(flat ? 0.08 : 0.2), waist = at(flat ? 0.3 : 0.75), head = fluidAt(w, b.x, b.y + this.eyeY - 0.05 * S, b.z), was = this.wet
     this.wet = head === 1 ? 3 : waist === 1 ? 2 : feet === 1 ? 1 : 0
     this.lava = feet === 2 || waist === 2 ? 1 : 0
     if (!was && this.wet && b.vy < -3 * S) this.on.splash(-b.vy / S)
@@ -93,16 +93,20 @@ export class Player {
       b.vx += ((f.x / h) * v - b.vx) * k; b.vz += ((f.z / h) * v - b.vz) * k; b.vy += (sink - b.vy) * Math.min(1, dt * 3)
       this.peak = b.y
     } else if (deep) {
-      const lavaSlow = this.lava ? 0.5 : 1, cruise = (this.swim ? 5.4 : this.sprint ? 3.2 : 2.3) * M * lavaSlow * this.slow, k = Math.min(1, dt * (this.lava ? 3 : 4.2)), [fx, fz] = flowAt(w, b.x, b.y + 0.4 * S, b.z)
+      const lavaSlow = this.lava ? 0.5 : 1, cruise = (this.swim ? 4.3 : this.sprint ? 2.6 : 1.95) * M * lavaSlow * this.slow, k = Math.min(1, dt * (this.lava ? 3 : 4.2)), [fx, fz] = flowAt(w, b.x, b.y + 0.4 * S, b.z)
       let ty = i.jump ? 2.9 * S * lavaSlow : i.sneak ? -3 * S : -0.9 * S, tx = dx * cruise * moving, tz = dz * cruise * moving
-      if (this.swim && moving && !low) { const f = this.forward(); tx = f.x * cruise; tz = f.z * cruise; ty = f.y * cruise + (i.jump ? 2 * S : 0) }
+      // Forward is wherever the eyes look, up and down too. Without swimming flat out that only counts below the surface.
+      const f = this.forward()
+      if (i.z > 0 && this.swim) { const side = i.x * cruise * 0.5; tx = f.x * cruise + c * side; tz = f.z * cruise - s * side; ty = f.y * cruise + (i.jump ? 2 : i.sneak ? -2 : 0) * S }
+      else if (i.z > 0 && (this.wet === 3 || f.y < -0.5) && Math.abs(f.y) > 0.2 && !i.jump && !i.sneak) ty = f.y * cruise * 1.25
+      if (this.wet < 3 && ty > 0 && !i.jump) ty = Math.min(ty, 0.5 * S) // looking up at the surface keeps the head out, no more
       b.vx += (tx + fx * 1.5 * S - b.vx) * k; b.vz += (tz + fz * 1.5 * S - b.vz) * k; b.vy += (ty - b.vy) * Math.min(1, dt * 5)
       if (this.wet < 3 && this.bank(dx, dz, moving, blockedSide)) b.vy = Math.max(b.vy, 5.6 * S)
       this.peak = b.y
       if (moving || i.jump) { this.strokes += dt; if (this.strokes > 0.75) { this.strokes = 0; this.on.stroke() } }
     } else {
       const [fx, fz] = this.wet || this.lava ? flowAt(w, b.x, b.y + 0.2 * S, b.z) : [0, 0]
-      const v = (bent ? (low ? 1.3 : 1.31) : this.sprint ? 5.75 : 4.32) * M * this.slow * (this.wet ? 0.7 : 1) * (this.lava ? 0.4 : 1) * (web ? 0.2 : 1), slip = b.ground && defOf(w.get(Math.floor(b.x), Math.floor(b.y - this.probe), Math.floor(b.z))).key.includes('ice') && this.world.def.type !== 'flat'
+      const v = (bent ? (low ? 1.3 : 1.31) : this.sprint ? 5.75 : 4.32) * M * this.slow * (this.wet ? (this.sprint ? 0.45 : 0.5) : 1) * (this.lava ? 0.4 : 1) * (web ? 0.2 : 1), slip = b.ground && defOf(w.get(Math.floor(b.x), Math.floor(b.y - this.probe), Math.floor(b.z))).key.includes('ice') && this.world.def.type !== 'flat'
       const k = Math.min(1, dt * (b.ground ? (slip ? 2.2 : 15) : 3.2))
       b.vx += (dx * v * moving + fx * 1.3 * S - b.vx) * k; b.vz += (dz * v * moving + fz * 1.3 * S - b.vz) * k
       if (this.climb) {
@@ -115,17 +119,22 @@ export class Player {
         if ((i.jump || auto) && b.ground) { b.vy = 8.95 * S * Math.sqrt(Math.max(0.25, Math.min(4, R.jump))); b.ground = false; if (this.sprint) { b.vx += dx * 1.6 * S; b.vz += dz * 1.6 * S } this.on.jumped() }
         else if (fluid && !b.ground && this.bank(dx, dz, moving, blockedSide)) b.vy = Math.max(b.vy, this.leap)
         else if (i.jump && fluid && !b.ground) b.vy = Math.max(b.vy, Math.min(3 * S, b.vy + 26 * S * dt))
-        b.vy = Math.max((fluid ? -3 : web ? -1 : -56) * S, b.vy - g * (fluid ? 0.35 : 1) * dt)
+        // Half the pull before moving and half after, so that a jump reaches as high on a slow computer as on a fast one.
+        this.pull = g * (fluid ? 0.35 : 1) * dt * 0.5; b.vy = Math.max((fluid ? -3 : web ? -1 : -56) * S, b.vy - this.pull)
         if (web) this.peak = b.y
         if (this.lava) this.peak = b.y
       }
     }
     // ---- motion, in slices so that nothing tunnels
-    const y0 = b.y, stood = b.ground, px = b.x, pz = b.z, wx = b.vx * dt, wz = b.vz * dt
+    const vx0 = b.vx, vz0 = b.vz, hop = !b.ground && !this.flying && !this.glide && !deep && !this.climb && !!moving, y0 = b.y, stood = b.ground, px = b.x, pz = b.z, wx = b.vx * dt, wz = b.vz * dt
     const n = Math.max(1, Math.ceil((dt * Math.max(Math.abs(b.vx), Math.abs(b.vy), Math.abs(b.vz))) / (0.45 * Math.min(1, this.size)))), step = this.flying || this.glide ? 0 : Math.max(0.07, (this.world.scale === 2 ? 1.05 : 0.6) * this.size)
     let bx = false
-    for (let j = 0; j < n; j++) { const ax = b.vx, az = b.vz; moveBody(w, b, dt / n, step, this.crouch); if ((ax && !b.vx) || (az && !b.vz)) bx = true }
+    for (let j = 0; j < n; j++) { const ax = b.vx, az = b.vz; moveBody(w, b, dt / n, step, this.crouch, hop && b.vy < 3.5 * S ? 0.17 * this.size * this.world.scale : 0); if ((ax && !b.vx) || (az && !b.vz)) bx = true }
     this.blocked = bx || (Math.hypot(b.x - px, b.z - pz) < Math.hypot(wx, wz) * 0.35 && Math.hypot(wx, wz) > 0.004)
+    if (this.pull && b.vy && !b.ground) b.vy -= this.pull
+    this.pull = 0
+    // Pressed against a block in the middle of a jump, the push is kept, so that it carries over the edge as soon as the feet are high enough.
+    if (hop && !b.ground) { if (!b.vx) b.vx = vx0; if (!b.vz) b.vz = vz0 }
     if (this.flying && b.ground && up0 < -1.5 * S) this.flying = false
     const spring = !stood && b.ground && !this.crouch && !this.wet && (this.peak - b.y) / S > 0.3 && defOf(w.get(Math.floor(b.x), Math.floor(b.y - this.probe), Math.floor(b.z))).key === 'gel_block'
     if (spring) { b.vy = Math.sqrt(2 * g * Math.min(60 * S, (this.peak - b.y) * (i.jump ? 1.02 : 0.72))); b.ground = false; this.peak = b.y; this.on.bounce() }
@@ -141,6 +150,7 @@ export class Player {
   /** How far below the feet to look for the floor. */
   private get probe() { return this.size < 1 ? 0.02 : 0.1 }
   private blocked = false
+  private pull = 0
   private leap = 0
   /** Pushing against a shore while afloat: is there room on top of it? Sets how hard to push off to get there. */
   private bank(dx: number, dz: number, moving: number, against: boolean) {

@@ -16,7 +16,7 @@ export interface Mine { hard: number; tool?: ToolKind; /** -1 drops by hand, oth
 const HARD: Record<string, number> = {
   bedrock: -1, obsidian: 50, stone: 1.5, cobble: 2, mossy_cobble: 2, deepslate: 3, duskstone: 2.2, dusk_brick: 2.6, deep_cobble: 3.5, deep_brick: 3.5, steel: 5, copper: 3, gold: 3, diamond_block: 5, azurite_block: 3, emberite_block: 30, coal_block: 5,
   sandstone: 0.8, red_sandstone: 0.8, marble: 1.5, brick: 2, mud_brick: 1.5, terra: 1.25, concrete: 1.8, plaster: 1, asphalt: 1.8, grate: 5, cage: 5, furnace: 3.5, furnace_lit: 3.5,
-  chest2: 2.5, tnt: 0, loom: 2.5, candle: 0.1, pot: 0, chain: 5, sponge: 0.6, gel_block: 0, flag: 0.8, smooth_stone: 2, copper_old: 3,  dirt: 0.5, coarse: 0.5, podzol: 0.5, path: 0.65, farmland: 0.6, grass: 0.6, snowy_grass: 0.6, moss: 0.1, sand: 0.5, redsand: 0.5, ash: 0.4, gravel: 0.6, clay: 0.6, mud: 0.5, snow: 0.2, snow_layer: 0.1, ash_layer: 0.1,
+  chest2: 2.5, tnt: 0, loom: 2.5, candle: 0.1, pot: 0, chain: 5, sponge: 0.6, gel_block: 0, flag: 0.8, smooth_stone: 2, copper_old: 3, grave: 2, dirt: 0.5, coarse: 0.5, podzol: 0.5, path: 0.65, farmland: 0.6, grass: 0.6, snowy_grass: 0.6, moss: 0.1, sand: 0.5, redsand: 0.5, ash: 0.4, gravel: 0.6, clay: 0.6, mud: 0.5, snow: 0.2, snow_layer: 0.1, ash_layer: 0.1,
   ice: 0.5, packed_ice: 0.5, glow: 0.3, lamp: 0.3, lamp_off: 0.3, ember: 0.5, lantern: 2, hand_lantern: 2, campfire: 2, torch: 0, craft: 2.5, chest: 2.5, barrel: 2.5, bed: 0.2, ladder: 0.4, vine: 0.2, web: 4, cactus: 0.4, melon: 1, pumpkin: 1, jack: 1,
   hay: 0.5, thatch: 0.5, carpet: 0.8, mushroom_cap: 0.2, mushroom_stem: 0.2, shelf: 1.5, crate: 2, timber_frame: 2, pebbles: 0, leaf_litter: 0, shells: 0, stalagmite: 0.4, stalactite: 0.4, icicle: 0.1, crystal: 1, crystal_block: 1.5, bone_block: 2, rail: 0.7, sign: 1, button: 0.5, lever: 0.5, text: 0, lily: 0, berry_bush: 0.2,
 }
@@ -31,6 +31,7 @@ function work(d: BlockDef): Mine {
   if (/_ore$/.test(k)) return { hard: k.startsWith('deep_') ? 4.5 : 3, tool: 'pick', level: k.includes('coal') ? 0 : k.includes('gold') || k.includes('diamond') ? 2 : k.includes('emberite') ? 3 : 1 }
   let hard = HARD[k] ?? HARD[b]
   if (['cross', 'tall', 'crop', 'fluid'].includes(d.shape) && hard === undefined) return { hard: d.shape === 'fluid' ? -1 : 0, level: -1, tool: s === 'plant' ? 'shears' : undefined }
+  if (d.shape === 'fire') return { hard: 0, level: 0 }
   if (d.shape.startsWith('door') || d.shape.startsWith('trapdoor')) return s === 'metal' ? { hard: 5, tool: 'pick', level: 0 } : { hard: 3, tool: 'axe', level: -1 }
   if (d.shape === 'bed') hard = 0.2
   if (d.shape === 'flat' && s === 'cloth') hard = 0.1
@@ -68,7 +69,7 @@ const PLANTED: Record<string, string> = { wheat: 'wheat_seeds', carrots: 'carrot
 export function dropsOf(s: number, h: Holding, R: () => number = Math.random): Loot {
   const d = defOf(s), k = d.key, v = variantOf(s), n = (a: number, b: number) => a + Math.floor(R() * (b - a + 1)), out: Loot = []
   const add = (id: string, c = 1) => { if (c > 0) out.push([id, c]) }
-  if (!s || d.shape === 'fluid' || d.shape === 'bits' || !harvests(d, h)) return out
+  if (!s || d.shape === 'fluid' || d.shape === 'bits' || d.shape === 'fire' || !harvests(d, h)) return out
   if (d.shape === 'bed' && v & 4) return out
   if (d.shape === 'door1' && v & 16) return out
   if (d.shape === 'tall' && v & 1) return out

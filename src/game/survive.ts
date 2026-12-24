@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { B, BOXES, defOf, isLava, isWater, SOLID, variantOf } from '../content/blocks'
+import { B, BOXES, BURN, DIR6, defOf, isLava, isWater, SOLID, variantOf } from '../content/blocks'
 import { breakTime, dropsOf, mineOf } from '../content/survival'
 import { isBits } from '../engine/fine'
 import { fluidAt, overlaps, type Hit } from '../engine/physics'
@@ -96,7 +96,11 @@ export class Survive {
     const g = this.g, b = g.p.body
     this.dead = true; this.using = null; this.dig = null; this.reel(); g.dismount(); this.fire = 0; this.effects.clear()
     if (hud.screen === 'inventory') g.closeInv()
-    if (!g.rules.keepInv) {
+    if (!g.rules.keepInv && g.rules.graves !== false) {
+      // Everything waits in a gravestone. Whoever runs the world finds the place for it.
+      const items = g.inv.bury()
+      if (items.some((s) => s)) g.session.send({ t: 'grave', items, x: b.x, y: b.y, z: b.z, yaw: g.p.yaw })
+    } else if (!g.rules.keepInv) {
       const list = g.inv.spill().map((s) => ({ id: s.id, n: s.n, w: s.w, x: b.x, y: b.y + 0.8, z: b.z, vx: (Math.random() - 0.5) * 5, vy: 2 + Math.random() * 3, vz: (Math.random() - 0.5) * 5 }))
       if (list.length) g.session.send({ t: 'drop', list })
     }
@@ -125,15 +129,19 @@ export class Survive {
     // ---- tiredness
     if (hungry) {
       if (p.swim || p.wet >= 2) this.tired += v * dt * 0.01
-      else if (p.sprint && b.ground) this.tired += v * dt * 0.1
+      else if (p.sprint && b.ground) this.tired += v * dt * 0.075
       if (this.effects.has('hunger')) this.tired += dt * 0.1
       if (this.tired > 4) { this.tired -= 4; if (this.sat > 0) this.sat = Math.max(0, this.sat - 1); else this.food = Math.max(0, this.food - 1); this.show() }
     } else { this.food = Math.min(20, this.food + dt); this.tired = 0 }
     // ---- healing and starving
     this.regenT += dt
     if (this.hp < 20) {
-      const quick = this.food >= 20 && this.sat > 0, wait = this.effects.has('regen') ? 1.2 : !hungry ? 1.5 : quick ? 0.5 : 4
-      if (this.regenT > wait && (this.food >= 18 || this.effects.has('regen') || !hungry)) { this.regenT = 0; this.hp = Math.min(20, this.hp + 1); if (hungry && !this.effects.has('regen')) this.tired += quick ? 1.5 * 4 / 4 : 6; this.show() }
+      const quick = this.food >= 20 && this.sat > 0 && hungry, wait = this.effects.has('regen') ? 1.2 : !hungry ? 2 : quick ? 0.8 : 4
+      if (this.regenT > wait && (this.food >= 18 || this.effects.has('regen') || !hungry)) {
+        // Healing is paid for in food: half a heart costs about what running sixty metres does.
+        const n = quick && !this.effects.has('regen') ? Math.min(6, this.sat) / 6 : 1
+        this.regenT = 0; this.hp = Math.min(20, this.hp + n); if (hungry && !this.effects.has('regen')) this.tired += (quick ? 4 : 6) * n; this.show()
+      }
     } else this.regenT = 0
     if (this.food <= 0) { this.starveT += dt; if (this.starveT > 4) { this.starveT = 0; if (this.hp > (this.diff === 1 ? 10 : this.diff === 2 ? 1 : 0)) this.hurt(1, 'hunger') } } else this.starveT = 0
     // ---- breath
@@ -147,9 +155,9 @@ export class Survive {
     if ((this.safeT += dt) > 0.25) {
       this.safeT = 0
       const r = b.w / 2 + 0.06, X = [Math.floor(b.x - r), Math.floor(b.x + r)], Z = [Math.floor(b.z - r), Math.floor(b.z + r)]
-      let cactus = false, camp = false
-      for (let y = Math.floor(b.y - 0.05); y <= Math.floor(b.y + b.h - 0.1); y++) for (const x of X) for (const z of Z) { const k = defOf(this.w.get(x, y, z)); if (k.shape === 'cactus') cactus = true; if (k.shape === 'campfire' && b.y - y < 0.5) camp = true }
-      if (cactus) this.hurt(1, 'cactus'); if (camp) { this.hurt(1, 'campfire') }
+      let cactus = false, camp = false, burning = false
+      for (let y = Math.floor(b.y - 0.05); y <= Math.floor(b.y + b.h - 0.1); y++) for (const x of X) for (const z of Z) { const k = defOf(this.w.get(x, y, z)); if (k.shape === 'cactus') cactus = true; if (k.shape === 'campfire' && b.y - y < 0.5) camp = true; if (k.shape === 'fire' && b.y - y < 0.85) burning = true }
+      if (cactus) this.hurt(1, 'cactus'); if (camp) this.hurt(1, 'campfire'); if (burning && !this.effects.has('fireproof')) { this.fire = Math.max(this.fire, 8); this.hurt(1, 'fire') }
       if (!p.ride && !this.asleep && overlaps(this.w, b.x, b.y + p.eyeY - 0.12, b.z, 0.1, 0.2) && SOLID[this.w.get(Math.floor(b.x), Math.floor(b.y + p.eyeY), Math.floor(b.z))]) this.hurt(1, 'wall')
       if (b.y < 0.2 && this.w.def.type === 'standard') this.hurt(4, 'void')
     }
@@ -174,7 +182,7 @@ export class Survive {
     if (this.rest0 > 0) { this.rest0 -= dt; return }
     if (!this.dig || this.dig.x !== h.x || this.dig.y !== h.y || this.dig.z !== h.z || this.dig.s !== h.state || this.dig.id !== id) { this.dig = { x: h.x, y: h.y, z: h.z, s: h.state, at: 0, id }; this.chipT = 0.2 }
     const d = defOf(this.g.tiny.material(h)), T = breakTime(d, this.holding(), { water: g.p.wet === 3, air: !g.p.body.ground && !g.p.flying && !g.p.wet && !g.p.climb })
-    if (T === Infinity) { this.dig.at = 0; g.swing(); return }
+    if (T === Infinity || g.grave(h)) { this.dig.at = 0; g.swing(); return }
     g.swing()
     this.dig.at += T ? dt / T : 1
     this.chipT += dt
@@ -260,7 +268,7 @@ export class Survive {
     u.t += dt
     if (!down) { if (u.kind === 'bow') this.loose(u.t); this.using = null; return }
     if (u.kind === 'eat') {
-      if (Math.floor((u.t - dt) / 0.2) !== Math.floor(u.t / 0.2)) { sound.fx('munch'); const f = g.p.forward(); g.parts.emit(g.p.body.x + f.x * 0.4, g.p.eye - 0.18 + f.y * 0.4, g.p.body.z + f.z * 0.4, [205, 150, 90], 3, 0.05, 1, 0.05) }
+      if (Math.floor((u.t - dt) / 0.2) !== Math.floor(u.t / 0.2)) { sound.fx('munch'); const f = g.p.forward(); g.parts.crumbs(g.p.body.x + f.x * 0.4, g.p.eye - 0.18 + f.y * 0.4, g.p.body.z + f.z * 0.4, u.id, 3) }
       if (u.t >= 1.6) { this.eat(u.slot); this.using = null; this.more = true }
     }
   }
@@ -311,7 +319,7 @@ export class Survive {
       if (!b.wet) { b.wet = true; b.t = 0; sound.fx('splash', b); g.session.send({ t: 'bob', x: b.x, y: b.y, z: b.z }) }
       const slow = 0.9 ** (dt * 60); b.vx *= slow; b.vz *= slow
       const late = b.t - b.bite, dip = late > 0 && late < 1.1
-      if (late > 0 && late - dt <= 0) { sound.fx('splash', b); g.parts.emit(b.x, b.y + 0.1, b.z, [190, 220, 255], 10, 0.15, 3, 0.07) }
+      if (late > 0 && late - dt <= 0) { sound.fx('splash', b); g.parts.emit(b.x, b.y + 0.1, b.z, [190, 220, 255], 10, 0.15, 3, 0.08, 1, 3, 'drop') }
       if (late > 1.1) b.bite = b.t + 4 + Math.random() * 15
       b.vy += ((dip ? -1.5 : 1.4) - b.vy) * Math.min(1, dt * 8)
     } else { b.vy -= (b.wet ? 6 : 20) * dt }
@@ -365,7 +373,10 @@ export class Survive {
         if (!h || !fresh) return false
         sound.fx('spark'); g.swing()
         if (defOf(h.state).key === 'tnt' && can) { g.session.send({ t: 'fuse', x: h.x, y: h.y, z: h.z }); if (this.on) this.wearSlot(slot, 1); return true }
-        return false
+        // A flame needs something to stand on or something to eat.
+        const n = side(h), [x, y, z] = defOf(h.state).shape === 'cross' ? [h.x, h.y, h.z] : [h.x + n[0], h.y + n[1], h.z + n[2]], old = w.get(x, y, z)
+        if (can && w.inside(x, y, z) && (!old || defOf(old).shape === 'cross') && (SOLID[w.get(x, y - 1, z)] || DIR6.some((d) => BURN[w.get(x + d[0], y + d[1], z + d[2]) >> 6])) && set(x, y, z, B.fire)) { if (this.on) this.wearSlot(slot, 1); g.parts.emit(x + 0.5, y + 0.2, z + 0.5, [255, 210, 120], 8, 0.2, 2, 0.06, 2.4) }
+        return true
       }
     }
     return false

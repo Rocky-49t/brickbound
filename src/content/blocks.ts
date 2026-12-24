@@ -6,7 +6,7 @@ export type Shape =
   | 'button' | 'lever' | 'torch' | 'cross' | 'sign' | 'text'
   | 'fluid' | 'layer' | 'tall' | 'crop' | 'ladder' | 'bed' | 'chest' | 'front' | 'cactus' | 'farmland'
   | 'campfire' | 'flat' | 'smalllamp' | 'door1' | 'trapdoor1' | 'gate' | 'rocks'
-  | 'candle' | 'pot' | 'chain' | 'flag' | 'bits'
+  | 'candle' | 'pot' | 'chain' | 'flag' | 'bits' | 'fire' | 'grave'
 export type Pass = 0 | 1 | 2 // solid, cut-out, translucent
 export type SoundKind = 'stone' | 'wood' | 'grass' | 'sand' | 'glass' | 'metal' | 'snow' | 'cloth'
   | 'dirt' | 'gravel' | 'plant' | 'leaves' | 'deep' | 'brick' | 'mud' | 'water' | 'crystal' | 'ceramic'
@@ -225,7 +225,11 @@ add('neon_pink', 'Pink Neon', 'Lights', { emit: 22, sound: 'glass', shapes: ['sl
 add('neon_cyan', 'Cyan Neon', 'Lights', { emit: 22, sound: 'glass', shapes: ['slab', 'pane'] })
 add('ember', 'Ember Rock', 'Lights', { emit: 18 })
 add('hand_lantern', 'Hand Lantern', 'Lights', { shape: 'smalllamp', s: 'hand_lantern', emit: 28, pass: 1, sound: 'metal' })
-add('campfire', 'Campfire', 'Lights', { shape: 'campfire', s: 'oak_log', t: 'flame', emit: 26, pass: 1, sound: 'wood', solid: false })
+add('campfire', 'Campfire', 'Lights', { shape: 'campfire', s: 'oak_log', t: 'flame_0', emit: 26, pass: 1, sound: 'wood', solid: false })
+/** Pictures a flame runs through. The shader counts on them lying one after another. */
+export const FLAMES = 8
+for (let i = 1; i < FLAMES; i++) tile(`flame_${i}`)
+add('fire', 'Fire', 'Natural', { shape: 'fire', frames: FLAMES, emit: 27, pass: 1, sound: 'cloth', solid: false, hidden: true })
 add('jack', 'Pumpkin Lantern', 'Lights', { shape: 'front', t: 'pumpkin_top', s: 'pumpkin_side', front: 'jack_face', emit: 28, sound: 'wood' })
 
 for (const [k, n, snd] of [['oak', 'Oak', 'wood'], ['walnut', 'Walnut', 'wood'], ['steel', 'Steel', 'metal']] as [string, string, SoundKind][]) {
@@ -301,6 +305,8 @@ add('polished_andesite', 'Polished Andesite', 'Stone', { shapes: CUT })
 add('copper_old', 'Weathered Copper', 'Building', { sound: 'metal', shapes: ALL })
 /** A cell shared by blocks smaller or larger than itself; what it holds is kept outside the block (see engine/fine.ts). */
 add('bits', 'Small Blocks', 'Building', { shape: 'bits', s: 'stone', hidden: true })
+/** Stands where somebody died, with what they carried. Those without anything inside are ordinary blocks to build with. */
+add('grave', 'Gravestone', 'Stone', { shape: 'grave', s: 'grave_side', t: 'grave_top', front: 'grave_front' })
 /** What can stand in a flower pot, by variant. */
 export const POTTED = ['', 'poppy', 'bluebell', 'daisy', 'tulip', 'rose', 'lavender', 'orchid', 'mushroom_red', 'mushroom_brown', 'fern', 'dead_bush', 'cactus', 'reeds', 'crystal', 'berry_bush', ...WOODS.map((w) => w[0] + '_sapling'), ...CORALS.map((c) => 'coral_' + c[0])]
 
@@ -310,7 +316,7 @@ export const aquatic = (key: string) => key === 'seagrass' || key === 'kelp' || 
 export const hanging = (key: string) => key === 'stalactite' || key === 'icicle' || key === 'glow_vine'
 
 /** Blocks with things inside them. */
-export const BOXES = new Set(['chest', 'chest2', 'barrel', 'furnace', 'furnace_lit'])
+export const BOXES = new Set(['chest', 'chest2', 'barrel', 'furnace', 'furnace_lit', 'grave'])
 /** The other half of a double chest, or null when it stands alone. */
 export function chestTwin(get: (x: number, y: number, z: number) => number, x: number, y: number, z: number): [number, number, number] | null {
   const s = get(x, y, z), v = variantOf(s)
@@ -448,6 +454,8 @@ export function boxesOf(state: number, mask = 0): Box[] {
     case 'cross': return [[2, 0, 2, 14, 13, 14]]
     case 'sign': return v & 4 ? [rotBox([0, 3, 0, 16, 13, 1], v & 3)] : [rotBox([0, 6, 7, 16, 16, 8], v & 3), [7, 0, 7, 9, 6, 9]]
     case 'text': return [[2, 4, 2, 14, 12, 14]]
+    case 'fire': return [[0, 0, 0, 16, 14, 16]]
+    case 'grave': return ([[1, 0, 4, 15, 3, 14], [2, 3, 6, 14, 13, 11], [3, 13, 6, 13, 15, 11], [5, 15, 6, 11, 16, 11]] as Box[]).map((b) => rotBox(b, v & 3))
     case 'bits': return [[0, 0, 0, 16, 16, 16]]
   }
 }
@@ -486,6 +494,17 @@ for (const b of blocks) {
     FACEMASK[s] = m; HIDE[s] = h
   }
 }
+/** How readily a block catches fire from one beside it, and how fast fire eats it, by block id. Both follow Minecraft. */
+export const IGNITE = new Uint8Array(1024), BURN = new Uint8Array(1024)
+for (const b of blocks) {
+  const k = b.key, s = b.sound
+  const [i, n] = k === 'tnt' ? [15, 100] : k === 'shelf' ? [30, 20] : k === 'coal_block' ? [5, 5] : b.base === 'thatch' || k === 'hay' ? [60, 20]
+    : ['craft', 'chest', 'chest2', 'barrel', 'loom', 'sign', 'torch', 'campfire', 'lever', 'melon', 'pumpkin', 'jack', 'flag', 'fire'].includes(k) || b.shape === 'bed' || b.shape === 'sign' ? [0, 0]
+    : b.shape === 'log' && s === 'wood' ? [5, 5] : s === 'wood' ? [5, 20] : k === 'leaf_litter' || k === 'web' ? [60, 100] : s === 'leaves' ? [30, 60]
+    : k === 'vine' || k === 'glow_vine' ? [15, 100] : b.shape === 'flat' && s === 'cloth' ? [60, 20] : b.base.startsWith('wool_') || b.base === 'carpet' ? [30, 60]
+    : s === 'plant' && (b.shape === 'cross' || b.shape === 'tall' || k === 'berry_bush') && !aquatic(k) && !k.endsWith('_sapling') && !k.startsWith('mushroom') && k !== 'reeds' ? [60, 100] : [0, 0]
+  IGNITE[b.id] = i; BURN[b.id] = n
+}
 export const isWater = (s: number) => FLUID[s] === 1
 export const isLava = (s: number) => FLUID[s] === 2
 
@@ -511,6 +530,10 @@ function stairShape(get: Get, x: number, y: number, z: number, s: number) {
 export function connectMask(get: Get, x: number, y: number, z: number, s: number) {
   const sh = defOf(s).shape
   if (sh === 'stairs') return stairShape(get, x, y, z, s)
+  if (sh === 'fire') { // the sides it licks at: four walls, the ceiling, and the floor it stands on
+    const n = (i: number, j: number, k: number, b: number) => (IGNITE[get(x + i, y + j, z + k) >> 6] ? b : 0), under = get(x, y - 1, z)
+    return n(1, 0, 0, 1) | n(-1, 0, 0, 2) | n(0, 0, 1, 4) | n(0, 0, -1, 8) | n(0, 1, 0, 16) | (SOLID[under] || IGNITE[under >> 6] ? 32 : 0)
+  }
   if (sh !== 'pane' && sh !== 'fence') return 0
   return (connects(s, get(x + 1, y, z)) ? 1 : 0) | (connects(s, get(x - 1, y, z)) ? 2 : 0) |
     (connects(s, get(x, y, z + 1)) ? 4 : 0) | (connects(s, get(x, y, z - 1)) ? 8 : 0)
@@ -526,7 +549,7 @@ export function rotateState(s: number): number {
     case 'log': case 'chain': return stateOf(id, v === 1 ? 2 : v === 2 ? 1 : 0)
     case 'flag': return stateOf(id, (v & 48) | ((v + 4) & 15))
     case 'slab': return v < 2 ? s : stateOf(id, SLAB_DIR.indexOf(turnDir(SLAB_DIR[v])))
-    case 'stairs': case 'slope': case 'door': case 'trapdoor': case 'sign': case 'door1': case 'trapdoor1': case 'gate': case 'chest': case 'front': case 'bed': case 'ladder': return stateOf(id, (v & ~3) | ((v + 1) & 3))
+    case 'stairs': case 'slope': case 'door': case 'trapdoor': case 'sign': case 'door1': case 'trapdoor1': case 'gate': case 'chest': case 'front': case 'bed': case 'ladder': case 'grave': return stateOf(id, (v & ~3) | ((v + 1) & 3))
     case 'pane': return stateOf(id, v ^ 1)
     case 'flat': return d.key === 'rail' ? stateOf(id, v ^ 1) : s
     case 'button': case 'lever': return stateOf(id, (v & 8) | turnDir(v & 7))
@@ -547,7 +570,7 @@ export function mirrorState(s: number, axis: 0 | 1 | 2): number {
     case 'trapdoor1': return axis === 1 ? s ^ 8 : stateOf(id, (v & ~3) | flipRot(v))
     case 'chest': return axis === 1 ? s : stateOf(id, ((v & ~3) | flipRot(v)) ^ (d.key === 'chest2' ? 4 : 0))
     case 'flag': return axis === 1 ? s : stateOf(id, (v & 48) | ((axis === 0 ? 16 - (v & 15) : 24 - (v & 15)) & 15))
-    case 'sign': case 'gate': case 'front': case 'bed': case 'ladder': return axis === 1 ? s : stateOf(id, (v & ~3) | flipRot(v))
+    case 'sign': case 'gate': case 'front': case 'bed': case 'ladder': case 'grave': return axis === 1 ? s : stateOf(id, (v & ~3) | flipRot(v))
     case 'button': case 'lever': return stateOf(id, (v & 8) | flipDir(v & 7))
     case 'torch': return v && axis !== 1 ? stateOf(id, 1 + flipRot(v - 1)) : s
     default: return s

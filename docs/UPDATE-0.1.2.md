@@ -36,18 +36,25 @@ Notes under an item say how it was done or what to know about it.
 - [x] C8 Eat, spyglass and other interactions while riding
 
 ## Fire, plants, survival
-- [ ] F1 Fire: set flammable blocks alight (wood, leaves, wool...), burns properly, put out by rain eventually
-- [ ] F2 Tall grass looks like one tall plant, not two stacked short ones (both packs)
-- [ ] F3 Hunger too fast: compare with Minecraft hunger/saturation
-- [ ] F4 Health regeneration slightly too fast at full hunger: compare with Minecraft
-- [ ] F5 Withering leaves sometimes drop saplings of that tree
-- [ ] F6 Gravestones: game setting at creation, on by default, survival. On death an unbreakable gravestone holds everything; right-click opens an inventory-like view with "collect all", items go back to their slots when free. Texture in both packs. Off = drop everything. Automatic map waypoints that can be deleted or toggled, telling the newest death from old ones. Vanishes when empty. Others may loot it.
+- [x] F1 Fire: set flammable blocks alight (wood, leaves, wool...), burns properly, put out by rain eventually
+  - block `fire`, simulation in `src/sim/blaze.ts`, flint and steel, lava and embers light it, rule "Fire spreads"
+- [x] F2 Tall grass looks like one tall plant, not two stacked short ones (both packs)
+  - one picture 32 pixels high, cut in two
+- [x] F3 Hunger too fast: compare with Minecraft hunger/saturation
+  - costs were those of Minecraft; sprinting and jumping now cost a quarter less
+- [x] F4 Health regeneration slightly too fast at full hunger: compare with Minecraft
+  - healing at full hunger is slower and paid for in food
+- [x] F5 Withering leaves sometimes drop saplings of that tree
+  - also in creative worlds
+- [x] F6 Gravestones: game setting at creation, on by default, survival. On death an unbreakable gravestone holds everything; right-click opens an inventory-like view with "collect all", items go back to their slots when free. Texture in both packs. Off = drop everything. Automatic map waypoints that can be deleted or toggled, telling the newest death from old ones. Vanishes when empty. Others may loot it.
+  - block `grave`, rule "Gravestones"
 
 ## Looks
 - [ ] L1 Ultra Realistic: items blurry or undetailed
 - [ ] L2 Ultra Realistic: block-breaking overlay more detailed
 - [ ] L3 Ultra Realistic: moss golem and other creatures more HD
-- [ ] L4 Particles more detailed than one solid colour
+- [x] L4 Particles more detailed than one solid colour
+  - `src/game/particles.ts`: bits of the real texture, flames, smoke, glints, drops, hearts
 - [ ] L5 Axe and hoe face backwards in third person
 - [ ] L6 Sword blocking in first person should look like third person
 - [ ] L7 Sitting emote lowers the first-person camera
@@ -83,10 +90,11 @@ Notes under an item say how it was done or what to know about it.
 - [ ] M9 More emoji, from a database or list
 
 ## Moving
-- [ ] V1 Swimming under water slightly slower; wading much slower
+- [x] V1 Swimming under water slightly slower; wading much slower
 - [ ] V2 Swimming animation in third person flails, mostly going up or down
-- [ ] V3 Looking up or down while swimming moves you up or down
-- [ ] V4 Climbing a block takes several tries: jumping up against a block must just work
+- [x] V3 Looking up or down while swimming moves you up or down
+- [x] V4 Climbing a block takes several tries: jumping up against a block must just work
+  - jumps lost height at low frame rates; the push against the block is kept in mid-air
 
 ## Inventory
 - [ ] I1 Creative inventory opens with the search field focused

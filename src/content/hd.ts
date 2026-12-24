@@ -1,5 +1,5 @@
 import { tiles } from './blocks'
-import { paintTiles, recipes, type RGB } from './textures'
+import { heat, paintTiles, recipes, type RGB } from './textures'
 
 /*
  * The realistic texture pack. Each material is drawn from layers of noise, cracks, stones, fibres and leaves at 64 or
@@ -356,6 +356,41 @@ const ferny = (cs: string[], n: number, top = false): Paint => (t) => {
     for (let q = 0; q < steps; q++) { const u = q / steps, z = 0.01 + k * 0.004, w = (1 - u) * 15 * S + 2; t.stroke(x, y, an, L / steps + 1, 1.1 * S * (1 - u * 0.6), p(0.1), z, { tip: 0, wrap: false }); for (const d of [-1, 1]) t.leaf(x + Math.cos(an + d * 1.1) * w * 0.55, y + Math.sin(an + d * 1.1) * w * 0.55, an + d * 1.0, w * 0.62, 2.1 * S, p(0.3 + u * 0.5 + t.R() * 0.2), z + 0.002, { wrap: false }); x += Math.cos(an) * (L / steps); y += Math.sin(an) * (L / steps); an += s * 0.06 }
   }
 }
+/** Plants two blocks tall. Both halves draw the whole plant and each keeps its own part, so that nothing breaks off in the middle. */
+const tallGrass = (top: boolean): Paint => (t) => {
+  t.R = rng(seedOf('tall_grass')); const p = ramp(['#23561b', '#3f7d2f', '#5fa446', '#9bdc74']), o = top ? N : 0; t.clear(p(0.5))
+  for (let k = 0; k < 46; k++) {
+    const back = k < 20, x = (0.14 + (((k * 7) % 23) + t.R()) / 23 * 0.72) * N, c = t.R(), lean = (x / N - 0.5) * 0.7 + (t.R() - 0.5) * 0.45, L = (back ? 0.55 + t.R() * 0.6 : 1.05 + t.R() * 0.78) * N
+    t.stroke(x, N + 1 + o, -Math.PI / 2 + lean * 0.12, L, (back ? 2.6 : 3.1) * S, p(back ? c * 0.15 : 0.1 + c * 0.25), k * 0.0007, { bend: lean * 0.95, tipCol: p(back ? 0.35 + c * 0.2 : 0.55 + c * 0.45), wrap: false, tip: 0.92, shine: 0.2 })
+    if (!back && k % 5 === 1) { let X = x, Y = N + 1 + o, an = -Math.PI / 2 + lean * 0.12; for (let q = 0; q < 40; q++) { X += Math.cos(an) * L / 40; Y += Math.sin(an) * L / 40; an += lean * 0.95 / 40; if (q > 31) for (const d of [-0.7, 0.7]) t.leaf(X + Math.cos(an + d) * 3 * S, Y + Math.sin(an + d) * 3 * S, an + d * 0.6, 4.2 * S, 1.5 * S, hex(q & 1 ? '#c9b878' : '#b3a063'), 0.05, { wrap: false }) } }
+  }
+}
+const tallFern = (top: boolean): Paint => (t) => {
+  t.R = rng(seedOf('tall_fern')); const p = ramp(['#255a1e', '#3d7a30', '#5b9e45', '#86c567']), o = top ? N : 0; t.clear(p(0.5))
+  for (let k = 0; k < 11; k++) {
+    const s = (((k * 4) % 11) / 10) * 2 - 1, L = N * (1.86 - Math.abs(s) * 0.85 - t.R() * 0.16), steps = 30; let x = N / 2 + s * 5 * S, y = N + o, an = -Math.PI / 2 + s * 0.24
+    for (let q = 0; q < steps; q++) {
+      const u = q / steps, z = 0.01 + k * 0.004, w = Math.sin(Math.min(1, (1 - u) * 1.35 + 0.08) * 1.571) * 14.5 * S * Math.min(1, u * 5 + 0.3)
+      t.stroke(x, y, an, L / steps + 1, 1.3 * S * (1 - u * 0.7), p(0.08), z, { tip: 0, wrap: false })
+      if (q > 1) for (const d of [-1, 1]) t.leaf(x + Math.cos(an + d * 1.1) * w * 0.55, y + Math.sin(an + d * 1.1) * w * 0.55, an + d, w * 0.6, 2.4 * S, p(0.2 + u * 0.55 + t.R() * 0.22), z + 0.002, { wrap: false })
+      x += Math.cos(an) * (L / steps); y += Math.sin(an) * (L / steps); an += s * 0.026
+    }
+  }
+}
+/** One picture of a burning flame. */
+const flames = (i: number, narrow: boolean): Paint => {
+  const p = ramp(['#8f1f08', '#dd4a14', '#fb7a1e', '#ffad30', '#ffdc5e', '#fff6c4', '#fffbe6'])
+  return (t) => { t.clear([255, 173, 48]); t.cavity = 0; t.px((x, y, j) => { const h = heat((x + 0.5) / N, 1 - (y + 0.5) / N, i / 8, narrow); t.set(j, p(0.06 + h * 1.02)); t.a[j] = step(-0.03, 0.09, h); t.h[j] = 0; t.s[j] = 0 }) }
+}
+/** The face of a gravestone: dressed rock with a cut border, worn at the foot. */
+const headstone: Paint = (t) => {
+  rock(['#5b5f66', '#777b82', '#8f9399', '#a9adb2'])(t); const e = t.n(5, 5, 4), hi = 13 * 8 * S, top = 3 * 8 * S, moss = ramp(['#2f5220', '#4f7a37', '#7fae57'])
+  t.px((x, y, i) => {
+    const d = Math.min(x - 2 * 8 * S, 14 * 8 * S - x, y - top + 8 * S, hi - y + 2 * S), g = d / S
+    if (g > 5 && g < 8.5) { const k = 1 - Math.abs(g - 6.75) / 1.75; t.h[i] -= 0.022 * k; t.mul(i, 1 - 0.34 * k) }
+    const m = step(0.52, 0.72, e(x, y) + step(0.62, 0.86, y / N) * 0.34 - 0.06); if (m > 0) { t.to(i, moss(e(y, x)), m * 0.9); t.h[i] += 0.012 * m }
+  })
+}
 const GREENS = ['#2f6428', '#4a8a38', '#6cae4e']
 /** A stalk with a few leaves; returns where it ends. */
 const stalk = (t: Sheet, x: number, top: number, bend: number, leaves = 3, w = 1.5) => { const p = ramp(GREENS), L = N - top; t.stroke(x, N, -Math.PI / 2 - bend * 0.5, L, w * S, p(0.25), 0.01, { bend, tip: 0.35, tipCol: p(0.6), wrap: false }); for (let k = 0; k < leaves; k++) { const d = k & 1 ? 1 : -1; t.leaf(x + d * 9 * S, N - (8 + k * 11) * S, d < 0 ? Math.PI + 0.55 : -0.55, 11 * S, 3 * S, p(0.35 + k * 0.15), 0.012, { wrap: false }) } }
@@ -508,7 +543,7 @@ const shoots = (kind: string, k: number): Paint => (t) => {
 /** Names whose ordinary picture is worked out further, with what it is made of. */
 const STUFF: [RegExp, (px: Uint8ClampedArray) => Paint][] = [
   [/^(door|trap|gate|hatch)_steel|^(rail|chain|cage|grate|vent)/, (p) => crisp(p, { stuff: 'metal' })], [/^(hatch|ladder)/, (p) => crisp(p, { stuff: 'wood', h: 0.06, flat: true })], [/^(door|trap|gate|lever|sign)/, (p) => crisp(p, { stuff: 'wood', h: 0.06 })],
-  [/^(lantern|hand_lantern|lamp|torch|wick)/, (p) => crisp(p, { stuff: 'glow' })], [/^flame/, (p) => refine(p, { h: 0.02, soft: 0.6 })], [/^(terra|pot)/, (p) => refine(p, { stuff: 'stone', h: 0.04, soft: 0.5 })],
+  [/^(lantern|hand_lantern|lamp|torch|wick)/, (p) => crisp(p, { stuff: 'glow' })], [/^(terra|pot)/, (p) => refine(p, { stuff: 'stone', h: 0.04, soft: 0.5 })],
 ]
 
 /** One tile of the realistic pack. */
@@ -533,6 +568,11 @@ function byKind(kind: string | undefined, a: any[], name: string): Paint | undef
   const cr = /^(carrots|potatoes|melon_stem|pumpkin_stem)_(\d)$/.exec(name); if (cr) return shoots(cr[1], +cr[2])
   if (kind === 'coral') return fan(a[0])
   if (kind === 'coralBlock') return (t) => { const p = ramp(a[0]), c = t.c(7, 5), v = t.n(6, 6, 5); t.px((x, y, i) => { const j = c.at(x, y), e = c.e[j], m = Math.abs(Math.sin(c.d[j] * 26 + v(x, y) * 5)); t.set(i, p(0.1 + m * 0.5 + v(x, y) * 0.35)); t.h[i] = 0.02 + Math.min(e, 0.3) * 0.12 + m * 0.02; t.s[i] = 0.3 }) }
+  const fl = /^(fire|flame)_(\d)$/.exec(name); if (fl) return flames(+fl[2], fl[1] === 'flame')
+  const tp = /^tall_(grass|fern)_(\d)$/.exec(name); if (tp) return (tp[1] === 'grass' ? tallGrass : tallFern)(tp[2] === '1')
+  if (name === 'grave_front') return headstone
+  if (name === 'grave_side') return rock(['#5b5f66', '#777b82', '#8f9399', '#a9adb2'])
+  if (name === 'grave_top') return patches(rock(['#5b5f66', '#777b82', '#8f9399', '#a9adb2']), own.moss, ['#4a7434', '#5b8a3f', '#6d9c4a'], 0.3)
   if (name === 'tuft') return grassy(['#2f6a22', '#5fa446', '#9bdc74'], 24, 0.35, 0.8)
   if (name === 'pine_leaves_snowy') return foliage(['#163a25', '#27593a', '#417d54'], { needles: true, snow: true })
   if (name === 'copper_old') return metal('#5fae97', { old: true })

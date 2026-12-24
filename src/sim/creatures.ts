@@ -31,13 +31,14 @@ export interface Realm {
 type Foe = { p: Player } | { m: Mob }
 const R = Math.random, rr = (a: number, b: number) => a + R() * (b - a), pick = <T,>(a: readonly T[]) => a[Math.floor(R() * a.length)]
 const turn = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * Math.min(1, k)
+const FIRE = B.fire >> 6
 /** Those who are never forgotten, however many others there are. */
 const LASTING = new Set(['villager', 'golem', 'raft'])
 /** How many ordinary creatures can be awake at once, and how many of any kind. */
 const FULL = 320, PACKED = 1500
 /** How much each food heals; anything else counts for 3. */
 const HEAL: Record<string, number> = { sugar: 2, wheat: 3, carrot: 4, apple: 5, bread: 6, golden_apple: 22, beef: 5, mutton: 4, bone: 1, salmon: 5 }
-export const raftItem = (v: number) => (v && WOODS[v] ? WOODS[v] + '_raft' : 'raft')
+export const raftItem = (v: number) => (v && WOODS[v] ? WOODS[v][0] + '_raft' : 'raft')
 const HERD = new Set(['cow', 'sheep', 'goat', 'horse', 'boar', 'wolf', 'duck', 'pig', 'rabbit', 'fish', 'chicken'])
 const PREY: Record<string, string[]> = { wolf: ['sheep', 'rabbit', 'chicken', 'duck'], bear: ['fish'], golem: ['rotter', 'rattler', 'skitter', 'mirewight', 'ashling', 'fizzler'], rotter: ['villager'], mirewight: ['duck'] }
 const TIPS = [
@@ -601,7 +602,8 @@ export class Creatures {
     if (m.baby > 0) { m.baby -= dt; m.size(); if (m.baby <= 0) m.size() }
     if ((m.kind === 'chicken' || m.kind === 'duck') && m.baby <= 0 && (m.lay -= dt) < 0) { m.lay = rr(300, 600); this.r.spill('egg', 1, m.x, m.y + 0.3, m.z); this.r.all({ t: 'mob', id: m.id, e: 'lay' }) }
     const x = Math.floor(m.x), z = Math.floor(m.z), s = this.r.world.get(x, Math.floor(m.y + 0.3), z), f = FLUID[s]
-    if (f === 2 && !m.def.fireproof && m.kind !== 'raft') { m.fire = 8; if ((m.flash += dt) > 0.5) { m.flash = 0; this.strike(m, 4, { kind: 'lava' }) } }
+    if (s >> 6 === FIRE && !m.def.fireproof && m.kind !== 'raft' && f !== 1) { m.fire = 8; if ((m.flash += dt) > 0.5) { m.flash = 0; this.strike(m, 1, { kind: 'fire' }) } }
+    else if (f === 2 && !m.def.fireproof && m.kind !== 'raft') { m.fire = 8; if ((m.flash += dt) > 0.5) { m.flash = 0; this.strike(m, 4, { kind: 'lava' }) } }
     else if (m.fire > 0) { if (f === 1 || (this.r.wet() && this.r.light(x, Math.floor(m.y + 1), z) >> 4 > 14)) m.fire = 0; else { m.fire -= dt; if ((m.flash += dt) > 1) { m.flash = 0; this.strike(m, 1, { kind: 'fire' }) } } }
     if (m.def.sun && day && !this.r.wet() && m.fire < 1 && f !== 1 && this.r.light(x, Math.floor(m.eye), z) >> 4 > 14) m.fire = 6
     if (m.y < -4) this.list.delete(m.id)

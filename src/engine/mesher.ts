@@ -10,7 +10,7 @@ import { PLANT } from '../content/bounds'
  *  a: x10 y10 z10 (1/16 block) ao2
  *  b: normal4 tile10 sky5 lamp5 turn1 kind2 (0 still, 1 sways, 2 water or turned ground, 3 lava) glow1 tint2 flow1 -1
  * Normals 0-5 are the axes, 6-9 floor slopes and 10-13 ceiling slopes by rotation.
- * Kind: 1 sways, 2 water, 3 lava. On moving fluid the ao bits and the turn bit hold one of 8 directions.
+ * Kind: 1 sways, 2 water, 3 lava. A glowing face with tint 1 is a flame, which runs through its pictures. On moving fluid the ao bits and the turn bit hold one of 8 directions.
  * Texture coordinates are derived from position in the shader.
  */
 export class VertexBuf {
@@ -62,6 +62,7 @@ export function faceTile(s: number, dir: number, box = 0): [number, number] {
     case 'flat': return [d.side, d.key === 'rail' && v & 1 ? 1 : 0]
     case 'campfire': return [d.side, box < 2 ? (dir >> 1 === 1 ? 0 : 1) : 1]
     case 'candle': return [box & 1 ? T.flame : d.side, 0]
+    case 'grave': return [dir === 2 ? d.top : box && dir === ROT_DIR[v & 3] ? d.front : d.side, 0]
     case 'pot': return [box ? T.cactus : dir === 2 ? d.top : d.side, 0]
     default: return [dir === 2 ? d.top : dir === 3 ? d.bottom : d.side, 0]
   }
@@ -329,6 +330,20 @@ export function shapeMesh(out: VertexBuf, s: number, x: number, y: number, z: nu
     }
   }
   if (sh === 'cross') return cross(d.side)
+  /** An upright sheet of flame seen from both sides. Where corner shading would be, it says which picture to begin with. */
+  const now = ((x >> 4) + (y >> 4) * 3 + (z >> 4) * 2) & 3
+  const sheet = (h: number, x0: number, z0: number, x1: number, z1: number) => {
+    for (const [a, b, c, e] of [[x0, z0, x1, z1], [x1, z1, x0, z0]]) { out.v(x + a, y, z + b, now, h); out.v(x + c, y, z + e, now, h); out.v(x + c, y + 16, z + e, now, h); out.v(x + a, y + 16, z + b, now, h) }
+  }
+  if (sh === 'fire') {
+    const f = hiBits(4, d.side, 31, d, 0, 1), g = hiBits(0, d.side, 31, d, 0, 1), m = mask || 32
+    if (m & 48) { sheet(f, 1, 1, 15, 15); sheet(f, 1, 15, 15, 1) }
+    if (m & 33) sheet(g, 15, 0, 15, 16)
+    if (m & 34) sheet(g, 1, 0, 1, 16)
+    if (m & 36) sheet(f, 0, 15, 16, 15)
+    if (m & 40) sheet(f, 0, 1, 16, 1)
+    return
+  }
   if (sh === 'tall') return cross(d.side + (v & 1))
   if (sh === 'crop') {
     const t = d.side + Math.min(d.frames - 1, Math.floor(((v & 7) * d.frames) / 8))
@@ -369,7 +384,7 @@ export function shapeMesh(out: VertexBuf, s: number, x: number, y: number, z: nu
       quad(out, dir, o[0], o[1], o[2], b[ua + 3] - b[ua], b[va + 3] - b[va], NONE, L4, hiBits(dir, t, 0, d, turn) | (sh === 'candle' && bi & 1 ? 1 << 27 : 0))
     }
   })
-  if (sh === 'campfire') { const h = hiBits(4, d.top, light, d) | (1 << 27); for (const [x0, z0, x1, z1] of [[2, 2, 14, 14], [14, 14, 2, 2], [2, 14, 14, 2], [14, 2, 2, 14]]) { out.v(x + x0, y, z + z0, 3, h); out.v(x + x1, y, z + z1, 3, h); out.v(x + x1, y + 16, z + z1, 3, h); out.v(x + x0, y + 16, z + z0, 3, h) } }
+  if (sh === 'campfire') { const h = hiBits(4, d.top, light, d, 0, 1) | (1 << 27); sheet(h, 2, 2, 14, 14); sheet(h, 2, 14, 14, 2) }
 }
 
 function wedge(out: VertexBuf, s: number, d: BlockDef, v: number, x: number, y: number, z: number, light: number, hidden: (dir: number) => boolean) {

@@ -4,7 +4,7 @@ import { craft, leftover, type Recipe, options, type Ing } from './recipes'
 
 /** `w` is wear: uses already spent on a tool. */
 export type Stack = { id: string; n: number; w?: number } | null
-export type BoxKind = 'chest' | 'chest2' | 'barrel' | 'furnace'
+export type BoxKind = 'chest' | 'chest2' | 'barrel' | 'furnace' | 'grave'
 export const HOTBAR = 9
 export const SLOTS = 36 // 0–8 hotbar, 9–35 backpack
 export const ARMOR0 = 36, OFF = 40, GRID = 41, OUT = 50, BOX = 60, ALL = BOX + 54
@@ -38,6 +38,7 @@ export class Inventory {
     if (!t) return false
     if (i >= ARMOR0 && i < OFF) return t.kind === 'armor' && t.slot === i - ARMOR0
     if (i === OUT) return false
+    if (this.box === 'grave' && i >= BOX) return false // things only come out of it
     if (this.box === 'furnace' && i >= BOX) return i === BOX ? true : i === BOX + 1 ? fuelOf(id) > 0 : false
     return true
   }
@@ -130,7 +131,7 @@ export class Inventory {
     let left: Stack = s
     if (i >= SLOTS) left = this.insert(this.insert(s, HOTBAR, SLOTS), 0, HOTBAR)
     else if (this.box === 'furnace') { if (SMELT[s.id]) left = this.insert(left, BOX, BOX + 1); if (left && fuelOf(s.id)) left = this.insert(left, BOX + 1, BOX + 2); if (left === s) left = i < HOTBAR ? this.insert(s, HOTBAR, SLOTS) : this.insert(s, 0, HOTBAR); this.boxed() }
-    else if (this.box) { left = this.insert(s, BOX, BOX + this.room0); this.boxed() }
+    else if (this.box && this.box !== 'grave') { left = this.insert(s, BOX, BOX + this.room0); this.boxed() }
     else if (t?.kind === 'armor' && !this.slots[ARMOR0 + t.slot!]) { this.slots[ARMOR0 + t.slot!] = s; left = null }
     else if (t?.kind === 'shield' && !this.slots[OFF]) { this.slots[OFF] = s; left = null }
     else left = i < HOTBAR ? this.insert(s, HOTBAR, SLOTS) : this.insert(s, 0, HOTBAR)
@@ -272,7 +273,7 @@ export class Inventory {
     this.result(); this.changed()
   }
   /** How many slots the open container has. */
-  private get room0() { return this.box === 'furnace' ? 3 : this.box === 'chest2' ? 54 : 27 }
+  private get room0() { return this.box === 'furnace' ? 3 : this.box === 'chest2' ? 54 : this.box === 'grave' ? GRID : 27 }
   /** Contents of the open container, for saving. */
   boxItems(): Slots { return this.slots.slice(BOX, BOX + this.room0).map(pack) }
   /** Closing the window returns the cursor stack and the grid; whatever does not fit is returned for dropping. */
@@ -285,6 +286,16 @@ export class Inventory {
     for (let i = GRID; i < ALL; i++) this.slots[i] = null
     this.changed()
     return rest
+  }
+  /** Everything carried, slot by slot from the hotbar to the other hand, for a gravestone. Leaves nothing behind. */
+  bury(): Slots { const c = this.cursor; this.cursor = null; if (c) this.insertAny(c); this.emptyGrid(); const all = this.save(0, GRID); this.clear(); return all }
+  /** Takes everything out of a gravestone. Things go back to the slots they were in, or anywhere there is room. */
+  takeAll() {
+    this.inBatch = true
+    for (let i = 0; i < GRID; i++) { const s = this.slots[BOX + i]; if (s && !this.slots[i]) { this.slots[i] = s; this.slots[BOX + i] = null } }
+    for (let i = 0; i < GRID; i++) if (this.slots[BOX + i]) this.slots[BOX + i] = this.insertAny(this.slots[BOX + i])
+    this.inBatch = false
+    this.boxed(); this.changed()
   }
   clear() { this.slots.fill(null); this.cursor = null; this.changed() }
   /** Takes everything out, for when someone dies. */

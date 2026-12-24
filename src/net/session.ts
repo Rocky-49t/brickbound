@@ -509,7 +509,7 @@ export class Session {
     let gone = false
     if (this.meta.size) forBatch(b, (x, y, z, s) => {
       const k = posKey(x, y, z), m = this.meta.get(k), d = defOf(s)
-      if (!m || (m.bits ? d.shape === 'bits' : ['sign', 'text', 'button', 'lever', 'flag'].includes(d.shape) || (m.items && BOXES.has(d.key)))) return
+      if (!m || (m.bits ? d.shape === 'bits' : ['sign', 'text', 'button', 'lever', 'flag', 'grave'].includes(d.shape) || (m.items && BOXES.has(d.key)))) return
       this.meta.delete(k); gone = true
     })
     this.on.edited(b, by, before)
