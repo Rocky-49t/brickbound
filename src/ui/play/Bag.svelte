@@ -14,9 +14,14 @@
   let { game, zoom }: { game: Game; zoom: number } = $props()
   const S = 44, inv = $derived(game.inv)
   let q = $state(''), cat = $state('All'), over = $state<{ slot?: number; item?: string } | null>(null), drag = $state<{ b: 0 | 2; list: number[] } | null>(null)
-  let box: HTMLElement, held = $state<HTMLElement>(), tipEl = $state<HTMLElement>(), at = [0, 0], book = $state(localStorage.getItem('bb-book') === '1'), top = $state(0), W = $state(innerWidth), H = $state(innerHeight), tall = $state(420), wide = $state(480)
+  let box: HTMLElement, held = $state<HTMLElement>(), tipEl = $state<HTMLElement>(), at = [0, 0], book = $state(localStorage.getItem('bb-book') === '1'), leaf = $state(false), top = $state(0), W = $state(innerWidth), H = $state(innerHeight), tall = $state(420), wide = $state(480)
   let grabbed = -1, last = { i: -1, t: 0 }, sweep = false
   const make = $derived(hud.mode === 'creative'), view = $derived(hud.bench || (make && !hud.side ? 'catalog' : 'self'))
+  /** Whether the recipes are open. In creative mode they start out closed every time, since everything can be taken from the catalog. */
+  const open = $derived(make && view === 'self' ? leaf : book)
+  // Whoever opens the catalog can start typing right away. The key that opened it must not end up in the search, not even while it is held down.
+  let find = $state<HTMLInputElement>(), held0 = true
+  $effect(() => { if (view !== 'catalog' || !find) return; held0 = true; const f = find, r = requestAnimationFrame(() => f.focus({ preventScroll: true })); return () => cancelAnimationFrame(r) })
   const list = $derived(view !== 'catalog' || cat === 'Saved' ? [] : searchItems(q, cat, game.scale)), from = $derived(Math.max(0, Math.floor(top / S) - 1) * 9), shown = $derived(list.slice(from, from + 72))
   const plan = $derived.by(() => { void hud.slots; return drag && drag.list.length > 1 ? inv.spread(drag.list, drag.b, false) : new Map<number, number>() })
   // Shrinks to fit when the browser window is small.
@@ -40,8 +45,14 @@
   }
   function outside(e: PointerEvent) { if (box.contains(e.target as Node)) return; const s = inv.takeCursor(e.button !== 2); if (s) game.throwItem(s.id, s.n, s.w); else if (!hud.cursor) game.resume() }
   function key(e: KeyboardEvent) {
-    if ((e.target as HTMLElement).closest('input')) { if (e.key === 'Enter') (e.target as HTMLElement).blur(); return }
-    const d = /^Digit([1-9])$/.exec(e.code), K = app.settings.keys, n = d ? +d[1] - 1 : e.code === K.swap ? OFF : -1
+    const d = /^Digit([1-9])$/.exec(e.code), K = app.settings.keys, typing = (e.target as HTMLElement).closest('input')
+    if (typing) {
+      if (e.repeat && held0) return e.preventDefault()
+      if (e.key === 'Enter') return typing.blur()
+      // Over an item, numbers still put it in the hotbar.
+      if (!(d && over && !e.ctrlKey) && !(e.key === 'Delete' && over?.slot !== undefined && !q)) return
+    }
+    const n = d ? +d[1] - 1 : e.code === K.swap ? OFF : -1
     if (n >= 0 && over) { e.preventDefault(); if (over.slot !== undefined) inv.swapHotbar(over.slot, n); else if (over.item && n < 9) inv.catalogToHotbar(over.item, n) }
     else if (e.code === K.drop && over?.slot !== undefined) { const s = inv.take(over.slot, e.ctrlKey); if (s) game.throwItem(s.id, s.n, s.w) }
     else if (e.key === 'Delete' && make && over?.slot !== undefined) { inv.slots[over.slot] = null; inv.changed() }
@@ -61,22 +72,22 @@
   const wear = $derived(over?.slot !== undefined ? hud.slots[over.slot]?.w ?? 0 : 0)
   const facts = $derived.by(() => { const i = info; if (!i) return []; const o: string[] = []; if (i.dmg) o.push(`${i.dmg} attack damage`); if (i.rate && hud.combat) o.push(`${i.rate} attack speed`); if (i.armor) o.push(`${i.armor} armor`); if (i.food) o.push(`Restores ${i.food[0] / 2} hunger`); if (i.dur) o.push(`${i.dur - wear} of ${i.dur} uses left`); return o })
   const TITLE: Record<string, string> = { self: 'Crafting', table: 'Crafting table', chest: 'Chest', chest2: 'Large chest', barrel: 'Barrel', furnace: 'Furnace', grave: 'Gravestone' }
-  const setCat = (c: string) => { cat = c; top = 0; box.querySelector('.list')?.scrollTo(0, 0) }
+  const setCat = (c: string) => { over = null; cat = c; top = 0; box.querySelector('.list')?.scrollTo(0, 0) }
 </script>
-<svelte:window onkeydown={key} onpointerup={up} onpointermove={follow} onpointerover={follow} bind:innerWidth={W} bind:innerHeight={H} />
+<svelte:window onkeydown={key} onkeyup={() => (held0 = false)} onpointerup={up} onpointermove={follow} onpointerover={follow} bind:innerWidth={W} bind:innerHeight={H} />
 {#snippet slot(i: number, kind = '')}{@const s = hud.slots[i]}{@const p = plan.get(i)}
   <button class="slot {kind}" class:sel={i === hud.selected && i < 9} class:plan={p !== undefined} data-slot={i} aria-label={s ? `${itemInfo(s.id)?.name}, ${s.n}` : 'Empty slot'} onpointerdown={(e) => down(e, i)} onpointerenter={() => enter(i)} onpointerleave={() => (over = null)} oncontextmenu={(e) => e.preventDefault()}>{#if p !== undefined && hud.cursor}<Item id={hud.cursor.id} n={p} w={hud.cursor.w} size={36} />{:else if s}<Item id={s.id} n={s.n} w={s.w} size={36} />{:else if i >= ARMOR0 && i < OFF}<svg viewBox="0 0 24 24"><path d={EMPTY[i - ARMOR0]} /></svg>{:else if i === OFF}<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z" /></svg>{/if}</button>{/snippet}
 <div class="veil bag" role="presentation" onpointerdown={outside} oncontextmenu={(e) => e.preventDefault()}>
   <div class="wrap" style="zoom:{fit}" bind:this={box} bind:offsetHeight={tall} bind:offsetWidth={wide}>
-    {#if book && view !== 'catalog' && view !== 'chest' && view !== 'chest2' && view !== 'barrel' && view !== 'furnace' && view !== 'grave'}<Book {game} hover={(id) => (over = id ? { item: id } : null)} />{/if}
+    {#if open && view !== 'catalog' && view !== 'chest' && view !== 'chest2' && view !== 'barrel' && view !== 'furnace' && view !== 'grave'}<Book {game} hover={(id) => (over = id ? { item: id } : null)} />{/if}
     <div class="card win" role="dialog" aria-label="Inventory">
       {#if view === 'catalog'}
         <div class="cats" role="tablist">{#each [...CATEGORIES, 'Saved'] as c}<button role="tab" aria-selected={cat === c} class:on={cat === c} data-tip={c === 'Saved' ? 'Saved hotbars' : c === 'All' ? 'Everything' : c} aria-label={c} onclick={() => setCat(c)}>{#if CAT_ICON[c]}<Item id={CAT_ICON[c]} size={24} />{:else}<Icon name={c === 'All' ? 'search' : 'star'} size={18} />{/if}</button>{/each}</div>
-        <div class="head"><b>{cat === 'Saved' ? 'Saved hotbars' : cat === 'All' ? 'Everything' : cat}</b><input bind:value={q} placeholder="Search" aria-label="Search items" oninput={() => { if (cat !== 'All') setCat('All'); top = 0; box.querySelector('.list')?.scrollTo(0, 0) }} /></div>
+        <div class="head"><b>{cat === 'Saved' ? 'Saved hotbars' : cat === 'All' ? 'Everything' : cat}</b><input bind:this={find} bind:value={q} placeholder="Search" aria-label="Search items" oninput={() => { over = null; if (cat !== 'All') setCat('All'); top = 0; box.querySelector('.list')?.scrollTo(0, 0) }} /></div>
         {#if cat === 'Saved'}<div class="list saved">{#each [1, 2, 3, 4, 5, 6, 7, 8, 9] as k}{@const h = app.settings.hotbars[k]}<div class="keep"><button class="layout" disabled={!h} onclick={() => load(k)} aria-label="Use saved hotbar {k}">{#each h ?? Array(9).fill(null) as id}<span class="mini">{#if id}<Item {id} size={28} />{/if}</span>{/each}</button><button class="btn small" onclick={() => store(k)}>{h ? 'Replace' : 'Save'}</button></div>{/each}</div>
         {:else}<div class="list" onscroll={(e) => (top = e.currentTarget.scrollTop)}><div style="height:{Math.max(5, Math.ceil(list.length / 9)) * S}px;padding-top:{(from / 9) * S}px" class="items">{#each shown as i (i.id)}<button class="slot flat" data-item={i.id} aria-label={i.name} onpointerdown={(e) => { e.preventDefault(); inv.catalog(i.id, e.button, e.shiftKey); if (e.button === 0) last.i = -1 }} onpointerenter={() => (over = { item: i.id })} onpointerleave={() => (over = null)} oncontextmenu={(e) => e.preventDefault()}><Item id={i.id} size={36} /></button>{:else}<p class="dim none">Nothing is called that.</p>{/each}</div></div>{/if}
       {:else}
-        <div class="head"><b>{view === 'grave' && hud.owner ? `Here lies ${hud.owner}` : TITLE[view]}</b>{#if view === 'grave'}<button class="btn small" onclick={() => { inv.takeAll(); sound.ui('pop'); if (inv.boxItems().some((s) => s)) toast('There is no room for the rest') }}>Collect all</button>{/if}{#if view === 'self' || view === 'table'}<button class="btn small bk" class:on={book} data-tip="Recipes" aria-label="Recipes" aria-pressed={book} onclick={() => { book = !book; localStorage.setItem('bb-book', book ? '1' : '') }}><Icon name="book" size={17} /></button>{/if}</div>
+        <div class="head"><b>{view === 'grave' && hud.owner ? `Here lies ${hud.owner}` : TITLE[view]}</b>{#if view === 'grave'}<button class="btn small" onclick={() => { inv.takeAll(); sound.ui('pop'); if (inv.boxItems().some((s) => s)) toast('There is no room for the rest') }}>Collect all</button>{/if}{#if view === 'self' || view === 'table'}<button class="btn small bk" class:on={open} data-tip="Recipes" aria-label="Recipes" aria-pressed={open} onclick={() => { if (make && view === 'self') { leaf = !leaf; return } book = !book; localStorage.setItem('bb-book', book ? '1' : '') }}><Icon name="book" size={17} /></button>{/if}</div>
         <div class="up {view}">
           {#if view === 'self'}<div class="worn">{#each [0, 1, 2, 3] as i}{@render slot(ARMOR0 + i)}{/each}</div><div class="doll"><Doll avatar={myAvatar()} gear={[0, 1, 2, 3].map((i) => hud.slots[ARMOR0 + i]?.id ?? '')} w={122} h={176} /></div><div class="offs">{@render slot(OFF)}</div>
             <div class="craft g2">{#each [0, 1, 2, 3] as i}{@render slot(GRID + i)}{/each}</div><span class="arrow"></span>{@render slot(OUT, 'out')}
@@ -87,7 +98,7 @@
         </div>
       {/if}
       <div class="base"><div><div class="slots">{#each Array(27) as _, i}{@render slot(i + 9)}{/each}</div><div class="slots hot">{#each Array(9) as _, i}{@render slot(i)}{/each}</div></div>
-        {#if make}<div class="col"><button class="slot act x" aria-label="Delete items" data-tip={hud.cursor ? 'Delete this' : 'Empty the inventory'} onclick={bin}><Icon name="close" size={22} /></button><button class="slot act" class:on={view !== 'catalog'} aria-label="Armor and crafting" data-tip={view === 'catalog' ? 'Armor and crafting' : 'All items'} onclick={() => { if (hud.bench) return; hud.side = !hud.side; for (const s of hud.side ? [] : inv.emptyGrid()) game.throwItem(s.id, s.n, s.w); inv.changed() }}><Icon name={view === 'catalog' ? 'avatar' : 'games'} size={22} /></button></div>{/if}</div>
+        {#if make}<div class="col"><button class="slot act x" aria-label="Delete items" data-tip={hud.cursor ? 'Delete this' : 'Empty the inventory'} onclick={bin}><Icon name="close" size={22} /></button><button class="slot act" class:on={view !== 'catalog'} aria-label="Armor and crafting" data-tip={view === 'catalog' ? 'Armor and crafting' : 'All items'} onclick={() => { if (hud.bench) return; over = null; hud.side = !hud.side; for (const s of hud.side ? [] : inv.emptyGrid()) game.throwItem(s.id, s.n, s.w); inv.changed() }}><Icon name={view === 'catalog' ? 'avatar' : 'games'} size={22} /></button></div>{/if}</div>
     </div>
   </div>
 </div>

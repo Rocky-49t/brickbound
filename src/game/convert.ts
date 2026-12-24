@@ -1,6 +1,7 @@
 import { blocks, boxesOf, byKey, defOf, FLUID, stateOf, variantOf } from '../content/blocks'
 import type { Rules } from '../backend'
 import { decodeWorld, encodeWorld, noExtras, type MetaMap } from '../net/codec'
+import { BED_HEAD } from '../net/use'
 import { BatchBuilder, chunkKey, chunkPos, CS, flatColumn, keyPos, LEGACY, posKey, World, type WorldDef } from '../engine/world'
 
 export type Method = 'shrink' | 'keep'
@@ -44,6 +45,7 @@ export function merge(c: ArrayLike<number>): number {
 function small(s: number): number {
   const d = defOf(s), v = variantOf(s)
   if (d.shape === 'door' || d.shape === 'trapdoor') return v & 0b111000 ? 0 : (byKey.get(d.key + '1')?.id ?? 0) << 6 | (v & 7)
+  if (d.shape === 'bed2') return v >> 2 ? 0 : (byKey.get(d.key.replace('bed2', 'bed'))?.id ?? 0) << 6 | v
   return s
 }
 
@@ -66,6 +68,7 @@ export function convert(save: Uint8Array | null, rules: Rules, method: Method): 
       const [X, Y, Z] = place(cx * CS + (j & 31), cy * CS + (j >> 10), cz * CS + ((j >> 5) & 31)), s = merge(c)
       put(X, Y, Z, s)
       if (defOf(s).shape === 'door1') tops.push([X, Y + 1, Z, s | 16])
+      if (defOf(s).shape === 'bed') { const [i, l] = BED_HEAD[s & 3]; tops.push([X + i, Y, Z + l, s | 4]) }
     }
   }
   // Last, because the cells above a door's foot come out empty.

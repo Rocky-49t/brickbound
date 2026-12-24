@@ -639,7 +639,7 @@ export class Game {
     if (d.key === 'pot' && this.session.can) return this.potted(h)
     if (d.key === 'flag' && this.session.can && !this.p.crouch) { const m = this.session.metaAt(h.x, h.y, h.z); if (!m?.flag) return false; this.commit(new Map(), 'turn flag', [[posKey(h.x, h.y, h.z), { ...m, turn: ((m.turn ?? 0) + 1) & 3 }]]); sound.block('cloth', 'place', at); this.swing(); return true }
     if (d.key === 'craft') { this.openTable(h.x, h.y, h.z); return true }
-    if (d.shape === 'bed') { this.survive.lie(h.x, h.y, h.z); return true }
+    if (d.shape === 'bed' || d.shape === 'bed2') { this.survive.lie(h.x, h.y, h.z); return true }
     if ((d.shape === 'sign' || d.shape === 'text') && this.session.can) { this.editSign(h.x, h.y, h.z, this.session.metaAt(h.x, h.y, h.z) ?? {}); return true }
     return false
   }
@@ -830,7 +830,7 @@ export class Game {
     } else if (P.ride && (m.id === P.ride.id || m.id === 0)) {
       const r = P.ride; P.ride = null; hud.mount = null; P.fit()
       // Off to the side, where there is room.
-      const spots = r.kind === 'horse' ? [[1.05, 0], [-1.05, 0], [0, 1.4], [0, -1.4]].map(([a, b]) => [r.x + Math.cos(r.yaw) * a + Math.sin(r.yaw) * b, r.y + 0.05, r.z - Math.sin(r.yaw) * a + Math.cos(r.yaw) * b]) : [], q = spots.find((s) => !overlaps(this.session.world, s[0], s[1], s[2], 0.3, 1.8)) ?? [r.x, r.y + 0.7, r.z]
+      const U = this.scale, spots = r.kind === 'horse' ? [[1.05, 0], [-1.05, 0], [0, 1.4], [0, -1.4]].map((s) => s.map((n) => n * U)).map(([a, b]) => [r.x + Math.cos(r.yaw) * a + Math.sin(r.yaw) * b, r.y + 0.05, r.z - Math.sin(r.yaw) * a + Math.cos(r.yaw) * b]) : [], q = spots.find((s) => !overlaps(this.session.world, s[0], s[1], s[2], 0.3 * U, 1.8 * U)) ?? [r.x, r.y + 0.7 * U, r.z]
       P.put(q[0], q[1], q[2]); P.free()
     }
   }
@@ -903,7 +903,7 @@ export class Game {
   private ground(x: number, y: number, z: number) {
     const w = this.session.world, X = Math.floor(x), Z = Math.floor(z), here = w.fineAt(X, Math.floor(y - 0.01), Z)
     if (here) return defOf(mainOf(here)).sound
-    const at = w.get(X, Math.floor(y + 0.05), Z), s = at && !isFluid(at) && ['layer', 'flat', 'ladder', 'slab', 'stairs', 'bed'].includes(defOf(at).shape) ? at : w.get(X, Math.floor(y - 0.1), Z)
+    const at = w.get(X, Math.floor(y + 0.05), Z), s = at && !isFluid(at) && ['layer', 'flat', 'ladder', 'slab', 'stairs', 'bed', 'bed2'].includes(defOf(at).shape) ? at : w.get(X, Math.floor(y - 0.1), Z)
     return s && !isFluid(s) ? defOf(s).sound : null
   }
   footstep(x: number, y: number, z: number, size = 1) { const k = this.ground(x, y, z); if (k) sound.block(k, 'step', { x, y, z }, Math.max(0.6, Math.min(1.7, size ** -0.25))) }

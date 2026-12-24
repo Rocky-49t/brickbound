@@ -6,6 +6,7 @@ import { fluidAt, overlaps, type Hit } from '../engine/physics'
 import { BatchBuilder } from '../engine/world'
 import type { Person } from '../net/codec'
 import { F } from '../net/session'
+import { BED_HEAD, turn } from '../net/use'
 import { sound } from './audio'
 import type { Target } from './cast'
 import type { Game } from './game'
@@ -111,7 +112,7 @@ export class Survive {
   respawn() {
     const g = this.g
     this.dead = false; this.hp = 20; this.food = 20; this.sat = 5; this.air = 15; this.tired = 0; this.hurtAt = performance.now() / 1000 + 2
-    if (this.spawn && this.w.has(this.spawn[0], this.spawn[2]) && defOf(this.w.get(...this.spawn)).shape !== 'bed') { this.spawn = null; toast('Your bed is gone') }
+    if (this.spawn && this.w.has(this.spawn[0], this.spawn[2]) && !defOf(this.w.get(...this.spawn)).shape.startsWith('bed')) { this.spawn = null; toast('Your bed is gone') }
     if (this.spawn) { g.p.put(this.spawn[0] + 0.5, this.spawn[1] + 0.6, this.spawn[2] + 0.5); g.settle() } else g.toSpawn()
     this.show(); g.resume(); g.keep(true)
   }
@@ -168,7 +169,7 @@ export class Survive {
     if (under.key === 'farmland' && m > 0.7 && this.g.session.can) { const q = new BatchBuilder(this.w); q.set(Math.floor(b.x), Math.floor(b.y - 0.2), Math.floor(b.z), B.dirt); this.g.session.edit(q.build(this.w)) }
     let n = Math.floor(m - 3 + 0.001)
     if (this.g.rules.falls === false) return
-    if (under.key === 'hay' || under.base === 'hay') n = Math.floor(n * 0.2); else if (under.shape === 'bed' || under.sound === 'leaves' || under.key === 'snow' || under.sound === 'cloth') n = Math.floor(n * 0.5)
+    if (under.key === 'hay' || under.base === 'hay') n = Math.floor(n * 0.2); else if (under.shape === 'bed' || under.shape === 'bed2' || under.sound === 'leaves' || under.key === 'snow' || under.sound === 'cloth') n = Math.floor(n * 0.5)
     if (n > 0 && this.on) { this.hurt(n, 'fall'); sound.fx('thud') }
   }
 
@@ -288,8 +289,8 @@ export class Survive {
     if (f < 0.1) return
     const at = g.inv.has('arrow')
     if (this.on) { if (at < 0) return; g.inv.use(at); this.wearSlot(g.inv.selected, 1) }
-    const d = g.p.forward(), v = 60 * f, b = g.p.body
-    g.session.send({ t: 'shoot', k: 'arrow', x: b.x + d.x * 0.3, y: g.p.eye - 0.1 + d.y * 0.3, z: b.z + d.z * 0.3, vx: d.x * v + b.vx, vy: d.y * v, vz: d.z * v + b.vz, n: 2 * (v / 20) * (f >= 1 ? 1.25 : 1), keep: this.on })
+    const d = g.p.forward(), v = 60 * f, u = v * g.scale, b = g.p.body
+    g.session.send({ t: 'shoot', k: 'arrow', x: b.x + d.x * 0.3, y: g.p.eye - 0.1 + d.y * 0.3, z: b.z + d.z * 0.3, vx: d.x * u + b.vx, vy: d.y * u, vz: d.z * u + b.vz, n: 2 * (v / 20) * (f >= 1 ? 1.25 : 1), keep: this.on })
     sound.fx('twang')
   }
 
@@ -297,7 +298,7 @@ export class Survive {
   cast() {
     const g = this.g, f = g.p.forward()
     if (this.bob) return this.pullIn()
-    this.bob = { x: g.p.body.x + f.x * 0.5, y: g.p.eye - 0.1, z: g.p.body.z + f.z * 0.5, vx: f.x * 15, vy: f.y * 15 + 3, vz: f.z * 15, t: 0, bite: 4 + Math.random() * 18 * (g.r.weather === 'rain' ? 0.6 : 1), wet: false }; sound.fx('cast')
+    this.bob = { x: g.p.body.x + f.x * 0.5, y: g.p.eye - 0.1, z: g.p.body.z + f.z * 0.5, vx: f.x * 15 * g.scale, vy: (f.y * 15 + 3) * g.scale, vz: f.z * 15 * g.scale, t: 0, bite: 4 + Math.random() * 18 * (g.r.weather === 'rain' ? 0.6 : 1), wet: false }; sound.fx('cast')
   }
   private pullIn() {
     const g = this.g, b = this.bob!, late = b.t - b.bite
@@ -314,7 +315,7 @@ export class Survive {
     this.crackShow()
     this.line.visible = this.cork.visible = !!b
     if (!b) return
-    if (g.inv.held?.id !== 'fishing_rod' || Math.hypot(b.x - g.p.body.x, b.z - g.p.body.z) > 34) return this.reel()
+    if (g.inv.held?.id !== 'fishing_rod' || Math.hypot(b.x - g.p.body.x, b.z - g.p.body.z) > 34 * g.scale) return this.reel()
     b.t += dt
     const f = fluidAt(this.w, b.x, b.y, b.z)
     if (f === 1) {
@@ -324,11 +325,11 @@ export class Survive {
       if (late > 0 && late - dt <= 0) { sound.fx('splash', b); g.parts.emit(b.x, b.y + 0.1, b.z, [190, 220, 255], 10, 0.15, 3, 0.08, 1, 3, 'drop') }
       if (late > 1.1) b.bite = b.t + 4 + Math.random() * 15
       b.vy += ((dip ? -1.5 : 1.4) - b.vy) * Math.min(1, dt * 8)
-    } else { b.vy -= (b.wet ? 6 : 20) * dt }
+    } else { b.vy -= (b.wet ? 6 : 20) * g.scale * dt }
     const s = this.w.get(Math.floor(b.x + b.vx * dt), Math.floor(b.y + b.vy * dt), Math.floor(b.z + b.vz * dt))
     if (SOLID[s]) { b.vx = b.vz = 0; b.vy = 0 } else { b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt }
     this.cork.position.set(b.x, b.y + 0.04, b.z)
-    const y = g.p.yaw, from = new THREE.Vector3(g.p.body.x + Math.cos(y) * 0.32 - Math.sin(y) * 0.75, g.p.eye + 0.28, g.p.body.z - Math.sin(y) * 0.32 - Math.cos(y) * 0.75), a = this.line.geometry.attributes.position as THREE.BufferAttribute
+    const y = g.p.yaw, S = g.p.S, from = new THREE.Vector3(g.p.body.x + (Math.cos(y) * 0.32 - Math.sin(y) * 0.75) * S, g.p.eye + 0.28 * S, g.p.body.z - (Math.sin(y) * 0.32 + Math.cos(y) * 0.75) * S), a = this.line.geometry.attributes.position as THREE.BufferAttribute
     for (let i = 0; i <= 12; i++) { const k = i / 12; a.setXYZ(i, from.x + (b.x - from.x) * k, from.y + (b.y + 0.1 - from.y) * k - Math.sin(k * Math.PI) * 0.5, from.z + (b.z - from.z) * k) }
     a.needsUpdate = true
   }
@@ -346,17 +347,17 @@ export class Survive {
       case 'map': if (fresh) void g.readMap(spend); return true
       case 'rod': if (fresh) this.cast(); return true
       case 'armor': if (fresh) { const at = ARMOR0 + i.slot!, had = g.inv.slots[at]; g.inv.slots[at] = s; g.inv.slots[slot] = had; g.inv.changed(); sound.fx('equip') } return true
-      case 'throw': if (!fresh) return true; g.session.send({ t: 'shoot', k: i.id, x: b.x + f.x * 0.3, y: g.p.eye - 0.1, z: b.z + f.z * 0.3, vx: f.x * 24 + b.vx, vy: f.y * 24 + 2, vz: f.z * 24 + b.vz, n: 0 }); spend(); sound.fx('throw'); return true
-      case 'egg': if (h && fresh) { const n = side(h); g.session.send({ t: 'spawn', k: i.mob, x: h.x + n[0] + 0.5, y: h.y + n[1], z: h.z + n[2] + 0.5 }); spend() } return true
+      case 'throw': if (!fresh) return true; g.session.send({ t: 'shoot', k: i.id, x: b.x + f.x * 0.3, y: g.p.eye - 0.1, z: b.z + f.z * 0.3, vx: f.x * 24 * g.scale + b.vx, vy: (f.y * 24 + 2) * g.scale, vz: f.z * 24 * g.scale + b.vz, n: 0 }); spend(); sound.fx('throw'); return true
+      case 'egg': if (h && fresh) { const n = side(h); g.session.send({ t: 'spawn', k: i.mob, x: h.x + n[0] + 0.5 + n[0] * (g.scale - 1) / 2, y: h.y + n[1], z: h.z + n[2] + 0.5 + n[2] * (g.scale - 1) / 2 }); spend() } return true
       case 'raft': {
         if (!fresh) return true
-        const q = g.aim(6, false)
+        const q = g.aim(6 * g.scale, false)
         if (q && isWater(q.state)) { g.session.send({ t: 'spawn', k: 'raft', v: raftWood(i.id), x: q.px, y: q.y + 0.9, z: q.pz, yaw: g.p.yaw }); spend(); sound.block('wood', 'place', q) } else toast('Launch it on water')
         return true
       }
       case 'bucket': {
         if (!fresh || !can) return true
-        const liquid = i.id !== 'bucket', q = g.aim(5, !liquid ? false : true)
+        const liquid = i.id !== 'bucket', q = g.aim(5 * g.scale, !liquid ? false : true)
         if (!liquid) {
           if (!q || !(isWater(q.state) || isLava(q.state)) || variantOf(q.state)) return true
           const lava = isLava(q.state)
@@ -393,13 +394,14 @@ export class Survive {
 
   // ------------------------------------------------------------ beds
   lie(x: number, y: number, z: number) {
-    const g = this.g, h = g.hour(), s = this.w.get(x, y, z), v = variantOf(s), off = [[0, 1], [-1, 0], [0, -1], [1, 0]][v & 3]
-    const [hx, hz] = v & 4 ? [x, z] : [x + off[0], z + off[1]]
+    const g = this.g, h = g.hour(), s = this.w.get(x, y, z), v = variantOf(s), off = BED_HEAD[v & 3], wide = defOf(s).shape === 'bed2', S = g.p.S
+    // where the head end is, and for wide beds how far the middle is from there
+    const [hx, hz] = wide ? turn(-((v >> 2) & 1), 3 - (v >> 3), v & 3).map((q, i) => q + (i ? z : x)) : v & 4 ? [x, z] : [x + off[0], z + off[1]], mid = wide ? turn(0.5, 0, v & 3) : [0, 0]
     if (!this.spawn || this.spawn.join() !== [hx, y, hz].join()) { this.spawn = [hx, y, hz]; toast('You will wake up here from now on'); g.keep(true) }
     if (h > 5.6 && h < 18.8 && g.session.env.weather === 'clear') { toast('You can only sleep at night'); return }
     if (this.on && g.cast.danger(8)) { toast('You cannot sleep now. Something is prowling nearby'); return }
     g.p.flying = false
-    this.asleep = { x: hx, y, z: hz, t: 0 }; g.p.put(hx + 0.5 - off[0] * 0.4, y + 0.6, hz + 0.5 - off[1] * 0.4); g.p.yaw = Math.atan2(off[0], off[1]); g.p.pitch = 0.3; g.session.send({ t: 'sleep', on: true }); hud.sleep = 0.01
+    this.asleep = { x: hx, y, z: hz, t: 0 }; g.p.put(hx + 0.5 + mid[0] - off[0] * 0.4 * S, y + (wide ? 0.85 : 0.6), hz + 0.5 + mid[1] - off[1] * 0.4 * S); g.p.yaw = Math.atan2(off[0], off[1]); g.p.pitch = 0.3; g.session.send({ t: 'sleep', on: true }); hud.sleep = 0.01
   }
   wake() { if (!this.asleep) return; const a = this.asleep; this.asleep = null; hud.sleep = 0; this.g.session.send({ t: 'sleep', on: false }); this.g.p.put(a.x + 0.5, a.y + 0.62, a.z + 0.5); this.g.p.free() }
   flags() { return (this.asleep ? F.sleep : 0) | (this.using?.kind === 'guard' ? F.guard : 0) | (this.using && this.using.kind !== 'guard' ? F.using : 0) | (this.dead ? F.dead : 0) | (this.on ? F.survival : 0) | (this.fire > 0 ? F.fire : 0) }

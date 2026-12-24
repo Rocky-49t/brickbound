@@ -35,7 +35,9 @@ export interface ItemInfo {
 export const STACK = 64
 const info = new Map<string, ItemInfo>()
 const add = (i: Partial<ItemInfo> & { id: string; name: string; cat: ItemCat }) => { info.set(i.id, { max: STACK, state: 0, only: 0, ...i } as ItemInfo) }
-for (const b of blocks) if (b.id && b.key !== 'lamp_off' && !b.hidden) add({ id: b.key, name: b.name, cat: b.cat, state: b.id << 6, only: b.only, ...(b.shape === 'bed' ? { max: 1 } : b.shape === 'sign' ? { max: 16 } : {}) })
+// Doors, trapdoors and beds for half-size blocks stand where their one-metre versions do, although some of them came much later.
+const twin = (k: string) => byKey.get(k.startsWith('bed2') ? k.replace('bed2', 'bed') : k + '1')
+for (const b of blocks.filter((b) => b.only !== 2).flatMap((b) => (b.only === 1 ? [b, ...blocks.filter((q) => q.only === 2 && twin(q.key) === b)] : [b]))) if (b.id && b.key !== 'lamp_off' && !b.hidden) add({ id: b.key, name: b.name, cat: b.cat, state: b.id << 6, only: b.only, ...(b.shape === 'bed' || b.shape === 'bed2' ? { max: 1 } : b.shape === 'sign' ? { max: 16 } : {}) })
 
 // Materials ------------------------------------------------------------------
 const mat = (id: string, name: string, art: string, ramp: string, o: Partial<ItemInfo> = {}, fill?: string) => { sprite(id, art, ramp, fill); add({ id, name, cat: 'Materials', ...o }) }
@@ -123,7 +125,7 @@ function carvedInfo(id: string): ItemInfo | undefined {
 export const itemInfo = (id: string) => info.get(id) ?? (isFlag(id) ? flags.get(id) ?? flagInfo(id) : isCarved(id) ? carvedInfo(id) : undefined)
 export const ALL_ITEMS = [...info.values()]
 /** Items that make sense in a world of this scale. */
-export const itemsFor = (scale: 1 | 2) => ALL_ITEMS.filter((i) => (!i.only || i.only === scale) && (scale === 1 || !['Materials', 'Food', 'Gear', 'Creatures'].includes(i.cat)))
+export const itemsFor = (scale: 1 | 2) => ALL_ITEMS.filter((i) => !i.only || i.only === scale)
 export const CATEGORIES = ['All', 'Natural', 'Wood', 'Stone', 'Building', 'Glass', 'Enamel', 'Cloth', 'Lights', 'Working', 'Gear', 'Food', 'Materials', 'Creatures', 'Tools'] as const
 export const CAT_ICON: Record<string, string> = { Natural: 'grass', Wood: 'oak_planks', Stone: 'stone_brick', Building: 'brick', Glass: 'glass_azure', Enamel: 'enamel_red', Cloth: 'wool_blue', Lights: 'lantern', Working: 'chest', Gear: 'iron_pick', Food: 'apple', Materials: 'diamond', Creatures: 'spawn_cow', Tools: 'tool:wand' }
 const FROM: Record<string, string> = { chest2: 'chest', lamp_off: 'lamp', furnace_lit: 'furnace', farmland: 'dirt', wheat: 'wheat_seeds', carrots: 'carrot', potatoes: 'potato', melon_stem: 'melon_seeds', pumpkin_stem: 'pumpkin_seeds' }
@@ -146,7 +148,7 @@ export function fuelOf(id: string): number {
   if (/raft$/.test(id)) return 60
   if (/^wood_/.test(id)) return 10
   const d = byKey.get(id)
-  if (d?.sound === 'cloth' && d.cat === 'Cloth') return d.shape === 'flat' ? 3 : d.shape === 'bed' ? 15 : 5
+  if (d?.sound === 'cloth' && d.cat === 'Cloth') return d.shape === 'flat' ? 3 : d.shape === 'bed' || d.shape === 'bed2' ? 15 : 5
   return d?.sound === 'wood' ? (d.shape === 'slab' ? 7.5 : 15) : 0
 }
 export const SMELT: Record<string, string> = {

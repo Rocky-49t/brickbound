@@ -3,7 +3,7 @@ import { Mini, Sculpt, sizeOf } from '../engine/fine'
 import { BatchBuilder, keyPos, posKey, type World } from '../engine/world'
 import type { MetaMap } from './codec'
 
-const turn = (x: number, z: number, r: number): [number, number] => { for (let i = 0; i < r; i++) [x, z] = [-z, x]; return [x, z] }
+export const turn = (x: number, z: number, r: number): [number, number] => { for (let i = 0; i < r; i++) [x, z] = [-z, x]; return [x, z] }
 export const BED_HEAD: [number, number][] = [[0, 1], [-1, 0], [0, -1], [1, 0]] // from foot to head, by rotation
 /** All cells of the thing that contains this one, when it is bigger than a block: doors, trapdoors, beds, tall plants. */
 export function leafCells(w: { get: World['get'] }, x: number, y: number, z: number): [number, number, number][] {
@@ -13,6 +13,11 @@ export function leafCells(w: { get: World['get'] }, x: number, y: number, z: num
   if (d.shape === 'tall') return pair(0, v & 1 ? -1 : 1, 0)
   if (d.shape === 'bed') { const [dx, dz] = BED_HEAD[v & 3], q = v & 4 ? -1 : 1; return pair(dx * q, 0, dz * q) }
   if (d.shape === 'trapdoor1' || d.shape === 'gate') return [[x, y, z]]
+  if (d.shape === 'bed2') {
+    const col = (v >> 2) & 1, row = v >> 3, out: [number, number, number][] = []
+    for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) { const [dx, dz] = turn(c - col, r - row, v & 3), q = w.get(x + dx, y, z + dz); if (blockId(q) === d.id && (variantOf(q) & 3) === (v & 3)) out.push([x + dx, y, z + dz]) }
+    return out
+  }
   if (!door && d.shape !== 'trapdoor') return []
   const col = (v >> 3) & 1, row = v >> 4, out: [number, number, number][] = []
   for (let c = 0; c < 2; c++) for (let r = 0; r < (door ? 4 : 2); r++) {

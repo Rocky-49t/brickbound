@@ -33,7 +33,7 @@ function work(d: BlockDef): Mine {
   if (['cross', 'tall', 'crop', 'fluid'].includes(d.shape) && hard === undefined) return { hard: d.shape === 'fluid' ? -1 : 0, level: -1, tool: s === 'plant' ? 'shears' : undefined }
   if (d.shape === 'fire') return { hard: 0, level: 0 }
   if (d.shape.startsWith('door') || d.shape.startsWith('trapdoor')) return s === 'metal' ? { hard: 5, tool: 'pick', level: 0 } : { hard: 3, tool: 'axe', level: -1 }
-  if (d.shape === 'bed') hard = 0.2
+  if (d.shape === 'bed' || d.shape === 'bed2') hard = 0.2
   if (d.shape === 'flat' && s === 'cloth') hard = 0.1
   hard ??= { stone: 1.5, deep: 3, brick: 2, ceramic: 1.25, metal: 3.5, crystal: 3, wood: 2, leaves: 0.2, plant: 0, glass: 0.3, cloth: 0.8, grass: 0.6, dirt: 0.5, sand: 0.5, gravel: 0.6, mud: 0.6, snow: 0.2, water: -1 }[s] ?? 1
   if (k === 'web') return { hard, tool: 'sword', level: 0 }
@@ -70,7 +70,7 @@ export function dropsOf(s: number, h: Holding, R: () => number = Math.random): L
   const d = defOf(s), k = d.key, v = variantOf(s), n = (a: number, b: number) => a + Math.floor(R() * (b - a + 1)), out: Loot = []
   const add = (id: string, c = 1) => { if (c > 0) out.push([id, c]) }
   if (!s || d.shape === 'fluid' || d.shape === 'bits' || d.shape === 'fire' || !harvests(d, h)) return out
-  if (d.shape === 'bed' && v & 4) return out
+  if (d.shape === 'bed' ? v & 4 : d.shape === 'bed2' && v >> 2) return out
   if (d.shape === 'door1' && v & 16) return out
   if (d.shape === 'tall' && v & 1) return out
   if (d.sound === 'leaves') {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { B, byKey, defOf, S, stateOf } from '../../src/content/blocks'
+import { B, byKey, defOf, S, stateOf, WOODS } from '../../src/content/blocks'
+import { BED_HEAD, turn } from '../../src/net/use'
 import { convert, merge } from '../../src/game/convert'
 import { decodeWorld, encodeWorld, noExtras } from '../../src/net/codec'
 import { diffWorld } from '../../src/net/codec'
@@ -22,6 +23,16 @@ describe('turning half-size worlds into full-size ones', () => {
     w.apply(e.build()); const r = convert(encodeWorld(w, m), {}, 'shrink'), o = open(r.data); expect(r.rules.world).toMatchObject({ scale: 1, type: 'flat' }); expect(r.rules.spawn).toEqual([0.25, 64, 0.25, 0])
     expect(defOf(o.w.get(0, 64, 0))).toMatchObject({ base: 'oak_planks' }); expect(defOf(o.w.get(1, 64, 0)).key).toBe('oak_door1'); expect(o.w.get(1, 65, 0)).toBe(o.w.get(1, 64, 0) | 16); expect(defOf(o.w.get(1, 66, 0)).base).toBe('oak_planks'); expect(o.w.get(0, 67, 0)).toBe(0)
     expect(o.s.meta.get(posKey(3, 64, 2))).toEqual({ text: 'Hi' }); expect(o.s.meta.get(posKey(7, 64, 0))!.links).toEqual([posKey(1, 64, 0)]); expect(o.w.get(40, 63, 40)).toBe(B.grass)
+  })
+  it('shrinks beds and the doors of every wood', () => {
+    const w = world(LEGACY), e = new BatchBuilder()
+    for (let q = 0; q < 4; q++) for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) { const [i, k] = turn(c, r, q); e.set(300 + q * 16 + i - (q === 1 || q === 2 ? 1 : 0) + (q === 1 || q === 2 ? 2 : 0), 64, 300 + k + (q > 1 ? 1 : 0), stateOf(byKey.get('bed2_teal')!.id, q | (c << 2) | (r << 3))) }
+    for (const [i, k] of WOODS.map((x) => x[0]).entries()) for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) e.set(300 + i * 4 + c, 64 + r, 340, stateOf(byKey.get(`${k}_door`)!.id, (c << 3) | (r << 4)))
+    w.apply(e.build()); const o = open(convert(encodeWorld(w, noExtras()), {}, 'shrink').data), at = (x: number, y: number, z: number) => o.w.get((x - 256) / 2, y, (z - 256) / 2)
+    expect(defOf(at(300, 64, 300))).toMatchObject({ key: 'bed_teal' }); expect(at(300, 64, 302)).toBe(at(300, 64, 300) | 4)
+    let feet = 0; for (let x = 10; x < 60; x++) for (let z = 10; z < 60; z++) if (defOf(o.w.get(x, 64, z)).key === 'bed_teal' && !(o.w.get(x, 64, z) & 4)) { const s = o.w.get(x, 64, z), [i, k] = BED_HEAD[s & 3]; feet++; expect(o.w.get(x + i, 64, z + k)).toBe(s | 4) }
+    expect(feet).toBeGreaterThan(0)
+    for (const [i, k] of WOODS.map((x) => x[0]).entries()) { expect(defOf(at(300 + i * 4, 64, 340)).key).toBe(`${k}_door1`); expect(o.w.get(22 + i * 2, 65, 42)).toBe(o.w.get(22 + i * 2, 64, 42) | 16) }
   })
   it('can keep every block instead', () => {
     const w = world(LEGACY), e = new BatchBuilder(); e.set(256, 64, 250, P); e.set(300, 63, 256, 0)

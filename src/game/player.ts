@@ -168,38 +168,38 @@ export class Player {
   private gallop(dt: number, i: Input, dx: number, dz: number) {
     const r = this.ride!, b = this.body, w = this.world
     if (!w.has(Math.floor(r.x), Math.floor(r.z))) { b.vx = b.vz = this.fallV = 0; return }
-    const wet = fluidAt(w, r.x, r.y + 1.1, r.z) > 0, legs = fluidAt(w, r.x, r.y + 0.3, r.z) > 0, v = (i.z > 0 ? r.pace : i.z < 0 ? r.pace * 0.3 : r.pace * 0.45) * (legs ? 0.4 : 1) * this.rule.speed, k = Math.min(1, dt * (this.hoof ? (dx || dz ? 4 : 7) : 1.4))
+    const U = w.scale, wet = fluidAt(w, r.x, r.y + 1.1 * U, r.z) > 0, legs = fluidAt(w, r.x, r.y + 0.3 * U, r.z) > 0, v = (i.z > 0 ? r.pace : i.z < 0 ? r.pace * 0.3 : r.pace * 0.45) * (legs ? 0.4 : 1) * this.rule.speed * U, k = Math.min(1, dt * (this.hoof ? (dx || dz ? 4 : 7) : 1.4))
     b.vx += (dx * v - b.vx) * k; b.vz += (dz * v - b.vz) * k
-    if (this.hoof && !legs) { if (i.jump) r.charge = Math.min(1, r.charge + dt / 0.75); else if (r.charge > 0) { this.fallV = Math.sqrt(2 * 32 * r.leap * (0.3 + 0.7 * r.charge)) * Math.sqrt(this.rule.jump); r.charge = 0; this.hoof = false; this.on.jumped() } } else r.charge = 0
-    if (wet) this.fallV += (1.9 - this.fallV) * Math.min(1, dt * 5); else if (legs) this.fallV += (-1 - this.fallV) * Math.min(1, dt * 5); else this.fallV = Math.max(-50, this.fallV - 32 * this.rule.gravity * dt)
-    const was = this.hoof, y0 = r.y, q: Body = { x: r.x, y: r.y, z: r.z, vx: b.vx, vy: this.fallV, vz: b.vz, w: 1.24, h: 1.9, ground: this.hoof }
+    if (this.hoof && !legs) { if (i.jump) r.charge = Math.min(1, r.charge + dt / 0.75); else if (r.charge > 0) { this.fallV = Math.sqrt(2 * 32 * r.leap * (0.3 + 0.7 * r.charge)) * Math.sqrt(this.rule.jump) * U; r.charge = 0; this.hoof = false; this.on.jumped() } } else r.charge = 0
+    if (wet) this.fallV += (1.9 * U - this.fallV) * Math.min(1, dt * 5); else if (legs) this.fallV += (-U - this.fallV) * Math.min(1, dt * 5); else this.fallV = Math.max(-50 * U, this.fallV - 32 * U * this.rule.gravity * dt)
+    const was = this.hoof, y0 = r.y, q: Body = { x: r.x, y: r.y, z: r.z, vx: b.vx, vy: this.fallV, vz: b.vz, w: 1.24 * U, h: 1.9 * U, ground: this.hoof }
     // Small steps, so that a fast horse never jumps through a wall.
     const n = Math.max(1, Math.ceil(dt * Math.max(Math.hypot(b.vx, b.vz), Math.abs(this.fallV)) / 0.35))
-    for (let j = 0; j < n; j++) moveBody(w, q, dt / n, 1.05)
-    if (legs && !q.vx && !q.vz && (dx || dz)) this.fallV = 6.5 // climbs out onto the bank
+    for (let j = 0; j < n; j++) moveBody(w, q, dt / n, 1.05 * U)
+    if (legs && !q.vx && !q.vz && (dx || dz)) this.fallV = 6.5 * U // climbs out onto the bank
     b.vx = q.vx; b.vz = q.vz; if (q.ground || q.vy === 0) this.fallV = Math.min(0, this.fallV) * (q.ground ? 0 : 1)
     this.hoof = q.ground
     if (was && q.ground && Math.abs(q.y - y0) > 0.15) r.lift -= q.y - y0
     r.lift *= 1 - Math.min(1, dt * 11)
     r.x = q.x; r.y = q.y; r.z = q.z
     if (legs) r.peak = r.y
-    else if (q.ground) { const fell = r.peak - r.y; if (!was && fell > 0.8) { r.fell = Math.max(r.fell, fell); if (fell > 6) this.on.land(3 + (fell - 6) * 0.5) } r.peak = r.y } else r.peak = Math.max(r.peak, r.y)
-    const go = Math.hypot(b.vx, b.vz)
+    else if (q.ground) { const fell = (r.peak - r.y) / U; if (!was && fell > 0.8) { r.fell = Math.max(r.fell, fell); if (fell > 6) this.on.land(3 + (fell - 6) * 0.5) } r.peak = r.y } else r.peak = Math.max(r.peak, r.y)
+    const go = Math.hypot(b.vx, b.vz) / U
     r.yaw += Math.atan2(Math.sin(this.yaw - r.yaw), Math.cos(this.yaw - r.yaw)) * Math.min(1, dt * (dx || dz ? 7 : 2))
     if (q.ground && go > 0.5 && (this.stepDist += go * dt) > (go > 4 ? 1.3 : 0.8)) { this.stepDist = 0; this.on.step() }
   }
   private hoof = true
   /** On a raft the person at the front steers and the others come along. On a horse there is only one. */
   private riding(dt: number, i: Input, dx: number, dz: number) {
-    const r = this.ride!, b = this.body, w = this.world
-    this.crouch = this.swim = this.glide = this.flying = false; this.eyeY += (1.25 * this.size - this.eyeY) * Math.min(1, dt * 10)
-    b.h = 1.4 * this.size
+    const r = this.ride!, b = this.body, w = this.world, U = w.scale
+    this.crouch = this.swim = this.glide = this.flying = false; this.eyeY += (1.25 * this.S - this.eyeY) * Math.min(1, dt * 10)
+    b.h = 1.4 * this.S
     if (r.kind === 'horse') { if (r.drive) this.gallop(dt, i, dx, dz); else { b.vx = b.vz = this.fallV = 0; r.charge = r.lift = 0; r.peak = r.y } }
     else if (r.seat === 0) {
       const surf = surface(w, r.x, r.y, r.z), afloat = surf !== null
-      const v = afloat ? 7.4 * (i.hold ? 0.35 : 1) : 1.1, k = Math.min(1, dt * (dx || dz ? 1.5 : 0.8)), [fx, fz] = afloat ? flowAt(w, r.x, surf! - 0.3, r.z) : [0, 0]
-      b.vx += (dx * v + fx * 1.6 - b.vx) * k; b.vz += (dz * v + fz * 1.6 - b.vz) * k
-      const q: Body = { x: r.x, y: r.y, z: r.z, vx: b.vx, vy: afloat ? Math.max(-3, Math.min(3, (surf! - 0.12 - r.y) * 8)) : (this.fallV = Math.max(-30, this.fallV - 24 * dt)), vz: b.vz, w: 1.5, h: 0.5, ground: false }
+      const v = (afloat ? 7.4 * (i.hold ? 0.35 : 1) : 1.1) * U, k = Math.min(1, dt * (dx || dz ? 1.5 : 0.8)), [fx, fz] = afloat ? flowAt(w, r.x, surf! - 0.3, r.z) : [0, 0]
+      b.vx += (dx * v + fx * 1.6 * U - b.vx) * k; b.vz += (dz * v + fz * 1.6 * U - b.vz) * k
+      const q: Body = { x: r.x, y: r.y, z: r.z, vx: b.vx, vy: afloat ? Math.max(-3, Math.min(3, (surf! - 0.12 * U - r.y) * 8)) : (this.fallV = Math.max(-30 * U, this.fallV - 24 * U * dt)), vz: b.vz, w: 1.5 * U, h: 0.5 * U, ground: false }
       if (afloat) this.fallV = 0
       moveBody(w, q, dt, 0)
       b.vx = q.vx; b.vz = q.vz; if (q.ground) this.fallV = 0
@@ -207,7 +207,7 @@ export class Player {
       if (Math.hypot(b.vx, b.vz) > 0.6) { const to = Math.atan2(-b.vx, -b.vz); r.yaw += Math.atan2(Math.sin(to - r.yaw), Math.cos(to - r.yaw)) * Math.min(1, dt * 2.6) }
     }
     const seats = SEATS[r.kind] ?? SEATS.raft, [off, up] = seats[r.seat] ?? seats[0]
-    b.x = r.x + Math.sin(r.yaw) * off; b.z = r.z + Math.cos(r.yaw) * off; b.y = r.y + up; b.ground = true
+    b.x = r.x + Math.sin(r.yaw) * off * U; b.z = r.z + Math.cos(r.yaw) * off * U; b.y = r.y + up * U; b.ground = true
     this.smoothY = b.y + r.lift; this.peak = b.y; this.wet = this.lava = 0
   }
   private fallV = 0

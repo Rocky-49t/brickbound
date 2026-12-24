@@ -143,6 +143,7 @@ async function drawSheet(pack: Pack | null): Promise<Sheet> {
     else if (d.shape === 'door1') { put(it.state, -0.5, -1, -0.5); put(it.state | 16, -0.5, 0, -0.5); k = 0.66 }
     else if (d.shape === 'trapdoor') { for (let c = 0; c < 2; c++) for (let r = 0; r < 2; r++) put(it.state | (c << 3) | (r << 4), c - 1, -1, r - 1); k = 0.5 }
     else if (d.shape === 'bed') { put(it.state | 1, 0, -0.35, -0.5); put(it.state | 5, -1, -0.35, -0.5); k = 0.62 }
+    else if (d.shape === 'bed2') { for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) put(it.state | 1 | (c << 2) | (r << 3), 1 - r, -0.6, c - 1); k = 0.32 }
     else if (d.shape === 'button' || d.shape === 'lever') { put(it.state | 2, -0.5, -0.4, -0.5); k = 1.5 }
     else if (d.shape === 'text') { put((blocks.find((b) => b.key === 'enamel_yellow')!.id) << 6, -0.5, -0.5, -0.5); k = 0.4 }
     // Things with a front look at the viewer.

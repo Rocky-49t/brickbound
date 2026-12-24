@@ -9,6 +9,7 @@ import { fallBody, raycast } from '../engine/physics'
 import { batchSize, chunkKey, colKey, colPos, CS, CY, forBatch, isShared, keyPos, posKey, WY, type Batch } from '../engine/world'
 import { itemInfo } from '../game/items'
 import { breakCells, facing, soft } from '../game/placing'
+import { leafCells } from '../net/use'
 import type { Meta, MobSave, Slots } from '../net/codec'
 import { F, hourOf, type Player, type Session } from '../net/session'
 import { Blaze } from './blaze'
@@ -72,7 +73,7 @@ export class Sim {
       horde: () => ([0.4, 1, 2][this.rules.horde ?? 1] ?? 1),
       spawning: () => this.creatures && this.rules.mode === 'survival' || (this.creatures && this.players.some((p) => p.flags & F.survival)),
       players: () => this.players, all: (m) => s.all(m), tell: (p, m) => s.tell(p, m), spill: (id, n, x, y, z) => s.spill(id, n, x, y, z, (R() - 0.5) * 2, 2.6, (R() - 0.5) * 2),
-      boom: (x, y, z, p, by) => this.explode(x, y, z, p, by, this.rules.grief !== false), shoot: (k, m, x, y, z, vx, vy, vz, n) => this.fire(k, x, y, z, vx, vy, vz, n, null, m), door: (x, y, z, open) => this.door(x, y, z, open),
+      boom: (x, y, z, p, by) => this.explode(x, y, z, p, by, this.rules.grief !== false), shoot: (k, m, x, y, z, vx, vy, vz, n) => { const u = s.world.scale; this.fire(k, x, y, z, vx * u, vy * u, vz * u, n, null, m) }, door: (x, y, z, open) => this.door(x, y, z, open),
     })
   }
   get rules() { return this.s.game.rules }
@@ -406,11 +407,10 @@ export class Sim {
     this.s.tell(p, { t: 'grave', x: at[0], y: at[1], z: at[2] }); this.s.touchSave()
   }
   private door(x: number, y: number, z: number, open: boolean) {
-    const s = this.s.world.get(x, y, z), d = defOf(s)
-    if (d.shape !== 'door1' || !!(s & 4) === open) return
-    const o = variantOf(s) & 16 ? -1 : 1, q = this.s.world.get(x, y + o, z)
+    const w = this.s.world, s = w.get(x, y, z), d = defOf(s)
+    if ((d.shape !== 'door1' && d.shape !== 'door') || !!(s & 4) === open) return
     this.quiet = true
-    this.draft.set(x, y, z, s ^ 4); if (q >> 6 === s >> 6) this.draft.set(x, y + o, z, open ? q | 4 : q & ~4)
+    for (const c of leafCells(w, x, y, z)) { const q = w.get(...c); this.draft.set(...c, open ? q | 4 : q & ~4) }
     this.flush(); this.quiet = false
     this.s.all({ t: 'creak', x: x + 0.5, y: y + 1, z: z + 0.5, open })
   }
@@ -428,7 +428,7 @@ export class Sim {
     for (const s of [...this.shots.values()]) {
       s.t += dt
       const wet = FLUID[w.get(Math.floor(s.x), Math.floor(s.y), Math.floor(s.z))], drag = Math.pow(wet ? 0.55 : 0.99, dt * 20)
-      s.vy -= GRAV[s.k] * dt; s.vx *= drag; s.vy *= drag; s.vz *= drag
+      s.vy -= GRAV[s.k] * w.scale * dt; s.vx *= drag; s.vy *= drag; s.vz *= drag
       const l = Math.hypot(s.vx, s.vy, s.vz) * dt, d = [s.vx * dt / l, s.vy * dt / l, s.vz * dt / l]
       if (s.t > 30 || s.y < -10 || !w.has(Math.floor(s.x), Math.floor(s.z)) || !(l > 0)) { this.shots.delete(s.id); this.s.all({ t: 'land', id: s.id }); continue }
       const h = raycast(w, s.x, s.y, s.z, d[0], d[1], d[2], l, (q) => !SOLID[q])
@@ -438,7 +438,7 @@ export class Sim {
         for (const [p, v, lo, hi] of [[s.x, d[0], o.x - r, o.x + r], [s.y, d[1], o.y - 0.1, o.y + tall + 0.1], [s.z, d[2], o.z - r, o.z + r]]) { if (Math.abs(v) < 1e-6) { if (p < lo || p > hi) return false; continue } let t0 = (lo - p) / v, t1 = (hi - p) / v; if (t0 > t1) [t0, t1] = [t1, t0]; a = Math.max(a, t0); b = Math.min(b, t1); if (a > b) return false }
         best = a; return true
       }
-      for (const m of this.mobs.list.values()) if (m !== s.m && m.def.gait !== 'none' && Math.abs(m.x - s.x) < l + 2 && Math.abs(m.z - s.z) < l + 2 && test(m, m.w / 2 + 0.15, m.h)) who = m
+      for (const m of this.mobs.list.values()) if (m !== s.m && m.def.gait !== 'none' && Math.abs(m.x - s.x) < l + 2 * w.scale && Math.abs(m.z - s.z) < l + 2 * w.scale && test(m, m.w / 2 + 0.15, m.h)) who = m
       for (const p of this.players) if ((p !== s.by || s.t > 0.4) && !(p.flags & (F.hidden | F.dead | F.editor)) && test(p, 0.42 * w.scale, 1.8 * w.scale)) who = p
       s.x += d[0] * best; s.y += d[1] * best; s.z += d[2] * best
       if (who || h) { this.shots.delete(s.id); this.hit(s, who, !!h && !who, h?.dir ?? 0) }
@@ -544,7 +544,7 @@ export class Sim {
       case 'spillbox': return this.spillBox(p, x | 0, y | 0, z | 0)
       case 'hit': {
         const n = Math.max(0, Math.min(40, +m.n || 0)), kx = +m.kx || 0, kz = +m.kz || 0, kb = Math.min(3, +m.kb || 0)
-        if (m.mob) { const q = this.mobs.list.get(m.mob | 0); if (q && Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < 9) this.mobs.strike(q, n, { by: { p }, kx, kz, kb }); return }
+        if (m.mob) { const q = this.mobs.list.get(m.mob | 0); if (q && Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) < 9 * this.s.world.scale) this.mobs.strike(q, n, { by: { p }, kx, kz, kb }); return }
         const q = this.s.players.get(m.pid | 0)
         if (!q || q === p || !this.pvp || Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) > 8 * this.s.world.scale) return
         return this.s.tell(q, { t: 'hurt', n, kind: 'sword', by: p.name, kx, kz, kb, from: [p.x, p.z] })
@@ -554,8 +554,8 @@ export class Sim {
       case 'off': return this.mobs.off(p)
       case 'deal': return this.mobs.deal(p, m.id | 0, m.i | 0, Math.max(1, Math.min(64, m.n | 0)))
       case 'bye': return this.mobs.bye(p)
-      case 'shoot': { if (Math.hypot(+m.vx, +m.vy, +m.vz) > 90 || !this.near(p, x, y, z, 6)) return; return this.fire(String(m.k), x, y, z, +m.vx, +m.vy, +m.vz, Math.min(12, +m.n || 0), p, null, !!m.keep) }
-      case 'spawn': { const k = String(m.k); if (!MOB.has(k) || !this.near(p, x, y, z, 12) || this.s.world.scale !== 1 || (k !== 'raft' && rank < 1)) return; const q = this.mobs.add(k, x, y, z, { kept: true, yaw: +m.yaw || 0, ...(k === 'raft' ? { v: Math.max(0, Math.min(WOODS.length - 1, Math.floor(+m.v) || 0)) } : {}) }); if (!q) { this.s.tell(p, { t: 'chat', kind: 'info', from: '', text: 'There are too many creatures around already', own: true }); if (k === 'raft') this.s.spill(raftItem(Math.floor(+m.v) || 0), 1, x, y, z) } this.s.touchSave(); return }
+      case 'shoot': { if (Math.hypot(+m.vx, +m.vy, +m.vz) > 90 * this.s.world.scale || !this.near(p, x, y, z, 6)) return; return this.fire(String(m.k), x, y, z, +m.vx, +m.vy, +m.vz, Math.min(12, +m.n || 0), p, null, !!m.keep) }
+      case 'spawn': { const k = String(m.k); if (!MOB.has(k) || !this.near(p, x, y, z, 12) || (k !== 'raft' && rank < 1)) return; const q = this.mobs.add(k, x, y, z, { kept: true, yaw: +m.yaw || 0, ...(k === 'raft' ? { v: Math.max(0, Math.min(WOODS.length - 1, Math.floor(+m.v) || 0)) } : {}) }); if (!q) { this.s.tell(p, { t: 'chat', kind: 'info', from: '', text: 'There are too many creatures around already', own: true }); if (k === 'raft') this.s.spill(raftItem(Math.floor(+m.v) || 0), 1, x, y, z) } this.s.touchSave(); return }
       case 'fuse': { const q = [x | 0, y | 0, z | 0] as const; if (rank < 1 || !this.near(p, ...q)) return; this.prime(...q, 4, p.name); this.flush(); return }
       case 'meal': return this.meal(p, x | 0, y | 0, z | 0)
       case 'sleep': {

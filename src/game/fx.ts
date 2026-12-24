@@ -190,6 +190,7 @@ export function itemMesh(id: string, block: THREE.Material, model: THREE.Materia
   if (d.shape === 'door') { for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) put(i.state | (c << 3) | (r << 4), c - 1, r - 2, -0.1); g.scale.setScalar(0.35) }
   else if (d.shape === 'door1') { put(i.state, -0.5, -1, -0.1); put(i.state | 16, -0.5, 0, -0.1); g.scale.setScalar(0.6) }
   else if (d.shape === 'bed') { put(i.state, -0.5, -0.3, -1); put(i.state | 4, -0.5, -0.3, 0); g.scale.setScalar(0.6) }
+  else if (d.shape === 'bed2') { for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) put(i.state | (c << 2) | (r << 3), c - 1, -0.6, r - 2); g.scale.setScalar(0.31) }
   else if (d.shape === 'trapdoor') { for (let c = 0; c < 2; c++) for (let r = 0; r < 2; r++) put(i.state | (c << 3) | (r << 4), c - 1, -0.9, r - 1); g.scale.setScalar(0.5) }
   else if (d.shape === 'text') return itemMesh('enamel_yellow_slab', block, model)
   else put(d.shape === 'button' || d.shape === 'lever' ? i.state | 2 : i.state, -0.5, -0.5, -0.5)

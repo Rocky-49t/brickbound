@@ -84,10 +84,10 @@ export class Cast {
   private seated(pid: number, q: Pose): Pose {
     let a: Actor | undefined, seat = 0
     for (const [id, l] of this.riders) if (l.includes(pid)) { a = this.mobs.get(id); seat = l.indexOf(pid) }
-    if (!a) { let bd = 5; for (const m of this.mobs.values()) if (SEATS[m.c.kind]) { const d = Math.hypot(m.x - q.x, m.y - q.y, m.z - q.z); if (d < bd) { bd = d; a = m } } }
+    if (!a) { let bd = 5 * this.S; for (const m of this.mobs.values()) if (SEATS[m.c.kind]) { const d = Math.hypot(m.x - q.x, m.y - q.y, m.z - q.z); if (d < bd) { bd = d; a = m } } }
     this.mount = a?.c.kind ?? ''; this.saddle = a ? { kind: a.c.kind, yaw: a.yaw } : null
     const s = a && SEATS[a.c.kind]?.[seat]
-    return a && s ? { ...q, x: a.x + Math.sin(a.yaw) * s[0], y: a.y + s[1], z: a.z + Math.cos(a.yaw) * s[0] } : q
+    return a && s ? { ...q, x: a.x + Math.sin(a.yaw) * s[0] * this.S, y: a.y + s[1] * this.S, z: a.z + Math.cos(a.yaw) * s[0] * this.S } : q
   }
   private pose(p: Player, now: number): Pose {
     const b = p.buf, t = now - (this.g.session.relayed || p.relayed ? 480 : 140)
@@ -180,7 +180,7 @@ export class Cast {
       let a = this.mobs.get(s.id)
       if (a && a.c.kind !== s.kind) { this.drop(s.id); a = undefined }
       if (!a) {
-        const c = new Creature(this.g.r, s.kind, s.v, !!(s.flags & M.bare)); this.g.r.models.add(c.mesh)
+        const c = new Creature(this.g.r, s.kind, s.v, !!(s.flags & M.bare)); c.mesh.scale.setScalar(this.S); this.g.r.models.add(c.mesh)
         this.mobs.set(s.id, (a = { c, buf: [], seen: now, x: s.x, y: s.y, z: s.z, yaw: s.yaw, flags: s.flags, voice: 2 + Math.random() * c.def.voice.every, bubble: null, bubbleT: 0, gone: -1, pop: 0 }))
       }
       if (a.gone >= 0) continue
@@ -192,7 +192,7 @@ export class Cast {
   event(m: any) {
     const a = this.mobs.get(m.id), g = this.g
     if (!a) return
-    const v = a.c.def.voice, at = { x: a.x, y: a.y + a.c.def.h / 2, z: a.z }, baby = !!(a.flags & M.baby), h = a.c.def.h
+    const v = a.c.def.voice, h = a.c.def.h * this.S, at = { x: a.x, y: a.y + h / 2, z: a.z }, baby = !!(a.flags & M.baby)
     switch (m.e) {
       case 'hurt': a.c.hit(); sound.mob(v, 'hurt', at, baby); break
       case 'die': if (a.c.kind === 'raft') { this.drop(m.id); sound.block('wood', 'break', at); g.parts.emit(at.x, at.y, at.z, [150, 110, 70], 16, 0.6, 3, 0.12); break } a.gone = 0; a.c.dying = 0; sound.mob(v, 'die', at, baby); break
@@ -217,31 +217,32 @@ export class Cast {
   /** A villager talks to you. */
   speak(id: number, text: string) { const a = this.mobs.get(id); if (!a) return; freeSprite(a.bubble); a.bubble = bubble(this.g.r, text, 0.0031); a.bubbleT = 4 + text.length * 0.06; sound.mob(a.c.def.voice, 'idle', a) }
   private creatures(dt: number, now: number) {
-    const g = this.g, cam = g.r.camera.position, f = g.r.camera.getWorldDirection(new THREE.Vector3()), far = Math.min(g.r.q.viewDistance, 128), lag = g.session.hosting ? 75 : g.session.relayed ? 480 : 140, me = g.p.ride
+    const g = this.g, cam = g.r.camera.position, f = g.r.camera.getWorldDirection(new THREE.Vector3()), far = Math.min(g.r.q.viewDistance, 128), lag = g.session.hosting ? 75 : g.session.relayed ? 480 : 140, me = g.p.ride, U = this.S
     for (const [id, a] of this.mobs) {
-      if (a.gone >= 0) { a.gone += dt; if (a.gone > 0.95) { g.parts.smoke(a.x, a.y + 0.3, a.z, 14, a.c.def.w * 0.5, 0.95, 0.24, Math.max(0.3, ...g.lightAt(a.x, a.y + 0.5, a.z))); this.drop(id); continue } }
+      const tall = a.c.def.h * U, broad = a.c.def.w * U
+      if (a.gone >= 0) { a.gone += dt; if (a.gone > 0.95) { g.parts.smoke(a.x, a.y + 0.3 * U, a.z, 14, broad * 0.5, 0.95 * U, 0.24 * U, Math.max(0.3, ...g.lightAt(a.x, a.y + 0.5, a.z))); this.drop(id); continue } }
       else if (now - a.seen > (g.session.relayed ? 2600 : 900)) { this.drop(id); continue }
       const b = a.buf, t = now - lag
       if (!b.length) continue
       let i = b.length - 1; while (i > 0 && b[i - 1].t > t) i--
-      const c = b[i].s, p = b[Math.max(0, i - 1)], k = p.s === c ? 1 : Math.max(0, Math.min(1, (t - p.t) / Math.max(1, b[i].t - p.t))), far2 = Math.hypot(p.s.x - c.x, p.s.z - c.z) > 5, l = (u: number, v: number) => (far2 ? v : u + (v - u) * k)
+      const c = b[i].s, p = b[Math.max(0, i - 1)], k = p.s === c ? 1 : Math.max(0, Math.min(1, (t - p.t) / Math.max(1, b[i].t - p.t))), far2 = Math.hypot(p.s.x - c.x, p.s.z - c.z) > 5 * U, l = (u: number, v: number) => (far2 ? v : u + (v - u) * k)
       a.x = l(p.s.x, c.x); a.y = l(p.s.y, c.y); a.z = l(p.s.z, c.z); a.yaw = turn(p.s.yaw, c.yaw, k); a.flags = c.flags
       let yaw = a.yaw, sp = c.speed
-      if (me && me.id === id) { if (me.seat === 0 && me.drive) { a.x = me.x; a.y = me.y + me.lift; a.z = me.z; yaw = me.yaw; sp = g.p.speed } else { me.x = a.x; me.y = a.y; me.z = a.z; me.yaw = yaw } }
+      if (me && me.id === id) { if (me.seat === 0 && me.drive) { a.x = me.x; a.y = me.y + me.lift; a.z = me.z; yaw = me.yaw; sp = g.p.speed / U } else { me.x = a.x; me.y = a.y; me.z = a.z; me.yaw = yaw } }
       const m = a.c.mesh, dx = a.x - cam.x, dy = a.y - cam.y, dz = a.z - cam.z, d = Math.hypot(dx, dy, dz)
-      a.voice -= dt; if (a.voice < 0) { a.voice = a.c.def.voice.every * (0.6 + Math.random()); if (d < 26 && a.gone < 0 && !(c.flags & M.sleep)) sound.mob(a.c.def.voice, 'idle', { x: a.x, y: a.y + a.c.def.h, z: a.z }, !!(c.flags & M.baby)) }
-      m.visible = d < far && (d < 9 || dx * f.x + dy * f.y + dz * f.z > d * 0.3)
-      if (a.bubble) { a.bubbleT -= dt; if (a.bubbleT <= 0) { freeSprite(a.bubble); a.bubble = null } else { a.bubble.visible = m.visible && !hud.hidden && d < 24; a.bubble.size(0.0031 * Math.max(1, d / 9) * Math.min(1, d / 3)); a.bubble.position.set(a.x, a.y + a.c.def.h + 0.12 + a.bubble.scale.y / 2, a.z); a.bubble.opacity = Math.min(1, a.bubbleT * 2) } }
+      a.voice -= dt; if (a.voice < 0) { a.voice = a.c.def.voice.every * (0.6 + Math.random()); if (d < 26 && a.gone < 0 && !(c.flags & M.sleep)) sound.mob(a.c.def.voice, 'idle', { x: a.x, y: a.y + tall, z: a.z }, !!(c.flags & M.baby)) }
+      m.visible = d < far && (d < 9 * U || dx * f.x + dy * f.y + dz * f.z > d * 0.3)
+      if (a.bubble) { a.bubbleT -= dt; if (a.bubbleT <= 0) { freeSprite(a.bubble); a.bubble = null } else { a.bubble.visible = m.visible && !hud.hidden && d < 24; a.bubble.size(0.0031 * Math.max(1, d / 9) * Math.min(1, d / 3)); a.bubble.position.set(a.x, a.y + tall + 0.12 * U + a.bubble.scale.y / 2, a.z); a.bubble.opacity = Math.min(1, a.bubbleT * 2) } }
       if (a.c.kind === 'horse' && d < 22 && c.flags & M.ground && sp > 0.6 && !(me && me.id === id && me.drive) && (a.stride = (a.stride ?? 0) + sp * dt) > (sp > 4 ? 1.3 : 0.8)) { a.stride = 0; g.hoof(a.x, a.y, a.z, c.flags & M.baby ? 0.25 : 0.55) }
       if (!m.visible) continue
       a.c.shape(c.v, !!(c.flags & M.bare))
       m.position.set(a.x, a.y, a.z); m.rotation.y = yaw + Math.PI
-      const L = g.lightAt(a.x, a.y + a.c.def.h * 0.6, a.z); a.c.light.set(L[0], L[1])
+      const L = g.lightAt(a.x, a.y + tall * 0.6, a.z); a.c.light.set(L[0], L[1])
       a.c.update(dt, { speed: sp, flags: c.flags, head: p.s.head + (c.head - p.s.head) * k, pitch: c.pitch, v: c.v })
       if (this.dust <= 0 && d < 40) {
-        if (c.flags & M.fire) g.parts.flame(a.x, a.y + Math.random() * a.c.def.h, a.z, a.c.def.w * 0.4)
-        if (c.flags & M.love && Math.random() < 0.12) g.parts.emit(a.x, a.y + a.c.def.h + 0.2, a.z, [240, 90, 120], 1, 0.3, 1.4, 0.2, 1.3, 1, 'heart')
-        if (a.c.kind === 'hollow' && Math.random() < 0.35) g.parts.emit(a.x, a.y + Math.random() * 2.4, a.z, [110, 80, 190], 1, 0.4, 0.2, 0.07, 1.4)
+        if (c.flags & M.fire) g.parts.flame(a.x, a.y + Math.random() * tall, a.z, broad * 0.4)
+        if (c.flags & M.love && Math.random() < 0.12) g.parts.emit(a.x, a.y + tall + 0.2, a.z, [240, 90, 120], 1, 0.3, 1.4, 0.2, 1.3, 1, 'heart')
+        if (a.c.kind === 'hollow' && Math.random() < 0.35) g.parts.emit(a.x, a.y + Math.random() * tall, a.z, [110, 80, 190], 1, 0.4, 0.2, 0.07, 1.4)
         if (a.c.kind === 'raft' && sp > 2) g.parts.emit(a.x, a.y + 0.15, a.z, [200, 226, 250], 2, 0.7, 1, 0.08, 1, 3, 'drop')
       }
     }
@@ -253,7 +254,7 @@ export class Cast {
     if (m.k === 'arrow') { const a = itemMesh('arrow', this.shotItem, this.shotMat)!; a.scale.setScalar(0.75); a.rotation.set(0, -Math.PI / 2, Math.PI / 4, 'YXZ'); a.position.z = 0.2; o.add(a) }
     else if (m.k === 'ember') { const e = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.32), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.25, 0.3) })); o.add(e) }
     else { const a = itemMesh(m.k, this.shotItem, this.shotMat); if (a) { a.scale.setScalar(0.5); o.add(a) } }
-    g.r.models.add(o)
+    o.scale.setScalar(this.S); g.r.models.add(o)
     this.shots.set(m.id, { k: m.k, o, x: m.x, y: m.y, z: m.z, vx: m.vx, vy: m.vy, vz: m.vz, t: 0, stuck: 0 })
     if (m.pid !== g.session.pid) sound.fx(m.k === 'arrow' ? 'twang' : 'throw', m)
   }
@@ -277,7 +278,7 @@ export class Cast {
       if (s.stuck) { s.stuck += dt; if (s.stuck > 12) { this.lose(id); continue } }
       else {
         const drag = Math.pow(fluidAt(this.w, s.x, s.y, s.z) ? 0.55 : 0.99, dt * 20)
-        s.vy -= (GRAV[s.k] ?? 12) * dt; s.vx *= drag; s.vy *= drag; s.vz *= drag; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt
+        s.vy -= (GRAV[s.k] ?? 12) * this.S * dt; s.vx *= drag; s.vy *= drag; s.vz *= drag; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt
         if (s.t > 32) { this.lose(id); continue }
         if (s.k === 'ember' && Math.random() < 0.6) g.parts.emit(s.x, s.y, s.z, [255, 140, 40], 1, 0.08, 0.6, 0.08, 2)
         if (s.k === 'charge' && Math.random() < 0.7) g.parts.emit(s.x, s.y + 0.15, s.z, [255, 210, 120], 1, 0.03, 1, 0.05, 2)
@@ -368,7 +369,7 @@ export class Cast {
       for (const [i, lo, hi] of [[0, x - r, x + r], [1, y, y + h], [2, z - r, z + r]]) { if (Math.abs(d[i]) < 1e-6) { if (o[i] < lo || o[i] > hi) return; continue } let t0 = (lo - o[i]) / d[i], t1 = (hi - o[i]) / d[i]; if (t0 > t1) [t0, t1] = [t1, t0]; a = Math.max(a, t0); b = Math.min(b, t1); if (a > b) return }
       best = { ...make(), x: o[0] + d[0] * a, y: o[1] + d[1] * a, z: o[2] + d[2] * a, dist: a }
     }
-    for (const [id, a] of this.mobs) if (a.gone < 0 && id !== g.p.ride?.id) { const k = a.flags & M.baby ? 0.55 : 1, D = a.c.def; test(a.x, a.y, a.z, (D.w / 2) * k + 0.08, D.h * k + 0.08, () => ({ kind: 'mob', id, name: a.c.kind })) }
+    for (const [id, a] of this.mobs) if (a.gone < 0 && id !== g.p.ride?.id) { const k = (a.flags & M.baby ? 0.55 : 1) * this.S, D = a.c.def; test(a.x, a.y, a.z, (D.w / 2) * k + 0.08, D.h * k + 0.08, () => ({ kind: 'mob', id, name: a.c.kind })) }
     for (const [pid, q] of this.others) if (pid !== g.session.pid && q.fig.root.visible && !q.dead) test(q.x, q.y, q.z, 0.34 * this.S * q.size, 1.8 * this.S * q.size, () => ({ kind: 'player', id: pid, name: g.session.players.get(pid)?.name ?? '' }))
     return best
   }

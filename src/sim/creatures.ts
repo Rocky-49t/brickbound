@@ -7,6 +7,7 @@ import { colKey, posKey, type World } from '../engine/world'
 import type { MobSave } from '../net/codec'
 import { F, type Player } from '../net/session'
 import { itemInfo, SMELT } from '../game/items'
+import { leafCells, turn as turn90 } from '../net/use'
 import { direct, findPath, ground, isDoor, sees, spot, type P3, type Walker } from './path'
 
 /** What creatures need from the rest of the simulation. */
@@ -32,6 +33,8 @@ type Foe = { p: Player } | { m: Mob }
 const R = Math.random, rr = (a: number, b: number) => a + R() * (b - a), pick = <T,>(a: readonly T[]) => a[Math.floor(R() * a.length)]
 const turn = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * Math.min(1, k)
 const FIRE = B.fire >> 6
+/** Blocks to a metre in the world being run: 2 where blocks are half as big. Sizes, speeds and distances below are in metres unless they say otherwise. */
+let U = 1
 /** Those who are never forgotten, however many others there are. */
 const LASTING = new Set(['villager', 'golem', 'raft'])
 /** How many ordinary creatures can be awake at once, and how many of any kind. */
@@ -81,22 +84,22 @@ export class Mob implements Body {
   /** Foot end of the bed a villager sleeps in. */
   bed: P3 | null = null; bedT = 0; late = 0
   constructor(public id: number, public kind: string, public def: MobDef, public x: number, public y: number, public z: number) {
-    this.w = def.w; this.h = def.h; this.hp = def.hp; this.peak = y; this.v = Math.floor(R() * def.looks)
-    this.walker = { tall: Math.ceil(def.h - 0.05), fire: def.fireproof, doors: def.key === 'villager', dry: !def.swims && def.mood !== 'hostile', drop: def.key === 'golem' ? 5 : 3 }
+    this.w = def.w * U; this.h = def.h * U; this.hp = def.hp; this.peak = y; this.v = Math.floor(R() * def.looks)
+    this.walker = { tall: Math.ceil(def.h * U - 0.05), wide: U, up: U, fire: def.fireproof, doors: def.key === 'villager', dry: !def.swims && def.mood !== 'hostile', drop: (def.key === 'golem' ? 5 : 3) * U }
   }
   get S() { return this.baby > 0 ? 0.55 : 1 }
   get eye() { return this.y + this.h * 0.86 }
   /** Whether the rider says where to go. */
   get driven() { return this.seats.length > 0 && (this.kind === 'raft' || (this.tame && this.bare)) }
-  size() { this.w = this.def.w * (this.baby > 0 ? 0.6 : 1); this.h = this.def.h * this.S }
+  size() { this.w = this.def.w * U * (this.baby > 0 ? 0.6 : 1); this.h = this.def.h * U * this.S }
   flags(day: boolean) {
     void day
     return (this.angry > 0 || (this.foe && this.def.mood === 'hostile') ? M.angry : 0) | (this.eat > 0 ? M.eat : 0) | (this.nap ? M.sleep : 0) | (this.baby > 0 ? M.baby : 0) | (this.fire > 0 ? M.fire : 0) | (this.prime >= 0 ? M.primed : 0) | (this.bare ? M.bare : 0) | (this.love > 0 ? M.love : 0) | (this.ground ? M.ground : 0) | (this.sit && !this.foe ? M.sit : 0) | (this.seats.length ? M.ridden : 0)
   }
 }
 const pos = (f: Foe) => ('p' in f ? f.p : f.m)
-const D2 = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z)
-const D3 = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+const D2 = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z) / U
+const D3 = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) / U
 
 /** Every creature in the loaded world, and the rules by which they live. Runs only on the host. */
 export class Creatures {
@@ -114,6 +117,7 @@ export class Creatures {
   // ------------------------------------------------------------ coming and going
   add(kind: string, x: number, y: number, z: number, o: Partial<Mob> = {}): Mob | null {
     const d = MOB.get(kind)
+    U = this.r.world.scale
     if (!d || this.list.size >= (o.kept || o.tame || LASTING.has(kind) ? PACKED : FULL)) return null
     while (this.list.has(this.next)) this.next = (this.next % 65000) + 1
     const m = Object.assign(new Mob(this.next, kind, d, x, y, z), o)
@@ -168,7 +172,7 @@ export class Creatures {
   /** Everyone nearby hears it. Loud things frighten, others only wake or draw attention. */
   noise(x: number, y: number, z: number, r: number, loud = false) {
     for (const m of this.list.values()) {
-      const d = Math.hypot(m.x - x, m.y - y, m.z - z)
+      const d = Math.hypot(m.x - x, m.y - y, m.z - z) / U
       if (d > r) continue
       if (m.nap) { m.nap = false; m.goalT = rr(2, 5); m.goal = 'idle' }
       if (loud && m.def.mood !== 'hostile' && m.kind !== 'golem') this.scare(m, x, z, rr(3, 6))
@@ -186,7 +190,7 @@ export class Creatures {
     // Small animals survive the first blow, whatever it was dealt with.
     if (o.by && 'p' in o.by && !o.kind && m.def.mood !== 'hostile' && m.def.hp <= 8 && m.hp >= m.def.hp) n = Math.min(n, m.def.hp - 1)
     m.hp -= n; m.hurtT = 0.45; m.nap = false; m.eat = 0
-    if (o.kb && m.kind !== 'golem' && m.def.gait !== 'none') { const k = 6.4 * o.kb * (m.baby > 0 ? 1.3 : 1); m.vx = m.vx * 0.4 + (o.kx ?? 0) * k; m.vz = m.vz * 0.4 + (o.kz ?? 0) * k; m.vy = Math.max(m.vy, 5.4 * Math.min(1.25, o.kb)); m.ground = false; m.still = 0.28 }
+    if (o.kb && m.kind !== 'golem' && m.def.gait !== 'none') { const k = 6.4 * U * o.kb * (m.baby > 0 ? 1.3 : 1); m.vx = m.vx * 0.4 + (o.kx ?? 0) * k; m.vz = m.vz * 0.4 + (o.kz ?? 0) * k; m.vy = Math.max(m.vy, 5.4 * U * Math.min(1.25, o.kb)); m.ground = false; m.still = 0.28 }
     if (o.fire) m.fire = Math.max(m.fire, o.fire)
     const by = o.by ?? null
     if (by && 'p' in by) for (const q of this.list.values()) if (q.kind === 'wolf' && q.tame && q !== m && !q.sit && q.owner === by.p.id && m.owner !== q.owner && m.kind !== 'villager' && D2(q, m) < 24) this.rage(q, { m }, 20)
@@ -217,7 +221,7 @@ export class Creatures {
     if ('p' in by) m.grudge.set(by.p.id, this.t + 150)
     if ('m' in by && by.m.kind === 'golem') return
     const ok = this.fair(by)
-    for (const q of this.list.values()) if (q.kind === 'golem' && D2(q, m) < 42) { if (ok) { if (!q.foe || D3(pos(q.foe), q) > 5) this.rage(q, by, 35) } else { const a = pos(by); q.look = [a.x, a.y + 1.6, a.z]; q.lookT = 4 } }
+    for (const q of this.list.values()) if (q.kind === 'golem' && D2(q, m) < 42) { if (ok) { if (!q.foe || D3(pos(q.foe), q) > 5) this.rage(q, by, 35) } else { const a = pos(by); q.look = [a.x, a.y + 1.6 * U, a.z]; q.lookT = 4 } }
   }
   private rage(m: Mob, f: Foe, t: number) { if (m.baby > 0) return this.scare(m, pos(f).x, pos(f).z, 5); m.foe = f; m.angry = t; m.nap = false; m.goal = 'hunt'; m.eat = 0; m.think = 0 }
   /** May this one be attacked at all? */
@@ -239,14 +243,14 @@ export class Creatures {
   // ------------------------------------------------------------ finding the way
   private go(m: Mob, x: number, y: number, z: number, run: boolean, max = 240): boolean {
     m.run = run; m.stuck = 0
-    if (m.ground && direct(this.r.world, m.x, m.y, m.z, x, z, m.walker) && Math.abs(y - m.y) < 2.2) { m.path = [[x - 0.5, y, z - 0.5]]; m.at = 0; return true }
+    if (m.ground && direct(this.r.world, m.x, m.y, m.z, x, z, m.walker) && Math.abs(y - m.y) < 2.2 * U) { m.path = [[x - U / 2, y, z - U / 2]]; m.at = 0; return true }
     if (this.budget <= 0) return false
     this.budget--
-    const w = this.r.world, a: P3 = [Math.floor(m.x), Math.floor(m.y + 0.2), Math.floor(m.z)], gy = ground(w, a[0], a[1], a[2], m.walker, 1, 3)
+    const w = this.r.world, q = (U - 1) / 2, a: P3 = [Math.floor(m.x - q), Math.floor(m.y + 0.2), Math.floor(m.z - q)], gy = ground(w, a[0], a[1], a[2], m.walker, U, 3 * U)
     if (gy === null) { m.path = []; return false }
     a[1] = gy
-    const ty = ground(w, Math.floor(x), Math.floor(y + 0.2), Math.floor(z), m.walker, 3, 5) ?? Math.floor(y)
-    const p = findPath(w, a, [Math.floor(x), ty, Math.floor(z)], m.walker, max)
+    const ty = ground(w, Math.floor(x - q), Math.floor(y + 0.2), Math.floor(z - q), m.walker, 3 * U, 5 * U) ?? Math.floor(y)
+    const p = findPath(w, a, [Math.floor(x - q), ty, Math.floor(z - q)], m.walker, max * U)
     m.path = p ?? []; m.at = 0
     this.cut(m)
     return !!p
@@ -255,13 +259,13 @@ export class Creatures {
   private cut(m: Mob) {
     const p = m.path, y = Math.floor(m.y + 0.1)
     if (!m.ground) return
-    for (let j = Math.min(p.length - 1, m.at + 7); j > m.at; j--) if (Math.abs(p[j][1] - y) <= 1 && direct(this.r.world, m.x, m.y, m.z, p[j][0] + 0.5, p[j][2] + 0.5, m.walker)) { m.at = j; return }
+    for (let j = Math.min(p.length - 1, m.at + 7); j > m.at; j--) if (Math.abs(p[j][1] - y) <= U && direct(this.r.world, m.x, m.y, m.z, p[j][0] + U / 2, p[j][2] + U / 2, m.walker)) { m.at = j; return }
   }
-  /** Somewhere to walk to, no further than `d`, liking what `score` likes. */
+  /** Somewhere to walk to, no further than `d` metres, liking what `score` likes. */
   private stroll(m: Mob, d: number, score?: (x: number, y: number, z: number) => number, tries = 7): P3 | null {
     let best: P3 | null = null, bs = -Infinity
     for (let i = 0; i < tries; i++) {
-      const a = R() * 6.283, l = rr(2, d), x = Math.floor(m.x + Math.cos(a) * l), z = Math.floor(m.z + Math.sin(a) * l), y = ground(this.r.world, x, Math.floor(m.y), z, m.walker, 4, 5)
+      const a = R() * 6.283, l = rr(2, d) * U, x = Math.floor(m.x + Math.cos(a) * l), z = Math.floor(m.z + Math.sin(a) * l), y = ground(this.r.world, x, Math.floor(m.y), z, m.walker, 4 * U, 5 * U)
       if (y === null || (m.walker.dry && spot(this.r.world, x, y, z, m.walker) === 2)) continue
       const s = (score?.(x, y, z) ?? 0) + R() * 0.5
       if (s > bs) { bs = s; best = [x, y, z] }
@@ -270,7 +274,7 @@ export class Creatures {
   }
   private flee(m: Mob) {
     const [fx, fz] = m.from, away = this.stroll(m, 12, (x, _y, z) => Math.hypot(x - fx, z - fz) * 0.4 - Math.hypot(x - m.x, z - m.z) * 0.05, 10)
-    if (away) this.go(m, away[0] + 0.5, away[1], away[2] + 0.5, true, 160)
+    if (away) this.go(m, away[0] + U / 2, away[1], away[2] + U / 2, true, 160)
   }
 
   // ------------------------------------------------------------ deciding
@@ -285,14 +289,14 @@ export class Creatures {
       if (!calm) for (const p of this.r.players()) {
         const q = D3(p, m), quiet = !!(p.flags & F.crouch), range = quiet ? 9 : p.flags & F.sprint ? 26 : 19
         if (q > range || !this.fair({ p })) continue
-        if (q < 4 || sees(w, m.x, m.eye, m.z, p.x, p.y + 1.5, p.z)) { m.foe = { p }; m.goal = 'hunt'; this.r.all({ t: 'mob', id: m.id, e: 'spot' }); break }
+        if (q < 4 || sees(w, m.x, m.eye, m.z, p.x, p.y + 1.5 * U, p.z)) { m.foe = { p }; m.goal = 'hunt'; this.r.all({ t: 'mob', id: m.id, e: 'spot' }); break }
       }
     }
     if (k === 'hollow' && !(m.foe && 'p' in m.foe)) for (const p of this.r.players()) {
       const q = D3(p, m)
       if (q > 42 || !this.fair({ p })) continue
-      const c = Math.cos(p.pitch), dx = m.x - p.x, dy = m.y + 2.5 - (p.y + 1.6), dz = m.z - p.z, l = Math.hypot(dx, dy, dz)
-      if ((-Math.sin(p.yaw) * c * dx + Math.sin(p.pitch) * dy - Math.cos(p.yaw) * c * dz) / l > 1 - 0.03 / Math.max(1, l * 0.5) && sees(w, p.x, p.y + 1.6, p.z, m.x, m.y + 2.5, m.z)) { this.rage(m, { p }, 40); this.r.all({ t: 'mob', id: m.id, e: 'scream' }) }
+      const c = Math.cos(p.pitch), dx = m.x - p.x, dy = m.y + 2.5 * U - (p.y + 1.6 * U), dz = m.z - p.z, l = Math.hypot(dx, dy, dz)
+      if ((-Math.sin(p.yaw) * c * dx + Math.sin(p.pitch) * dy - Math.cos(p.yaw) * c * dz) / l > 1 - 0.03 / Math.max(1, l * 0.5) && sees(w, p.x, p.y + 1.6 * U, p.z, m.x, m.y + 2.5 * U, m.z)) { this.rage(m, { p }, 40); this.r.all({ t: 'mob', id: m.id, e: 'scream' }) }
     }
     const prey = PREY[k]
     if (!m.foe && prey && m.baby <= 0 && !m.tame && (k === 'golem' || k === 'rotter' || R() < 0.012)) { let bd = k === 'golem' ? 22 : 14, b: Mob | null = null; for (const q of this.list.values()) if (prey.includes(q.kind)) { const e = D3(q, m); if (e < bd && !q.owner && ((k !== 'golem' && k !== 'rotter') || sees(w, m.x, m.eye, m.z, q.x, q.eye, q.z))) { bd = e; b = q } } if (b) { m.foe = { m: b }; m.angry = 14; m.goal = 'hunt' } }
@@ -309,12 +313,12 @@ export class Creatures {
     }
     if (k === 'rabbit' && near && nd < 5.5 && !(near.flags & F.crouch) && !d.food.includes(near.held) && m.love <= 0) this.scare(m, near.x, near.z, 2)
     // ---- a stranger on its back
-    if (m.seats.length && !m.tame) { if (m.at >= m.path.length || R() < 0.2) { const s = this.stroll(m, 9); if (s) this.go(m, s[0] + 0.5, s[1], s[2] + 0.5, true, 90) } return }
+    if (m.seats.length && !m.tame) { if (m.at >= m.path.length || R() < 0.2) { const s = this.stroll(m, 9); if (s) this.go(m, s[0] + U / 2, s[1], s[2] + U / 2, true, 90) } return }
     if (m.fear > 0) { if (m.path.length === 0 || m.at >= m.path.length) this.flee(m); return }
     if (m.foe) return this.hunt(m)
     // ---- burning: water, or at least shade
     if (d.sun && (m.fire > 0 || (!night && h > 5.6))) {
-      if (m.goal !== 'shade') { const s = this.stroll(m, 16, (x, y, z) => (FLUID[w.get(x, y, z)] === 1 ? 14 : 15 - (this.r.light(x, y + 1, z) >> 4)), 26); if (s) { m.goal = 'shade'; m.goalT = 14; this.go(m, s[0] + 0.5, s[1], s[2] + 0.5, true) } }
+      if (m.goal !== 'shade') { const s = this.stroll(m, 16, (x, y, z) => (FLUID[w.get(x, y, z)] === 1 ? 14 : 15 - (this.r.light(x, y + 1, z) >> 4)), 26); if (s) { m.goal = 'shade'; m.goalT = 14; this.go(m, s[0] + U / 2, s[1], s[2] + U / 2, true) } }
       if (m.goal === 'shade' && m.at >= m.path.length) { m.goalT = 3; if (this.r.light(Math.floor(m.x), Math.floor(m.y + 1), Math.floor(m.z)) >> 4 > 13) m.goal = 'idle' }
       return
     }
@@ -335,12 +339,12 @@ export class Creatures {
     }
     // ---- the way to an animal's heart
     if (near && nd < 9 && d.food.includes(near.held) && d.mood !== 'hostile') {
-      m.nap = false; m.goal = 'follow'; m.goalT = 1; m.look = [near.x, near.y + 1.5, near.z]; m.lookT = 0.8
+      m.nap = false; m.goal = 'follow'; m.goalT = 1; m.look = [near.x, near.y + 1.5 * U, near.z]; m.lookT = 0.8
       if (nd > 2.4) this.go(m, near.x, near.y, near.z, nd > 6 && k !== 'cow'); else m.path = []
       return
     }
     if (m.goal === 'follow') { m.goal = 'idle'; m.goalT = 1; m.path = [] }
-    if (m.baby > 0) { let b: Mob | null = null, bd = 20; for (const q of this.list.values()) if (q.kind === k && q.baby <= 0) { const e = D2(q, m); if (e < bd) { bd = e; b = q } } if (b && bd > 4) { m.goal = 'wander'; m.goalT = 3; m.nap = false; this.go(m, b.x, b.y, b.z, bd > 8); return } if (R() < 0.05) { const s = this.stroll(m, 5); if (s) this.go(m, s[0] + 0.5, s[1], s[2] + 0.5, true) } }
+    if (m.baby > 0) { let b: Mob | null = null, bd = 20; for (const q of this.list.values()) if (q.kind === k && q.baby <= 0) { const e = D2(q, m); if (e < bd) { bd = e; b = q } } if (b && bd > 4) { m.goal = 'wander'; m.goalT = 3; m.nap = false; this.go(m, b.x, b.y, b.z, bd > 8); return } if (R() < 0.05) { const s = this.stroll(m, 5); if (s) this.go(m, s[0] + U / 2, s[1], s[2] + U / 2, true) } }
     if (k === 'wolf' && m.tame) return this.heel(m)
     // ---- people of the village
     if (k === 'villager') return this.live(m, near, nd, night, h)
@@ -348,9 +352,9 @@ export class Creatures {
     const sky = this.r.light(Math.floor(m.x), Math.floor(m.y + 0.5), Math.floor(m.z)) >> 4
     if (d.mood !== 'hostile' && k !== 'golem') {
       const owl = k === 'wolf', rest = owl ? h > 10 && h < 16 : h > 20.6 || h < 5.2
-      if (rest) { if (!m.nap && m.goal !== 'bed' && R() < 0.06) { m.goal = 'bed'; m.goalT = 6; const s = this.stroll(m, 7, (x, y, z) => 8 - (this.r.light(x, y, z) >> 4) * 0.3 - this.apart(m, x, z) * 0.12); if (s) this.go(m, s[0] + 0.5, s[1], s[2] + 0.5, false) } if (m.goal === 'bed' && m.at >= m.path.length) { m.nap = m.ground; m.goalT = 5 } if (m.nap && near && nd < 4 && near.flags & F.sprint) { m.nap = false; this.scare(m, near.x, near.z, 2) } if (m.nap) return }
+      if (rest) { if (!m.nap && m.goal !== 'bed' && R() < 0.06) { m.goal = 'bed'; m.goalT = 6; const s = this.stroll(m, 7, (x, y, z) => 8 - (this.r.light(x, y, z) >> 4) * 0.3 - this.apart(m, x, z) * 0.12); if (s) this.go(m, s[0] + U / 2, s[1], s[2] + U / 2, false) } if (m.goal === 'bed' && m.at >= m.path.length) { m.nap = m.ground; m.goalT = 5 } if (m.nap && near && nd < 4 && near.flags & F.sprint) { m.nap = false; this.scare(m, near.x, near.z, 2) } if (m.nap) return }
       else m.nap = false
-      if (this.r.wet() && sky > 13 && m.goal !== 'shelter' && k !== 'duck' && R() < 0.08) { const s = this.stroll(m, 14, (x, y, z) => 15 - (this.r.light(x, y, z) >> 4), 20); if (s && this.r.light(s[0], s[1], s[2]) >> 4 < 13) { m.goal = 'shelter'; m.goalT = 25; this.go(m, s[0] + 0.5, s[1], s[2] + 0.5, true); return } }
+      if (this.r.wet() && sky > 13 && m.goal !== 'shelter' && k !== 'duck' && R() < 0.08) { const s = this.stroll(m, 14, (x, y, z) => 15 - (this.r.light(x, y, z) >> 4), 20); if (s && this.r.light(s[0], s[1], s[2]) >> 4 < 13) { m.goal = 'shelter'; m.goalT = 25; this.go(m, s[0] + U / 2, s[1], s[2] + U / 2, true); return } }
     }
     if (m.goalT > 0 || (m.at < m.path.length && m.goal !== 'idle')) return
     // ---- nothing pressing
@@ -360,8 +364,8 @@ export class Creatures {
       const far = HERD.has(k) && m.baby <= 0 ? this.apart(m, m.x, m.z) : 0
       const s = this.stroll(m, d.mood === 'hostile' ? 12 : 9, (x, y, z) => (d.mood === 'hostile' ? (15 - (this.r.light(x, y, z) >> 4)) * 0.06 : (defOf(w.get(x, y - 1, z)).sound === 'grass' ? 1 : 0) + (k === 'duck' && FLUID[w.get(x, y, z)] ? 2.5 : 0)) - (far > 7 ? this.apart(m, x, z) * 0.2 : 0) - (m.home ? Math.hypot(x - m.home[0], z - m.home[2]) * 0.1 : 0))
       m.goal = 'wander'; m.goalT = rr(1, 4)
-      if (s) this.go(m, s[0] + 0.5, s[1], s[2] + 0.5, k === 'horse' && R() < 0.15, 140)
-    } else { m.goal = 'idle'; m.goalT = rr(2, 6); if (near && nd < 9 && R() < 0.6) { m.look = [near.x, near.y + 1.5, near.z]; m.lookT = rr(1.5, 4) } else { const a = R() * 6.28; m.look = [m.x + Math.cos(a) * 5, m.eye + rr(-1, 1), m.z + Math.sin(a) * 5]; m.lookT = rr(1, 3) } }
+      if (s) this.go(m, s[0] + U / 2, s[1], s[2] + U / 2, k === 'horse' && R() < 0.15, 140)
+    } else { m.goal = 'idle'; m.goalT = rr(2, 6); if (near && nd < 9 && R() < 0.6) { m.look = [near.x, near.y + 1.5 * U, near.z]; m.lookT = rr(1.5, 4) } else { const a = R() * 6.28; m.look = [m.x + Math.cos(a) * 5, m.eye + rr(-1, 1), m.z + Math.sin(a) * 5]; m.lookT = rr(1, 3) } }
   }
   /** How far a place is from the rest of the herd. */
   private apart(m: Mob, x: number, z: number) { let sx = 0, sz = 0, n = 0; for (const q of this.list.values()) if (q !== m && q.kind === m.kind && D2(q, m) < 26) { sx += q.x; sz += q.z; n++ } return n ? Math.hypot(x - sx / n, z - sz / n) : 0 }
@@ -373,56 +377,58 @@ export class Creatures {
     if (!p || m.sit || p.flags & F.dead) { m.path = []; m.goal = 'idle'; return }
     const d = D3(p, m)
     if (d > 20 && !(p.flags & (F.fly | F.glide | F.raft))) for (let i = 0; i < 10; i++) {
-      const x = Math.floor(p.x + rr(-3, 4)), z = Math.floor(p.z + rr(-3, 4)), y = ground(w, x, Math.floor(p.y + 0.2), z, m.walker, 2, 3)
-      if (y !== null && spot(w, x, y, z, m.walker) === 1) { m.x = x + 0.5; m.y = m.peak = y; m.z = z + 0.5; m.vx = m.vy = m.vz = 0; m.path = []; return }
+      const x = Math.floor(p.x + rr(-3, 4) * U), z = Math.floor(p.z + rr(-3, 4) * U), y = ground(w, x, Math.floor(p.y + 0.2), z, m.walker, 2 * U, 3 * U)
+      if (y !== null && spot(w, x, y, z, m.walker) === 1) { m.x = x + U / 2; m.y = m.peak = y; m.z = z + U / 2; m.vx = m.vy = m.vz = 0; m.path = []; return }
     }
-    m.look = [p.x, p.y + 1.5, p.z]; m.lookT = 1
-    if (d > 4.5) { m.goal = 'heel'; this.go(m, p.x, p.y, p.z, d > 7, 300) } else if (m.goal === 'heel') { m.goal = 'idle'; m.goalT = rr(2, 6); m.path = [] } else if (m.goalT <= 0) { m.goalT = rr(3, 8); const s = this.stroll(m, 3.5); if (s && R() < 0.5) this.go(m, s[0] + 0.5, s[1], s[2] + 0.5, false, 40) }
+    m.look = [p.x, p.y + 1.5 * U, p.z]; m.lookT = 1
+    if (d > 4.5) { m.goal = 'heel'; this.go(m, p.x, p.y, p.z, d > 7, 300) } else if (m.goal === 'heel') { m.goal = 'idle'; m.goalT = rr(2, 6); m.path = [] } else if (m.goalT <= 0) { m.goalT = rr(3, 8); const s = this.stroll(m, 3.5); if (s && R() < 0.5) this.go(m, s[0] + U / 2, s[1], s[2] + U / 2, false, 40) }
   }
-  /** The bed a villager sleeps in: the nearest free one around home. Returns its foot end and the way its head points. */
-  private bedOf(m: Mob): { at: P3; to: number[] } | null {
-    const w = this.r.world, isFoot = (x: number, y: number, z: number) => { const s = w.get(x, y, z); return defOf(s).shape === 'bed' && !(variantOf(s) & 4) }, taken = (b: P3) => { for (const q of this.list.values()) if (q !== m && q.bed && q.bed[0] === b[0] && q.bed[1] === b[1] && q.bed[2] === b[2]) return true; return this.r.players().some((p) => p.flags & F.sleep && Math.hypot(p.x - b[0] - 0.5, p.y - b[1], p.z - b[2] - 0.5) < 1.8) }
+  /** The bed a villager sleeps in: the nearest free one around home. Returns its foot end, the middle of it, how high one lies and the way its head points. */
+  private bedOf(m: Mob): { at: P3; mid: P3; to: number[] } | null {
+    const w = this.r.world, isFoot = (x: number, y: number, z: number) => { const s = w.get(x, y, z), q = defOf(s).shape; return q === 'bed' ? !(variantOf(s) & 4) : q === 'bed2' && !(variantOf(s) >> 2) }, taken = (b: P3) => { for (const q of this.list.values()) if (q !== m && q.bed && q.bed[0] === b[0] && q.bed[1] === b[1] && q.bed[2] === b[2]) return true; return this.r.players().some((p) => p.flags & F.sleep && Math.hypot(p.x - b[0] - 0.5, p.y - b[1], p.z - b[2] - 0.5) < 1.8 * U) }
     if (m.bed && (!isFoot(...m.bed) || taken(m.bed))) { m.bed = null; m.bedT = 0 }
     if (!m.bed && m.bedT <= this.t) {
       m.bedT = this.t + rr(15, 25)
       const [hx, hy, hz] = m.home!, all: [number, P3][] = []
-      for (let dy = -5; dy <= 6; dy++) for (let dx = -14; dx <= 14; dx++) for (let dz = -14; dz <= 14; dz++) if (isFoot(hx + dx, hy + dy, hz + dz)) all.push([Math.hypot(dx, dy * 1.5, dz), [hx + dx, hy + dy, hz + dz]])
+      for (let dy = -5 * U; dy <= 6 * U; dy++) for (let dx = -14 * U; dx <= 14 * U; dx++) for (let dz = -14 * U; dz <= 14 * U; dz++) if (isFoot(hx + dx, hy + dy, hz + dz)) all.push([Math.hypot(dx, dy * 1.5, dz), [hx + dx, hy + dy, hz + dz]])
       m.bed = all.sort((a, b) => a[0] - b[0]).find((a) => !taken(a[1]))?.[1] ?? null
     }
-    return m.bed ? { at: m.bed, to: BEDSIDE[variantOf(w.get(...m.bed)) & 3] } : null
+    if (!m.bed) return null
+    const [x, y, z] = m.bed, s = w.get(x, y, z), to = BEDSIDE[variantOf(s) & 3], wide = defOf(s).shape === 'bed2', side = wide ? turn90(0.5, 1.5, variantOf(s) & 3) : [to[0] / 2, to[1] / 2]
+    return { at: m.bed, mid: [x + 0.5 + side[0], y + (wide ? 0.8125 : 0.5625), z + 0.5 + side[1]], to }
   }
   /** Out of bed, onto the floor beside it. */
   private rise(m: Mob) {
     if (!m.nap) return
     m.nap = false
     if (!m.bed) return
-    const w = this.r.world, [x, y, z] = m.bed, to = BEDSIDE[variantOf(w.get(x, y, z)) & 3]
-    for (const [i, k] of [[0, 0], to]) for (const [a, b] of SPOTS) if (spot(w, x + i + a, y, z + k + b, { ...m.walker, doors: false }) === 1) { m.x = x + i + a + 0.5; m.z = z + k + b + 0.5; m.y = m.peak = y; m.vx = m.vy = m.vz = 0; return }
+    const w = this.r.world, y = m.bed[1]
+    for (const [x, , z] of leafCells(w, ...m.bed)) for (const [a, b] of SPOTS) if (spot(w, x + a * U, y, z + b * U, { ...m.walker, doors: false }) === 1) { m.x = x + a * U + U / 2; m.z = z + b * U + U / 2; m.y = m.peak = y; m.vx = m.vy = m.vz = 0; return }
   }
   /** Villagers keep hours: out and about by day, home by dusk, asleep in bed at night. */
   private live(m: Mob, near: Player | null, nd: number, night: boolean, h: number) {
     const H = m.home!, dusk = h > 18.6 || h < 5.4
     if (m.busy) { m.path = []; return }
     if (night || dusk || this.r.wet()) {
-      const bed = dusk ? this.bedOf(m) : null, T = bed?.at ?? H, bx = T[0] + 0.5 + (bed ? bed.to[0] / 2 : 0), bz = T[2] + 0.5 + (bed ? bed.to[1] / 2 : 0), d = Math.hypot(bx - m.x, bz - m.z)
-      if (m.nap) { if (bed && (d > 0.6 || Math.abs(m.y - T[1] - 0.5625) > 0.3)) m.nap = false; else { if (!night) this.rise(m); return } }
+      const bed = dusk ? this.bedOf(m) : null, T = bed?.at ?? H, bx = bed ? bed.mid[0] : T[0] + 0.5, bz = bed ? bed.mid[2] : T[2] + 0.5, d = Math.hypot(bx - m.x, bz - m.z) / U
+      if (m.nap) { if (bed && (d > 0.6 || Math.abs(m.y - bed.mid[1]) > 0.3)) m.nap = false; else { if (!night) this.rise(m); return } }
       // Whoever cannot find the way home gets there while nobody is watching.
       m.late = night ? m.late + 0.5 : 0
       const lost = m.late > 45 && !this.r.players().some((p) => D3(p, m) < 14 || Math.hypot(p.x - bx, p.y - T[1], p.z - bz) < 14)
-      if (lost || (d < (bed ? 2.1 : 1.4) && Math.abs(m.y - T[1]) < 1.8)) {
+      if (lost || (d < (bed ? 2.1 : 1.4) && Math.abs(m.y - T[1]) < 1.8 * U)) {
         if (!night) { if (m.goalT <= 0) { m.goalT = rr(3, 7); m.goal = 'idle'; m.path = []; const a = R() * 6.28; m.look = [m.x + Math.cos(a) * 4, m.eye, m.z + Math.sin(a) * 4]; m.lookT = rr(1, 3) } return }
         m.path = []; m.nap = true; m.late = 0; m.vx = m.vy = m.vz = 0
-        if (bed) { m.x = bx; m.z = bz; m.y = m.peak = T[1] + 0.5625; m.yaw = Math.atan2(bed.to[0], bed.to[1]); m.head = m.pitch = 0; m.look = null } else if (lost) { m.x = bx; m.y = m.peak = T[1]; m.z = bz }
+        if (bed) { m.x = bx; m.z = bz; m.y = m.peak = bed.mid[1]; m.yaw = Math.atan2(bed.to[0], bed.to[1]); m.head = m.pitch = 0; m.look = null } else if (lost) { m.x = bx; m.y = m.peak = T[1]; m.z = bz }
       } else if (m.goal !== 'home' || m.at >= m.path.length) { m.goal = 'home'; this.go(m, bx, T[1], bz, h > 19.5 || h < 5, 700) }
       return
     }
     if (m.nap) this.rise(m)
     m.late = 0
-    if (near && nd < 5 && m.goal !== 'chat' && R() < 0.1) { m.goal = 'chat'; m.goalT = rr(2, 5); m.path = []; m.look = [near.x, near.y + 1.6, near.z]; m.lookT = m.goalT }
-    if (m.goalT > 0 || (m.at < m.path.length && m.goal !== 'idle')) { if (m.goal === 'chat' && near) { m.look = [near.x, near.y + 1.6, near.z] } return }
+    if (near && nd < 5 && m.goal !== 'chat' && R() < 0.1) { m.goal = 'chat'; m.goalT = rr(2, 5); m.path = []; m.look = [near.x, near.y + 1.6 * U, near.z]; m.lookT = m.goalT }
+    if (m.goalT > 0 || (m.at < m.path.length && m.goal !== 'idle')) { if (m.goal === 'chat' && near) { m.look = [near.x, near.y + 1.6 * U, near.z] } return }
     const q = R()
     if (q < 0.3) for (const o of this.list.values()) if (o !== m && o.kind === 'villager' && D2(o, m) < 14 && o.goal !== 'chat') { m.goal = 'chat'; m.goalT = 9; this.go(m, o.x + rr(-1, 1), o.y, o.z + rr(-1, 1), false); m.look = [o.x, o.eye, o.z]; m.lookT = 9; if (D2(o, m) < 3) { o.goal = 'chat'; o.goalT = 6; o.path = []; o.look = [m.x, m.eye, m.z]; o.lookT = 6 } return }
-    if (q < 0.85) { const s = this.stroll(m, 14, (x, y, z) => (this.r.world.get(x, y - 1, z) === B.path ? 2.5 : 0) - Math.max(0, Math.hypot(x - H[0], z - H[2]) - 22) * 0.4, 9); m.goal = 'wander'; m.goalT = rr(1, 4); if (s) this.go(m, s[0] + 0.5, s[1], s[2] + 0.5, false, 420) } else { m.goal = 'idle'; m.goalT = rr(2, 6) }
+    if (q < 0.85) { const s = this.stroll(m, 14, (x, y, z) => (this.r.world.get(x, y - 1, z) === B.path ? 2.5 : 0) - Math.max(0, Math.hypot(x - H[0], z - H[2]) - 22) * 0.4, 9); m.goal = 'wander'; m.goalT = rr(1, 4); if (s) this.go(m, s[0] + U / 2, s[1], s[2] + U / 2, false, 420) } else { m.goal = 'idle'; m.goalT = rr(2, 6) }
   }
   private swim(m: Mob, near: Player | null, nd: number) {
     const w = this.r.world, wet = (x: number, y: number, z: number) => FLUID[w.get(Math.floor(x), Math.floor(y), Math.floor(z))] === 1
@@ -432,7 +438,7 @@ export class Creatures {
     let cx = 0, cy = 0, cz = 0, n = 0
     for (const q of this.list.values()) if (q !== m && q.kind === 'fish' && D3(q, m) < 9) { cx += q.x; cy += q.y; cz += q.z; n++ }
     for (let i = 0; i < 9; i++) {
-      const a = m.fear > 0 && near ? Math.atan2(m.z - near.z, m.x - near.x) + rr(-0.8, 0.8) : n && R() < 0.6 ? Math.atan2(cz / n - m.z, cx / n - m.x) + rr(-1.2, 1.2) : R() * 6.28, l = rr(3, 8), p: P3 = [m.x + Math.cos(a) * l, m.y + rr(-2, 2), m.z + Math.sin(a) * l]
+      const a = m.fear > 0 && near ? Math.atan2(m.z - near.z, m.x - near.x) + rr(-0.8, 0.8) : n && R() < 0.6 ? Math.atan2(cz / n - m.z, cx / n - m.x) + rr(-1.2, 1.2) : R() * 6.28, l = rr(3, 8) * U, p: P3 = [m.x + Math.cos(a) * l, m.y + rr(-2, 2) * U, m.z + Math.sin(a) * l]
       if (wet(...p) && wet(p[0], p[1] + 0.6, p[2])) { m.look = p; m.lookT = 99; return }
     }
     m.look = null
@@ -440,7 +446,7 @@ export class Creatures {
 
   // ------------------------------------------------------------ fighting
   private hunt(m: Mob) {
-    const t = pos(m.foe!), d = D3(t, m), k = m.kind, th = 'p' in m.foe! ? 1.8 : m.foe!.m.h, can = sees(this.r.world, m.x, m.eye, m.z, t.x, t.y + th * 0.8, t.z)
+    const t = pos(m.foe!), d = D3(t, m), k = m.kind, th = 'p' in m.foe! ? 1.8 * U : m.foe!.m.h, can = sees(this.r.world, m.x, m.eye, m.z, t.x, t.y + th * 0.8, t.z)
     m.look = [t.x, t.y + th * 0.85, t.z]; m.lookT = 0.8; m.goal = 'hunt'; m.nap = false
     if (d < 40 && can) m.goalT = 7 // remembers for a while after losing sight
     else if (m.goalT <= 0 && m.def.mood === 'hostile') { m.foe = null; m.path = []; m.goal = 'idle'; return }
@@ -448,51 +454,51 @@ export class Creatures {
       const near = k === 'rattler' ? 6 : 7, far = k === 'rattler' ? 13 : 12
       if (can && d < far && d > near) { m.path = []; const s = (Math.floor(this.t / 2.2 + m.id) & 1 ? 1 : -1) * 0.7, a = Math.atan2(t.z - m.z, t.x - m.x); m.steer = [-Math.sin(a) * s, Math.cos(a) * s]; return }
       m.steer = null
-      if (can && d <= near) { const s = this.stroll(m, 9, (x, _y, z) => Math.hypot(x - t.x, z - t.z) * 0.4, 8); if (s) this.go(m, s[0] + 0.5, s[1], s[2] + 0.5, true, 120); return }
+      if (can && d <= near) { const s = this.stroll(m, 9, (x, _y, z) => Math.hypot(x - t.x, z - t.z) * 0.4, 8); if (s) this.go(m, s[0] + U / 2, s[1], s[2] + U / 2, true, 120); return }
     }
     if (k === 'hollow') { if ((d > 11 && R() < 0.12) || (!can && R() < 0.06)) this.blink(m, t); if (FLUID[this.r.world.get(Math.floor(m.x), Math.floor(m.y + 0.3), Math.floor(m.z))] === 1) { this.strike(m, 1, { kind: 'water' }); this.blink(m) } }
     if (k === 'fizzler' && m.prime >= 0) { m.path = []; return }
     const end = m.path[m.path.length - 1]
-    if (!end || m.at >= m.path.length || Math.hypot(end[0] + 0.5 - t.x, end[2] + 0.5 - t.z) > Math.min(3, 0.8 + d * 0.15)) this.go(m, t.x, t.y, t.z, true, d < 18 ? 420 : 260)
+    if (!end || m.at >= m.path.length || Math.hypot(end[0] + U / 2 - t.x, end[2] + U / 2 - t.z) / U > Math.min(3, 0.8 + d * 0.15)) this.go(m, t.x, t.y, t.z, true, d < 18 ? 420 : 260)
   }
   private fight(m: Mob, dt: number) {
     const f = m.foe
     if (!f || !this.fair(f)) { if (m.prime >= 0) m.prime = -1; return }
-    const t = pos(f), th = 'p' in f ? 1.8 : f.m.h, tw = 'p' in f ? 0.6 : f.m.w, flat = D2(t, m) - (tw + m.w) / 2, dy = t.y - m.y, d = D3(t, m), k = m.kind, dx = (t.x - m.x) / Math.max(0.01, D2(t, m)), dz = (t.z - m.z) / Math.max(0.01, D2(t, m))
+    const t = pos(f), th = 'p' in f ? 1.8 : f.m.h / U, tw = 'p' in f ? 0.6 : f.m.w / U, flat = D2(t, m) - (tw + m.w / U) / 2, dy = (t.y - m.y) / U, d = D3(t, m), k = m.kind, dx = (t.x - m.x) / U / Math.max(0.01, D2(t, m)), dz = (t.z - m.z) / U / Math.max(0.01, D2(t, m))
     if (k === 'fizzler') {
-      if (m.prime < 0) { if (flat < 1.9 && Math.abs(dy) < 2.6 && sees(this.r.world, m.x, m.eye, m.z, t.x, t.y + 1, t.z)) { m.prime = 0; this.r.all({ t: 'mob', id: m.id, e: 'fuse' }) } }
+      if (m.prime < 0) { if (flat < 1.9 && Math.abs(dy) < 2.6 && sees(this.r.world, m.x, m.eye, m.z, t.x, t.y + U, t.z)) { m.prime = 0; this.r.all({ t: 'mob', id: m.id, e: 'fuse' }) } }
       else if (flat > 6.2) m.prime = -1
       else { m.prime += dt; if (m.prime > 1.5) { this.list.delete(m.id); this.r.all({ t: 'mob', id: m.id, e: 'pop' }); this.r.boom(m.x, m.y + 0.6, m.z, 3, 'a Fizzler') } }
       return
     }
     if (m.cool > 0) return
     if (k === 'rattler') {
-      if (d > 17 || !sees(this.r.world, m.x, m.eye, m.z, t.x, t.y + 1.2, t.z)) return
-      const v = 30, T = d / v, L = 'p' in f ? 0 : 0, off = [0, 0.13, 0.09, 0.055][this.r.diff()], ax = t.x + L - m.x, ay = t.y + th * 0.62 - (m.y + 1.5) + 10 * T * T, az = t.z - m.z, l = Math.hypot(ax, ay, az)
-      this.r.shoot('arrow', m, m.x + dx * 0.4, m.y + 1.5, m.z + dz * 0.4, (ax / l + rr(-off, off)) * v, (ay / l + rr(-off, off)) * v, (az / l + rr(-off, off)) * v, m.def.dmg + R())
+      if (d > 17 || !sees(this.r.world, m.x, m.eye, m.z, t.x, t.y + 1.2 * U, t.z)) return
+      const v = 30, T = d / v, off = [0, 0.13, 0.09, 0.055][this.r.diff()], ax = (t.x - m.x) / U, ay = dy + th * 0.62 - 1.5 + 10 * T * T, az = (t.z - m.z) / U, l = Math.hypot(ax, ay, az)
+      this.r.shoot('arrow', m, m.x + dx * 0.4 * U, m.y + 1.5 * U, m.z + dz * 0.4 * U, (ax / l + rr(-off, off)) * v, (ay / l + rr(-off, off)) * v, (az / l + rr(-off, off)) * v, m.def.dmg + R())
       m.cool = rr(1.9, 2.9) - this.r.diff() * 0.2; this.r.all({ t: 'mob', id: m.id, e: 'shoot' }); return
     }
     if (k === 'ashling') {
-      if (d > 16 || !sees(this.r.world, m.x, m.eye, m.z, t.x, t.y + 1.2, t.z)) return
-      const v = 13, T = d / v, ax = t.x - m.x, ay = t.y + th * 0.6 - (m.y + 1) + 1.6 * T * T, az = t.z - m.z, l = Math.hypot(ax, ay, az)
-      this.r.shoot('ember', m, m.x + dx * 0.5, m.y + 1, m.z + dz * 0.5, (ax / l + rr(-0.05, 0.05)) * v, (ay / l + rr(-0.04, 0.04)) * v, (az / l + rr(-0.05, 0.05)) * v, m.def.dmg)
+      if (d > 16 || !sees(this.r.world, m.x, m.eye, m.z, t.x, t.y + 1.2 * U, t.z)) return
+      const v = 13, T = d / v, ax = (t.x - m.x) / U, ay = dy + th * 0.6 - 1 + 1.6 * T * T, az = (t.z - m.z) / U, l = Math.hypot(ax, ay, az)
+      this.r.shoot('ember', m, m.x + dx * 0.5 * U, m.y + U, m.z + dz * 0.5 * U, (ax / l + rr(-0.05, 0.05)) * v, (ay / l + rr(-0.04, 0.04)) * v, (az / l + rr(-0.05, 0.05)) * v, m.def.dmg)
       m.burst = (m.burst + 1) % 3; m.cool = m.burst ? 0.32 : rr(2.6, 3.6); this.r.all({ t: 'mob', id: m.id, e: 'shoot' }); return
     }
-    if (k === 'skitter' && flat > 1.4 && flat < 4.5 && m.ground && R() < dt * 1.6) { m.vx = dx * 7.5; m.vz = dz * 7.5; m.vy = 6.2; m.ground = false; m.still = 0.5 }
-    if (flat > m.def.reach * 0.75 || dy > m.h + 0.4 || dy < -th - 0.3) return
+    if (k === 'skitter' && flat > 1.4 && flat < 4.5 && m.ground && R() < dt * 1.6) { m.vx = dx * 7.5 * U; m.vz = dz * 7.5 * U; m.vy = 6.2 * U; m.ground = false; m.still = 0.5 }
+    if (flat > m.def.reach * 0.75 || dy > m.h / U + 0.4 || dy < -th - 0.3) return
     m.cool = k === 'golem' ? 1.2 : k === 'goat' ? 4 : 1
     this.r.all({ t: 'mob', id: m.id, e: 'swing' })
     const kb = k === 'golem' ? 1.6 : k === 'goat' ? 2 : k === 'boar' || k === 'bear' ? 1.35 : 1
-    if ('m' in f) { this.strike(f.m, m.def.dmg, { by: { m }, kx: dx, kz: dz, kb: kb * 0.8 }); if (k === 'golem') f.m.vy = 9 }
+    if ('m' in f) { this.strike(f.m, m.def.dmg, { by: { m }, kx: dx, kz: dz, kb: kb * 0.8 }); if (k === 'golem') f.m.vy = 9 * U }
     else this.r.tell(f.p, { t: 'hurt', n: m.def.dmg, kind: 'mob', by: `a ${m.def.name}`, kx: dx, kz: dz, kb, from: [m.x, m.z], ...(m.fire > 0 ? { fire: 3 } : {}), ...(k === 'mirewight' ? { effect: ['slow', 4] } : {}) })
     if (k === 'goat') { m.foe = null; m.angry = 0; m.path = [] }
   }
   private blink(m: Mob, near?: { x: number; y: number; z: number }) {
     for (let i = 0; i < 14; i++) {
-      const a = R() * 6.283, l = near ? rr(3, 8) : rr(8, 22), x = Math.floor((near ?? m).x + Math.cos(a) * l), z = Math.floor((near ?? m).z + Math.sin(a) * l), y = ground(this.r.world, x, Math.floor((near ?? m).y), z, m.walker, 6, 8)
+      const a = R() * 6.283, l = (near ? rr(3, 8) : rr(8, 22)) * U, x = Math.floor((near ?? m).x + Math.cos(a) * l), z = Math.floor((near ?? m).z + Math.sin(a) * l), y = ground(this.r.world, x, Math.floor((near ?? m).y), z, m.walker, 6 * U, 8 * U)
       if (y === null || spot(this.r.world, x, y, z, m.walker) !== 1) continue
-      this.r.all({ t: 'mob', id: m.id, e: 'blink', x: m.x, y: m.y, z: m.z, to: [x + 0.5, y, z + 0.5] })
-      m.x = x + 0.5; m.y = y; m.z = z + 0.5; m.vx = m.vy = m.vz = 0; m.path = []; m.peak = y
+      this.r.all({ t: 'mob', id: m.id, e: 'blink', x: m.x, y: m.y, z: m.z, to: [x + U / 2, y, z + U / 2] })
+      m.x = x + U / 2; m.y = y; m.z = z + U / 2; m.vx = m.vy = m.vz = 0; m.path = []; m.peak = y
       return
     }
   }
@@ -533,7 +539,7 @@ export class Creatures {
       if (m.nap) return void this.r.tell(p, { t: 'say', id, text: pick(['Zzz…', 'Mmh… five more minutes…', 'Zzz… best price in the village… zzz…']) })
       if (m.fear > 0) return
       if ((m.grudge.get(p.id) ?? 0) > this.t) { this.scare(m, p.x, p.z, 2); return void this.r.tell(p, { t: 'say', id, text: pick(SULK) }) }
-      m.busy = p; m.busyT = 120; m.look = [p.x, p.y + 1.6, p.z]; m.lookT = 5; m.path = []
+      m.busy = p; m.busyT = 120; m.look = [p.x, p.y + 1.6 * U, p.z]; m.lookT = 5; m.path = []
       this.r.tell(p, { t: 'trade', view: this.stall(m) })
     }
   }
@@ -553,11 +559,11 @@ export class Creatures {
   private vital(m: Mob) { if (m.kind === 'raft') return; for (const id of m.seats) { const p = this.r.players().find((q) => q.pid === id); if (p) this.r.tell(p, { t: 'vital', id: m.id, hp: Math.max(0, Math.ceil(m.hp)) }) } }
   off(p: Player) { this.bye(p); for (const m of this.list.values()) if (m.seats.includes(p.pid)) { m.seats = m.seats.filter((q) => q !== p.pid); m.peak = m.y; this.ride(m) } }
   /** The one steering says where the raft or horse is. */
-  row(p: Player, id: number, x: number, y: number, z: number, yaw: number, fell = 0) { const m = this.list.get(id); if (m && m.driven && m.seats[0] === p.pid && Math.hypot(x - m.x, z - m.z) < 12) { m.vx = (x - m.x) / 0.066; m.vz = (z - m.z) / 0.066; m.x = x; m.y = m.peak = y; m.z = z; m.yaw = yaw; m.ground = true; if (fell > 6) this.strike(m, Math.floor((fell - 6) * 0.6) + 1, { kind: 'fall' }) } }
+  row(p: Player, id: number, x: number, y: number, z: number, yaw: number, fell = 0) { const m = this.list.get(id); if (m && m.driven && m.seats[0] === p.pid && Math.hypot(x - m.x, z - m.z) < 12 * U) { m.vx = (x - m.x) / 0.066; m.vz = (z - m.z) / 0.066; m.x = x; m.y = m.peak = y; m.z = z; m.yaw = yaw; m.ground = true; if (fell > 6) this.strike(m, Math.floor((fell - 6) * 0.6) + 1, { kind: 'fall' }) } }
 
   // ------------------------------------------------------------ time passes
   step(dt: number) {
-    this.t += dt; this.budget = 5
+    this.t += dt; this.budget = 5; U = this.r.world.scale
     const ps = this.r.players(), w = this.r.world, day = this.r.hour() > 5.8 && this.r.hour() < 18.6
     for (const m of [...this.list.values()]) {
       let near: Player | null = null, nd = Infinity
@@ -572,7 +578,7 @@ export class Creatures {
       this.live1(m, dt, day); if (!this.list.has(m.id)) continue
       if (m.seats.length && m.seats.some((id) => { const p = ps.find((q) => q.pid === id); return !p || p.flags & F.dead })) { m.seats = m.seats.filter((id) => { const p = ps.find((q) => q.pid === id); return p && !(p.flags & F.dead) }); this.ride(m) }
       if (m.kind === 'horse' && m.seats.length && !m.tame) this.break(m, dt)
-      if (m.busy) { m.busyT -= dt; const p = m.busy; if (m.busyT < 0 || m.fear > 0 || !ps.includes(p) || D3(p, m) > 7) m.busy = null; else { m.path = []; m.look = [p.x, p.y + 1.6, p.z]; m.lookT = 1 } }
+      if (m.busy) { m.busyT -= dt; const p = m.busy; if (m.busyT < 0 || m.fear > 0 || !ps.includes(p) || D3(p, m) > 7) m.busy = null; else { m.path = []; m.look = [p.x, p.y + 1.6 * U, p.z]; m.lookT = 1 } }
       if (m.driven && m.kind !== 'raft') continue
       this.walk(m, dt)
     }
@@ -582,7 +588,7 @@ export class Creatures {
   /** An untamed horse decides whether it keeps its rider. */
   private break(m: Mob, dt: number) {
     m.run = true
-    if (m.ground && R() < dt * 2.6) { m.vy = 5.6; m.ground = false }
+    if (m.ground && R() < dt * 2.6) { m.vy = 5.6 * U; m.ground = false }
     if ((m.buck -= dt) > 0) return
     const p = this.r.players().find((q) => q.pid === m.seats[0])
     if (R() * 100 < m.temper) {
@@ -590,7 +596,7 @@ export class Creatures {
       this.r.all({ t: 'mob', id: m.id, e: 'love' }); if (p) this.r.tell(p, { t: 'note', text: `The horse is yours now. ${m.bare ? '' : 'Put a saddle on it to steer it. '}Speed ${stars((m.pace - 7) / 7)}, jump ${stars((m.leap - 1.2) / 3.4)}` }); this.ride(m)
       return
     }
-    m.temper = Math.min(95, m.temper + 14); m.seats = []; m.vy = 6; m.goal = 'idle'; m.goalT = 0
+    m.temper = Math.min(95, m.temper + 14); m.seats = []; m.vy = 6 * U; m.goal = 'idle'; m.goalT = 0
     this.r.all({ t: 'mob', id: m.id, e: 'buck' }); this.ride(m)
     if (p) this.r.tell(p, { t: 'thrown' })
   }
@@ -617,23 +623,23 @@ export class Creatures {
     let tx = 0, tz = 0, v = 0, ny = m.y
     if (d.gait === 'fish') {
       if (fl === 1) {
-        const l = m.look, sp = m.fear > 0 ? d.run : d.walk
+        const l = m.look, sp = (m.fear > 0 ? d.run : d.walk) * U
         if (l) { const q = Math.hypot(l[0] - m.x, l[1] - m.y, l[2] - m.z) || 1; if (q < 0.7) { m.look = null; m.goalT = 0 } const k = Math.min(1, dt * 2.4); m.vx += ((l[0] - m.x) / q * sp - m.vx) * k; m.vy += ((l[1] - m.y) / q * sp * 0.6 - m.vy) * k; m.vz += ((l[2] - m.z) / q * sp - m.vz) * k } else { m.vx *= 1 - dt; m.vz *= 1 - dt; m.vy *= 1 - dt * 2 }
         if (!mid && m.vy > 0) m.vy = -0.4
         m.yaw = turn(m.yaw, Math.atan2(-m.vx, -m.vz), dt * 6); m.pitch = Math.atan2(m.vy, Math.hypot(m.vx, m.vz) + 0.1)
-      } else { m.vy -= 24 * dt; if (m.ground && R() < dt * 3) { m.vy = 4; m.vx = rr(-2, 2); m.vz = rr(-2, 2) } }
+      } else { m.vy -= 24 * U * dt; if (m.ground && R() < dt * 3) { m.vy = 4 * U; m.vx = rr(-2, 2) * U; m.vz = rr(-2, 2) * U } }
       this.shift(m, dt, 0); return
     }
     if (m.at < m.path.length && m.still <= 0 && !m.nap) {
-      const p = m.path[m.at], px = p[0] + 0.5, pz = p[2] + 0.5, q = Math.hypot(px - m.x, pz - m.z), last = m.at === m.path.length - 1
+      const p = m.path[m.at], px = p[0] + U / 2, pz = p[2] + U / 2, q = Math.hypot(px - m.x, pz - m.z), last = m.at === m.path.length - 1
       ny = p[1]
-      if (q < (last ? 0.35 : 0.42 + m.w * 0.15) && Math.abs(p[1] - m.y) < 1.6) { m.at++; m.stuck = 0; if (m.at < m.path.length - 1) this.cut(m) } else { tx = (px - m.x) / q; tz = (pz - m.z) / q; v = m.run || m.foe ? d.run : d.walk; m.stuck += dt; if (m.stuck > 2.4) { m.path = []; m.at = 0; m.stuck = 0; m.goalT = 0 } }
+      if (q < (last ? 0.35 : 0.42 + m.w * 0.15) && Math.abs(p[1] - m.y) < 1.6 * U) { m.at++; m.stuck = 0; if (m.at < m.path.length - 1) this.cut(m) } else { tx = (px - m.x) / q; tz = (pz - m.z) / q; v = (m.run || m.foe ? d.run : d.walk) * U; m.stuck += dt; if (m.stuck > 2.4) { m.path = []; m.at = 0; m.stuck = 0; m.goalT = 0 } }
       if (d.key === 'villager') this.doors(m, p)
       // Animals stop at arm's length from whoever feeds them; fighters just outside their target.
-      if (m.foe) { const t = pos(m.foe); if (D2(t, m) < (m.w + 0.6) / 2 + d.reach * 0.3 && Math.abs(t.y - m.y) < 1.2) v = 0 }
-    } else if (m.steer && m.foe && m.still <= 0) { const X = m.x + m.steer[0] * 1.2, Z = m.z + m.steer[1] * 1.2; if (spot(w, Math.floor(X), Math.floor(m.y + 0.1), Math.floor(Z), m.walker) === 1) { [tx, tz] = m.steer; v = d.walk * 1.4 } }
+      if (m.foe) { const t = pos(m.foe); if (D2(t, m) < (m.w / U + 0.6) / 2 + d.reach * 0.3 && Math.abs(t.y - m.y) < 1.2 * U) v = 0 }
+    } else if (m.steer && m.foe && m.still <= 0) { const X = m.x + m.steer[0] * 1.2 * U, Z = m.z + m.steer[1] * 1.2 * U; if (spot(w, Math.floor(X), Math.floor(m.y + 0.1), Math.floor(Z), m.walker) === 1) { [tx, tz] = m.steer; v = d.walk * 1.4 * U } }
     if (!m.foe) m.steer = null
-    if (d.mood === 'hostile' && v && !m.foe) v = d.walk
+    if (d.mood === 'hostile' && v && !m.foe) v = d.walk * U
     if (m.baby > 0) v *= 1.15
     if (fl) v *= d.swims ? 0.9 : 0.55
     const k = Math.min(1, dt * (m.still > 0 ? 1.2 : m.ground ? 11 : fl ? 4 : 3))
@@ -641,17 +647,16 @@ export class Creatures {
     // ---- up and down
     if (fl) {
       const [fx, fz] = flowAt(w, m.x, m.y + 0.2, m.z); m.vx += fx * 1.6 * dt * 4; m.vz += fz * 1.6 * dt * 4
-      const deep = FLUID[w.get(Math.floor(m.x), Math.floor(m.y + (d.swims ? 0.45 : m.h * 0.72)), Math.floor(m.z))]
-      m.vy += ((deep ? 2.1 : -0.5) - m.vy) * Math.min(1, dt * 5); if (m.blocked && v) m.vy = 5
+      const deep = FLUID[w.get(Math.floor(m.x), Math.floor(m.y + (d.swims ? 0.45 * U : m.h * 0.72)), Math.floor(m.z))]
+      m.vy += ((deep ? 2.1 : -0.5) * U - m.vy) * Math.min(1, dt * 5); if (m.blocked && v) m.vy = 5 * U
       m.peak = m.y
     } else {
-      const slow = d.gait === 'bird' ? -2.4 : d.gait === 'float' ? -1.8 : -50
-      m.vy = Math.max(slow, m.vy - 32 * dt)
-      if (m.blocked && v && m.ground && !m.nap) m.vy = ny > m.y + 0.3 || m.foe || m.fear > 0 ? 8.7 : 8.2
-      if (d.climbs && m.blocked && v && m.foe) { m.vy = 3.2; m.peak = m.y }
-
+      const slow = (d.gait === 'bird' ? -2.4 : d.gait === 'float' ? -1.8 : -50) * U
+      m.vy = Math.max(slow, m.vy - 32 * U * dt)
+      if (m.blocked && v && m.ground && !m.nap) m.vy = (ny > m.y + 0.3 || m.foe || m.fear > 0 ? 8.7 : 8.2) * U
+      if (d.climbs && m.blocked && v && m.foe) { m.vy = 3.2 * U; m.peak = m.y }
     }
-    this.shift(m, dt, 0.6)
+    this.shift(m, dt, 0.6 * U)
     // ---- facing
     const go = Math.hypot(m.vx, m.vz), f = m.foe ? pos(m.foe) : null, face = f && (D2(f, m) < 5 || m.steer) ? Math.atan2(m.x - f.x, m.z - f.z) : go > 0.25 && m.still <= 0 ? Math.atan2(-m.vx, -m.vz) : null
     if (face !== null) m.yaw = turn(m.yaw, face, dt * (m.foe || m.fear > 0 ? 10 : 6))
@@ -666,12 +671,12 @@ export class Creatures {
     m.blocked = false
     for (let i = 0; i < n; i++) { const a = m.vx, b = m.vz; moveBody(w, m, dt / n, step); if ((Math.abs(a) > 0.2 && !m.vx) || (Math.abs(b) > 0.2 && !m.vz)) m.blocked = true }
     if (m.blocked && !m.ground) { m.vx = ox * 0.6; m.vz = oz * 0.6 }
-    if (m.ground) { const fell = m.peak - m.y; if (!was && fell > 3.4 && !['chicken', 'duck', 'skitter', 'golem', 'hollow', 'ashling', 'goat'].includes(m.kind)) this.strike(m, Math.floor(fell - 3), { kind: 'fall' }); m.peak = m.y } else m.peak = Math.max(m.peak, m.y)
+    if (m.ground) { const fell = (m.peak - m.y) / U; if (!was && fell > 3.4 && !['chicken', 'duck', 'skitter', 'golem', 'hollow', 'ashling', 'goat'].includes(m.kind)) this.strike(m, Math.floor(fell - 3), { kind: 'fall' }); m.peak = m.y } else m.peak = Math.max(m.peak, m.y)
   }
   /** Opens any door on the next step or so of the way to `p`. */
   private doors(m: Mob, p: P3) {
-    const w = this.r.world, dx = p[0] + 0.5 - m.x, dz = p[2] + 0.5 - m.z, l = Math.hypot(dx, dz) || 1, y = Math.floor(m.y + 0.1)
-    for (let a = 0; a <= Math.min(l, 1.15); a += 0.23) {
+    const w = this.r.world, dx = p[0] + U / 2 - m.x, dz = p[2] + U / 2 - m.z, l = Math.hypot(dx, dz) || 1, y = Math.floor(m.y + 0.1)
+    for (let a = 0; a <= Math.min(l, 1.15 * U); a += 0.23) {
       const x = Math.floor(m.x + (dx / l) * a), z = Math.floor(m.z + (dz / l) * a), s = w.get(x, y, z)
       if (!isDoor(s)) continue
       if (!m.open.some((q) => q[0] === x && q[1] === y && q[2] === z)) { if (s & 4) continue; m.open.push([x, y, z]) }
@@ -681,7 +686,7 @@ export class Creatures {
   /** Closes the doors behind it, unless somebody is standing in one. */
   private shut(m: Mob) {
     m.open = m.open.filter((q) => {
-      const near = (o: { x: number; y: number; z: number }, r: number) => Math.hypot(q[0] + 0.5 - o.x, q[2] + 0.5 - o.z) < r && Math.abs(o.y - q[1]) < 2
+      const near = (o: { x: number; y: number; z: number }, r: number) => Math.hypot(q[0] + 0.5 - o.x, q[2] + 0.5 - o.z) < r * U && Math.abs(o.y - q[1]) < 2 * U
       if (near(m, 1.35)) return true
       for (const o of this.list.values()) if (o !== m && near(o, 1.1)) return true
       if (this.r.players().some((o) => near(o, 1))) return true
@@ -694,8 +699,8 @@ export class Creatures {
     if (m.seats.length) return
     const w = this.r.world, X = Math.floor(m.x), Z = Math.floor(m.z), fl = FLUID[w.get(X, Math.floor(m.y + 0.1), Z)]
     let top = -1
-    for (let y = Math.floor(m.y) + 1; y >= Math.floor(m.y) - 1; y--) if (FLUID[w.get(X, y, Z)] && !FLUID[w.get(X, y + 1, Z)]) { top = y + 0.76; break }
-    if (top > 0 && (fl || m.y < top + 0.3)) { const [fx, fz] = flowAt(w, m.x, m.y + 0.1, m.z), k = Math.min(1, dt * 0.9); m.vy = Math.max(-3, Math.min(3, (top - m.y) * 6)); m.vx += (fx * 1.5 - m.vx) * k; m.vz += (fz * 1.5 - m.vz) * k } else { m.vy -= 24 * dt; if (m.ground) { m.vx *= 0.8; m.vz *= 0.8 } }
+    for (let y = Math.floor(m.y) + U; y >= Math.floor(m.y) - U; y--) if (FLUID[w.get(X, y, Z)] && !FLUID[w.get(X, y + 1, Z)]) { top = y + 0.76; break }
+    if (top > 0 && (fl || m.y < top + 0.3 * U)) { const [fx, fz] = flowAt(w, m.x, m.y + 0.1, m.z), k = Math.min(1, dt * 0.9); m.vy = Math.max(-3, Math.min(3, (top - m.y) * 6)); m.vx += (fx * 1.5 - m.vx) * k; m.vz += (fz * 1.5 - m.vz) * k } else { m.vy -= 24 * U * dt; if (m.ground) { m.vx *= 0.8; m.vz *= 0.8 } }
     if (Math.abs(m.vx) + Math.abs(m.vy) + Math.abs(m.vz) > 0.01) this.shift(m, dt, 0)
     m.peak = m.y
   }
@@ -704,7 +709,7 @@ export class Creatures {
     const l = [...this.list.values()].filter((m) => m.def.gait !== 'none' && !m.nap && !m.driven)
     for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) {
       const a = l[i], b = l[j], dx = b.x - a.x, dz = b.z - a.z, r = (a.w + b.w) * 0.5
-      if (Math.abs(dx) > r || Math.abs(dz) > r || Math.abs(a.y - b.y) > 1.2) continue
+      if (Math.abs(dx) > r || Math.abs(dz) > r || Math.abs(a.y - b.y) > 1.2 * U) continue
       const d = Math.hypot(dx, dz) || 0.01
       if (d < r) { const k = (r - d) * 5 * dt * 8; a.vx -= (dx / d) * k; a.vz -= (dz / d) * k; b.vx += (dx / d) * k; b.vz += (dz / d) * k }
     }
@@ -788,7 +793,7 @@ export class Creatures {
     l.forEach((m, i) => {
       const o = 3 + i * 22, ang = (a: number) => Math.round((((a / 6.283185) % 1) + 1) * 256) & 255
       v.setUint16(o, m.id); d[o + 2] = kindOf(m.kind); v.setFloat32(o + 3, m.x); v.setFloat32(o + 7, m.y); v.setFloat32(o + 11, m.z)
-      d[o + 15] = ang(m.yaw); d[o + 16] = ang(m.head); v.setInt8(o + 17, Math.max(-127, Math.min(127, Math.round(m.pitch * 80)))); v.setUint16(o + 18, m.flags(day)); d[o + 20] = m.v; d[o + 21] = Math.min(255, Math.round((m.def.gait === 'fish' ? Math.hypot(m.vx, m.vy, m.vz) : Math.hypot(m.vx, m.vz)) * 16))
+      d[o + 15] = ang(m.yaw); d[o + 16] = ang(m.head); v.setInt8(o + 17, Math.max(-127, Math.min(127, Math.round(m.pitch * 80)))); v.setUint16(o + 18, m.flags(day)); d[o + 20] = m.v; d[o + 21] = Math.min(255, Math.round((m.def.gait === 'fish' ? Math.hypot(m.vx, m.vy, m.vz) : Math.hypot(m.vx, m.vz)) / U * 16))
     })
     return d
   }

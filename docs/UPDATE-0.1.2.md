@@ -102,9 +102,9 @@ Notes under an item say how it was done or what to know about it.
   - jumps lost height at low frame rates; the push against the block is kept in mid-air
 
 ## Inventory
-- [ ] I1 Creative inventory opens with the search field focused
-- [ ] I2 Creative "Armor and crafting": recipes hidden at the start
-- [ ] I3 2:1 worlds: make as many items and blocks as possible available, all door and trapdoor types included
+- [x] I1 Creative inventory opens with the search field focused
+- [x] I2 Creative "Armor and crafting": recipes hidden at the start
+- [x] I3 2:1 worlds: make as many items and blocks as possible available, all door and trapdoor types included
 
 ## Site
 - [ ] S1 Admin can edit the changelog on the site (edit, add/remove points, text...)

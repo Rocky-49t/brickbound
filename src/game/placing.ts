@@ -67,6 +67,11 @@ export function placeCells(w: World, state: number, h: Hit, yaw: number, vertica
       if (!w.inside(a, y, c) || !soft(w.get(a, y, c)) || !SOLID[w.get(x, y - 1, z)] || !SOLID[w.get(a, y - 1, c)]) return null
       return [[x, y, z, stateOf(id, f)], [a, y, c, stateOf(id, f | 4)]]
     }
+    case 'bed2': {
+      const out: Cell[] = []
+      for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) { const [dx, dz] = spin(c, r, f), p = [x + dx, y, z + dz] as const; if (!w.inside(...p) || !soft(w.get(...p)) || !SOLID[w.get(p[0], y - 1, p[2])]) return null; out.push([...p, stateOf(id, f | (c << 2) | (r << 3))]) }
+      return out
+    }
     case 'door1': {
       if (!SOLID[w.get(x, y - 1, z)] || !w.inside(x, y + 1, z) || !soft(w.get(x, y + 1, z))) return null
       // Hinge on the side with a wall, or away from a door already standing there, so that pairs open like gates.

@@ -56,7 +56,7 @@ export function faceTile(s: number, dir: number, box = 0): [number, number] {
     case 'trapdoor': return [d.side + (v & 8 ? 2 : 0) + ((v >> 4) & 1), 0]
     case 'door1': return [d.side + ((v >> 4) & 1), 0]
     case 'farmland': return [dir === 2 ? (v ? d.front : d.top) : d.side, 0]
-    case 'bed': return [box === 0 ? T.planks : box === 1 ? d.side : T.pillow, 0]
+    case 'bed': case 'bed2': return [box === 0 ? T.planks : box === 1 ? d.side : T.pillow, 0]
     case 'chest': return [box === 2 ? T.latch : dir >> 1 === 1 ? d.top : d.side, 0]
     case 'lever': return [box === 0 ? T.cobble : d.side, 0]
     case 'flat': return [d.side, d.key === 'rail' && v & 1 ? 1 : 0]
@@ -230,7 +230,7 @@ export function meshChunk(world: Map<number, Uint16Array>, light: Map<number, Ui
     // Only the rim cells of the padding are missing neighbours of their own; corner stairs need none beyond it.
     shapeMesh(bufs[d.shape === 'cross' && d.emit < 5 || d.shape === 'crop' || d.shape === 'tall' ? 3 : d.pass], s, x * 16, y * 16, z * 16, connectMask(g, x, y, z, s), li[i], (dir) => {
       const n = st[i + STEP[dir >> 1] * (dir & 1 ? -1 : 1)]
-      return (HIDE[n] & (1 << (dir ^ 1))) !== 0 || (d.shape === 'pane' && n >> 6 === s >> 6 && dir >> 1 !== 1) || (d.pass === 2 && n === s) || (d.shape === 'layer' && dir >> 1 !== 1 && n === s)
+      return (HIDE[n] & (1 << (dir ^ 1))) !== 0 || (d.shape === 'pane' && n >> 6 === s >> 6 && dir >> 1 !== 1) || (d.pass === 2 && n === s) || (d.shape === 'layer' && dir >> 1 !== 1 && n === s) || (n >> 6 === s >> 6 && oneThing(s, n, dir))
     }, (dir) => li[i + STEP[dir >> 1] * (dir & 1 ? -1 : 1)])
   }
   if (fluid) seaMesh()
@@ -320,6 +320,19 @@ function flowMesh(i: number, s: number, d: BlockDef, x: number, y: number, z: nu
 const max2 = (a: number, b: number) => Math.max(a & 31, b & 31) | (Math.max(a >> 5, b >> 5) << 5)
 const NONE = [3, 3, 3, 3], WHOLE = [2, 14, 0, 16]
 
+/** Do two blocks of the same kind, side by side, look like one piece there, as the parts of a door or a bed do? The faces between them are never seen, but from far away they would show up as thin lines. */
+export function oneThing(s: number, n: number, dir: number): boolean {
+  const v = variantOf(s), differ = v ^ variantOf(n), upright = dir >> 1 === 1
+  switch (defOf(s).shape) {
+    case 'door': case 'door1': return !(differ & 7) && (upright ? !(differ & 8) : !(v & 4) && dir >> 1 === (v & 1 ? 2 : 0))
+    case 'trapdoor': return !upright && !(v & 4) && !(differ & 7)
+    case 'trapdoor1': return !upright && !(v & 4) && !(differ & 15)
+    // Lengthwise beds go on under the same blanket; sideways only next to the same part, since pillows do not go all the way.
+    case 'bed': return !upright && !(differ & 3) && (dir >> 1 === (v & 1 ? 0 : 2) || !(differ & 4))
+    case 'bed2': return !upright && !(differ & 3) && (dir >> 1 === (v & 1 ? 0 : 2) ? !(differ & 4) : differ === 4)
+    default: return false
+  }
+}
 /** Emits a non-cube block. Also used for icons, held items and previews. */
 export function shapeMesh(out: VertexBuf, s: number, x: number, y: number, z: number, mask: number, light: number, hidden: (dir: number) => boolean, nl: (dir: number) => number = () => light) {
   const d = defOf(s), v = variantOf(s), sh = d.shape

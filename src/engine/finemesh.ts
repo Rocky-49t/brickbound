@@ -1,6 +1,6 @@
 import { blocks, connectMask, CUBE, defOf, OPAQUE } from '../content/blocks'
 import { isBits, Mini, propsOf, type Fine, type Space } from './fine'
-import { AX, CU, CV, FLIP, faceTile, hiBits, shapeMesh, VertexBuf } from './mesher'
+import { AX, CU, CV, FLIP, faceTile, hiBits, oneThing, shapeMesh, VertexBuf } from './mesher'
 
 /**
  * Vertices of small blocks, four uint32 each: x16 y16 (1/256 block), z16 ao2, u16 v16 (1/64 tile), and the second
@@ -97,7 +97,7 @@ export function fineMesh(out: FineBuf[], f: Fine, x: number, y: number, z: numbe
   for (const q of props) {
     const d = defOf(q.p.s), l = q.p.l, view = new Mini(sp, l), k = q.n, MX = X * (1 << l) + q.x / k, MY = Y * (1 << l) + q.y / k, MZ = Z * (1 << l) + q.z / k
     tmp.n = 0
-    const hide = (dir: number) => { const s = view.get(MX + (dir === 0 ? 1 : dir === 1 ? -1 : 0), MY + (dir === 2 ? 1 : dir === 3 ? -1 : 0), MZ + (dir === 4 ? 1 : dir === 5 ? -1 : 0)); return !!OPAQUE[s] || ((d.pass === 2 || d.shape === 'pane') && s >> 6 === q.p.s >> 6 && (d.shape !== 'pane' || dir >> 1 !== 1)) }
+    const hide = (dir: number) => { const s = view.get(MX + (dir === 0 ? 1 : dir === 1 ? -1 : 0), MY + (dir === 2 ? 1 : dir === 3 ? -1 : 0), MZ + (dir === 4 ? 1 : dir === 5 ? -1 : 0)); return !!OPAQUE[s] || ((d.pass === 2 || d.shape === 'pane') && s >> 6 === q.p.s >> 6 && (d.shape !== 'pane' || dir >> 1 !== 1)) || (s >> 6 === q.p.s >> 6 && oneThing(q.p.s, s, dir)) }
     shapeMesh(tmp, d.sway === 1 ? q.p.s : q.p.s, 0, 0, 0, connectMask(view.get, MX, MY, MZ, q.p.s), around, hide, () => around)
     const b = out[d.pass]
     for (let i = 0; i < tmp.n; i += 2) {

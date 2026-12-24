@@ -4,7 +4,7 @@
 export type Shape =
   | 'cube' | 'log' | 'slab' | 'stairs' | 'slope' | 'pane' | 'fence' | 'door' | 'trapdoor'
   | 'button' | 'lever' | 'torch' | 'cross' | 'sign' | 'text'
-  | 'fluid' | 'layer' | 'tall' | 'crop' | 'ladder' | 'bed' | 'chest' | 'front' | 'cactus' | 'farmland'
+  | 'fluid' | 'layer' | 'tall' | 'crop' | 'ladder' | 'bed' | 'bed2' | 'chest' | 'front' | 'cactus' | 'farmland'
   | 'campfire' | 'flat' | 'smalllamp' | 'door1' | 'trapdoor1' | 'gate' | 'rocks'
   | 'candle' | 'pot' | 'chain' | 'flag' | 'bits' | 'fire' | 'grave'
 export type Pass = 0 | 1 | 2 // solid, cut-out, translucent
@@ -310,6 +310,15 @@ add('copper_old', 'Weathered Copper', 'Building', { sound: 'metal', shapes: ALL 
 add('bits', 'Small Blocks', 'Building', { shape: 'bits', s: 'stone', hidden: true })
 /** Stands where somebody died, with what they carried. Those without anything inside are ordinary blocks to build with. */
 add('grave', 'Gravestone', 'Stone', { shape: 'grave', s: 'grave_side', t: 'grave_top', front: 'grave_front' })
+/** Doors, trapdoors and beds for worlds of half-size blocks: the same furniture, made of more blocks. */
+for (const [k, n] of WOODS) {
+  if (k === 'oak' || k === 'walnut') continue // these came first
+  for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) tile(`door_${k}_${c}_${r}`)
+  add(`${k}_door`, `${n} Door`, 'Working', { shape: 'door', s: `door_${k}_0_0`, pass: 1, sound: 'wood', only: 2 })
+  for (let c = 0; c < 2; c++) for (let r = 0; r < 2; r++) tile(`trap_${k}_${c}_${r}`)
+  add(`${k}_trapdoor`, `${n} Trapdoor`, 'Working', { shape: 'trapdoor', s: `trap_${k}_0_0`, pass: 1, sound: 'wood', only: 2 })
+}
+for (const [k, n] of CLOTH) add(k === 'red' ? 'bed2' : `bed2_${k}`, `${n} Bed`, 'Cloth', { shape: 'bed2', s: `wool_${k}`, b: 'oak_planks', sound: 'cloth', only: 2 })
 /** What can stand in a flower pot, by variant. */
 export const POTTED = ['', 'poppy', 'bluebell', 'daisy', 'tulip', 'rose', 'lavender', 'orchid', 'mushroom_red', 'mushroom_brown', 'fern', 'dead_bush', 'cactus', 'reeds', 'crystal', 'berry_bush', ...WOODS.map((w) => w[0] + '_sapling'), ...CORALS.map((c) => 'coral_' + c[0])]
 
@@ -396,6 +405,8 @@ export function boxesOf(state: number, mask = 0): Box[] {
       return m === 0 ? [[7, 0, 7, 9, 16, 9]] : m === 1 ? [rotBox([0, 13, 0, 16, 16, 1], (v >> 2) & 3)] : m === 2 ? [[4, 14, 4, 12, 16, 12]] : [[0, 0, 0, 16, 1, 16]]
     }
     case 'bed': { const b: Box[] = [[0, 0, 0, 16, 3, 16], [0, 3, 0, 16, 9, 16]]; if (v & 4) b.push(rotBox([2, 9, 8, 14, 11, 15], v & 3)); return b }
+    // two blocks wide and four long: bit 2 is the side, bits 3 and 4 count from the foot
+    case 'bed2': { const b: Box[] = [[0, 0, 0, 16, 5, 16], [0, 5, 0, 16, 13, 16]]; if (v >> 3 === 3) b.push(rotBox(v & 4 ? [0, 13, 2, 12, 16, 14] : [4, 13, 2, 16, 16, 14], v & 3)); return b }
     case 'smalllamp': return v & 1 ? [[5, 2, 5, 11, 9, 11], [7, 9, 7, 9, 16, 9]] : [[5, 0, 5, 11, 7, 11], [6, 7, 6, 10, 9, 10]]
     case 'campfire': return [[2, 0, 1, 6, 4, 15], [10, 0, 1, 14, 4, 15], [1, 3, 3, 15, 6, 6], [1, 3, 10, 15, 6, 13]]
     case 'door1': return [rotBox(!(v & 4) ? [0, 0, 0, 16, 16, 3] : v & 8 ? [13, 0, 0, 16, 16, 16] : [0, 0, 0, 3, 16, 16], v & 3)]
@@ -502,7 +513,7 @@ export const IGNITE = new Uint8Array(1024), BURN = new Uint8Array(1024)
 for (const b of blocks) {
   const k = b.key, s = b.sound
   const [i, n] = k === 'tnt' ? [15, 100] : k === 'shelf' ? [30, 20] : k === 'coal_block' ? [5, 5] : b.base === 'thatch' || k === 'hay' ? [60, 20]
-    : ['craft', 'chest', 'chest2', 'barrel', 'loom', 'sign', 'torch', 'campfire', 'lever', 'melon', 'pumpkin', 'jack', 'flag', 'fire'].includes(k) || b.shape === 'bed' || b.shape === 'sign' ? [0, 0]
+    : ['craft', 'chest', 'chest2', 'barrel', 'loom', 'sign', 'torch', 'campfire', 'lever', 'melon', 'pumpkin', 'jack', 'flag', 'fire'].includes(k) || b.shape === 'bed' || b.shape === 'bed2' || b.shape === 'sign' ? [0, 0]
     : b.shape === 'log' && s === 'wood' ? [5, 5] : s === 'wood' ? [5, 20] : k === 'leaf_litter' || k === 'web' ? [60, 100] : s === 'leaves' ? [30, 60]
     : k === 'vine' || k === 'glow_vine' ? [15, 100] : b.shape === 'flat' && s === 'cloth' ? [60, 20] : b.base.startsWith('wool_') || b.base === 'carpet' ? [30, 60]
     : s === 'plant' && (b.shape === 'cross' || b.shape === 'tall' || k === 'berry_bush') && !aquatic(k) && !k.endsWith('_sapling') && !k.startsWith('mushroom') && k !== 'reeds' ? [60, 100] : [0, 0]
@@ -552,7 +563,7 @@ export function rotateState(s: number): number {
     case 'log': case 'chain': return stateOf(id, v === 1 ? 2 : v === 2 ? 1 : 0)
     case 'flag': return stateOf(id, (v & 48) | ((v + 4) & 15))
     case 'slab': return v < 2 ? s : stateOf(id, SLAB_DIR.indexOf(turnDir(SLAB_DIR[v])))
-    case 'stairs': case 'slope': case 'door': case 'trapdoor': case 'sign': case 'door1': case 'trapdoor1': case 'gate': case 'chest': case 'front': case 'bed': case 'ladder': case 'grave': return stateOf(id, (v & ~3) | ((v + 1) & 3))
+    case 'stairs': case 'slope': case 'door': case 'trapdoor': case 'sign': case 'door1': case 'trapdoor1': case 'gate': case 'chest': case 'front': case 'bed': case 'bed2': case 'ladder': case 'grave': return stateOf(id, (v & ~3) | ((v + 1) & 3))
     case 'pane': return stateOf(id, v ^ 1)
     case 'flat': return d.key === 'rail' ? stateOf(id, v ^ 1) : s
     case 'button': case 'lever': return stateOf(id, (v & 8) | turnDir(v & 7))
@@ -573,6 +584,7 @@ export function mirrorState(s: number, axis: 0 | 1 | 2): number {
     case 'trapdoor1': return axis === 1 ? s ^ 8 : stateOf(id, (v & ~3) | flipRot(v))
     case 'chest': return axis === 1 ? s : stateOf(id, ((v & ~3) | flipRot(v)) ^ (d.key === 'chest2' ? 4 : 0))
     case 'flag': return axis === 1 ? s : stateOf(id, (v & 48) | ((axis === 0 ? 16 - (v & 15) : 24 - (v & 15)) & 15))
+    case 'bed2': return axis === 1 ? s : stateOf(id, ((v & ~3) | flipRot(v)) ^ 4)
     case 'sign': case 'gate': case 'front': case 'bed': case 'ladder': case 'grave': return axis === 1 ? s : stateOf(id, (v & ~3) | flipRot(v))
     case 'button': case 'lever': return stateOf(id, (v & 8) | flipDir(v & 7))
     case 'torch': return v && axis !== 1 ? stateOf(id, 1 + flipRot(v - 1)) : s

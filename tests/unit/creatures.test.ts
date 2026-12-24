@@ -3,14 +3,15 @@ import { B, byKey, stateOf } from '../../src/content/blocks'
 import { COIN, JOBS, NEED, offersOf, rankOf } from '../../src/content/trades'
 import { itemInfo } from '../../src/game/items'
 import { F, type Player } from '../../src/net/session'
+import { leafCells } from '../../src/net/use'
 import { Creatures, type Mob, type Realm } from '../../src/sim/creatures'
 import { BatchBuilder, colKey } from '../../src/engine/world'
 import { land } from './land'
 
 const G = 64 // feet level on the flat ground
-function realm(o: Partial<Realm> & { h?: number } = {}) {
-  const w = Object.assign(land(8), { set(x: number, y: number, z: number, s: number) { const b = new BatchBuilder(w); b.set(x, y, z, s); w.apply(b.build(w)) } }), ps: Player[] = [], told: any[] = []
-  const r: Realm = { world: w, light: () => 0xf0, biome: () => 0, hour: () => o.h ?? 12, wet: () => false, diff: () => 2, horde: () => 1, spawning: () => false, players: () => ps, all: (m) => { told.push(m) }, tell: (p, m) => { told.push({ to: p.pid, ...m }) }, spill: (id, n) => { told.push({ t: 'spill', id, n }) }, boom() {}, shoot() {}, door: (x, y, z, open) => { const s = w.get(x, y, z); w.set(x, y, z, open ? s | 4 : s & ~4) }, ...o }
+function realm(o: Partial<Realm> & { h?: number; scale?: 1 | 2 } = {}) {
+  const w = Object.assign(land(8, { type: 'flat', scale: o.scale ?? 1, size: 0, seed: 1 }), { set(x: number, y: number, z: number, s: number) { const b = new BatchBuilder(w); b.set(x, y, z, s); w.apply(b.build(w)) } }), ps: Player[] = [], told: any[] = []
+  const r: Realm = { world: w, light: () => 0xf0, biome: () => 0, hour: () => o.h ?? 12, wet: () => false, diff: () => 2, horde: () => 1, spawning: () => false, players: () => ps, all: (m) => { told.push(m) }, tell: (p, m) => { told.push({ to: p.pid, ...m }) }, spill: (id, n) => { told.push({ t: 'spill', id, n }) }, boom() {}, shoot() {}, door: (x, y, z, open) => { for (const c of leafCells(w, x, y, z)) { const s = w.get(...c); w.set(...c, open ? s | 4 : s & ~4) } }, ...o }
   const c = new Creatures(r)
   const player = (x: number, z: number, flags: number = F.survival) => { const p = { pid: ps.length + 1, id: 'u' + ps.length, name: 'P' + ps.length, x, y: G, z, yaw: 0, pitch: 0, flags, held: '', gear: [] } as unknown as Player; ps.push(p); return p }
   const run = (s: number, f?: (t: number) => boolean | void) => { for (let t = 0; t < s; t += 0.05) { c.step(0.05); if (f?.(t)) return t } return Infinity }
@@ -143,4 +144,37 @@ it('nights are dangerous, not crowded', () => {
   const nights = (horde: number) => [1, 2, 3, 4, 5].reduce((n) => n + count(horde), 0) / 5
   const few = nights(0.4), some = nights(1), many = nights(2)
   expect(some).toBeGreaterThan(3); expect(some).toBeLessThanOrEqual(10); expect(few).toBeLessThan(some); expect(many).toBeGreaterThan(some)
+})
+describe('worlds of half-size blocks', () => {
+  /** Walls 2.5 metres high with an oak door in the south one and a bed inside, all in half-metre blocks. */
+  const cabin = (w: ReturnType<typeof realm>['w'], x: number, z: number) => {
+    for (let i = 0; i < 14; i++) for (let k = 0; k < 14; k++) for (let j = 0; j < 6; j++) if (i === 0 || i === 13 || k === 0 || k === 13 || j === 5) w.set(x + i, G + j, z + k, B.stone)
+    const door = byKey.get('oak_door')!.id, bed = byKey.get('bed2')!.id
+    for (let c = 0; c < 2; c++) for (let r = 0; r < 4; r++) { w.set(x + 6 + c, G + r, z, stateOf(door, (c << 3) | (r << 4))); w.set(x + 2 + c, G, z + 8 + r, stateOf(bed, (c << 2) | (r << 3))) }
+  }
+  it('have creatures twice as many blocks tall and as fast', () => {
+    const one = realm().c.add('horse', 100, G, 100)!, { c, run, player } = realm({ scale: 2 }), m = c.add('horse', 100, G, 100)!
+    player(110, 110, 0); c.step(0.01)
+    expect(m.h).toBeCloseTo(one.h * 2); expect(m.w).toBeCloseTo(one.w * 2)
+    const h = c.add('cow', 120, G, 120)!; h.vy = 8.7 * 2; h.ground = false; let top = 0; run(1.5, () => { top = Math.max(top, h.y - G) })
+    expect(top / 2).toBeGreaterThan(0.9); expect(top / 2).toBeLessThan(1.3)
+  })
+  it('let villagers through doors that are eight blocks big, and into the wide beds behind them', () => {
+    let h = 12
+    const { w, c, player, run } = realm({ scale: 2, hour: () => h })
+    cabin(w, 100, 100); player(107, 80, 0)
+    const m = c.add('villager', 107, G, 92, { home: [106, G, 106] })!, open = () => !!(w.get(106, G, 100) & 4) && !!(w.get(107, G + 3, 100) & 4)
+    h = 20; let opened = false
+    run(60, () => { opened ||= open(); return m.nap && !open() })
+    expect(opened).toBe(true); expect(open()).toBe(false); expect(m.nap).toBe(true)
+    expect([m.x, m.z]).toEqual([103, 110]); expect(m.y).toBeCloseTo(G + 0.8125, 2)
+    h = 8; run(20, () => !m.nap); expect(m.nap).toBe(false); run(5, () => m.y < G + 0.1); expect(m.y).toBeLessThan(G + 0.1)
+  })
+  it('do not stop anyone with a step of two blocks', () => {
+    const { w, c, player, run } = realm({ scale: 2 }), p = player(130, 100, 0)
+    for (let x = 118; x < 140; x++) for (let z = 80; z < 120; z++) for (let j = 0; j < 2; j++) w.set(x, G + j, z, B.stone)
+    p.y = G + 2; p.held = 'wheat'
+    const m = c.add('cow', 114, G, 100)!
+    run(25, () => m.x > 122); expect(m.x).toBeGreaterThan(122); expect(m.y).toBeCloseTo(G + 2, 1)
+  })
 })

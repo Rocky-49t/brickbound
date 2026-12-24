@@ -537,7 +537,7 @@ Object.assign(R, {
   },
 } as Record<string, (t: Tex) => void>)
 
-const DOORS: Record<string, [string[], boolean]> = { oak: [OAK, false], walnut: [WALNUT, false], steel: [['#59626c', '#7d8791', '#8c96a0', '#9ba5af', '#aab3bc'], true] }
+const DOORS: Record<string, [string[], boolean]> = Object.fromEntries(Object.entries(SMALL).map(([k, cs]) => [k, [cs, k === 'steel']]))
 
 export const TS = 16
 export { R as recipes }
