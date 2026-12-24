@@ -1,9 +1,10 @@
 import * as THREE from 'three'
-import { B, BOXES, BURN, DIR6, defOf, isLava, isWater, SOLID, variantOf } from '../content/blocks'
+import { B, BOXES, BURN, DIR6, defOf, dyedAs, isLava, isWater, SOLID, variantOf } from '../content/blocks'
 import { breakTime, dropsOf, mineOf } from '../content/survival'
 import { isBits } from '../engine/fine'
 import { fluidAt, overlaps, type Hit } from '../engine/physics'
 import { BatchBuilder, posKey } from '../engine/world'
+import { flood } from './editor/ops'
 import { TANK } from '../works/power'
 import type { Person } from '../net/codec'
 import { F } from '../net/session'
@@ -385,6 +386,14 @@ export class Survive {
         return true
       }
       case 'shears': if (h && fresh && defOf(h.state).key === 'kapok_log') { g.session.send({ t: 'tap', x: h.x, y: h.y, z: h.z }); if (this.on) this.wearSlot(slot, 1); sound.block('wood', 'dig', h); g.swing(); return true } return false
+      case 'dye': { // colors seats, wings, balloons and lamps; crouching, everything of the kind that hangs together
+        if (!h || !fresh || !can) return false
+        const hue = i.id.slice(4), to = dyedAs(h.state, hue); if (to === null) return false
+        const id = h.state >> 6, list = g.p.crouch ? flood(w, [h.x, h.y, h.z], 2000, (q) => q >> 6 === id) : [[h.x, h.y, h.z] as [number, number, number]], q = new BatchBuilder(w), most = this.on ? s.n * 16 : 2000; let n = 0
+        for (const c of list) { const old = w.get(...c), neu = dyedAs(old, hue)!; if (neu === old || n >= most) continue; q.set(...c, neu); n++ }
+        if (!n || !g.session.edit(q.build(w))) return true
+        if (this.on) g.inv.use(slot, Math.ceil(n / 16)); sound.block('cloth', 'place', h); g.swing(); return true
+      }
       case 'hoe': if (h && h.dir !== 3 && can && ['grass', 'dirt', 'path', 'coarse', 'podzol'].includes(defOf(h.state).key) && !w.get(h.x, h.y + 1, h.z)) { set(h.x, h.y, h.z, B.farmland); if (this.on) this.wearSlot(slot, 1); sound.block('dirt', 'break', h); g.swing(); return true } return false
       case 'shovel': if (h && h.dir !== 3 && can && ['grass', 'dirt', 'podzol', 'coarse'].includes(defOf(h.state).key) && !w.get(h.x, h.y + 1, h.z)) { set(h.x, h.y, h.z, B.path); if (this.on) this.wearSlot(slot, 1); sound.block('dirt', 'break', h); g.swing(); return true } return false
       case 'meal': if (h && fresh) { g.session.send({ t: 'meal', x: h.x, y: h.y, z: h.z }); if (/sapling|wheat|carrots|potatoes|stem|berry_bush|grass|mushroom/.test(defOf(h.state).key)) { spend(); g.swing(); sound.fx('grow'); g.parts.emit(h.x + 0.5, h.y + 0.6, h.z + 0.5, [140, 230, 110], 12, 0.4, 1.2, 0.07, 1.4) } return true } return false

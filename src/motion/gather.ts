@@ -2,6 +2,7 @@ import { B, defOf, FLUID, isWater, rotateState, SOLID, variantOf } from '../cont
 import { isBits, packFine, readFine, rotateFine, stateFor } from '../engine/fine'
 import { BatchBuilder, chunkKey, inYard, keyPos, posKey, type World } from '../engine/world'
 import type { Meta, MetaMap } from '../net/codec'
+import { heldBy } from './groups'
 import type { V3 } from './math'
 
 // Finds out what belongs together, and carries it from one place to another with everything it holds.
@@ -50,6 +51,9 @@ export function gather(w: World, meta: MetaMap, start: V3[], o: { most?: number;
   for (const p of start) if (!seen.has(posKey(...p)) && loose(w.get(...p))) take(...p)
   for (let i = 0; i < cells.length; i++) {
     const [x, y, z] = keyPos(cells[i]), s = w.get(x, y, z), rolls = ROLLS.has(defOf(s).key)
+    // Whatever a piston or a crane arm has moved away still belongs to it.
+    const far = heldBy(w, meta, s, [x, y, z], !!o.glued)
+    if (far && !seen.has(posKey(...far)) && loose(w.get(...far)) && !natural(w, ...far) && !o.stop?.(...far)) take(...far)
     for (let d = 0; d < 6; d++) {
       const [a, b, c] = DIR[d], X = x + a, Y = y + b, Z = z + c, q = w.get(X, Y, Z)
       if (!q || !loose(q) || seen.has(posKey(X, Y, Z)) || o.stop?.(X, Y, Z)) continue

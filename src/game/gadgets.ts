@@ -215,7 +215,7 @@ export class Gadgets {
         const T = this.g.session.ties; if (this.g.session.meta.get(s.k)?.tie !== undefined || t < 0.45) break
         const a = T.at(s.k), h = T.hang(s.k).p; this.line(a, h, 0, lit); this.put('hook', [h[0], h[1] - 0.42, h[2]], NOTURN, lit); break }
       case 'headlight': {
-        if (!on) break
+        if (!on || s.s & 48) break // only white ones light the way
         const d = spin(q, Y), p = at(8, 13, 8), dark = clamp(0.1 + this.r.u.uNight.value + (1 - lit[0]) * 0.8, 0.1, 1); this.put('beam', p, q, [dark * 0.34, 0], 3.4, 15, 3.4)
         if (s.d < 120) this.lights.push([p[0] + d[0] * 5, p[1] + d[1] * 5, p[2] + d[2] * 5, 1.05]); break
       }

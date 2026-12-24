@@ -5,12 +5,15 @@ import { grow, isLeaf, isSoft, type Brushy } from '../../engine/gen/flora'
 import { hash01, Noise, Rng } from '../../engine/gen/noise'
 import { Op, Site, type Plot } from '../../engine/gen/site'
 import { Structures } from '../../engine/gen/structures'
-import { SKIP, type Clip, type V3 } from './ops'
+import type { Meta } from '../../net/codec'
+import { packRel, SKIP, type Clip, type V3 } from './ops'
 
 /** Blocks collected without a world, then cut to size as something that can be placed. */
-class Model implements Plot, Brushy {
+export class Model implements Plot, Brushy {
   m = new Map<number, number>()
-  private k(x: number, y: number, z: number) { return ((y + 512) * 1024 + z + 512) * 1024 + x + 512 }
+  /** What blocks hold, are set to or lead to. Links are written as cells of this model. */
+  notes = new Map<number, Meta>()
+  k(x: number, y: number, z: number) { return ((y + 512) * 1024 + z + 512) * 1024 + x + 512 }
   get(x: number, y: number, z: number) { return this.m.get(this.k(x, y, z)) ?? (y < 0 ? B.grass : 0) }
   set(x: number, y: number, z: number, s: number) { if (s !== 0 && !(s >= 64)) throw new Error('Unknown block in an asset'); this.m.set(this.k(x, y, z), s) }
   wood(x: number, y: number, z: number, s: number) { const c = this.get(x, y, z); if (!c || c === B.grass || isSoft(c) || isLeaf(c)) this.set(x, y, z, s) }
@@ -22,13 +25,15 @@ class Model implements Plot, Brushy {
     if (hi[0] < lo[0]) return { size: [1, 1, 1], data: new Uint16Array([SKIP]), meta: [] }
     const size = lo.map((v, i) => hi[i] - v + 1) as V3, data = new Uint16Array(size[0] * size[1] * size[2]).fill(SKIP)
     for (const [k, s] of this.m) { const [x, y, z] = at(k); if (x >= lo[0] && x <= hi[0] && y >= lo[1] && y <= hi[1] && z >= lo[2] && z <= hi[2]) data[((y - lo[1]) * size[2] + z - lo[2]) * size[0] + x - lo[0]] = s }
-    return { size, data, meta: [], sink: Math.max(0, -lo[1]), base }
+    const meta: [number, Meta][] = []
+    for (const [k, e] of this.notes) { const [x, y, z] = at(k), i = ((y - lo[1]) * size[2] + z - lo[2]) * size[0] + x - lo[0]; if (!this.m.get(k) || Object.keys(e).length === 0) continue; meta.push([i, e.links ? { ...e, links: e.links.map((l) => { const [a, b, c] = at(l); return packRel(a - x, b - y, c - z) }) } : e]) }
+    return { size, data, meta, sink: Math.max(0, -lo[1]), base, from: lo }
   }
 }
-export interface Asset { id: string; name: string; group: string; base: boolean; make: (seed: number) => Clip }
+export interface Asset { id: string; name: string; group: string; base: boolean; /** What it shows, for the library. */ text?: string; /** A vehicle, set going where it is placed. */ goes?: boolean; make: (seed: number) => Clip }
 export const ASSETS: Asset[] = []
-export const GROUPS = ['Trees', 'Plants', 'Rocks and land', 'Buildings', 'Landmarks', 'Streets', 'Outdoors', 'Vehicles']
-const slug = (n: string) => n.toLowerCase().replace(/[^a-z0-9]+/g, '_')
+export const GROUPS = ['Trees', 'Plants', 'Rocks and land', 'Buildings', 'Landmarks', 'Streets', 'Outdoors', 'Vehicles', 'Contraptions', 'Working vehicles']
+export const slug = (n: string) => n.toLowerCase().replace(/[^a-z0-9]+/g, '_')
 type Draw = (s: Site, r: Rng, m: Model, seed: number) => void
 const add = (group: string, name: string, draw: Draw, base = false) => { ASSETS.push({ id: slug(name), name, group, base, make: (seed) => { const m = new Model(); draw(new Site(m, 0, 0, 0), new Rng(seed * 7919 + 13), m, seed); return m.clip(base) } }) }
 export const assetOf = (id: string) => ASSETS.find((a) => a.id === id)

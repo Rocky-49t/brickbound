@@ -3,7 +3,7 @@ import { BY } from '../../engine/gen/biomes'
 import { cloneFine, emptyFine, fineOf, isBits, mirrorFine, packFine, readFine, rotateFine, pal as add, simple, stateFor, type Fine } from '../../engine/fine'
 import { grow, isLeaf, isSoft } from '../../engine/gen/flora'
 import { Noise } from '../../engine/gen/noise'
-import { BatchBuilder, posKey, keyPos, type Batch, type World, batchSize } from '../../engine/world'
+import { BatchBuilder, inYard, posKey, keyPos, type Batch, type World, batchSize } from '../../engine/world'
 import { swapSides, turned } from '../../motion/gather'
 import type { Meta, MetaMap } from '../../net/codec'
 
@@ -208,7 +208,7 @@ export class Painter {
 
 // ---------------------------------------------------------------- clips
 export const SKIP = 0xffff
-export interface Clip { size: V3; data: Uint16Array; meta: [number, Meta][]; sink?: number; base?: boolean } // meta keys index into data
+export interface Clip { size: V3; data: Uint16Array; meta: [number, Meta][]; sink?: number; base?: boolean; /** Where its corner lay on the drawing board it comes from. */ from?: V3 } // meta keys index into data
 const ci = (c: { size: V3 }, x: number, y: number, z: number) => (y * c.size[2] + z) * c.size[0] + x
 /** A copy holds on to nothing. */
 const still = (m: Meta): Meta => { if (m.tie === undefined) return m; const { tie: _, hook: __, ...rest } = m; return rest }
@@ -223,7 +223,7 @@ export function copyRegion(w: World, meta: MetaMap, r: Region): Clip {
   return c
 }
 // Links travel with a copy as offsets from the switch.
-const packRel = (x: number, y: number, z: number) => ((y + 256) * 1024 + (z + 512)) * 1024 + (x + 512)
+export const packRel = (x: number, y: number, z: number) => ((y + 256) * 1024 + (z + 512)) * 1024 + (x + 512)
 const unpackRel = (k: number): V3 => [(k % 1024) - 512, Math.floor(k / 1048576) - 256, (Math.floor(k / 1024) % 1024) - 512]
 function remap(c: Clip, size: V3, to: (x: number, y: number, z: number) => V3, state: (s: number) => number, rel: (v: V3) => V3, small: (f: Fine) => Fine, dir: (d: number) => number): Clip {
   const o: Clip = { size, data: new Uint16Array(c.data.length).fill(SKIP), meta: [], sink: c.sink, base: c.base }, m = new Map(c.meta)
@@ -342,11 +342,11 @@ export function dressAs(key: string, w: World, p: Painter, where: Iterable<[numb
   }
 }
 /** Connected cells of the same block. */
-export function flood(w: World, at: V3, max = 100_000): V3[] {
-  const s = w.get(...at), seen = new Set<number>([posKey(...at)]), out: V3[] = [at]
+export function flood(w: World, at: V3, max = 100_000, same = (s: number) => s === w.get(...at)): V3[] {
+  const seen = new Set<number>([posKey(...at)]), out: V3[] = [at]
   for (let i = 0; i < out.length && out.length < max; i++) for (const [a, b, c] of N6) {
     const q: V3 = [out[i][0] + a, out[i][1] + b, out[i][2] + c]
-    if (!w.inside(...q) || w.get(...q) !== s) continue
+    if ((!w.inside(...q) && !inYard(q[0])) || !same(w.get(...q))) continue
     const k = posKey(...q)
     if (!seen.has(k)) { seen.add(k); out.push(q) }
   }

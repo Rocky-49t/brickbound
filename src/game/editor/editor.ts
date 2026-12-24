@@ -11,6 +11,7 @@ import type { Game } from '../game'
 import { ed, hud, toast, type EdTool } from '../hud.svelte'
 import { itemInfo, itemForState, partName, stateForItem } from '../items'
 import { assetOf } from './assets'
+import './presets'
 import { boxesIn, clipSpace, growClip, shrinkClip } from './scale'
 import { archLine, brush, columns, columnsIn, copyRegion, dressAs, flatten, flood, footing, gradient, groundAt, LIMIT, mirrorClip, mixer, Painter, pasteClip, pathCells, regionOf, rotateClip, shapeCells, sizeOf, SKIP, swapAt, swapper, through, trimClip, tube, volumeOf, type Brush, type Clip, type Region, type ShapeKind, type Symmetry, type V3 } from './ops'
 

@@ -333,6 +333,9 @@ export const hanging = (key: string) => key === 'stalactite' || key === 'icicle'
 /** Cables lie on the faces of a cell; the variant says which ones, one bit for each of DIR6. */
 for (const [k, n] of CLOTH) add(`cable_${k}`, `${n} Cable`, 'Machines', { shape: 'cable', solid: false, sound: 'metal' })
 for (const m of MACHINES) add(m.key, m.name, m.cat, m.whole ? { sound: m.sound, s: m.tile } : { shape: 'mach', s: m.parts![0][6], t: m.parts![0][7] ?? m.parts![0][6], sound: m.sound ?? 'metal', solid: m.solid ?? true })
+/** Glass of a headlight, in the upper bits of its variant. */
+export const LAMPS = ['', '_amber', '_red', '_blue']
+for (const c of LAMPS.slice(1)) { tile('headlight' + c); tile('headlight_on' + c) }
 for (const m of MACHINES) for (const l of [m.parts, m.lit]) for (const q of l ?? []) { tile(q[6]); if (q[7]) tile(q[7]) }
 add('seat', 'Seat', 'Vehicles', { shape: 'seat', s: 'wool_red', sound: 'cloth' })
 for (const [k] of CLOTH) { tile(`balloon_${k}`); tile(`wing_${k}`) }
@@ -414,7 +417,7 @@ function machBoxes(d: BlockDef, v: number, mask: number): Box[] {
   if (had) return had
   const swap = m.key === 'hinge' && !!(v & 8)
   const on = !!(v & ON[m.turns]), out = [...(on && m.lit ? m.lit : m.parts!), ...(bare ? [] : m.loose ?? [])].map((q) => {
-    const b = m.key === 'logic' ? rotBox(q.slice(0, 6) as unknown as Box, (v >> 4) & 3) : (swap ? [q[2], q[1], q[0], q[5], q[4], q[3]] : q.slice(0, 6)) as unknown as Box, s = tile(q[6]), t = tile(q[7] ?? q[6]), r = m.turns === 'rot' ? rotBox(b, v & 3) : m.turns === 'dir' ? mountBox(b, (v & 7) > 5 ? 2 : v & 7) : m.turns === 'axis' ? mountBox(b, [0, 2, 4][v & 3] ?? 2) : b
+    const b = m.key === 'logic' ? rotBox(q.slice(0, 6) as unknown as Box, (v >> 4) & 3) : (swap ? [q[2], q[1], q[0], q[5], q[4], q[3]] : q.slice(0, 6)) as unknown as Box, s = tile(q[6]), t = tile((q[7] ?? q[6]) + (m.key === 'headlight' ? LAMPS[(v >> 4) & 3] : '')), r = m.turns === 'rot' ? rotBox(b, v & 3) : m.turns === 'dir' ? mountBox(b, (v & 7) > 5 ? 2 : v & 7) : m.turns === 'axis' ? mountBox(b, [0, 2, 4][v & 3] ?? 2) : b
     return [...r, s, t] as unknown as Box
   })
   built.set(key, out)
@@ -567,7 +570,7 @@ for (const b of blocks) {
     CUBE[s] = cube && b.id !== 0 ? 1 : 0
     OPAQUE[s] = cube && b.pass === 0 && b.id !== 0 ? 1 : 0
     const mach = machineOf.get(b.key)
-    EMIT[s] = b.shape === 'candle' ? 11 + (v & 3) * 5 : mach?.emit && v & ON[mach.turns] ? mach.emit : b.emit
+    EMIT[s] = b.shape === 'candle' ? 11 + (v & 3) * 5 : mach?.emit && v & ON[mach.turns] ? (b.key === 'headlight' && v & 48 ? 13 : mach.emit) : b.emit
     DIM[s] = b.dim
     FLUID[s] = b.key === 'water' || aquatic(b.key) ? 1 : b.key === 'lava' ? 2 : 0
     SOLID[s] = b.solid || (b.shape === 'layer' && (v & 7) > 3) ? 1 : 0
@@ -600,6 +603,12 @@ export const isLava = (s: number) => FLUID[s] === 2
 /** Seats, wings and balloons keep their color in the upper bits of the variant. */
 export const DYED = new Set(['seat', 'wing', 'wing_slope', 'balloon'])
 export const hueOf = (s: number) => CLOTH[(s >> 2) & 15][0]
+const GLASS: Record<string, number> = { red: 2, pink: 2, magenta: 2, yellow: 1, orange: 1, brown: 1, blue: 3, sky: 3, teal: 3, purple: 3 }
+/** A block after it was dyed by hand, or nothing if it takes no dye. */
+export function dyedAs(s: number, hue: string): number | null {
+  const k = blocks[s >> 6]?.key; if (k === 'headlight') return (s & ~48) | ((GLASS[hue] ?? 0) << 4)
+  const i = CLOTH.findIndex((c) => c[0] === hue); return DYED.has(k) && i >= 0 ? (s & ~60) | (i << 2) : null
+}
 /** Should a pane or fence at `self` reach towards neighbour state `n`? */
 export function connects(self: number, n: number) {
   if (OPAQUE[n]) return true

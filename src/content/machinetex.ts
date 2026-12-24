@@ -55,8 +55,8 @@ export function machineTiles(R: Record<string, Recipe | ((t: Tex) => void)>, { h
   // vehicles
   R.helm_side = planks(['#4b3122', '#5e3f2c', '#6f4c36', '#805a41'])
   R.helm_top = on(planks(['#4b3122', '#5e3f2c', '#6f4c36', '#805a41']), (t) => { disc(t, 4.5, 5, 3, (d) => (d > 2 ? hex(BRASS) : hex('#efe7d2'))); disc(t, 11.5, 5, 3, (d) => (d > 2 ? hex(BRASS) : hex('#efe7d2'))); t.set(4, 4, hex('#cf3a33')); t.set(5, 5, hex('#cf3a33')); t.set(12, 4, hex('#33291a')); for (const [x, c] of [[4, '#5dc98a'], [7, '#ffc46b'], [10, '#cf3a33']] as [number, string][]) rect(t, x, 11, x + 1, 12, hex(c)) })
-  const lamp = (lit: boolean) => on(plate(DARK, false), (t: Tex) => disc(t, 7.5, 7.5, 6, (d) => (d > 5 ? hex(STEEL) : mix(hex(lit ? '#fffef4' : '#d5dde2'), hex(lit ? '#ffe9a8' : '#8d989f'), d / 5))))
-  R.headlight = lamp(false); R.headlight_on = lamp(true)
+  const lamp = (a: string, b: string) => on(plate(DARK, false), (t: Tex) => disc(t, 7.5, 7.5, 6, (d) => (d > 5 ? hex(STEEL) : mix(hex(a), hex(b), d / 5))))
+  for (const [k, off, dim, on1, on2] of [['', '#d5dde2', '#8d989f', '#fffef4', '#ffe9a8'], ['_amber', '#b8741e', '#7a4a12', '#fff0b0', '#ff9d1e'], ['_red', '#8d2320', '#56120f', '#ffb09a', '#ff2a1c'], ['_blue', '#2a4a86', '#182a50', '#c8e4ff', '#2f7dff']]) { R['headlight' + k] = lamp(off, dim); R['headlight_on' + k] = lamp(on1, on2) }
   for (const [k] of CLOTH) {
     const c = hue(k)
     R[`wing_${k}`] = (t) => { const n = t.noise(8); t.each((x, y) => mul(mix(c, [206, 212, 218], 0.18), 0.93 + n(x, y) * 0.08 + t.r() * 0.02)); for (let i = 0; i < 16; i++) { t.shade(i, 0, 1.12); t.shade(i, 15, 0.82); t.shade(i, 8, 0.9); t.shade(0, i, 1.05); t.shade(15, i, 0.86) } for (let i = 2; i < 16; i += 4) rivets(t, [[i, 2], [i, 12]], mix(c, [206, 212, 218], 0.2)) }

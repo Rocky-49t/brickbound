@@ -1,5 +1,5 @@
-import { B, chestTwin, defOf, DIR6, SOLID, variantOf } from '../content/blocks'
-import { inYard, keyPos, posKey, type Batch } from '../engine/world'
+import { B, blocks, chestTwin, defOf, DIR6, SOLID, variantOf } from '../content/blocks'
+import { BatchBuilder, inYard, keyPos, posKey, type Batch } from '../engine/world'
 import { Drive, LIFT, REST } from '../motion/drive'
 import { floorAt } from '../motion/land'
 import { follow } from '../motion/rails'
@@ -16,6 +16,8 @@ import { HELM, Signals } from './signals'
 
 /** Numbers told next to a block's own value: what it is busy with, and whether somebody turns it by hand. */
 export const BUSY = 0.625, HAND = 0.75
+/** Blocks that spring back once pressed. */
+const PRESSED = new Uint8Array(1024); for (const b of blocks) if (b.shape === 'button') PRESSED[b.id] = 1
 const POWERED = ['steam_engine', 'combustion_engine', 'motor', 'crank', 'generator', 'battery', 'solar_panel', 'hub', 'wheel', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'drill_head', 'pump', 'winch', 'burner']
 
 /**
@@ -59,6 +61,7 @@ export class Works {
   start() {
     const old = this.heard
     this.signals = new Signals(this.s); this.movers = new Movers(this.s); this.shop = new Shop(this.s, this); const g = this.signals, m = this.movers
+    this.finds.seen.push((k, id) => { if (PRESSED[id]) this.pressed(k) })
     g.onValue = (k, key, v) => { if (MOVERS.has(key)) m.value(k, key, v); this.shop?.value(k, key, v) }
     g.aboard = (id) => this.s.rigs.get(id)?.live.wet ?? 0; g.fill = (x, y, z) => this.fill(x, y, z)
     const said = new Map<number, string>()
@@ -67,9 +70,20 @@ export class Works {
     m.own = (k) => this.isOwn(k)
     this.load(); void old
   }
-  stop() { if (this.signals) this.heard = new Map(this.signals.vals); this.signals = null; this.movers = null; this.shop = null }
+  /** Buttons that are in, and when they pop out again, wherever they have been carried by then. */
+  private pops: { k: number; t: number; v?: number[] }[] = []
+  press(k: number, v?: number[]) { this.pops.push({ k, t: 2.5, v }) }
+  private pressed(k: number) { const n = this.pops.findIndex((p) => p.k === k && !p.v), on = (this.s.world.get(...keyPos(k)) & 8) !== 0; if (on && n < 0) this.press(k); else if (!on && n >= 0) this.pops.splice(n, 1) }
+  private pop(dt: number) {
+    for (const p of [...this.pops]) {
+      if ((p.t -= dt) > 0) continue
+      this.pops.splice(this.pops.indexOf(p), 1); const at = keyPos(p.k), s = this.s.world.get(...at)
+      if (p.v) this.s.tap(...at, p.v, true); else if (PRESSED[s >> 6] && s & 8) { const b = new BatchBuilder(this.s.world); b.set(...at, s & ~8); this.s.worldEdit(b.build(this.s.world)) }
+    }
+  }
+  stop() { this.pops = []; if (this.signals) this.heard = new Map(this.signals.vals); this.signals = null; this.movers = null; this.shop = null }
   /** After the world was read. */
-  load() { this.finds.load(); this.s.ties.clear(); this.power.clear(); this.drives.clear(); this.mine.clear(); this.mills.clear(); this.near = []; this.nearT = 0; this.movers?.load(); this.signals?.load(); this.shop?.load() }
+  load() { this.finds.load(); this.pops = []; if (this.signals) for (const [k, id] of this.finds.at) if (PRESSED[id]) this.pressed(k); this.s.ties.clear(); this.power.clear(); this.drives.clear(); this.mine.clear(); this.mills.clear(); this.near = []; this.nearT = 0; this.movers?.load(); this.signals?.load(); this.shop?.load() }
   change(b: Batch) { this.finds.change(b); this.power.change(b); this.signals?.change(b); this.mills.clear() }
   meta(list: [number, Meta | null][]) {
     this.signals?.meta(list)
@@ -82,7 +96,7 @@ export class Works {
   /** Blocks are about to go somewhere else with everything they are. */
   moved(to: Map<number, number>) { this.signals?.moved(to); this.going = to }
   private going: Map<number, number> | null = null
-  arrived() { const to = this.going; this.going = null; this.signals?.arrived(); if (to) { this.s.ties.moved(to); this.movers?.moved(to); this.shop?.moved(to); let any = false; for (const [p, k] of this.s.seats) { const n = to.get(k); if (n) { this.s.seats.set(p, n); any = true } } if (any) this.s.tellSeats() } }
+  arrived() { const to = this.going; this.going = null; this.signals?.arrived(); if (to) { for (const p of this.pops) if (p.v) p.k = to.get(p.k) ?? p.k; this.s.ties.moved(to); this.movers?.moved(to); this.shop?.moved(to); let any = false; for (const [p, k] of this.s.seats) { const n = to.get(k); if (n) { this.s.seats.set(p, n); any = true } } if (any) this.s.tellSeats() } }
   hear(l: (number | null)[]) { for (let i = 0; i < l.length; i += 2) { const k = l[i]!, v = l[i + 1]; if (v === null || !Number.isFinite(v)) this.heard.delete(k); else this.heard.set(k, v) } }
   /** Everything a newcomer needs to know. */
   all(): number[] { const l: number[] = []; for (const [k, v] of this.signals?.vals ?? []) l.push(k, v); return l }
@@ -144,7 +158,7 @@ export class Works {
     }
     this.powerT += dt; if (this.powerT >= 0.05) { this.power.step(Math.min(0.25, this.powerT)); this.powerT = 0 }
     S.ties.update(dt)
-    if (this.signals) { for (const [k, t] of this.hands) if (t <= dt) this.hand(k, false); else this.hands.set(k, t - dt); this.signals.step(dt); this.shop!.step(dt); this.hubs(dt); this.movers!.step(Math.min(dt, 0.1)) }
+    if (this.signals) { for (const [k, t] of this.hands) if (t <= dt) this.hand(k, false); else this.hands.set(k, t - dt); this.pop(dt); this.signals.step(dt); this.shop!.step(dt); this.hubs(dt); this.movers!.step(Math.min(dt, 0.1)) }
   }
   private hubT = 0
   /** Hubs that something makes turn are taken off the grid: wheels and propellers, windmills, and whatever hangs on a shaft. */

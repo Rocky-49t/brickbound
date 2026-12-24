@@ -2,7 +2,7 @@ import { defOf, DIR6, pinOf } from '../content/blocks'
 import { keyPos, posKey, type World } from '../engine/world'
 import type { MetaMap } from '../net/codec'
 import { gather } from './gather'
-import type { V3 } from './math'
+import { add, mad, sub, type V3 } from './math'
 import type { Rig, Rigs } from './rigs'
 import { volumeOf } from './weights'
 
@@ -11,6 +11,19 @@ export const MOVERS = new Set(['piston', 'slider', 'hinge', 'hub'])
 /** The way a mover faces: away from what it stands on. */
 export const moverDir = (s: number): V3 => [...DIR6[Math.min(5, s & 7)]] as V3
 /** The axis it turns around, for hinges and hubs. */
+/** Turns a cell a number of quarters around an axis through the middle of another cell. */
+export function around(c: V3, o: V3, axis: number, n: number): V3 { let v = sub(c, o); const a = (axis + 1) % 3, b = (axis + 2) % 3; for (let i = 0; i < (n & 3); i++) { const q: V3 = [...v]; q[a] = -v[b]; q[b] = v[a]; v = q } return add(v, o) }
+/** Where the first block of what stands on a mover is, when the mover stands at `t`. */
+export function plateAt(s: number, at: V3, t: number): V3 {
+  const d = moverDir(s), key = defOf(s).key; if (key !== 'hinge' && key !== 'hub') return mad(add(at, d), d, Math.round(t))
+  const axis = moverAxis(s), nx = axis.findIndex((v) => v !== 0); return around(add(at, d), at, nx, ((Math.round(t / 90) * (axis[nx] < 0 ? -1 : 1)) % 4 + 4) & 3)
+}
+/** What a mover that belongs to something takes along with it, however far it has carried it. */
+export function heldBy(w: World, meta: MetaMap, s: number, at: V3, glued: boolean): V3 | null {
+  if (!MOVERS.has(defOf(s).key)) return null
+  const c = meta.get(posKey(...at))?.cfg; if (!glued && !c?.n) return null
+  const p = plateAt(s, at, Number(c?.t ?? 0) || 0); return w.get(...p) ? p : null
+}
 export const moverAxis = (s: number): V3 => (defOf(s).key === 'hinge' ? ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as V3[])[pinOf(s & 63)] : moverDir(s))
 
 /** The blocks a mover would take along: what is glued together with the block on its plate or, when that would drag the mover's own base along, only that block. */

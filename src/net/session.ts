@@ -329,13 +329,13 @@ export class Session {
     else { Object.assign(p, q); p.rig = 0 }
   }
   /** Host only: works a small door, lever or button. */
-  private tap(x: number, y: number, z: number, v: number[], release = false) {
+  tap(x: number, y: number, z: number, v: number[], release = false) {
     const r = tapFine(this.world, x, y, z, v[0], v[1], v[2], release)
     if (!r) return
     this.worldMeta(r.meta)
     if (r.cells.length) { const b = new BatchBuilder(this.world); for (const c of r.cells) b.set(...c); this.commit(b.build(this.world), 0) }
     this.all({ t: 'creak', open: r.on, x: x + 0.5, y: y + 0.5, z: z + 0.5, k: r.shape })
-    if (r.shape === 'button' && !release) setTimeout(() => { if (this.hosting) this.tap(x, y, z, v, true) }, 2500)
+    if (r.shape === 'button' && !release) this.works.press(posKey(x, y, z), v)
   }
   /** Host only: a change made by the world itself. */
   worldEdit(b: Batch) { if (b.size) this.commit(b, 0) }
@@ -389,11 +389,9 @@ export class Session {
         if (/^(coupling|winch)$/.test(defOf(this.world.get(x, y, z)).key)) { const k = posKey(x, y, z), was = this.meta.get(k)?.tie; this.ties.use(k); const now = this.meta.get(k)?.tie; return this.tell(p, { t: 'note', text: was !== undefined ? 'Let go' : now !== undefined ? 'Joined' : defOf(this.world.get(x, y, z)).key === 'winch' ? 'There is nothing under the hook' : 'No other coupling is close enough' }) }
         if (defOf(this.world.get(x, y, z)).key === 'rail_switch') { if (this.works.signals?.read(posKey(x, y, z)) !== undefined) return this.tell(p, { t: 'note', text: 'A signal sets this switch' }); const q = new BatchBuilder(this.world); q.set(x, y, z, this.world.get(x, y, z) ^ 4); this.commit(q.build(this.world), 0); return this.all({ t: 'creak', k: 'lever', open: true, x: x + 0.5, y, z: z + 0.5 }) }
         if (Array.isArray(m.v)) return this.tap(x, y, z, m.v.map((q: unknown) => Math.max(0, Math.min(15, Number(q) | 0))))
-        const s = this.world.get(x, y, z), b = useBlock(this.world, NOLINKS, x, y, z)?.build(this.world) // what is wired to it hears of it through the signals
+        const b = useBlock(this.world, NOLINKS, x, y, z)?.build(this.world) // what is wired to it hears of it through the signals
         if (!b?.size) return
-        this.commit(b, 0)
-        if (defOf(s).shape === 'button') setTimeout(() => { if (this.hosting && this.world.get(x, y, z) === (s | 8)) this.commit(useBlock(this.world, NOLINKS, x, y, z, true)!.build(this.world), 0) }, 2500)
-        return
+        return this.commit(b, 0)
       }
       case 'env': if (rank < 2) return sys('Only owners can do that'); this.env = { ...this.env, ...pickEnv(m.env) }; return all({ t: 'env', env: this.env })
       case 'kick': {

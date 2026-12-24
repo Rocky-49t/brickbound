@@ -1,0 +1,84 @@
+import { B, DIR6, DIR_ROT, noseState, S } from '../../content/blocks'
+import { packFine, stateFor, type Fine } from '../../engine/fine'
+import type { Rng } from '../../engine/gen/noise'
+import type { Cfg, Meta, Slots } from '../../net/codec'
+import { ASSETS, slug, type Model } from './assets'
+
+export type At = [number, number, number]
+type Box6 = [number, number, number, number, number, number]
+
+/** A drawing board for things that work: blocks, what they are set to, and what leads to what. The front is towards −z. */
+export class Bench {
+  constructor(readonly m: Model, readonly r: Rng, readonly seed: number) {}
+  // ------------------------------------------------------------ blocks
+  put(x: number, y: number, z: number, key: string, v = 0, cfg?: Cfg): At {
+    if (!(key in B)) throw new Error(`No block called ${key}`)
+    this.m.set(x, y, z, S(key, v)); if (cfg) this.note([x, y, z], { cfg }); return [x, y, z]
+  }
+  box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, key: string | ((x: number, y: number, z: number) => [string, number?] | string | null), v = 0) {
+    if (x0 > x1) [x0, x1] = [x1, x0]; if (y0 > y1) [y0, y1] = [y1, y0]; if (z0 > z1) [z0, z1] = [z1, z0]
+    for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { const k = typeof key === 'string' ? key : key(x, y, z); if (k === null) continue; if (typeof k === 'string') this.put(x, y, z, k, typeof key === 'string' ? v : 0); else this.put(x, y, z, k[0], k[1] ?? 0) }
+  }
+  /** Four walls, without floor and ceiling. */
+  walls(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, key: string | ((x: number, y: number, z: number) => [string, number?] | string | null), v = 0) {
+    this.box(x0, y0, z0, x1, y1, z1, (x, y, z) => (x === x0 || x === x1 || z === z0 || z === z1 ? (typeof key === 'string' ? [key, v] : key(x, y, z)) : null))
+  }
+  air(x0: number, y0: number, z0: number, x1 = x0, y1 = y0, z1 = z0) { this.box(x0, y0, z0, x1, y1, z1, 'air') }
+  /** A ring of blocks lying flat. */
+  ring(x0: number, y: number, z0: number, x1: number, z1: number, key: string | ((x: number, y: number, z: number) => [string, number?] | string | null), v = 0) { this.walls(Math.min(x0, x1), y, z0, Math.max(x0, x1), y, z1, key, v) }
+  /** Both sides of something that is the same left and right of a line through `c`. */
+  both(c: number, f: (x: (d: number) => number, side: 1 | -1) => void) { for (const s of [-1, 1] as const) f((d) => c + d * s, s) }
+  state(x: number, y: number, z: number) { return this.m.get(x, y, z) }
+  // ------------------------------------------------------------ settings, links, glue
+  note(p: At, n: Meta) { const k = this.m.k(...p), o = this.m.notes.get(k); this.m.notes.set(k, { ...o, ...n, ...(n.cfg && o?.cfg ? { cfg: { ...o.cfg, ...n.cfg } } : {}) }) }
+  cfg(p: At, cfg: Cfg) { this.note(p, { cfg }); return p }
+  /** Joins an output to an input, as with the Link Tool. */
+  link(from: At, to: At | At[], out = '', into = '') {
+    for (const t of (typeof to[0] === 'number' ? [to] : to) as At[]) {
+      const k = this.m.k(...from), o = this.m.notes.get(k) ?? {}, links = [...(o.links ?? []), this.m.k(...t)], ends = [...(o.ends ?? (o.links ?? []).map((): [string, string] => ['', ''])), [out, into] as [string, string]]
+      this.m.notes.set(k, { ...o, links, ...(ends.some((e) => e[0] || e[1]) ? { ends } : {}) })
+    }
+  }
+  private drops: Box6[][] = []
+  /** Glues everything inside some boxes together, across them as well. Counts for what is put there later, too. */
+  glue(...boxes: Box6[]) { this.drops.push(boxes) }
+  /** Everything has been drawn. */
+  done() { for (const l of this.drops) this.join(l); this.drops = [] }
+  private join(boxes: Box6[]) {
+    const cells = new Set<string>()
+    for (const [x0, y0, z0, x1, y1, z1] of boxes) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (this.m.m.get(this.m.k(x, y, z))) cells.add(`${x},${y},${z}`)
+    for (const c of cells) { const [x, y, z] = c.split(',').map(Number); let g = 0; DIR6.forEach(([i, j, k], d) => { if (cells.has(`${x + i},${y + j},${z + k}`)) g |= 1 << d }); if (g) this.note([x, y, z], { g: g | (this.m.notes.get(this.m.k(x, y, z))?.g ?? 0) }) }
+  }
+  /** Lays a cable along straight lines from corner to corner, on one side of the cells it goes through. */
+  cable(hue: string, face: number, ...pts: At[]) {
+    const key = 'cable_' + hue; if (!(key in B)) throw new Error(`No cable is ${hue}`)
+    const lay = (x: number, y: number, z: number) => { const s = this.m.m.get(this.m.k(x, y, z)) ?? 0; if (s && s >> 6 !== B[key] >> 6) throw new Error(`A cable runs into something at ${x},${y},${z}`); this.m.set(x, y, z, (s || B[key]) | (1 << face)) }
+    if (pts.length === 1) return lay(...pts[0])
+    for (let i = 1; i < pts.length; i++) { const a = [...pts[i - 1]] as At, b = pts[i]; for (;;) { lay(...a); const n = a.findIndex((v, j) => v !== b[j]); if (n < 0) break; a[n] += Math.sign(b[n] - a[n]) } }
+  }
+  // ------------------------------------------------------------ words and contents
+  /** A sign on a wall, seen from direction `dir`. */
+  sign(x: number, y: number, z: number, dir: number, text: string, wood = 'birch') { this.put(x, y, z, wood === 'birch' ? 'sign' : wood + '_sign', DIR_ROT[dir] | 4); this.note([x, y, z], { text }) }
+  /** A sign on a post. */
+  post(x: number, y: number, z: number, dir: number, text: string, wood = 'birch') { this.put(x, y, z, wood === 'birch' ? 'sign' : wood + '_sign', DIR_ROT[dir]); this.note([x, y, z], { text }) }
+  tank(x: number, y: number, z: number, what = 'fuel', n = 16): At { this.put(x, y, z, 'tank'); this.note([x, y, z], { tank: [what, n] }); return [x, y, z] }
+  battery(x: number, y: number, z: number, share = 1): At { this.put(x, y, z, 'battery'); this.note([x, y, z], { tank: ['charge', 12000 * share] }); return [x, y, z] }
+  chest(x: number, y: number, z: number, dir: number, items: Slots = [], key = 'chest'): At { this.put(x, y, z, key, key === 'chest' ? DIR_ROT[dir] : 0); this.note([x, y, z], { items: [...items, ...new Array(Math.max(0, 27 - items.length)).fill(null)].slice(0, 27) }); return [x, y, z] }
+  door(x: number, y: number, z: number, wood: string, rot = 0) { this.put(x, y, z, wood + '_door1', rot); this.put(x, y + 1, z, wood + '_door1', rot | 16) }
+  /** Small blocks within one cell: a material, how small, and from where to where in sixteenths. */
+  small(x: number, y: number, z: number, ...l: [string, number, number, number, number, number, number, number][]) {
+    const f: Fine = { pal: [{ s: 0, l: 0, raw: true }], vox: new Uint8Array(4096) }
+    for (const [key, lvl, x0, y0, z0, x1, y1, z1] of l) { if (!(key in B)) throw new Error(`No block called ${key}`); f.pal.push({ s: S(key), l: lvl, raw: true }); for (let b = y0; b < y1; b++) for (let c = z0; c < z1; c++) for (let a = x0; a < x1; a++) f.vox[(b << 8) | (c << 4) | a] = f.pal.length - 1 }
+    this.m.set(x, y, z, stateFor(f)); this.note([x, y, z], { bits: packFine(f) })
+  }
+  // ------------------------------------------------------------ parts of signals
+  /** A logic block mounted on the side `dir` points away from, with its nose towards `nose`. */
+  logic(x: number, y: number, z: number, fn: string, more: Cfg = {}, dir = 2, nose = 0): At { return this.put(x, y, z, 'logic', noseState(dir, nose), { fn, ...more }) }
+}
+
+
+export interface Preset { name: string; group: 'Contraptions' | 'Working vehicles'; text: string; draw: (b: Bench) => void }
+/** Puts a preset into the library. */
+export function preset(p: Preset, model: () => Model, rng: (n: number) => Rng) {
+  ASSETS.push({ id: slug(p.name), name: p.name, group: p.group, base: false, text: p.text, goes: p.group === 'Working vehicles', make: (seed) => { const m = model(), b = new Bench(m, rng(seed * 7919 + 13), seed); p.draw(b); b.done(); return m.clip(false) } })
+}

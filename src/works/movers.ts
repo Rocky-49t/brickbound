@@ -3,8 +3,8 @@ import { machineOf, ON } from '../content/machines'
 import { BatchBuilder, keyPos, posKey } from '../engine/world'
 import { soft } from '../game/placing'
 import { bond, carry, setBond, swapSides, turnMeta, type Shift } from '../motion/gather'
-import { groupOf, moverAxis, moverDir, MOVERS } from '../motion/groups'
-import { about, add, clamp, len, mad, mul, NOTURN, qmul, spin, sub, type Quat, type V3 } from '../motion/math'
+import { around, groupOf, moverAxis, moverDir, MOVERS, plateAt } from '../motion/groups'
+import { about, add, clamp, dot, len, mad, mul, NOTURN, qmul, spin, sub, type Quat, type V3 } from '../motion/math'
 import type { Rig, RigSave } from '../motion/rigs'
 import type { Cfg, Meta } from '../net/codec'
 import type { Session } from '../net/session'
@@ -25,8 +25,6 @@ export function poseAt(s: number, at: V3, t: number): { p: V3; q: Quat } {
   const d = moverDir(s), key = defOf(s).key, mid: V3 = [at[0] + 0.5, at[1] + 0.5, at[2] + 0.5]
   return key === 'hinge' || key === 'hub' ? { p: mid, q: t ? about(moverAxis(s), t * RAD) : [...NOTURN] } : { p: mad(mid, d, t), q: [...NOTURN] }
 }
-/** Turns a cell a number of quarters around an axis through the middle of another cell. */
-function around(c: V3, o: V3, axis: number, n: number): V3 { let v = sub(c, o); const a = (axis + 1) % 3, b = (axis + 2) % 3; for (let i = 0; i < (n & 3); i++) { const q: V3 = [...v]; q[a] = -v[b]; q[b] = v[a]; v = q } return add(v, o) }
 
 interface Move { k: number; t: number; goal: number; v: number; /** Hit something: how long it waits until it tries again. */ stuck: number; rig: number; spin: number }
 /** Runs pistons, sliders, hinges and hubs. Only the host decides; the others see where things are. */
@@ -67,8 +65,7 @@ export class Movers {
     const at = keyPos(k), s = this.w.get(...at), key = defOf(s).key; if (!MOVERS.has(key) || !this.s.fleet) return null
     const c = this.s.meta.get(k)?.cfg ?? {}, d = moverDir(s), axis = moverAxis(s), turnsRound = key === 'hinge' || key === 'hub'
     // The plate: where the first block of the group is right now.
-    const n = turnsRound ? Math.round(t / 90) : 0, nx = axis.findIndex((v) => v !== 0), sg = axis[nx] < 0 ? -1 : 1
-    const plate: V3 = turnsRound ? around(add(at, d), at, nx, ((n * sg) % 4 + 4) & 3) : mad(add(at, d), d, Math.round(t))
+    const n = turnsRound ? Math.round(t / 90) : 0, plate = plateAt(s, at, t)
     const g = groupOf(this.w, this.s.meta, ...at, s, plate, Number(c.n ?? 0)); if (!g.cells.length) return null
     const here = this.rigs.at(at[0], at[2]), corner = g.box, more: [number, Meta | null][] = []
     void more
@@ -95,8 +92,10 @@ export class Movers {
   private lit(at: V3, s: number, on: boolean) { const m = machineOf.get(defOf(s).key), bit = m?.lit ? ON[m.turns] : 0; if (!bit || !!(s & bit) === on) return; const b = new BatchBuilder(this.w); b.set(...at, on ? s | bit : s & ~bit); this.s.worldEdit(b.build(this.w)) }
   private glue(cells: number[], x: Shift) {
     if (cells.length < 2) return
+    // What another piston or hinge in there carries stays free of the rest, or that one could never move again.
+    const loads = cells.flatMap((k) => { const p = keyPos(k) as V3, s = this.w.get(...p); if (!MOVERS.has(defOf(s).key)) return []; const c = this.s.meta.get(k)?.cfg; return [new Set(groupOf(this.w, this.s.meta, ...p, s, plateAt(s, p, Number(c?.t ?? 0) || 0), Number(c?.n ?? 0)).cells)] })
     const set = new Set(cells), meta = new Map(x.meta), view = { get: (k: number) => (meta.has(k) ? meta.get(k) ?? undefined : undefined) }
-    for (const k of cells) { const p = keyPos(k), n = x.to.get(k)!, m = view.get(n); let g = m?.g ?? 0; for (let d = 0; d < 6; d++) { const [i, j, l] = DIR6[d]; if (set.has(posKey(p[0] + i, p[1] + j, p[2] + l)) && !(g & (64 << d))) g |= 1 << d } if (g !== (m?.g ?? 0)) meta.set(n, { ...m, g }) }
+    for (const k of cells) { const p = keyPos(k), n = x.to.get(k)!, m = view.get(n); let g = m?.g ?? 0; for (let d = 0; d < 6; d++) { const [i, j, l] = DIR6[d], e = posKey(p[0] + i, p[1] + j, p[2] + l); if (set.has(e) && !(g & (64 << d)) && !loads.some((q) => q.has(k) !== q.has(e))) g |= 1 << d } if (g !== (m?.g ?? 0)) meta.set(n, { ...m, g }) }
     x.meta = [...meta]
   }
   /** Puts a group that stands in line with the grid back as ordinary blocks. */
@@ -122,19 +121,33 @@ export class Movers {
     const m = this.s.meta.get(r.at); x.meta.push([r.at, { ...m, cfg: { ...m?.cfg, t: Math.round(t * 1000) / 1000 } }])
     this.s.shift({ gone: [r.id] }, x)
     if (!t) this.lit(at, this.w.get(...at), false)
+    // What it belongs to was waiting for it, if that stands in line as well.
+    const u = r.parent ? this.rigs.get(r.parent) : undefined; if (u?.kind === 'part' && u.at && !this.run.has(u.at)) this.run.set(u.at, { k: u.at, t: u.t, goal: u.t, v: 0, stuck: 0, rig: u.id, spin: 0 })
     return true
+  }
+
+  private round = new Map<number, { rev: number; l: Set<number> }>()
+  /** Layers of a turning group that are as round as blocks can be. They fit a round hole however they stand. */
+  private discs(r: Rig, n: number): Set<number> {
+    const had = this.round.get(r.id); if (had?.rev === r.rev) return had.l
+    const c = this.rigs.of(r), a = (n + 1) % 3, b = (n + 2) % 3, by = new Map<number, { far: number; wide: number; n: number }>(), l = new Set<number>()
+    for (let i = 0; i < c.n; i++) { const p = c.mid(i), u = Math.abs(p[a] - r.pv[a]), v = Math.abs(p[b] - r.pv[b]), y = Math.floor(p[n]); let e = by.get(y); if (!e) by.set(y, (e = { far: 0, wide: 0, n: 0 })); e.n++; e.far = Math.max(e.far, Math.hypot(u, v)); e.wide = Math.max(e.wide, u, v) }
+    for (const [y, e] of by) if (e.far <= e.wide + 0.55 && e.n >= Math.PI * (e.wide + 0.5) ** 2 * 0.8) l.add(y)
+    this.round.set(r.id, { rev: r.rev, l }); return l
   }
 
   /** Is there room for the group a little further on? Looks at the land, at whatever the mover belongs to, and at players. */
   private free(r: Rig, s: number, at: V3, t: number, was: number): boolean {
     const c = this.rigs.of(r), a = poseAt(s, at, t), q0 = r.cfg.n0 ? about(moverAxis(s), Number(r.cfg.n0) * 90 * RAD) : null, q = q0 ? this.turned(a.q, q0) : a.q, u = r.parent ? this.rigs.get(r.parent) : undefined, turnsRound = q[3] < 0.99999, d = moverDir(s)
     const w = this.w, mine = r.id, block = (x: number, y: number, z: number) => { const v = w.get(x, y, z); return SOLID[v] ? !(x === at[0] && y === at[1] && z === at[2]) : false }
-    const H = 0.44, spots: V3[] = turnsRound ? CORNERS.map((v) => mul(v, H)) : []
+    const H = 0.44, spots: V3[] = turnsRound ? CORNERS.map((v) => mul(v, H)) : [], tight: V3[] = turnsRound ? CORNERS.map((v) => mul(v, 0.34)) : [], axis = moverAxis(s)
     void mine
+    const discs = turnsRound ? this.discs(r, axis.findIndex((e) => e !== 0)) : null
     for (let i = 0; i < c.n; i++) {
-      if (!SOLID[c.st[i]]) continue
-      const p = c.mid(i), v = add(a.p, spin(q, sub(p, r.pv)))
-      if (turnsRound) { for (const e of spots) { const g = add(v, spin(q, e)); if (block(Math.floor(g[0]), Math.floor(g[1]), Math.floor(g[2]))) return false } }
+      if (!SOLID[c.st[i]] || discs?.has(c.pos(i)[axis.findIndex((e) => e !== 0)])) continue
+      const p = c.mid(i), rel = sub(p, r.pv), v = add(a.p, spin(q, rel))
+      // Blocks right on the pin turn on the spot, as if their edges were round.
+      if (turnsRound) { const on = len(mad(rel, axis, -dot(rel, axis))) < 0.5; for (const e of on ? tight : spots) { const g = add(v, spin(q, e)); if (block(Math.floor(g[0]), Math.floor(g[1]), Math.floor(g[2]))) return false } }
       else for (const e of [-0.49, 0.49]) { const g = mad(v, d, e); if (block(Math.floor(g[0]), Math.floor(g[1]), Math.floor(g[2]))) return false }
     }
     // Nobody is squeezed. Whoever stands on top is lifted instead.
