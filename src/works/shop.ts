@@ -15,9 +15,13 @@ import { BUSY, type Works } from './works'
 const maxOf = (id: string) => itemInfo(id)?.max ?? 64
 /** Which of its things a machine could make from what lies in it. */
 export function pick(key: string, it: Slots): Make | null {
-  for (const r of MAKES[key] ?? []) if (r.in.every(([q, n]) => have(it, q, 0, MILL_IN) >= n) && (r.in.length || r.drink)) return r
+  const l = MAKES[key] ?? [], some = (q: string) => have(it, q, 0, MILL_IN) > 0
+  for (const r of l) if (r.in.every(([q, n]) => have(it, q, 0, MILL_IN) >= n) && (r.in.length || r.drink) && !(r.in.length === 1 && l.some((o) => waits(o, r.in[0][0], some)))) return r
   return null
 }
+/** What something bigger needs is left alone once the rest of that begins to come in: brass beside blast powder is for rounds, not for gears. */
+const waits = (o: Make, q: string, some: (q: string) => boolean) => o.in.length > 2 && o.in.some(([i]) => i === q) && o.in.some(([i]) => i !== q && !ALONE.has(i) && some(i))
+const ALONE = new Set(['iron_ingot', 'brass_ingot', 'plate'])
 const have = (it: Slots, q: string, a: number, b: number) => { let n = 0; for (let i = a; i < b && i < it.length; i++) { const e = it[i]; if (e && accepts(q, e[0])) n += e[1] } return n }
 /** Is there room for the result? */
 export function fits(r: Make, it: Slots) { const o = it.slice(MILL_IN, MILL); return r.out.every(([id, n]) => { let i = o.findIndex((e) => e?.[0] === id && e[1] + n <= maxOf(id)); if (i < 0) i = o.findIndex((e) => !e); if (i < 0) return false; o[i] = [id, n]; return true }) }

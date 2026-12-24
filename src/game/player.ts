@@ -37,6 +37,8 @@ export class Player {
   rope: { to: V3; len: number; v: V3 } | null = null
   /** Walking speed multiplier from what is being done. */
   slow = 1
+  /** The part of that which comes from a heavy load. Only a very heavy one keeps from running. */
+  pace = 1
   private stepDist = 0
   private strokes = 0
   /** Set by the game: what the rules allow. */
@@ -201,7 +203,7 @@ export class Player {
     if (!was && this.wet && b.vy < -3 * S) this.on.splash(-b.vy / S)
     const deep = this.wet >= 2 || (this.lava && waist === 2), fluid = this.wet > 0 || this.lava > 0
     this.climb = !this.flying && climbing(w, b)
-    if (!i.z || i.z < 0 || !R.sprint || this.slow < 0.9) this.sprint = false
+    if (!i.z || i.z < 0 || !R.sprint || this.slow < 0.9 * this.pace || this.pace < 0.8) this.sprint = false
     // ---- height: standing, crouching, or stretched out
     this.swim = !this.flying && this.wet >= 2 && this.sprint && !b.ground && (this.wet === 3 || this.swim)
     const roomy = (h: number) => !overlaps(w, b.x, b.y, b.z, b.w / 2, h), TALL = 1.8 * S, LOW = 1.5 * S, FLAT = 0.6 * S

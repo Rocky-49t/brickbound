@@ -3,6 +3,7 @@ import { mainOf, readFine } from '../engine/fine'
 import { TIERS } from '../content/survival'
 import { EXAMPLES, flagId, readFlag, SIZES } from '../content/flags'
 import { sprite, SPRITE } from '../content/sprites'
+import { ammoId, ammoName, gunId, gunName, GUNS, gunText, isAmmo, isGun, LOADS, readGun, type Cal } from '../weapons/guns'
 import { isShell, readShell, shellId, shellName, shellText, STACKS, STARTERS } from '../weapons/design'
 
 export interface ToolDef { id: string; name: string; hint: string; icon: string }
@@ -21,7 +22,7 @@ export const TOOLS: ToolDef[] = [
   { id: 'tool:stamp', name: 'Prefab Stamp', hint: 'Right-click to place a saved prefab', icon: 'stamp' },
 ]
 export type ItemCat = Category | 'Materials' | 'Food' | 'Gear' | 'Creatures' | 'Tools'
-export type Kind = 'pick' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'bow' | 'shears' | 'rod' | 'shield' | 'armor' | 'food' | 'bucket' | 'steel' | 'egg' | 'throw' | 'raft' | 'glider' | 'spyglass' | 'seed' | 'meal' | 'dye' | 'saddle' | 'map' | 'hook' | 'chute' | 'handbook' | 'shell'
+export type Kind = 'pick' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'bow' | 'shears' | 'rod' | 'shield' | 'armor' | 'food' | 'bucket' | 'steel' | 'egg' | 'throw' | 'raft' | 'glider' | 'spyglass' | 'seed' | 'meal' | 'dye' | 'saddle' | 'map' | 'hook' | 'chute' | 'handbook' | 'shell' | 'gun'
 export interface ItemInfo {
   id: string; name: string; cat: ItemCat; max: number
   /** Block this places, or 0. */
@@ -139,8 +140,18 @@ function shellInfo(id: string): ItemInfo | undefined {
   const s = readShell(id), i: ItemInfo | undefined = s ? { id, name: shellName(s), cat: 'Weapons', max: STACKS[s.size], kind: 'shell', only: 0, hint: shellText(s), state: s.drive === 'n' && s.fill !== 's' ? byKey.get('shell')!.id << 6 : 0 } : undefined
   shells.set(id, i); return i
 }
+/** And so do guns. */
+const guns = new Map<string, ItemInfo | undefined>()
+function gunInfo(id: string): ItemInfo | undefined {
+  if (guns.has(id)) return guns.get(id)
+  if (guns.size > 400) guns.clear()
+  const g = readGun(id), i: ItemInfo | undefined = g ? { id, name: gunName(g), cat: 'Weapons', max: 1, kind: 'gun', only: 0, hint: gunText(g), state: 0 } : undefined
+  guns.set(id, i); return i
+}
+for (const [, g] of GUNS) { const i = gunInfo(gunId(g)); if (i) info.set(i.id, i) }
+for (const c of [0, 1, 2, 3] as Cal[]) for (const [l, , text] of LOADS) add({ id: ammoId(c, l), name: ammoName(c, l), cat: 'Weapons', hint: `${text || 'For guns'}. Keep it with you, and the gun is loaded from it` })
 for (const s of STARTERS) { const i = shellInfo(shellId(s)); if (i) info.set(i.id, i) }
-export const itemInfo = (id: string) => info.get(id) ?? (isShell(id) ? shellInfo(id) : undefined) ?? (isFlag(id) ? flags.get(id) ?? flagInfo(id) : isCarved(id) ? carvedInfo(id) : undefined)
+export const itemInfo = (id: string) => info.get(id) ?? (isShell(id) ? shellInfo(id) : isGun(id) ? gunInfo(id) : undefined) ?? (isFlag(id) ? flags.get(id) ?? flagInfo(id) : isCarved(id) ? carvedInfo(id) : undefined)
 export const ALL_ITEMS = [...info.values()]
 /** Items that make sense in a world of this scale. */
 export const itemsFor = (scale: 1 | 2) => ALL_ITEMS.filter((i) => !i.only || i.only === scale)
@@ -156,7 +167,7 @@ export const partName = (id: string) => (id === 'air' ? 'Air' : itemInfo(id)?.na
 /** Blocks shown as a flat picture rather than a small model. */
 const FLAT = new Set(['cross', 'tall', 'ladder', 'flat', 'crop', 'chain', 'track'])
 export const flatTile = (i: ItemInfo) => (i.state && !SPRITE[i.id] && FLAT.has(defOf(i.state).shape) && !i.id.startsWith('rug_') ? defOf(i.state).side : -1)
-export const hasArt = (id: string) => !!SPRITE[id] || isFlag(id) || isShell(id)
+export const hasArt = (id: string) => !!SPRITE[id] || isFlag(id) || isShell(id) || isGun(id) || isAmmo(id)
 
 /** Seconds a fuel burns; one item takes ten. */
 export function fuelOf(id: string): number {

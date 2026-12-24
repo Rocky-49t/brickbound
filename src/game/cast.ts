@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { UNIT, type GunLook } from '../weapons/gunlook'
 import { AIR, B, defOf, DIR6, ROT_DIR } from '../content/blocks'
 import { M, MOB, SEATS } from '../content/mobs'
 import { blockMesh } from '../engine/mesher'
@@ -27,6 +28,7 @@ interface Fall { m: THREE.Mesh; x: number; z: number; y: number; to: number; v: 
 
 const turnOf = (x: number, y: number, z: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z))
 /** How a tool lies in the fist. Axes and hoes are turned about their handles, so that the blade leads the blow. */
+const BARREL = new THREE.Quaternion(0, Math.SQRT1_2, Math.SQRT1_2, 0)
 const ALONG = turnOf(0, -Math.PI / 2, 0).multiply(turnOf(0, 0, -Math.PI / 4 + 0.2)), AHEAD = turnOf(0, -Math.PI / 2, 0).multiply(turnOf(0, 0, 0.2)).multiply(turnOf(Math.PI, 0, 0)).multiply(turnOf(0, 0, -Math.PI / 4))
 const HANDLE = new Set(['pick', 'axe', 'shovel', 'hoe', 'sword', 'rod', 'bow'])
 const turn = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k
@@ -118,7 +120,8 @@ export class Cast {
     const m = itemMesh(id, o.item, o.mat, 64), i = itemInfo(id)
     if (!m || !i) return null
     const s = left ? -1 : 1
-    if (i.tool) { m.scale.setScalar(1); m.position.set(0, -0.12, 0.22); m.rotation.x = 1.3 }
+    if (m.userData.gun) { m.scale.setScalar(2.1); m.quaternion.copy(BARREL); m.position.set(0, -0.1, 0.12) } // the barrel goes on where the forearm ends
+    else if (i.tool) { m.scale.setScalar(1); m.position.set(0, -0.12, 0.22); m.rotation.x = 1.3 }
     else if (i.kind === 'shield') { m.scale.setScalar(1.25); m.position.set(-0.3 * s, 0.2, 0.02); m.rotation.set(0.1, -Math.PI / 2 * s, 0, 'YXZ') } // strapped to the outside of the arm
     else if (i.kind === 'bow') { m.scale.setScalar(1.05); m.rotation.set(0, -Math.PI / 2, Math.PI * 0.75, 'YXZ'); m.position.set(0, 0, 0.12) }
     else if (i.kind && HANDLE.has(i.kind)) { m.scale.setScalar(1.3); m.quaternion.copy(i.kind === 'axe' || i.kind === 'hoe' ? AHEAD : ALONG); m.position.set(0, 0.07, 0.44) } // the fist closes round the lower end of the handle
@@ -128,6 +131,8 @@ export class Cast {
     ;(left ? o.fig.hand2 : o.fig.hand).add(m)
     return m
   }
+  /** Where the barrel of the gun in somebody's hand ends. */
+  muzzle(pid: number): [number, number, number] | null { const o = this.others.get(pid), m = o?.heldObj, l = m?.userData.gun as GunLook | undefined; if (!m || !l || !o!.fig.root.visible) return null; m.updateWorldMatrix(true, false); const v = new THREE.Vector3(0, l.muzzle[0] * UNIT, l.muzzle[1] * UNIT).applyMatrix4(m.matrixWorld); return [v.x, v.y, v.z] }
   /** Shields swing round to the front and swords lie across the body while blocking. */
   grip(o: Pick<Other, 'heldObj' | 'offObj'>, held: string, off: string, guard: number, dt: number) {
     for (const [m, id, on, s] of [[o.heldObj, held, guard >= 2, 1], [o.offObj, off, guard === 1, -1]] as const) {
@@ -165,7 +170,7 @@ export class Cast {
       root.position.set(q.x, q.y, q.z); if (chair) root.quaternion.set(...chair.q); else { if (root.rotation.x || root.rotation.z) root.rotation.set(0, q.yaw + Math.PI, 0); root.rotation.y = on ? on.yaw + Math.PI : turn(root.rotation.y, q.yaw + Math.PI, Math.min(1, dt * 16)) }
       const L = g.lightAt(q.x, q.y + tall / 2, q.z); (o.mat.uniforms.uLight.value as THREE.Vector2).set(L[0], L[1]); (o.item.uniforms.uHeldLight.value as THREE.Vector2).set(L[0], L[1])
       o.red = Math.max(0, o.red - dt * 3); o.mat.uniforms.uFlash.value = o.red * 0.7
-      const kind = itemInfo(p.held)?.kind, guard = fl & F.guard ? (kind === 'shield' ? 2 : itemInfo(p.gear[4] ?? '')?.kind === 'shield' ? 1 : 3) : 0, use = fl & F.using ? (kind === 'bow' ? 2 : 1) : 0
+      const kind = itemInfo(p.held)?.kind, guard = fl & F.guard ? (kind === 'shield' ? 2 : itemInfo(p.gear[4] ?? '')?.kind === 'shield' ? 1 : 3) : 0, use = fl & F.using ? (kind === 'bow' || kind === 'gun' ? 2 : 1) : 0
       o.fig.update(dt, { speed: o.speed, pitch: q.pitch, crouch: !!(fl & F.crouch), fly: !!(fl & (F.fly | F.editor)), ground: !!(fl & F.ground), holding: !!p.held, swim: !!(fl & F.swim), wet: !(fl & (F.swim | F.ground | F.raft | F.fly)) && !!fluidAt(g.session.world, q.x, q.y + 0.7 * S, q.z), lie: !!(fl & F.sleep), sit: !!(fl & F.raft), astride: !!on, turn: on || chair ? Math.max(-1.2, Math.min(1.2, Math.atan2(Math.sin(q.yaw - (on ?? chair!).yaw), Math.cos(q.yaw - (on ?? chair!).yaw)))) : 0, glide: !!(fl & F.glide), hang: !!(fl & F.chute) || (!(fl & F.ground) && p.held === 'grappling_hook' && (mine ? !!me.rope : !!o.bob)), guard: guard as 0 | 1 | 2 | 3, use: use as 0 | 1 | 2, dead: !!(fl & F.dead) })
       if (!mine && fl & F.ground && !(fl & (F.fly | F.crouch | F.raft))) { o.step += sp * dt; if (o.step > 2.1) { o.step = 0; g.footstep(q.x, q.y, q.z, o.size) } }
       if (fl & F.fire && this.dust <= 0) g.parts.flame(q.x, q.y + Math.random() * tall * 0.8, q.z, 0.3 * S)

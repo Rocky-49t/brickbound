@@ -245,7 +245,7 @@ export class Signals {
     const all = [...l].sort((p, q) => SIDE(nose, p.side) - SIDE(nose, q.side)).map((t) => this.level(t.net, k)).concat(links), b = all.pop()!
     return { a: all, b }
   }
-  private lit(p: [number, number, number], s: number, on: boolean) { const m = machineOf.get(defOf(s).key), bit = m ? ON[m.turns] : 0; if (bit && !!(s & bit) !== on) this.set(...p, on ? s | bit : s & ~bit) }
+  lit(p: [number, number, number], s: number, on: boolean) { const m = machineOf.get(defOf(s).key), bit = m ? ON[m.turns] : 0; if (bit && !!(s & bit) !== on) this.set(...p, on ? s | bit : s & ~bit) }
 
   // ------------------------------------------------------------ sensors
   private sense(k: number, p: [number, number, number], v: number, c: Cfg): number {

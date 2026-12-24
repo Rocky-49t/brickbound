@@ -5,10 +5,13 @@ import { Figure } from '../engine/render/figure'
 import type { Renderer } from '../engine/render/renderer'
 import { freeMesh, itemMesh } from './fx'
 import { hasArt, itemInfo } from './items'
+import { UNIT, type GunLook } from '../weapons/gunlook'
 
 const V = new THREE.Vector3(), ACROSS = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.18, 0.42, 1.74)), ACROSS_AT = new THREE.Vector3(0.13, -0.2, -0.8)
 /** Thin blocks are held larger, or there would be nothing to see. */
 export const SLIM: Record<string, number> = { torch: 2.1, candle: 1.7, smalllamp: 1.7, button: 2, lever: 1.8, pot: 1.35, chain: 1.6, rocks: 1.4 }
+/** Guns are held this much larger than they are. */
+const BIG = 1.12
 export type Use = '' | 'eat' | 'bow' | 'guard' | 'spy'
 const HANDLE = new Set(['pick', 'axe', 'shovel', 'hoe', 'sword', 'rod', 'bow'])
 
@@ -40,7 +43,7 @@ export class Hand {
   swing() { if (this.swingT > 0.35) this.swingT = 0 }
   get swinging() { return this.swingT < 1 }
   /** `cool` is how ready the next blow is, 0–1. */
-  update(dt: number, o: { ids: [string, string]; bob: number; amp: number; light: [number, number]; use: Use; pull: number; cool: number; show: boolean; shrunk?: number }) {
+  update(dt: number, o: { ids: [string, string]; bob: number; amp: number; light: [number, number]; use: Use; pull: number; cool: number; show: boolean; shrunk?: number; gun?: { up: number; kick: number; load: number; run: boolean; scoped: boolean } }) {
     this.group.visible = o.show
     this.swingT = Math.min(1, this.swingT + dt * 3.9)
     this.useT += ((o.use ? 1 : 0) - this.useT) * Math.min(1, dt * 12)
@@ -64,6 +67,7 @@ export class Hand {
     else if (o.use === 'bow') { this.right.position.lerp(new THREE.Vector3(-0.34, 0.1, 0.02 + o.pull * 0.05), k); this.right.position.x += o.pull >= 1 ? Math.sin(t * 55) * 0.004 : 0; this.right.rotation.set(0.02 * k, 0.3 * k, -0.7 * k) }
     else if (o.use === 'guard' && itemInfo(o.ids[0])?.kind === 'sword' && itemInfo(o.ids[1])?.kind !== 'shield') { this.right.position.lerp(V.set(0, 0, 0), k); this.right.rotation.set(0, 0, 0) }
     else if (o.use === 'guard') { const g = itemInfo(o.ids[0])?.kind === 'shield' ? this.right : this.left; g.position.lerp(new THREE.Vector3(g === this.right ? -0.3 : 0.3, 0.2, 0.05), k); g.rotation.set(0, (g === this.right ? -0.35 : 0.35) * k, 0) }
+    if (this.obj[0]?.userData.gun && o.gun) this.shoulder(dt, this.obj[0], o.gun, bx, by, low, t, a)
     const m = this.obj[0]
     if (m && itemInfo(o.ids[0])?.kind === 'sword') { // the blade goes across the view
       this.block += ((o.use === 'guard' && itemInfo(o.ids[1])?.kind !== 'shield' ? 1 : 0) - this.block) * Math.min(1, dt * 18)
@@ -71,8 +75,22 @@ export class Hand {
     }
     ;(this.mat.uniforms.uLight.value as THREE.Vector2).set(...o.light); (this.item.uniforms.uHeldLight.value as THREE.Vector2).set(...o.light)
   }
+  private run = 0; private tuck = 0
+  /** A gun: low at the right, or up at the eye so that one looks along its sight. */
+  private shoulder(dt: number, m: THREE.Object3D, g: NonNullable<Parameters<Hand['update']>[1]['gun']>, bx: number, by: number, low: number, t: number, amp: number) {
+    const l = m.userData.gun as GunLook, k = g.up * g.up * (3 - 2 * g.up), hip = 1 - k, u = UNIT * BIG, load = g.load < 0 ? 0 : Math.sin(Math.min(1, g.load * 1.02) * Math.PI) ** 0.6
+    this.run += ((g.run && k < 0.1 && g.load < 0 && g.kick < 0.05 ? 1 : 0) - this.run) * Math.min(1, dt * 9); this.tuck += ((g.load < 0 ? 0 : load) - this.tuck) * Math.min(1, dt * 14)
+    const r = this.run, q = this.tuck, breath = Math.sin(t * 1.5) * 0.0016 * (1 + hip)
+    this.right.position.set(bx * (0.25 + hip * 0.75), by * (0.2 + hip * 0.8) - low * 0.8, 0); this.right.rotation.set(0, 0, 0)
+    m.scale.setScalar(BIG)
+    m.position.set(0.235 * hip - 0.05 * r - 0.03 * q, (-0.2 * hip) - l.sight * u * k + breath - 0.05 * r - 0.1 * q - g.kick * 0.012 * hip, -0.42 * hip - (0.13 + l.eye * u) * k + g.kick * (0.035 + 0.03 * hip) + 0.05 * q)
+    m.rotation.set(0.02 * hip + g.kick * (0.028 + 0.05 * hip) + 0.32 * q - 0.12 * r + Math.sin(t * 1.1) * 0.002, (0.055 + 0.62 * r) * hip + 0.18 * q, -0.55 * q + 0.1 * r + bx * 0.4 * amp * hip, 'YXZ'); m.visible = !g.scoped
+  }
+  /** Where the barrel in hand ends, in the world. */
+  muzzle(): [number, number, number] | null { const m = this.obj[0], l = m?.userData.gun as GunLook | undefined; if (!m || !l || !this.group.visible) return null; m.updateWorldMatrix(true, false); const v = V.set(0, l.muzzle[0] * UNIT, l.muzzle[1] * UNIT).applyMatrix4(m.matrixWorld); return [v.x, v.y, v.z] }
   private pose(m: THREE.Object3D, id: string, left: boolean) {
     const i = itemInfo(id)!, s = left ? -1 : 1
+    if (m.userData.gun) { m.scale.setScalar(BIG); m.position.set(0.3 * s, -0.26, -0.5); m.rotation.set(0.1, 0.1 * s, 0); return }
     if (i.tool) { m.scale.setScalar(0.5); m.position.set(0.5 * s, -0.42, -0.86); m.rotation.set(-0.35, 0.3 * s, -0.12 * s) }
     else if (i.kind === 'shield') { m.scale.setScalar(0.5); m.position.set(0.66 * s, -0.5, -0.88); m.rotation.set(0.05, -0.25 * s, 0) }
     else if (i.kind && HANDLE.has(i.kind)) { m.scale.setScalar(0.6); m.position.set(0.72 * s, -0.36, -1.02); m.rotation.set(0.12, (left ? 0.55 : -1.15), 0.42, 'YXZ') }

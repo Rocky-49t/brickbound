@@ -1,5 +1,6 @@
 import { pinState } from '../../content/blocks'
 import { shellId, type Shell } from '../../weapons/design'
+import { ammoId, gunId, GUNS, type Gun } from '../../weapons/guns'
 import type { At, Bench, Preset } from './bench'
 import { dye } from './flyers'
 
@@ -21,6 +22,8 @@ export const round = (size: 0 | 1 | 2, fill: Shell['fill'], o: Partial<Shell> = 
 /** The tube of a cannon that points north, with its breech at the back. `n` rings of `wall` around a hole of one block, and one more around the breech, which holds it all together. */
 export function gunTube(b: Bench, x: number, y: number, z: number, n: number, wall: string | ((ring: number) => string)) { b.put(x, y, z, 'breech', NORTH); for (let i = 0; i <= n; i++) { const w = typeof wall === 'string' ? wall : wall(i); for (const [u, v] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) b.put(x + u, y + v, z - i, w) } }
 
+const gunOf = (n: string): Gun => GUNS.find((g) => g[0] === n)![1]
+
 export const EXAMPLES: Preset[] = [
   // ------------------------------------------------------------ weapons
   { id: 'ex_breech', name: 'A cannon on a turntable', group: G, text: 'Sit down in the gunner\'s seat and look where the shell should go. The hub turns the platform, the hinge raises the barrel, and a click fires.', draw(b) {
@@ -39,6 +42,19 @@ export const EXAMPLES: Preset[] = [
   } },
   { id: 'ex_weapon_bench', name: 'A corner for making shells', group: G, text: 'Take what you need out of the barrels, and choose what to make at the bench.', draw(b) {
     b.box(-2, 0, -1, 2, 2, -1, 'stone_brick'); b.put(0, 0, 0, 'weapon_bench', 1); b.chest(-1, 0, 0, SOUTH, [['plate', 64], ['blast_powder', 64], ['steel', 32], ['gear', 32], ['circuit', 32], ['aluminum_ingot', 32], ['copper_ingot', 32]], 'barrel'); b.chest(1, 0, 0, SOUTH, [['ember_dust', 32], ['charcoal', 32], ['sulfur', 32], ['iron_nugget', 64], ['azurite', 16]], 'barrel'); b.put(0, 2, 0, 'lantern')
+  } },
+  { id: 'ex_guns', name: 'A shooting range', group: G, text: 'One of each gun lies in the barrel on the left, and rounds in the one on the right. The rings stand 10, 20 and 35 blocks away.', draw(b) {
+    b.box(-4, 0, 0, 4, 0, 0, 'oak_planks'); b.box(-4, 1, 0, 4, 1, 0, 'oak_planks_slab'); b.box(-5, 0, 0, -5, 3, 0, 'oak_log'); b.box(5, 0, 0, 5, 3, 0, 'oak_log'); b.box(-5, 4, -1, 5, 4, 2, (x) => (x & 1 ? 'wool_red' : 'wool_silver')); b.box(-5, 0, 2, -5, 3, 2, 'oak_log'); b.box(5, 0, 2, 5, 3, 2, 'oak_log')
+    b.chest(-4, 0, 1, SOUTH, GUNS.map(([, g]) => [gunId(g), 1] as [string, number]), 'barrel'); b.chest(4, 0, 1, SOUTH, [...[0, 1, 2, 3].flatMap((c) => [[ammoId(c as 0), 64], [ammoId(c as 0), 64]] as [string, number][]), [ammoId(1, 't'), 64], [ammoId(1, 'p'), 64], [ammoId(1, 'f'), 64], [round(0, 'b', { drive: 'r' }), 16], [round(0, 'r', { fuse: 't', at: 3 }), 16]], 'barrel')
+    for (const [x, z] of [[-3, -10], [0, -20], [3, -35]]) { b.box(x - 2, 0, z - 1, x + 2, 5, z - 1, 'dirt'); b.box(x - 1, 1, z, x + 1, 3, z, (u, y) => (u === x && y === 2 ? 'wool_yellow' : 'wool_red')); b.box(x - 1, 0, z, x + 1, 0, z, 'stone_brick') }
+  } },
+  { id: 'ex_gun_mount', name: 'A gun on a wall', group: G, text: 'Sit down behind it, look where it should shoot, and hold the left mouse button. The right one brings the view closer. The barrel under it is full of rounds. The button fires it, too.', draw(b) {
+    b.box(-2, 0, -1, 2, 0, 0, 'stone_brick'); b.box(-2, 1, -1, 2, 1, -1, (x) => (x & 1 ? 'stone_brick' : 'stone_brick_slab')); b.box(-2, 0, 1, 2, 0, 2, 'stone_brick'); b.chest(0, 1, 0, SOUTH, [[ammoId(1, 't'), 64], [ammoId(1), 64], [ammoId(1), 64], [ammoId(1), 64]], 'barrel'); const m = b.put(0, 2, 0, 'gun_mount', UP, { arc: '90' }); b.note(m, { items: [[gunId(gunOf('Machine Gun')), 1], [ammoId(1, 't'), 64]] }); b.box(-1, 1, 2, 1, 1, 2, 'stone_brick')
+    b.put(0, 2, 2, 'seat', 2, { role: 'gunner' }); b.link(b.put(-1, 1, 0, 'button', UP), m); b.box(-6, 0, -30, 6, 3, -30, (x, y) => ((x + y) & 1 ? 'oak_planks' : 'walnut_planks'))
+  } },
+  { id: 'ex_targeting', name: 'A watchman of steel', group: G, text: 'The red eye looks for creatures that attack, points the gun at them and fires. Let some out of the barrel, behind the glass if you like.', draw(b) {
+    b.box(-1, 0, -1, 1, 0, 1, 'stone_brick'); b.box(0, 1, 0, 0, 2, 0, 'steel'); const m = b.put(0, 3, 0, 'gun_mount', UP); b.note(m, { items: [[gunId(gunOf('Machine Gun')), 1], [ammoId(1), 64]] }); const eye = b.put(0, 2, 1, 'targeting', SOUTH, { range: 32 }); b.put(1, 2, 0, 'steel'); b.chest(1, 3, 0, SOUTH, [[ammoId(1), 64], [ammoId(1), 64], [ammoId(1), 64]], 'barrel')
+    b.link(eye, m); b.chest(0, 0, 6, SOUTH, [['spawn_rotter', 16], ['spawn_rattler', 16]], 'barrel'); b.box(-2, 0, 5, 2, 2, 5, 'glass')
   } },
   // ------------------------------------------------------------ signals
   { id: 'ex_cable', name: 'A lever, a cable, a lamp', group: G, text: 'Throw the lever: the signal runs along the cable.', draw(b) { b.put(0, 0, 0, 'lever', UP); b.cable('red', DOWN, [1, 0, 0], [4, 0, 0], [4, 0, 2]); b.put(4, 0, 3, 'lamp_off') } },

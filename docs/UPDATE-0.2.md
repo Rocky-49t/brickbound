@@ -643,10 +643,10 @@ Raiders and other enemies, new villager jobs, factory ruins, wrecks and other wo
 - [x] W4 Hardpoints, bombs, mines, rockets, missiles, torpedoes, flares, smoke
 
 **Step 8, guns and turrets**
-- [ ] G1 Gun parts, templates, models, looks in the hand
-- [ ] G2 Ammo, flight, recoil, reloading, armor
-- [ ] G3 Gun mount, targeting block
-- [ ] G4 Saving designs (needs `setup.sql`)
+- [x] G1 Gun parts, templates, models, looks in the hand
+- [x] G2 Ammo, flight, recoil, reloading, armor
+- [x] G3 Gun mount, targeting block
+- [x] G4 Saving designs (needs `setup.sql`)
 
 **Step 9, advanced vehicles**
 - [ ] H1 Ballast tanks, submarines

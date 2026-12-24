@@ -2,6 +2,7 @@ import { MILLS, ROOM } from '../content/blocks'
 import { itemInfo } from '../game/items'
 import type { Slots } from '../net/codec'
 import { fromCannon, HANGS, readShell } from '../weapons/design'
+import { calOf, fitsTube, readAmmo, readGun } from '../weapons/guns'
 import { MILL_IN } from '../works/makes'
 import { BURNS } from '../works/power'
 
@@ -16,6 +17,7 @@ export function takes(key: string, i: number, id: string, items: Slots): boolean
   if (MILLS.has(key)) return i < MILL_IN
   if (key === 'breech') { const d = readShell(id); return i === 0 ? !!d && fromCannon(d) : id === 'blast_powder' }
   if (key === 'hardpoint') { const d = readShell(id); if (!d) return false; let n = 0; items.forEach((e, j) => { const q = e && j !== i && readShell(e[0]); if (q) n += 1 / HANGS[q.size] }); return n + 1 / HANGS[d.size] < 1.001 }
+  if (key === 'gun_mount') { if (i === 0) return !!readGun(id); const g = readGun(items[0]?.[0]), a = readAmmo(id), d = readShell(id); return a ? !g || calOf(g) === a.cal : !!d && (g ? g.act === 't' && fitsTube(g, d) : d.drive === 'r' && fromCannon(d)) }
   if (key === 'grave') return false
   return true
 }

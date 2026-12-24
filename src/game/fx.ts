@@ -10,6 +10,9 @@ import { readTag, tagsIn, type Tag } from '../engine/fine'
 import { blockMesh } from '../engine/mesher'
 import { flowAt, fluidAt, overlaps } from '../engine/physics'
 import type { Carried } from '../motion/carry'
+import { gunLook, UNIT } from '../weapons/gunlook'
+import { gunId, readGun, type Gun } from '../weapons/guns'
+import { boxGeometry, PX } from '../engine/render/figure'
 import { quadGeometry, type Renderer } from '../engine/render/renderer'
 import * as S from '../engine/render/shaders'
 import { inYard, keyPos, type World } from '../engine/world'
@@ -202,6 +205,9 @@ export function itemMesh(id: string, block: THREE.Material, model: THREE.Materia
   const i = itemInfo(id); if (!i) return null
   if (i.tool) return new THREE.Mesh(toolGeometry(i.tool.icon), model)
   if (isCarved(id)) return carvedMesh(id, block)
+  { const d = readGun(id); if (d) { // true to size, with the grip at its middle
+    const l = gunLook(d), m = new THREE.Mesh(gunGeometry(d), model), o = new THREE.Group(); m.scale.setScalar(UNIT / PX); o.add(m); o.userData.gun = l; return o
+  } }
   const ft = flatTile(i), art = hasArt(id)
   if (art || ft >= 0) { const m = new THREE.Mesh(pixelGeometry(id, art ? -1 : ft, res), model), o = new THREE.Group(); o.add(m); o.userData.flat = true; return o }
   const g = new THREE.Group(), d = defOf(i.state), put = (s: number, x: number, y: number, z: number) => { const m = new THREE.Mesh(quadGeometry(blockMesh(s)), block); m.position.set(x, y, z); m.frustumCulled = false; g.add(m) }
@@ -215,6 +221,9 @@ export function itemMesh(id: string, block: THREE.Material, model: THREE.Materia
   const o = new THREE.Group(); o.add(g); return o
 }
 export function freeMesh(o: THREE.Object3D | null) { if (!o) return; o.removeFromParent(); o.traverse((m) => { const g = (m as THREE.Mesh).geometry; if (g && !g.userData.shared) g.dispose() }) }
+
+const shapes = new Map<string, THREE.BufferGeometry>()
+function gunGeometry(d: Gun) { const id = gunId({ ...d, name: undefined }); let g = shapes.get(id); if (!g) { if (shapes.size > 60) { for (const q of shapes.values()) q.dispose(); shapes.clear() } shapes.set(id, (g = boxGeometry(gunLook(d).boxes.map((b) => ({ b, c: ['', ''] }))))); g.userData.shared = true } return g }
 
 const STEP = 1 / 60
 /** Items lying in the world. Everyone simulates the same throw. */
@@ -231,7 +240,7 @@ export class DropsView {
     for (const [k, d] of drops) {
       if (Date.now() - d.at > 300000) { drops.delete(k); continue }
       let e = this.v.get(k)
-      if (!e) { const o = itemMesh(d.id, this.block, this.model); if (!o) { drops.delete(k); continue } o.scale.setScalar((o.userData.flat ? 0.4 : 0.25) * S); this.r.models.add(o); this.v.set(k, (e = { o, d: { ...d }, from: [d.x, d.y, d.z], rest: false, t: 0, due: 0 })) }
+      if (!e) { const o = itemMesh(d.id, this.block, this.model); if (!o) { drops.delete(k); continue } o.scale.setScalar((o.userData.gun ? 0.85 : o.userData.flat ? 0.4 : 0.25) * S); this.r.models.add(o); this.v.set(k, (e = { o, d: { ...d }, from: [d.x, d.y, d.z], rest: false, t: 0, due: 0 })) }
       e.t += dt
       const q = e.d
       if (!e.rest) {

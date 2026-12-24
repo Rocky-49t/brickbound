@@ -435,6 +435,8 @@ export class Session {
       case 'stoke': { const k = Number(m.k); if (Number.isSafeInteger(k) && defOf(this.world.get(...(keyPos(k) as [number, number, number]))).key === 'steam_engine') this.works.shop?.stoke(k, String(m.id)); return }
       case 'keys': { const k = this.seats.get(p.pid); if (k !== undefined) this.works.signals?.press(k, m.m | 0); this.works.arms?.press(p.pid, k !== undefined ? m.m | 0 : 0); return }
       case 'aim': return this.works.arms?.aim(p, m)
+      case 'fire': return this.works.arms?.mounts.fire(p, m)
+      case 'lob': return this.works.arms?.lob(p, m)
       case 'mend': { // a wrench on a cracked block
         const k = Number(m.k), A = this.works.arms; if (!A || !Number.isSafeInteger(k)) return; const c = keyPos(k) as [number, number, number], q = this.rigs.real(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5)
         if (Math.hypot(q[0] - p.x, q[1] - p.y - 1, q[2] - p.z) < 14 && A.harm.mend(k)) all({ t: 'puff', x: q[0], y: q[1], z: q[2], k: 'clank' }); return

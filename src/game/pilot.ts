@@ -96,6 +96,8 @@ export class Pilot {
   /** Nearer or farther. False when the wheel is free for something else. */
   wheel(d: number): boolean { if (!this.outside) return false; this.zoom = Math.max(0.45, Math.min(2.6, this.zoom * 1.12 ** d)); return true }
   /** Do clicks belong to the vehicle? */
+  /** In a gunner's seat, looking closely. */
+  get peers() { return this.at > 0 && !this.leads && this.role === 'gunner' && this.g.buttons[1] && hud.screen === 'none' }
   get busy() { return this.leads || (this.at > 0 && this.role === 'gunner') }
   private cell(k: number): [number, number] { const p = keyPos(k); return [p[0], p[2]] }
   private get role() { return String(this.s.meta.get(this.at)?.cfg?.role ?? '') }

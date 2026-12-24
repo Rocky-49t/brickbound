@@ -13,7 +13,7 @@ for (const [f, d] of [['poppy', 'red'], ['rose', 'red'], ['tulip', 'red'], ['dai
 /** What each machine makes. Those that need more things come first, so that nothing is taken apart on the way to them. */
 export const MAKES: Record<string, Make[]> = {
   crusher,
-  press: [m(3, 'azurite + copper_ingot + plate', '2 circuit'), m(2, 'iron_ingot', 'plate'), m(2, 'brass_ingot', 'gear'), m(2, '4 snowball', 'packed_ice')],
+  press: [m(4, 'brass_ingot + blast_powder + 3 iron_nugget', '16 ammo_light'), m(4, 'brass_ingot + 2 blast_powder + iron_ingot', '12 ammo_medium'), m(5, 'brass_ingot + 3 blast_powder + steel', '6 ammo_heavy'), m(4, 'brass_ingot + 2 blast_powder + gravel', '8 ammo_buck'), m(3, 'azurite + copper_ingot + plate', '2 circuit'), m(2, 'iron_ingot', 'plate'), m(2, 'brass_ingot', 'gear'), m(2, '4 snowball', 'packed_ice')],
   saw: [...WOODS.map(([w]) => m(2, `${w}_log`, `6 ${w}_planks`)), m(1.5, 'crate', '6 stick')],
   mixer: [m(5, '3 copper_ingot + gold_dust', '4 brass_ingot'), m(5, '3 copper_dust + gold_dust', '4 brass_ingot'), m(6, '4 iron_ingot + #coal', '2 steel'), m(6, '4 iron_dust + #coal', '2 steel'), m(4, '2 sulfur + #coal', '3 blast_powder'), m(4, '4 #sand + 2 gravel', '12 concrete'), m(4, '4 gravel + #coal', '12 asphalt'), m(4, '4 #cobble + redsand', '4 terra')],
   refinery: [m(8, '', '2 rubber_item', { drink: ['oil', 1], pour: ['fuel', 1] })],

@@ -44,6 +44,7 @@ export class Rounds {
   aims = new Map<number, Aim>()
   private n = 1; private tellT = 0
   constructor(private s: Session, private harm: Harm) {}
+  get hurts() { return this.harm }
   clear() { this.list.clear(); this.glows = []; this.clouds = []; this.aims.clear() }
   /** What weapons may do in this world. */
   get rule(): 'on' | 'creatures' | 'off' { const r = this.s.game.rules.weapons; return r === 'off' || r === 'creatures' ? r : 'on' }

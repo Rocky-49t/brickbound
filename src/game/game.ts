@@ -43,6 +43,7 @@ import { breakCells, hitsBody, placeCells, repaint, type Cell } from './placing'
 import { Bilge } from './bilge'
 import { ArmsView } from './arms'
 import { isShell } from '../weapons/design'
+import { Shooting } from './guns'
 import { Gadgets } from './gadgets'
 import { Grapple } from './grapple'
 import { Hearing } from './hearing'
@@ -88,11 +89,14 @@ export class Game {
   view = 0 // 0 first person, 1 over the shoulder, 2 front
   time = 0
   shake = 0
+  /** How much closer the view is brought, by a gun's sight or from a gunner's seat. */
+  get zoom() { return this.pilot.peers ? 3 : this.view || this.pilot.outside ? 1 : this.guns.zoom }
+  guns = new Shooting(this)
   private worker = new EngineWorker()
   private signs: Signs
   private flags: Flags
   private dropsView: DropsView
-  private hand: Hand
+  hand: Hand
   private raf = 0
   private last = 0
   private frames: number[] = []
@@ -272,6 +276,8 @@ export class Game {
   hour() { return hourOf(this.session.env) }
   forward() { return this.p.forward() }
   info(text: string) { this.chatLine({ from: '', text, kind: 'info' }) }
+  /** Something small about what is carried has changed, such as the rounds in a gun. */
+  touched() { this.mine = true }
   swing() { if (!this.hand.swinging) { this.hand.swing(); this.session.send({ t: 'swing' }) } }
   /** Changes world settings for good. */
   async setRules(r: Rules) { await rpc('bb_update_game', { p_game: this.gid, p: { rules: r } }); this.session.send({ t: 'refresh' }) }
@@ -341,7 +347,7 @@ export class Game {
       this.inputAt = performance.now()
       // Some browsers report a wild jump right after locking.
       if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return
-      const k = 0.0021 * this.settings.sensitivity * (this.survive.using?.kind === 'spy' ? 0.2 : 1)
+      const k = 0.0021 * this.settings.sensitivity * (this.survive.using?.kind === 'spy' ? 0.2 : 1 / this.zoom ** 0.85)
       this.p.yaw -= e.movementX * k; this.p.pitch = Math.max(-1.55, Math.min(1.55, this.p.pitch - e.movementY * k * (this.settings.invert ? -1 : 1)))
     })
     on(this.canvas, 'wheel', (e) => { e.preventDefault(); if (ed.on) return this.editor.wheel(e); if (hud.screen === 'none' && e.altKey) return this.tiny.step(-Math.sign(e.deltaY)); if (hud.screen === 'none' && this.pilot.wheel(Math.sign(e.deltaY))) return; if (hud.screen === 'none') this.select((this.inv.selected + Math.sign(e.deltaY) + 9) % 9) }, { passive: false })
@@ -479,6 +485,7 @@ export class Game {
       case 'smaller': case 'larger': if (!ed.on) this.tiny.step(a === 'larger' ? 1 : -1); break
       case 'merge': if (!ed.on) this.tiny.toggleMerge(); break
       case 'handbook': this.read(); break
+      case 'reload': if (!ed.on) this.guns.reload(); break
       case 'overlay': hud.overlay = !hud.overlay; if (!hud.overlay) hud.view = null; sound.ui('click'); break
       case 'debug': hud.debug = hud.debug.length ? [] : ['…']; break
     }
@@ -622,6 +629,7 @@ export class Game {
     this.repeat[0] = fresh ? 0.26 : 0.15
     if (this.pilot.busy || this.pilot.outside) return
     if (this.workshop.plans.click(0, fresh)) return
+    if (this.guns.gun) return // the trigger is looked at every frame
     const h = this.hit, tool = itemInfo(this.inv.held?.id ?? '')?.tool, s = this.survive
     if (tool && this.tool(tool.id, 0, h, fresh)) { this.swing(); return }
     if (fresh && s.using) return
@@ -660,6 +668,7 @@ export class Game {
     if (info?.tool && this.tool(info.tool.id, 2, h, fresh)) { this.swing(); return }
     if (fresh && near && this.target!.kind === 'mob' && this.pet(this.target!, held?.id ?? '')) return
     if (h && !near && fresh && (!this.p.crouch || !held) && this.useBlock(h)) return
+    if (this.guns.gun) return this.guns.sight()
     for (const slot of [this.inv.selected, OFF]) {
       const it = this.inv.slots[slot], i = itemInfo(it?.id ?? '')
       if (!it || !i || i.tool) continue
@@ -744,7 +753,7 @@ export class Game {
     if (!cells) return false
     if (rig && cells.some((c) => !this.session.rigs.room(c[0], c[1], c[2]))) { toast('It cannot get any bigger'); return true }
     if (this.inWay(cells)) return false
-    const meta: [number, Meta | null][] | undefined = isFlag(it.id) ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { flag: it.id }]] : isShell(it.id) ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { shell: it.id, text: this.session.me.name }]] : undefined
+    const meta: [number, Meta | null][] | undefined = isFlag(it.id) ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { flag: it.id }]] : defOf(cells[0][3]).key === 'targeting' ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { cfg: { spare: this.session.me.name } }]] : isShell(it.id) ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { shell: it.id, text: this.session.me.name }]] : undefined
     if (!this.set(cells, 'place ' + (itemInfo(it.id)?.name ?? ''), meta)) return true
     this.swing()
     if (this.mode === 'survival') this.inv.use(slot)
@@ -1122,7 +1131,7 @@ export class Game {
     if (!K.toggleSprint && !this.down('sprint') && !this.down('forward')) this.sprintOn = false
     P.sprint = this.sprintOn && i.z > 0
     const u = s.using, on = this.mode === 'survival'
-    P.slow = (u ? (u.kind === 'spy' ? 0.3 : 0.32) : 1) * (s.effects.has('swift') ? 1.3 : 1)
+    P.pace = this.guns.pace; P.slow = P.pace * (u ? (u.kind === 'spy' ? 0.3 : 0.32) : 1) * (s.effects.has('swift') ? 1.3 : 1)
     P.rule = { speed: +(R.speed ?? 1) || 1, jump: +(R.jump ?? 1) || 1, gravity: +(R.gravity ?? 1) || 1, sprint: !(on && hud.hunger && s.food <= 6), autoJump: K.autoJump, glider: this.inv.held?.id === 'glider' }
     if (P.glide && on && (this.glideT += dt) > 1) { this.glideT = 0; if (this.inv.wear(this.inv.selected)) { P.glide = false; sound.fx('snap') } }
     P.rope = null; this.grapple.update(dt, i.jump, i.sneak)
@@ -1148,17 +1157,17 @@ export class Game {
       cam.position.addScaledVector(f, d).addScaledVector(side, Math.min(1, d / (2.5 * S)))
       if (this.view === 2) cam.rotation.set(-P.pitch, P.yaw + Math.PI, 0, 'YXZ')
     }
-    const spy = s.using?.kind === 'spy' && !this.view, wide = spy ? 11 : K.fov + (K.reducedMotion || ed.on ? 0 : (P.sprint && v > 5 ? (P.flying ? 9 : 7) : 0) + (P.glide ? 8 : 0) + (s.effects.has('swift') ? 4 : 0) - s.pull * 12)
-    if (Math.abs(cam.fov - wide) > 0.05) { cam.fov += (wide - cam.fov) * Math.min(1, dt * (spy || cam.fov < 40 ? 16 : 9)); cam.updateProjectionMatrix() }
+    const spy = s.using?.kind === 'spy' && !this.view, zoom = this.zoom, wide = spy ? 11 : zoom > 1.01 ? (2 * Math.atan(Math.tan((K.fov * Math.PI) / 360) / zoom) * 180) / Math.PI : K.fov + (K.reducedMotion || ed.on ? 0 : (P.sprint && v > 5 ? (P.flying ? 9 : 7) : 0) + (P.glide ? 8 : 0) + (s.effects.has('swift') ? 4 : 0) - s.pull * 12)
+    if (Math.abs(cam.fov - wide) > 0.05) { cam.fov += (wide - cam.fov) * Math.min(1, dt * (spy || cam.fov < 40 ? 16 : zoom > 1.01 ? 22 : 9)); cam.updateProjectionMatrix() }
     this.holding(dt, bob * 2, amp, !this.view && !ed.on && !spy)
   }
   /** What the hands do in front of the camera. */
   private holding(dt: number, bob: number, amp: number, show: boolean) {
     const P = this.p, b = P.body, s = this.survive, L = this.lightAt(b.x, b.y + 1.5 * P.S, b.z), u = s.using
-    this.hand.update(dt, { ids: [P.glide && this.inv.held?.id === 'glider' ? '-' : this.inv.held?.id ?? '', this.inv.off?.id ?? ''], bob, amp, light: L, use: u?.kind ?? '', pull: s.pull, cool: hud.combat ? s.ready : 1, shrunk: this.tiny.look, show: show && !hud.hidden && !s.dead && !s.asleep })
+    this.hand.update(dt, { ids: [P.glide && this.inv.held?.id === 'glider' ? '-' : this.inv.held?.id ?? '', this.inv.off?.id ?? ''], bob, amp, light: L, use: u?.kind ?? '', pull: s.pull, cool: hud.combat ? s.ready : 1, shrunk: this.tiny.look, gun: { up: this.guns.up, kick: this.guns.kicked, load: this.guns.load, run: P.sprint && P.speed > 3, scoped: this.guns.scoped }, show: show && !hud.hidden && !s.dead && !s.asleep })
   }
   /** The view gets a little wider the faster a vehicle goes. */
-  private lens(dt: number) { const cam = this.r.camera, r = this.pilot.rig, v = r ? Math.hypot(...r.v) : 0, wide = this.settings.fov + (this.settings.reducedMotion ? 0 : Math.min(10, Math.max(0, v - 8) * 0.35)); if (Math.abs(cam.fov - wide) > 0.05) { cam.fov += (wide - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix() } }
+  private lens(dt: number) { const cam = this.r.camera, r = this.pilot.rig, v = r ? Math.hypot(...r.v) : 0, Z = this.zoom, wide = Z > 1.01 ? (2 * Math.atan(Math.tan((this.settings.fov * Math.PI) / 360) / Z) * 180) / Math.PI : this.settings.fov + (this.settings.reducedMotion ? 0 : Math.min(10, Math.max(0, v - 8) * 0.35)); if (Math.abs(cam.fov - wide) > 0.05) { cam.fov += (wide - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix() } }
   private interact(dt: number) {
     const s = this.survive, on = hud.screen === 'none' && !s.dead && !s.asleep && !hud.loading && !this.pilot.outside, w = this.session.world
     this.hit = on ? this.aim(this.reach, true) : null
@@ -1178,7 +1187,7 @@ export class Game {
     if (this.outline) { this.outline.visible = !hud.hidden; if (h) this.fix(this.outline, h.x, h.y, h.z) }
     hud.aim = !!t
     const act = on && hud.locked
-    s.hold(dt, act && this.mouse[1])
+    s.hold(dt, act && this.mouse[1]); this.guns.update(dt, act && !this.pilot.busy, this.mouse[0], this.mouse[1])
     if (this.mode === 'survival') { if (act && this.mouse[0] && !t && !this.banner) s.digging(dt, h); else s.stopDig() }
     for (const i of [0, 1]) if (this.mouse[i] && act) { this.repeat[i] -= dt; if (this.repeat[i] <= 0) { if (i) this.right(false); else this.left(false) } }
   }

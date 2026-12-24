@@ -2,7 +2,7 @@ import type { SoundKind } from '../content/blocks'
 import type { Settings } from './settings'
 type Bus = 'effects' | 'ambience' | 'music' | 'ui'
 
-export type Fx = 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'crash' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'chute' | 'eject' | 'clank' | 'ratchet' | 'page' | 'chew' | 'hoof' | 'clop' | 'gun1' | 'gun2' | 'gun3' | 'launch' | 'jet' | 'hit' | 'crack' | 'whizz' | 'seek' | 'locked' | 'deep'
+export type Fx = 'shot0' | 'shot1' | 'shot2' | 'shot3' | 'hush' | 'dry' | 'magout' | 'magin' | 'round' | 'bolt' | 'struck' | 'felled' | 'thwip' | 'ping' | 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'crash' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'chute' | 'eject' | 'clank' | 'ratchet' | 'page' | 'chew' | 'hoof' | 'clop' | 'gun1' | 'gun2' | 'gun3' | 'launch' | 'jet' | 'hit' | 'crack' | 'whizz' | 'seek' | 'locked' | 'deep'
 
 /** Sounds that go on for as long as something keeps asking for them. */
 export type Hum = 'horn' | 'whistle' | 'siren' | 'beep' | 'note' | 'diesel' | 'steam' | 'motor' | 'prop' | 'drill' | 'wind' | 'skid' | 'winch' | 'rails' | 'water' | 'road' | 'loose' | 'planks' | 'tracks'
@@ -210,6 +210,20 @@ class Sound {
       case 'jet': B('bandpass', 620, 0.5, 0.22, 0.5); B('lowpass', 300, 0.8, 0.26, 0.5); break
       case 'hit': T('sine', 150, 48, 0.16, 0.7); B('bandpass', 1500, 1, 0.1, 0.8); T('square', 420, 180, 0.05, 0.14); this.grains(to, 5, 2100, 0.6, 0.03, 0.4 * g, 0.3); break
       case 'crack': B('highpass', 1900, 0.6, 0.12, 1.1); T('square', 260, 70, 0.1, 0.24); B('lowpass', 1200, 0.7, 0.3, 0.9, 0.01); this.grains(to, 9, 3600, 1.4, 0.025, 0.3 * g, 0.5); break
+      case 'shot0': T('sine', 240, 80, 0.09, 0.5); B('lowpass', 3400, 0.7, 0.07, 1); B('highpass', 3600, 0.7, 0.035, 0.55); B('bandpass', 1300, 0.8, 0.16, 0.3, 0.015); break
+      case 'shot1': T('sine', 190, 58, 0.14, 0.8); B('lowpass', 2700, 0.6, 0.1, 1.25); B('highpass', 3000, 0.7, 0.04, 0.6); B('bandpass', 800, 0.8, 0.3, 0.42, 0.02); break
+      case 'shot2': T('sine', 150, 40, 0.28, 1); T('triangle', 84, 34, 0.32, 0.4); B('lowpass', 2100, 0.6, 0.16, 1.45); B('highpass', 2800, 0.7, 0.05, 0.7); B('lowpass', 620, 0.7, 0.75, 0.6, 0.03); break
+      case 'shot3': T('sine', 165, 42, 0.24, 1); B('lowpass', 1800, 0.55, 0.2, 1.5); B('highpass', 2500, 0.7, 0.05, 0.5); B('lowpass', 520, 0.7, 0.5, 0.5, 0.03); break
+      case 'hush': T('sine', 170, 90, 0.06, 0.24); B('bandpass', 1100, 0.9, 0.07, 0.34); B('highpass', 4200, 0.8, 0.03, 0.14); break
+      case 'dry': T('square', 1300, 900, 0.025, 0.1); B('bandpass', 2600, 2, 0.03, 0.3); break
+      case 'magout': B('bandpass', 1700, 1.6, 0.05, 0.4); T('triangle', 420, 260, 0.07, 0.2); B('highpass', 3000, 0.9, 0.08, 0.14, 0.07); break
+      case 'magin': B('bandpass', 1300, 1.4, 0.05, 0.55); T('triangle', 250, 160, 0.08, 0.34); B('bandpass', 2700, 2, 0.04, 0.5, 0.11); T('square', 700, 520, 0.03, 0.09, 0.11); break
+      case 'round': B('bandpass', 2100, 2, 0.035, 0.45); T('triangle', 620, 430, 0.05, 0.16); break
+      case 'bolt': B('bandpass', 1900, 1.8, 0.05, 0.5); T('square', 560, 380, 0.03, 0.08); B('bandpass', 1500, 1.6, 0.05, 0.6, 0.13); T('triangle', 300, 200, 0.06, 0.24, 0.13); break
+      case 'struck': T('sine', 1250, 900, 0.05, 0.16); B('highpass', 3800, 0.8, 0.03, 0.2); break
+      case 'felled': T('sine', 900, 500, 0.12, 0.2); T('triangle', 1500, 700, 0.09, 0.1, 0.05); break
+      case 'thwip': B('bandpass', 2600, 1.4, 0.05, 0.45); T('triangle', 380, 170, 0.05, 0.16); break
+      case 'ping': T('sine', 2300, 1500, 0.16, 0.1); T('triangle', 3100, 2100, 0.08, 0.06); B('bandpass', 3200, 2, 0.05, 0.4); break
       case 'whizz': T('sine', 1250, 620, 0.42, 0.13); B('bandpass', 1900, 3.5, 0.4, 0.34); break
       case 'deep': T('sine', 70, 26, 1.2, 1.2); B('lowpass', 260, 0.8, 1.1, 1.3); B('lowpass', 900, 0.6, 1.4, 0.35, 0.12); break
       case 'seek': T('square', 740, 740, 0.05, 0.05); break

@@ -4,6 +4,10 @@ import type { Slots } from '../../src/net/codec'
 import { EXAMPLES } from '../../src/game/editor/examples'
 import { field, garage, lake, upright } from './garage'
 import { place, type Placed } from './presetkit'
+import { ASSETS } from '../../src/game/editor/assets'
+import { itemInfo } from '../../src/game/items'
+import { readShell } from '../../src/weapons/design'
+import { calOf, fitsTube, GUNS, readAmmo, readGun } from '../../src/weapons/guns'
 
 const items = (q: Placed, x: number, y: number, z: number) => (q.k.meta.get(q.id(x, y, z))?.items ?? []) as Slots
 const count = (q: Placed, at: [number, number, number], id: string) => items(q, ...at).reduce((n, e) => n + (e?.[0] === id ? e[1] : 0), 0)
@@ -85,8 +89,20 @@ describe('the examples of the handbook work: weapons', () => {
     const q = await ex('ex_hardpoint'), n = () => [0, 1].map((x) => items(q, x, 2, 0).filter(Boolean).length); q.k.go(0.5); expect(n()).toEqual([4, 4]); q.press(-1, 1, 5); q.k.go(0.3); expect(n()).toEqual([3, 3]); q.k.go(2); let gone = 0; for (let x = -3; x <= 4; x++) for (let y = 0; y <= 5; y++) if (q.key(x, y, -24) === 'air') gone++; expect(gone).toBeGreaterThan(4)
     q.lever(2, 1, 5, true); q.k.go(4); expect(n()).toEqual([0, 0])
   })
+  it('the range has a gun of each kind, and rounds for all of them', async () => {
+    const q = await ex('ex_guns'), l = items(q, -4, 0, 1).filter(Boolean).map((e) => readGun(e![0])!), r = items(q, 4, 0, 1).filter(Boolean).map((e) => e![0]); expect(l.length).toBe(GUNS.length); expect(l.every(Boolean)).toBe(true); for (const g of l) expect(r.some((i) => (g.act === 't' ? fitsTube(g, readShell(i) ?? ({} as never)) : readAmmo(i)?.cal === calOf(g)))).toBe(true); expect(q.key(0, 2, -20)).toBe('wool_yellow')
+  })
+  it('the gun on the wall turns with its gunner and fires on a click, and on the button', async () => {
+    const q = await ex('ex_gun_mount'), A = q.k.works.arms!, m = q.id(0, 2, 0), shots = () => q.k.s.log.filter((e: any) => e.t === 'shot').length; q.k.go(6); expect(shots()).toBe(0); q.press(-1, 1, 0); q.k.go(0.5); expect(shots()).toBeGreaterThan(0)
+    q.stand(0, 2, 2); q.k.fleet.sit(q.k.who, ...q.real(0, 2, 2)); q.k.go(1); const n = shots(), p = q.k.who; for (let i = 0; i < 12; i++) { A.aim(p, { o: [p.x, p.y + 1.2, p.z], d: [0.5, 0, -0.866], n: 0 }); q.k.go(0.1) } expect(Math.abs(q.k.works.signals!.vals.get(m + 0.25)! - 30)).toBeLessThan(4); A.press(p.pid, 1 << KEY('fire')); q.k.go(1); A.press(p.pid, 0); expect(shots() - n).toBeGreaterThan(5)
+  })
+  it('the watchman finds a zombie and shoots it', async () => {
+    const q = await ex('ex_targeting'), z = q.real(0, 0, -14), m: any = { id: 1, kind: 'zombie', def: { gait: 'walk', mood: 'hostile', hp: 20 }, x: z[0] + 0.5, y: z[1], z: z[2] + 0.5, vx: 0, vz: 0, w: 0.6, h: 1.9, hp: 20, hurtT: 0, angry: 0, foe: null, tame: false }; q.k.s.sim.mobs.strike = (o: any, n: number) => { o.hp -= n; return true }
+    q.k.go(6); expect(q.k.s.log.filter((e: any) => e.t === 'shot').length).toBe(0); q.k.s.sim.mobs.list.set(1, m); q.k.go(4); expect(m.hp).toBeLessThanOrEqual(0)
+  })
   it('the bench stands ready', async () => { const q = await ex('ex_weapon_bench'); expect(q.key(0, 0, 0)).toBe('weapon_bench'); expect(count(q, [-1, 0, 0], 'blast_powder')).toBe(64) })
 })
+it('nothing in a chest is unknown', () => { for (const a of ASSETS) if (['Examples', 'Contraptions', 'Working vehicles'].includes(a.group)) for (const [, n] of a.make(0).meta ?? []) for (const i of n.items ?? []) if (i) expect(itemInfo(i[0]), `${a.id}: ${i[0]}`).toBeTruthy() })
 it('each example was tried', () => expect(EXAMPLES.map((e) => e.id).filter((e) => !tried.has(e!))).toEqual([]))
 
 import { KEYS } from '../../src/works/signals'

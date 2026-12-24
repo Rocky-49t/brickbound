@@ -188,7 +188,7 @@ export class Creatures {
     if (!this.list.has(m.id) || n <= 0) return false
     if (m.def.fireproof && (o.kind === 'fire' || o.kind === 'lava' || o.kind === 'ember')) return false
     if (m.hurtT > 0 && o.kind !== 'fire') return false
-    if (m.kind === 'hollow' && o.kind === 'arrow') { this.blink(m); return false }
+    if (m.kind === 'hollow' && (o.kind === 'arrow' || o.kind === 'shot')) { this.blink(m); return false }
     if (m.def.armor) n *= 1 - m.def.armor * 0.04
     // Small animals survive the first blow, whatever it was dealt with.
     if (o.by && 'p' in o.by && !o.kind && m.def.mood !== 'hostile' && m.def.hp <= 8 && m.hp >= m.def.hp) n = Math.min(n, m.def.hp - 1)

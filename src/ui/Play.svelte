@@ -17,6 +17,7 @@
   import Weapons from './play/Weapons.svelte'
   import Chat from './play/Chat.svelte'
   import Drive from './play/Drive.svelte'
+  import Gun from './play/Gun.svelte'
   import Machine from './play/Machine.svelte'
   import Handbook from './play/Handbook.svelte'
   import SaveBuild from './play/SaveBuild.svelte'
@@ -62,7 +63,7 @@
   $effect(() => { if (hud.locked || hud.screen !== 'none') loose = Date.now() })
   const tone = $derived(hud.burning ? 'fire' : hud.effects.includes('venom') ? 'sick' : '')
   const flash = $derived(Math.max(0, 1 - (now - hud.hurt) / 500))
-  $effect(() => { if (hud.hurt) now = Date.now() })
+  $effect(() => { if (hud.hurt || hud.struck.at) now = Date.now() })
 </script>
 <svelte:window bind:innerWidth={W} bind:innerHeight={H} />
 <div class="play" role="presentation" oncontextmenu={menu}>
@@ -73,7 +74,8 @@
         {#if alive}<div class="hurt" class:low={hud.hp <= 4 && hud.hp > 0} style="opacity:{hud.hp <= 4 ? 0.55 : flash * 0.8}"></div>{#if hud.burning}<div class="burn"></div>{/if}{/if}
         {#if St.showWays && hud.screen !== 'map' && hud.screen !== 'loom'}<Ways {game} {zoom} />{/if}
         {#if !ed.on && hud.screen !== 'inventory' && hud.screen !== 'map'}
-          {#if hud.screen === 'none' && hud.locked && !(hud.drive && hud.drive.view && hud.drive.kind !== 'air' && !hud.armed)}<div class="x {St.crosshair}" class:aim={hud.aim}></div>{#if alive && hud.combat && hud.cool < 1}<div class="cool"><i style="width:{hud.cool * 100}%"></i></div>{/if}{/if}
+          {#if hud.gun}<Gun {now} {zoom} keys={keyName(St.keys.reload)} />{/if}
+          {#if hud.screen === 'none' && hud.locked && !hud.gun && !(hud.drive && hud.drive.view && hud.drive.kind !== 'air' && !hud.armed)}<div class="x {St.crosshair}" class:aim={hud.aim}></div>{#if alive && hud.combat && hud.cool < 1}<div class="cool"><i style="width:{hud.cool * 100}%"></i></div>{/if}{/if}
           {#if hud.nose && hud.drive?.lead}<i class="nose" style="left:{hud.nose[0] / zoom}px;top:{hud.nose[1] / zoom}px" aria-hidden="true"></i>{/if}
           {#if hud.lock && hud.screen === 'none'}{@const l = hud.lock}<i class="lock" class:full={l.full} style="left:{l.x / zoom}px;top:{l.y / zoom}px;--g:{Math.round(30 - l.f * 16)}px" aria-hidden="true"></i>{/if}
           {#if hud.view && hud.screen === 'none'}<Overlay v={hud.view} />{/if}

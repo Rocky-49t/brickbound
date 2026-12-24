@@ -10,6 +10,7 @@ import type { Person } from '../net/codec'
 import { F } from '../net/session'
 import { BED_HEAD, turn } from '../net/use'
 import { sound } from './audio'
+import { throwable } from './guns'
 import type { Target } from './cast'
 import type { Game } from './game'
 import { hud, toast } from './hud.svelte'
@@ -63,7 +64,7 @@ export class Survive {
 
   // ------------------------------------------------------------ getting hurt
   /** `kx`, `kz` is the direction of the push. Returns whether anything happened. */
-  hurt(n: number, kind: string, o: { kx?: number; kz?: number; kb?: number; by?: string; fire?: number; from?: [number, number]; effect?: [string, number] } = {}): boolean {
+  hurt(n: number, kind: string, o: { pierce?: number; kx?: number; kz?: number; kb?: number; by?: string; fire?: number; from?: [number, number]; effect?: [string, number] } = {}): boolean {
     const now = performance.now() / 1000, b = this.g.p.body
     if (this.dead || !this.on || n <= 0) return false
     if ((kind === 'lava' || kind === 'fire' || kind === 'campfire' || kind === 'ember') && this.effects.has('fireproof')) return false
@@ -73,11 +74,13 @@ export class Survive {
       const dx = o.from[0] - b.x, dz = o.from[1] - b.z, f = this.g.p.forward(), l = Math.hypot(dx, dz) || 1
       const sword = itemInfo(this.using.id)?.kind === 'sword'
       if (sword && (dx * f.x + dz * f.z) / l > 0.1) { n = Math.max(0.5, n * 0.5); if (o.kb) o = { ...o, kb: o.kb * 0.5 }; this.wearSlot(this.using.slot, 1); sound.fx('parry'); g0(this.g, f) }
+      else if (kind === 'shot' && o.pierce && (dx * f.x + dz * f.z) / l > 0.1) { n *= 0.5; this.wearSlot(this.using.slot, 2); sound.fx('shield') }
       else if ((dx * f.x + dz * f.z) / l > 0.1) { if (n >= 3) this.wearSlot(this.using.slot, 1 + Math.floor(n)); sound.fx('shield'); if (o.kb) { b.vx += (o.kx ?? 0) * 2; b.vz += (o.kz ?? 0) * 2 } return false }
     }
-    if (now - this.hurtAt < 0.5) { if (n <= this.lastHit) return false; const x = n; n -= this.lastHit; this.lastHit = x } else { this.lastHit = n; this.hurtAt = now }
+    // Bullets come faster than blows, and every one of them counts.
+    if (kind === 'shot') { this.lastHit = Math.max(n, now - this.hurtAt < 0.5 ? this.lastHit : 0); this.hurtAt = now } else if (now - this.hurtAt < 0.5) { if (n <= this.lastHit) return false; const x = n; n -= this.lastHit; this.lastHit = x } else { this.lastHit = n; this.hurtAt = now }
     if (!['fall', 'drown', 'hunger', 'void', 'fire', 'wall', 'kill'].includes(kind)) {
-      const [a, t] = this.armor()
+      const [a0, t] = this.armor(), a = o.pierce ? a0 * 0.35 : a0
       if (a) { const r = n; n *= 1 - Math.min(20, Math.max(a / 5, a - (4 * n) / (t + 8))) / 25; for (let i = 0; i < 4; i++) if (this.g.inv.slots[ARMOR0 + i]) this.wearSlot(ARMOR0 + i, Math.max(1, Math.floor(r / 4))) }
     }
     this.hp = Math.max(0, this.hp - n); this.exhaust(0.1); this.rest = 0
@@ -108,7 +111,7 @@ export class Survive {
       const list = g.inv.spill().map((s) => ({ id: s.id, n: s.n, w: s.w, x: b.x, y: b.y + 0.8, z: b.z, vx: (Math.random() - 0.5) * 5, vy: 2 + Math.random() * 3, vz: (Math.random() - 0.5) * 5 }))
       if (list.length) g.session.send({ t: 'drop', list })
     }
-    const cause = by ? `was ${kind === 'arrow' ? 'shot' : kind === 'blast' ? 'blown up' : 'beaten'} by ${by}` : CAUSE[kind] ?? 'died'
+    const cause = by ? `was ${kind === 'arrow' || kind === 'shot' ? 'shot' : kind === 'blast' ? 'blown up' : 'beaten'} by ${by}` : CAUSE[kind] ?? 'died'
     g.session.send({ t: 'died', text: `${g.session.me.name} ${cause}` })
     hud.death = `You ${cause.replace(/^was /, 'were ')}`; g.open('dead'); sound.fx('die'); g.keep(true)
   }
@@ -364,6 +367,7 @@ export class Survive {
       case 'hook': if (fresh) g.grapple.use(); return true
       case 'chute': if (fresh && !g.grapple.chute()) toast('Press jump while you fall to open it'); return true
       case 'armor': if (fresh) { const at = ARMOR0 + i.slot!, had = g.inv.slots[at]; g.inv.slots[at] = s; g.inv.slots[slot] = had; g.inv.changed(); sound.fx('equip') } return true
+      case 'shell': return fresh && !g.p.crouch && throwable(i.id) ? g.guns.lob(slot) : throwable(i.id) && !g.p.crouch
       case 'throw': if (!fresh) return true; g.session.send({ t: 'shoot', k: i.id, x: b.x + f.x * 0.3, y: g.p.eye - 0.1, z: b.z + f.z * 0.3, vx: f.x * 24 * g.scale + b.vx, vy: (f.y * 24 + 2) * g.scale, vz: f.z * 24 * g.scale + b.vz, n: 0 }); spend(); sound.fx('throw'); return true
       case 'egg': if (h && fresh) { const n = side(h); g.session.send({ t: 'spawn', k: i.mob, x: h.x + n[0] + 0.5 + n[0] * (g.scale - 1) / 2, y: h.y + n[1], z: h.z + n[2] + 0.5 + n[2] * (g.scale - 1) / 2 }); spend() } return true
       case 'raft': {
@@ -432,7 +436,7 @@ export class Survive {
     this.asleep = { x: hx, y, z: hz, t: 0 }; g.p.put(hx + 0.5 + mid[0] - off[0] * 0.4 * S, y + (wide ? 0.85 : 0.6), hz + 0.5 + mid[1] - off[1] * 0.4 * S); g.p.yaw = Math.atan2(off[0], off[1]); g.p.pitch = 0.3; g.session.send({ t: 'sleep', on: true }); hud.sleep = 0.01
   }
   wake() { if (!this.asleep) return; const a = this.asleep; this.asleep = null; hud.sleep = 0; this.g.session.send({ t: 'sleep', on: false }); this.g.p.put(a.x + 0.5, a.y + 0.62, a.z + 0.5); this.g.p.free() }
-  flags() { return (this.asleep ? F.sleep : 0) | (this.using?.kind === 'guard' ? F.guard : 0) | (this.using && this.using.kind !== 'guard' ? F.using : 0) | (this.dead ? F.dead : 0) | (this.on ? F.survival : 0) | (this.fire > 0 ? F.fire : 0) }
+  flags() { return (this.asleep ? F.sleep : 0) | (this.using?.kind === 'guard' ? F.guard : 0) | ((this.using && this.using.kind !== 'guard') || this.g.guns.shown ? F.using : 0) | (this.dead ? F.dead : 0) | (this.on ? F.survival : 0) | (this.fire > 0 ? F.fire : 0) }
   dispose() { this.crackTex.forEach((t) => t.dispose()) }
 }
 /** What each effect says when it is given with a command. */

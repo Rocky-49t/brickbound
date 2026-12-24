@@ -1,3 +1,6 @@
+import { gunLook, UNIT } from '../weapons/gunlook'
+import { gunId, readGun } from '../weapons/guns'
+import { BACK, LARGE, PIN, SHOTS, swung, SWIVEL, TILT } from '../weapons/pose'
 import * as THREE from 'three'
 import { MAT, type ABox } from '../content/avatar'
 import { B, defOf, DIR6, variantOf } from '../content/blocks'
@@ -103,6 +106,9 @@ const SHAPES: Record<string, () => Shape> = {
   plate: () => boxes(shape(), [[-8, -3, -8, 8, 0, 8, WOOD, MAT.cloth]]),
   dark: () => boxes(shape(), [[-6, 0, -4, 6, 0.4, 4, '#10151c']]),
   fill: () => boxes(shape(), [[-10, 0, -2.6, 0, 0.3, 2.6, '!#5fe08a']]), fillr: () => boxes(shape(), [[-10, 0, -2.6, 0, 0.3, 2.6, '!#f07a52']]), filly: () => boxes(shape(), [[-10, 0, -2.6, 0, 0.3, 2.6, '!#e9b44a']]),
+  yoke: () => boxes(shape(), [[-5, -2.5, -2, -3, 2.5, 2, DARK, M], [3, -2.5, -2, 5, 2.5, 2, DARK, M], [-5, -3.5, -2, 5, -2.5, 2, DARK, M], [-5.6, -1, -1, 5.6, 1, 1, STEEL, M]]),
+  burst: () => boxes(shape(), [[-0.9, 0, -0.9, 0.9, 5.5, 0.9, '!#fff3c4'], [-0.45, 0, -0.45, 0.45, 9, 0.45, '!#ffd36b'], [-2.6, 1, -0.35, 2.6, 2.4, 0.35, '!#ffb547'], [-0.35, 1, -2.6, 0.35, 2.4, 2.6, '!#ffb547'], [-1.5, 0.4, -1.5, 1.5, 3.4, 1.5, '!#ffd98a']]),
+  hole: () => boxes(shape(), [[-0.5, -0.5, -0.5, 0.5, 0.5, 0.5, '#15161a']]),
   spark: () => boxes(shape(), [[-1.2, -1.2, -1.2, 1.2, 1.2, 1.2, '!#fff3cf']]),
   screw: () => { const o = shape(); turned(o, [[-0.8, 0.9, BRASS], [0.8, 0.9, BRASS], [1.6, 0.3, BRASS]]); for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), n = o.pos.length; boxes(o, [[0.4, -0.3, -0.9, 4.2, 0.3, 0.9, BRASS, M]]); for (let j = n; j < o.pos.length; j += 3) { const x = o.pos[j], z = o.pos[j + 2]; o.pos[j] = x * c - z * s; o.pos[j + 2] = x * s + z * c; const u = o.nor[j], w = o.nor[j + 2]; o.nor[j] = u * c - w * s; o.nor[j + 2] = u * s + w * c } } return o },
   segh: () => boxes(shape(), [[-0.85, 0, -0.28, 0.85, 0.3, 0.28, '!#ffb84d']]), segv: () => boxes(shape(), [[-0.28, 0, -1.02, 0.28, 0.3, 1.02, '!#ffb84d']]),
@@ -158,8 +164,11 @@ export const upTo = (d: V3): Quat => { const c = cross(Y, d), l = len(c); if (l 
 /** Which strokes of a figure are lit: top, upper right, lower right, bottom, lower left, upper left, middle. */
 const SEVEN: Record<string, number[]> = { 0: [0, 1, 2, 3, 4, 5], 1: [1, 2], 2: [0, 1, 6, 4, 3], 3: [0, 1, 6, 2, 3], 4: [5, 6, 1, 2], 5: [0, 5, 6, 2, 3], 6: [0, 5, 4, 3, 2, 6], 7: [0, 1, 2], 8: [0, 1, 2, 3, 4, 5, 6], 9: [6, 5, 0, 1, 2, 3], '-': [6] }
 const TREAD = (c: { track?: unknown; look?: unknown } | undefined) => (c?.track ? 'roller' : c?.look === 'spoke' ? 'spoke' : c?.look === 'wood' ? 'cart' : 'tire')
-const SEEN = 52, ROUND = new Set(['breech', 'hardpoint', 'shell', 'shaft', 'gearbox', 'crank', 'crusher', 'saw', 'mixer', 'press', 'drill_head', 'steam_engine', 'combustion_engine', 'motor', 'generator', 'winch', 'gauge', 'piston', 'slider', 'burner', 'headlight', 'rail_truck', 'hinge'])
+const SEEN = 52, ROUND = new Set(['gun_mount', 'breech', 'hardpoint', 'shell', 'shaft', 'gearbox', 'crank', 'crusher', 'saw', 'mixer', 'press', 'drill_head', 'steam_engine', 'combustion_engine', 'motor', 'generator', 'winch', 'gauge', 'piston', 'slider', 'burner', 'headlight', 'rail_truck', 'hinge'])
 interface Spot { k: number; key: string; s: number; r: Rig | null; p: V3; a: number; at: number; lit: [number, number]; d: number }
+
+/** A gun as large as it is on a mount. */
+const gunShape = (id: string) => { const d = readGun(id); return boxes(shape(), d ? gunLook(d).boxes.map((b) => [...b.slice(0, 6).map((v) => (v as number) * UNIT * 16 * LARGE), ...b.slice(6)] as ABox) : []) }
 
 /** Everything on machines and vehicles that moves by itself: tires, tracks, shafts, rods, needles, flaps and beams of light. */
 export class Gadgets {
@@ -169,6 +178,8 @@ export class Gadgets {
   /** Machines close by, nearest first. */
   spots: Spot[] = []; private t = 0; private clock = 0
   private phase = new WeakMap<PNet, number>()
+  /** How guns on mounts are turned: around, up, shots so far, and how hard they were just kicked back. */
+  private swings = new Map<number, [number, number, number, number]>()
   private origin: V3 = [0, 0, 0]
   /** Lights at the front of vehicles, for the few lamps that the shaders know. */
   private beams: { p: V3; d: V3; n: number; far: number }[] = []
@@ -178,7 +189,7 @@ export class Gadgets {
     this.beamMat = r.raw(S.BEAM_VS, S.BEAM_FS, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
     r.models.add(this.group); r.models.add(this.glow)
   }
-  private of(name: string): Many { let m = this.many.get(name); if (!m) { if (name === 'beam') { const c = new THREE.CylinderGeometry(1, 0.03, 1, 20, 6, true); c.translate(0, 0.5, 0); m = new Many(c, this.beamMat, this.glow, true) } else if (name === 'pool') m = new Many(geometry(SHAPES.pool()), this.poolMat, this.glow, true); else m = name.startsWith('glow') ? new Many(geometry(boxes(shape(), [[-8, -8, -8, 8, 8, 8, '!' + HUES[+name.slice(4)]]])), this.mat, this.glow, true) : new Many(geometry(name.startsWith('shell:') ? shellShape(name, false) : name.startsWith('bomb:') ? shellShape(name.slice(5), true) : name.startsWith('rock:') ? boxes(shape(), [[-5, -5, -5, 5, 5, 5, '#' + name.slice(5)]]) : SHAPES[name]()), this.mat, this.group); this.many.set(name, m) } return m }
+  private of(name: string): Many { let m = this.many.get(name); if (!m) { if (name === 'beam') { const c = new THREE.CylinderGeometry(1, 0.03, 1, 20, 6, true); c.translate(0, 0.5, 0); m = new Many(c, this.beamMat, this.glow, true) } else if (name === 'pool') m = new Many(geometry(SHAPES.pool()), this.poolMat, this.glow, true); else m = name.startsWith('glow') ? new Many(geometry(boxes(shape(), [[-8, -8, -8, 8, 8, 8, '!' + HUES[+name.slice(4)]]])), this.mat, this.glow, true) : new Many(geometry(name.startsWith('shell:') ? shellShape(name, false) : name.startsWith('bomb:') ? shellShape(name.slice(5), true) : name.startsWith('gun:') ? gunShape(name) : name.startsWith('streak:') ? boxes(shape(), [[-8, -8, -8, 8, 8, 8, '!#' + name.slice(7)]]) : name.startsWith('rock:') ? boxes(shape(), [[-5, -5, -5, 5, 5, 5, '#' + name.slice(5)]]) : SHAPES[name]()), this.mat, this.group); this.many.set(name, m) } return m }
   private put(name: string, p: V3, q: Quat, lit: [number, number], sx = 1, sy = sx, sz = sx) { const o = this.origin; this.of(name).put([p[0] - o[0], p[1] - o[1], p[2] - o[2]], q, sx, sy, sz, lit[0], lit[1]) }
 
   /** Draws a shape for somebody else, before the frame is done. */
@@ -188,7 +199,7 @@ export class Gadgets {
   private look() {
     const g = this.g, F = g.session.works.finds, e = this.eye, near = SEEN, old = new Map(this.spots.map((s) => [s.k, s])), l: Spot[] = [], R = g.session.rigs, w = g.session.world
     for (const key of ROUND) for (const k of F.of(key)) {
-      const p = keyPos(k), r = R.at(p[0], p[2]) ?? null, c: V3 = [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5], q = r ? r.real(...c) : c, d = Math.hypot(q[0] - e[0], q[1] - e[1], q[2] - e[2]); if (d > near * (key === 'headlight' ? 4 : key === 'hardpoint' ? 3 : 1)) continue
+      const p = keyPos(k), r = R.at(p[0], p[2]) ?? null, c: V3 = [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5], q = r ? r.real(...c) : c, d = Math.hypot(q[0] - e[0], q[1] - e[1], q[2] - e[2]); if (d > near * (key === 'headlight' ? 4 : key === 'hardpoint' || key === 'gun_mount' ? 3 : 1)) continue
       const had = old.get(k), s = w.get(...p); l.push({ k, key, s, r, p: c, a: had?.a ?? 0, at: had?.at ?? 0, lit: r ? had?.lit ?? [1, 0] : g.lightAt(c[0], c[1], c[2]), d })
     }
     l.sort((a, b) => a.d - b.d); this.spots = l.slice(0, 500)
@@ -255,6 +266,10 @@ export class Gadgets {
       }
       case 'breech': { // a lamp that fills while it is loaded
         const x = W.val(s.k + BUSY); if (x === undefined) break; const f = x < 0 ? 1 : x / 100; this.put('dark', at(8, -0.15, 3.4), q, lit, 0.72, 1, 0.42); if (f > 0) this.put(x < 0 ? 'fillr' : x >= 100 ? 'fill' : 'filly', at(12.2, -0.3, 3.4), q, [1, 1], f * 0.84, 1, 0.5); break }
+      case 'gun_mount': { // the fork turns with the gun, and the gun kicks back in it
+        const S = this.g.session, d = readGun(S.meta.get(s.k)?.items?.[0]?.[0]), u = spin(rq, DIR6[Math.min(5, s.s & 7)] as V3), n = spin(rq, noseAt(S, W, s.k)), yaw = W.val(s.k + SWIVEL) ?? 0, tilt = W.val(s.k + TILT) ?? 0, shots = W.val(s.k + SHOTS) ?? 0; let e = this.swings.get(s.k); if (!e) this.swings.set(s.k, (e = [yaw, tilt, shots, 0]))
+        let a = yaw - e[0]; a = ((((a + 180) % 360) + 360) % 360) - 180; const m = Math.min(1, dt * 14); e[0] += a * m; e[1] += (tilt - e[1]) * m; if (shots !== e[2]) { e[2] = shots; e[3] = 1 } e[3] *= Math.exp(-dt * 14)
+        const flat = swung(n, u, e[0], 0), f = swung(n, u, e[0], e[1]), side = cross(flat, u), top = cross(side, f), pin = add(mid, mul(u, PIN)); this.put('yoke', pin, basis(side, u, flat), lit); if (d) this.put(gunId({ ...d, name: undefined }), add(add(pin, mul(f, (-BACK * UNIT - e[3] * 0.05) * LARGE)), mul(top, -1.3 * UNIT * LARGE)), basis(side, top, f), lit); break }
       case 'hardpoint': case 'shell': {
         const S = this.g.session, m1 = S.meta.get(s.k)
         if (s.key === 'shell') { const d = readShell(m1?.shell); if (d) { const L = looksOf(d), h = isMine(d) ? L.long * 0.36 : L.long / 2; this.put(m1!.shell!, at(8, 1 + h, 8), q, lit) } break }
@@ -342,5 +357,6 @@ export class Gadgets {
   dispose() { for (const m of this.many.values()) m.dispose(); this.many.clear(); this.mat.dispose(); this.beamMat.dispose(); this.poolMat.dispose(); this.r.models.remove(this.group); this.r.models.remove(this.glow) }
 }
 /** A turn that lays x along the side of a vehicle and −z towards its front. */
+const basis = (side: V3, up: V3, fwd: V3): Quat => { const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...side), new THREE.Vector3(...up), new THREE.Vector3(-fwd[0], -fwd[1], -fwd[2]))); return [q.x, q.y, q.z, q.w] }
 export function frame(side: V3, fwd: V3): Quat { const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...side), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-fwd[0], -fwd[1], -fwd[2]))); return [q.x, q.y, q.z, q.w] }
 export { B, moverAxis, moverDir, L }

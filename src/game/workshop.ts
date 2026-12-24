@@ -8,6 +8,8 @@ import { add, clamp, mul, type V3 } from '../motion/math'
 import type { Rig } from '../motion/rigs'
 import { mock, survey, tons, type Survey } from '../motion/survey'
 import type { Cfg, Meta } from '../net/codec'
+import { gunName, readGun, unpack } from '../weapons/guns'
+import { SWIVEL } from '../weapons/pose'
 import { FORMS, HEARS, INS, OUTS, SAYS } from '../works/forms'
 import { isOn, LOGIC, SENSES } from '../works/logic'
 import { Cables, type Net } from '../works/nets'
@@ -132,6 +134,8 @@ export class Workshop {
       }
     }
     if (key === 'hardpoint') { const n = noseAt(S, W, k), r = this.rigOf(k), dir = ['east', 'west', 'up', 'down', 'south', 'north'][DIR6.findIndex((q) => q[0] === n[0] && q[1] === n[1] && q[2] === n[2])], c0 = (m?.items ?? []).filter((e) => e).length; l.push({ name: 'Carries', value: c0 ? `${c0}` : 'nothing yet' }, { name: 'They point', value: r && !c.nose ? 'ahead' : dir }, { name: '', value: 'The driver or gunner lets go of one with the right mouse button. Joined to a signal, only the signal does.' }) }
+    if (key === 'gun_mount') { const e = m?.items?.[0], q = readGun(e?.[0]), u = unpack(e?.[2]), z = m?.items?.[1]; l.push({ name: 'Holds', value: q ? gunName(q) : 'no gun yet. Use it with one in your hand' }); if (q && q.act !== 't') l.push({ name: 'Rounds', value: W.free ? 'never runs out' : `${u.n} loaded${z ? `, ${z[1]} beside them` : ''}` }); l.push({ name: '', value: 'Whoever sits in the gunner’s seat aims and fires it, or else the driver.' }) }
+    if (key === 'targeting') { const n = (m?.links ?? []).length, to = [c.mobs !== false && 'creatures that attack', c.animals && 'wild creatures', c.people && 'players', c.craft && 'vehicles', c.shells && 'shells'].filter(Boolean).join(', '); l.push({ name: 'Looks for', value: to || 'nothing' }, { name: 'Works', value: n ? `${n} linked ${n === 1 ? 'thing' : 'things'}` : 'a gun mount beside it' }, { name: 'Now', value: W.val(k + SWIVEL) ? 'has found something' : 'sees nothing' }); if (S.game.rules.turrets === 'off') l.push({ name: '', value: 'Turrets are off in this world' }) }
     return { title: d.name, lines: l, notes: [] }
   }
   /** What the overlay says, with whatever is looked at or driven. */

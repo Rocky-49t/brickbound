@@ -74,7 +74,7 @@ export const CONTRAPTIONS: Preset[] = [
       // pulling the book
       const book = b.put(7, 2, -2, 'lever', NORTH), or = b.logic(1, 1, 1, 'or', {}, SOUTH, EAST), and = b.logic(1, 2, 1, 'and', {}, SOUTH, EAST); inTurn(b, book, back, aside, or, and)
       const inside = b.put(1, 1, 3, 'button', EAST); b.link(inside, or); b.sign(6, 3, -2, NORTH, 'Travels, volume 7. Do not lend out!')
-      const lamp = b.put(9, 3, 2, 'lamp_off'); b.link(and, lamp); b.put(9, 0, 4, 'gold'); b.chest(8, 0, 4, NORTH, [['gold_ingot', 12], ['map', 1], ['diamond', 3]]); b.put(7, 0, 4, 'barrel'); b.put(1, 0, 4, 'bed', 3); b.put(2, 0, 4, 'bed', 7); b.put(5, 0, 4, 'candle', 2)
+      const lamp = b.put(9, 3, 2, 'lamp_off'); b.link(and, lamp); b.put(9, 0, 4, 'gold'); b.chest(8, 0, 4, NORTH, [['gold_ingot', 12], ['old_map', 1], ['diamond', 3]]); b.put(7, 0, 4, 'barrel'); b.put(1, 0, 4, 'bed', 3); b.put(2, 0, 4, 'bed', 7); b.put(5, 0, 4, 'candle', 2)
       b.sign(1, 3, 1, SOUTH, 'Or: first back, then aside'); b.sign(9, 2, 1, SOUTH, 'And: aside only once it is back')
     },
   },

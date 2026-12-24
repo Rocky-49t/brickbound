@@ -71,8 +71,8 @@
       {#each form.fields as f (f.id)}{#if !f.when || f.when(c)}
         {#if f.type === 'pick'}{@render pick(f.id, f.name, f.of, f.def)}
         {:else if f.type === 'num'}{@render number(f.id, f.name, num(f), f.min, f.max, f.step ?? 1, f.unit ?? '')}
-        {:else if f.type === 'yes'}<label class="check"><input type="checkbox" checked={!!(c[f.id] ?? f.def)} onchange={(e) => set(f.id, e.currentTarget.checked || undefined)} />{f.name}</label>
-        {:else if f.type === 'text'}<label class="f"><span>{f.name}</span><input value={String(c[f.id] ?? f.def)} maxlength={f.most ?? 40} onchange={(e) => set(f.id, e.currentTarget.value.trim() || undefined)} /></label>{/if}
+        {:else if f.type === 'yes'}<label class="check"><input type="checkbox" checked={!!(c[f.id] ?? f.def)} onchange={(e) => set(f.id, e.currentTarget.checked === f.def ? undefined : e.currentTarget.checked)} />{f.name}</label>
+        {:else if f.type === 'text'}<label class="f"><span>{f.name}</span><input value={String(c[f.id] ?? f.def)} maxlength={f.most ?? 40} placeholder={f.hint ?? ''} onchange={(e) => set(f.id, e.currentTarget.value.trim() || undefined)} /></label>{/if}
       {/if}{/each}
     {/if}
     {#if v.lines.length && !helm}<dl class="now num">{#each v.lines as l}<div><dt>{l.name}</dt><dd>{l.value}{#if l.part !== undefined}<i class="bar"><u class:low={l.part < 0.6} style="width:{l.part * 100}%"></u></i>{/if}</dd></div>{/each}</dl>{/if}

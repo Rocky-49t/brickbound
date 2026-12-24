@@ -11,7 +11,9 @@ import { KEYS } from '../works/signals'
 import { BUSY, type Works } from '../works/works'
 import { about, barrelOf, lob, rangeOf, RELOAD, type Barrel, type NoBarrel } from './barrel'
 import { isMine, KICK, NEAR, readShell, standard, type Shell } from './design'
+import { readGun } from './guns'
 import { Harm } from './harm'
+import { Mounts } from './mounts'
 import { Rounds, type Aim, type Quarry, type Round } from './rounds'
 
 const R = Math.random, RAD = 180 / Math.PI
@@ -28,6 +30,7 @@ interface Gun { t: number; ready: boolean; look: number; was: boolean; n: number
 export class Arms {
   harm: Harm
   rounds: Rounds
+  mounts: Mounts
   private guns = new Map<number, Gun>()
   private tubes = new Map<number, { b: Barrel | NoBarrel; at: number; rev: number }>()
   /** Which keys everybody holds down. */
@@ -35,14 +38,15 @@ export class Arms {
   private locks = new Map<number, Lock>()
   private armed = new Map<number, number>()
   private t = 0; private slowT = 0; private lockT = 0; private mineT = 0
-  constructor(private s: Session, private works: Works) { this.harm = new Harm(s); this.rounds = new Rounds(s, this.harm); this.rounds.seek = (r) => this.seek(r); this.harm.throws = (p, n, by) => this.rounds.thrown(p, n, by) }
-  load() { this.harm.load(); this.rounds.clear(); this.guns.clear(); this.tubes.clear(); this.keys.clear(); this.locks.clear(); this.armed.clear() }
-  moved(to: Map<number, number>) { for (const m of [this.guns, this.armed] as Map<number, unknown>[]) for (const [a, b] of to) { const g = m.get(a); if (g !== undefined) { m.delete(a); m.set(b, g) } } this.tubes.clear() }
+  constructor(private s: Session, private works: Works) { this.harm = new Harm(s); this.rounds = new Rounds(s, this.harm); this.rounds.seek = (r) => this.seek(r); this.harm.throws = (p, n, by) => this.rounds.thrown(p, n, by); this.mounts = new Mounts(s, works, this) }
+  load() { this.harm.load(); this.rounds.clear(); this.guns.clear(); this.tubes.clear(); this.keys.clear(); this.locks.clear(); this.armed.clear(); this.goals.clear(); this.mounts.clear() }
+  moved(to: Map<number, number>) { for (const m of [this.guns, this.armed] as Map<number, unknown>[]) for (const [a, b] of to) { const g = m.get(a); if (g !== undefined) { m.delete(a); m.set(b, g) } } this.tubes.clear(); this.mounts.moved(to); this.chainT = 0 }
   press(pid: number, m: number) { if (m) this.keys.set(pid, m); else this.keys.delete(pid) }
   aim(p: Player, m: { o: unknown; d: unknown; n: unknown }) { const o = m.o as V3, d = m.d as V3; if (![o, d].every((q) => Array.isArray(q) && q.length === 3 && q.every(Number.isFinite)) || Math.hypot(o[0] - p.x, o[1] - p.y, o[2] - p.z) > 80) return; this.rounds.aims.set(p.pid, { o: [...o], d: norm(d), n: clamp(Number(m.n) || 500, 2, 500), sky: !Number(m.n), at: performance.now() }) }
 
+  get now() { return this.t }
   step(dt: number) {
-    this.t += dt; this.harm.step(dt); this.rounds.step(dt); this.point(dt)
+    this.t += dt; this.harm.step(dt); this.rounds.step(dt); this.mounts.step(dt); this.point(dt)
     const F = this.works.finds
     for (const k of F.of('breech')) this.breech(k, dt)
     for (const k of F.of('hardpoint')) this.hardpoint(k, dt)
@@ -76,8 +80,10 @@ export class Arms {
     const to = this.spot(a, nose), g = sub(to, nose.p), l = len(g); return l < 3 || dot(nose.d, g) / l > 0.82 || dot(nose.d, this.wantOf(nose, to)) > 0.93 ? p : null
   }
 
+  /** Does whoever works it hold the button down? */
+  fires(k: number, n: Nose) { return !!this.click(k, n, 'fire') }
   /** What somebody aims at. Whoever looks into the sky wants the shell to go about there, not over the horizon. */
-  private spot(a: Aim, n: Nose): V3 { return add(a.o, mul(a.d, a.sky ? (n.v > 1 ? Math.max(40, rangeOf(n.v) * 0.3) : 250) : a.n)) }
+  spot(a: Aim, n: Nose): V3 { return add(a.o, mul(a.d, a.sky ? (n.v > 1 ? Math.max(40, rangeOf(n.v) * 0.3) : 250) : a.n)) }
 
   // ------------------------------------------------------------ cannons
   /** What a breech is the end of. */
@@ -97,7 +103,7 @@ export class Arms {
     const b = this.tube(k), g = this.gun(k), G = this.works.signals!; if (!('main' in b)) { if (g.n !== -1) { g.n = -1; g.ready = false; G.show(k + BUSY, -1); G.give(k, 0, { ready: 0 }) } return }
     if (b.main !== k) { G.hide(k + BUSY); return }
     if (g.t > 0) g.t -= dt; if ((g.look -= dt) <= 0) { g.look = 0.4; const on = g.t <= 0 && !!this.load1(b); if (on !== g.ready || g.n === -1) { g.ready = on; g.n = 0; for (const q of b.all) G.give(q, on ? 100 : 0, { ready: on ? 100 : 0 }) } const s = g.ready ? 100 : Math.max(0, Math.round((1 - g.t / RELOAD[b.size]) * 9) * 10); if (G.vals.get(k + BUSY) !== s) G.show(k + BUSY, s) }
-    let on = false, wired = false; for (const q of b.all) { const v = G.vals.get(q); if (v !== undefined) { wired = true; if (isOn(v)) on = true } }
+    let on = false, wired = false; for (const q of b.all) { const v = G.vals.get(q); if (v !== undefined) { wired = true; if (isOn(v)) on = true } if (this.mounts.wants(q)) wired = on = true }
     const who = wired ? (on ? this.who(k) : null) : g.ready ? this.click(k, this.mouth(b), 'fire') : null
     if (g.ready && (on || who)) this.shoot(b, who)
   }
@@ -130,7 +136,7 @@ export class Arms {
   private hardpoint(k: number, dt: number) {
     const g = this.gun(k), G = this.works.signals!; if (g.t > 0) g.t -= dt; const m = this.s.meta.get(k), l = m?.items ?? [], full = l.some((e) => e && readShell(e[0]))
     if ((g.look -= dt) <= 0) { g.look = 0.5; if (full !== g.ready) { g.ready = full; G.give(k, full ? 100 : 0, { ready: full ? 100 : 0, empty: full ? 0 : 100 }) } if (!full && g.t <= 0) this.rearm(k) }
-    const v = G.vals.get(k), all = isOn(G.vals.get(k + ALL)), on = isOn(v) || all, i = l.findIndex((e) => e && readShell(e[0]))
+    const v = G.vals.get(k), all = isOn(G.vals.get(k + ALL)), on = isOn(v) || all || this.mounts.wants(k), i = l.findIndex((e) => e && readShell(e[0]))
     const who = v === undefined && G.vals.get(k + ALL) === undefined && i >= 0 ? this.click(k, null, 'aim') : null, go = on || !!who
     if (!go) { g.was = false; g.n = 0; return }
     if (i < 0) return
@@ -143,6 +149,11 @@ export class Arms {
     const was = this.last.get(k), m = this.s.meta.get(k); if (!was) return
     if (this.works.free) { this.s.worldMeta([[k, { ...m, items: was.map((e) => e && [e[0], 1]) }]]); return }
     const p = keyPos(k) as V3, all = near(this.s, [p]), items = was.map((e) => e && pull(this.s, all, (i) => i === e[0], 1)); if (items.some((e) => e)) this.s.worldMeta([[k, { ...m, items: items as Slots }]])
+  }
+  /** A light shell thrown by hand. */
+  lob(p: Player, m: { id?: unknown; o?: unknown; v?: unknown }) {
+    const o = m.o as V3, v = m.v as V3, d = readShell(String(m.id)); if (!d || d.size || d.drive !== 'n' || isMine(d) || ![o, v].every((q) => Array.isArray(q) && q.length === 3 && q.every(Number.isFinite)) || Math.hypot(o[0] - p.x, o[1] - p.y, o[2] - p.z) > 12 || len(v) > 80) return
+    this.rounds.launch(String(m.id), o, v, { by: p, name: p.name })
   }
   /** Lets go of one. */
   release(k: number, i: number, who: Player | null) {
@@ -198,6 +209,8 @@ export class Arms {
     if (who) { const l = this.locks.get(who.pid); return l?.full ? l.q : null }
     return this.best(this.quarries(d.guide, root, p), p, way, 0.8, REACH[d.guide], root)?.q ?? null
   }
+  /** The best thing ahead of something that nobody aims. */
+  ahead(d: Shell, p: V3, way: V3, root: Rig | null) { return this.prey(d, null, p, way, root) }
   private best(l: { q: Quarry; p: V3; heat: number; r: Rig | null }[], p: V3, way: V3, cone: number, reach: number, but: Rig | null) {
     let b: (typeof l)[number] | null = null, v = 0
     for (const e of l) { const d = sub(e.p, p), n = len(d); if (n > reach || n < 1) continue; const c = dot(d, way) / n; if (c < cone) continue; const s = (e.heat * (c - cone + 0.05)) / (30 + n); if (s > v && this.rounds.clear2(p, e.p, but, e.r)) { v = s; b = e } }
@@ -216,7 +229,8 @@ export class Arms {
     const S = this.s, want = new Map<number, Set<Shell['guide']>>()
     const note = (k: number, id: string | undefined) => { const d = readShell(id); if (!d || !'hds'.includes(d.guide)) return; const p = this.who(k); if (p) { const s = want.get(p.pid) ?? new Set(); s.add(d.guide); want.set(p.pid, s) } }
     if (this.rounds.aims.size) for (const k of this.works.finds.of('hardpoint')) { const e = S.meta.get(k)?.items?.find((q) => q); if (e) note(k, e[0]) }
-    for (const [pid, id] of this.held) { const d = readShell(id); if (d && 'hds'.includes(d.guide)) want.set(pid, (want.get(pid) ?? new Set()).add(d.guide)) }
+    if (this.rounds.aims.size) for (const k of this.works.finds.of('gun_mount')) { const g = readGun(S.meta.get(k)?.items?.[0]?.[0]); if (g?.in) note(k, 'shell:' + g.in) }
+    if (this.rounds.aims.size) for (const p of S.players.values()) { const g = S.seats.has(p.pid) ? null : readGun(p.held), d = readShell(g?.in && 'shell:' + g.in); if (d && 'hds'.includes(d.guide)) want.set(p.pid, (want.get(p.pid) ?? new Set()).add(d.guide)) }
     for (const pid of this.locks.keys()) if (!want.has(pid)) { this.locks.delete(pid); const p = S.players.get(pid); if (p) S.tell(p, { t: 'lock', n: 0 }) }
     for (const [pid, kinds] of want) {
       const p = S.players.get(pid), a = this.rounds.aims.get(pid); if (!p || !a || performance.now() - a.at > 1500) continue
@@ -227,8 +241,6 @@ export class Arms {
       const q = l!.q.at(); if (q) S.tell(p, { t: 'lock', n: l!.full ? 2 : 1, f: Math.min(1, Math.round((l!.t / 1.2) * 100) / 100), p: q.map((n) => Math.round(n * 10) / 10) })
     }
   }
-  /** Launchers in people's hands. */
-  held = new Map<number, string>()
   lockOf(pid: number): Quarry | null { const l = this.locks.get(pid); return l?.full ? l.q : null }
 
   // ------------------------------------------------------------ pointing
@@ -245,6 +257,9 @@ export class Arms {
   points(key: string, f: (k: number, r: Rig | null) => Nose | null) { this.noses[key] = f; this.order.unshift(key) }
   private order = ['breech', 'hardpoint', 'camera', 'headlight']
   nose(k: number): Nose | null { const p = keyPos(k), f = this.noses[defOf(this.s.world.get(...p)).key]; return f ? f(k, this.rig(k)) : null }
+  /** What a weapon stands on that aims, and which weapon a mover aims. */
+  chainOf(nose: number) { return this.chains.find((c) => c.nose === nose) ?? null }
+  chainOn(mover: number) { return this.chains.find((c) => c.movers.includes(mover)) ?? null }
   /** Hubs and hinges that are set to aim follow whoever sits at the weapon on them. */
   private point(dt: number) {
     const S = this.s, F = this.works.finds, M = this.works.movers; if (!M) return

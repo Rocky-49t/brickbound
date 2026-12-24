@@ -32,6 +32,10 @@ const START = {
   trade: null as null | TradeView, charge: 0,
   /** Where a seeker sees its target on the screen, and how sure it is of it. */
   lock: null as null | { x: number; y: number; f: number; full: boolean }, /** Is there anything to fire on the vehicle one sits in? */ armed: false,
+  /** The gun in hand: rounds in it and in the bag (−1 without end), how far loading has come, and how wide it strays on the screen. */
+  gun: null as null | { n: number; most: number; left: number; load: string; busy: number; gap: number; aim: boolean; scope: number; name: string; item: string },
+  /** A shot of mine has hit someone: when, whether on the head, and whether it was the last. */
+  struck: { at: 0, head: false, last: false },
   /** The animal being ridden: its health, and speed and jump from 0 to 1. */
   mount: null as null | { hp: number; full: number; speed: number; jump: number; pace: number; leap: number; tame: boolean; hurt: number },
   /** The vehicle one sits in, and where on the screen its nose points. */
