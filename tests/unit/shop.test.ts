@@ -1,24 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { B, BOXES, defOf, S } from '../../src/content/blocks'
+import { B, defOf, S } from '../../src/content/blocks'
 import { posKey } from '../../src/engine/world'
 import { itemInfo } from '../../src/game/items'
 import { craft, options, RECIPES, TAGS } from '../../src/game/recipes'
-import type { Slots } from '../../src/net/codec'
-import { MAKES, MILL } from '../../src/works/makes'
-import { kit } from './rigkit'
+import { MAKES } from '../../src/works/makes'
+import { shop, type kit } from './rigkit'
 
 const Y = 64
 type K = Awaited<ReturnType<typeof kit>>
 const at = (x: number, y: number, z: number) => posKey(x, y, z)
-/** Chests as the host keeps them. */
-const shop = async () => {
-  const k = await kit(), M = k.meta
-  k.s.sim = {
-    stock: (x: number, y: number, z: number) => { const d = defOf(k.w.get(x, y, z)); if (!BOXES.has(d.key)) return null; const q = at(x, y, z), m = M.get(q); if (!m?.items) M.set(q, { ...m, items: new Array(MAKES[d.key] ? MILL : 27).fill(null) }); return M.get(q)!.items },
-    restock: (x: number, y: number, z: number, items: Slots) => k.s.worldMeta([[at(x, y, z), { ...M.get(at(x, y, z)), items }]]), busy: () => false, squash: () => {},
-  }
-  return k
-}
 const fill = (k: K, x: number, y: number, z: number, l: [string, number][]) => k.setMeta([[at(x, y, z), { items: [...l, ...new Array(27 - l.length).fill(null)] }]])
 const count = (k: K, x: number, y: number, z: number, id: string) => (k.meta.get(at(x, y, z))?.items ?? []).reduce((a, e) => a + (e?.[0] === id ? e[1] : 0), 0)
 

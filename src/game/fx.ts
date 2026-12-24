@@ -12,7 +12,8 @@ import { flowAt, fluidAt, overlaps } from '../engine/physics'
 import type { Carried } from '../motion/carry'
 import { quadGeometry, type Renderer } from '../engine/render/renderer'
 import * as S from '../engine/render/shaders'
-import { keyPos, type World } from '../engine/world'
+import { inYard, keyPos, type World } from '../engine/world'
+import type { Rigs } from '../motion/rigs'
 import type { MetaMap } from '../net/codec'
 import type { Drop } from '../net/session'
 import { carvedMesh } from './carved'
@@ -63,10 +64,16 @@ export function bubble(r: Renderer, text: string, unit: number) {
 export const nameTag = (r: Renderer, text: string, unit: number, color = '#fff') => new Label(r, textTexture(text, { size: 42, bg: 'rgba(16,18,26,.62)', color, ui: true }), unit)
 export function freeSprite(s: THREE.Object3D | null | undefined) { if (!s) return; if (s instanceof Label) return s.free(); s.removeFromParent(); const m = (s as THREE.Mesh).material as THREE.MeshBasicMaterial; m.map?.dispose(); m.dispose() }
 
+/** Where something hangs on a thing that moves, in the coordinates of the yard. */
+export interface Aboard { at: [number, number, number]; turn: THREE.Quaternion }
+export const boarded = (o: THREE.Object3D): Aboard | undefined => (inYard(o.position.x) ? { at: [o.position.x, o.position.y, o.position.z], turn: o.quaternion.clone() } : undefined)
+const ofRig = new THREE.Quaternion()
+/** Takes it along with what it hangs on. */
+export function ride(o: THREE.Object3D, b: Aboard | undefined, rigs: Rigs) { if (!b) return; const r = rigs.at(b.at[0], b.at[2]); if (r) { o.position.set(...r.real(...b.at)); o.quaternion.copy(ofRig.set(...r.O)).multiply(b.turn) } }
 /** Text on signs and floating labels. */
 export class Signs {
   private group = new THREE.Group()
-  private made = new Map<string, { sig: string; o: THREE.Object3D; p: THREE.Vector3; far: number }>()
+  private made = new Map<string, { sig: string; o: THREE.Object3D; p: THREE.Vector3; far: number; on?: Aboard }>()
   constructor(private r: Renderer) { r.root.add(this.group) }
   /** Are there words on anything small? */
   get small() { for (const k of this.made.keys()) if (k.includes('/')) return true; return false }
@@ -102,12 +109,12 @@ export class Signs {
         o = p
       } else { o = new Label(this.r, textTexture(m.text!, { size: 60, color: m.color ?? '#ffffff', outline: true, ui: true }), 0.0055 * w.scale * (m.size ?? 2) * K); o.position.set(x + 0.5 * K, y + 0.5 * K, z + 0.5 * K) }
       if (!(o instanceof Label)) this.group.add(o)
-      this.made.set(k, { sig, o, p: o.position, far: 140 * Math.sqrt(K) })
+      this.made.set(k, { sig, o, p: o.position, far: 140 * Math.sqrt(K), on: boarded(o) })
     }
   }
   /** The lettering follows the look of the interface. */
   redo(meta: MetaMap, w: World) { for (const e of this.made.values()) freeSprite(e.o); this.made.clear(); this.sync(meta, w) }
-  cull(c: THREE.Vector3) { for (const e of this.made.values()) e.o.visible = e.p.distanceTo(c) < e.far }
+  cull(c: THREE.Vector3, rigs: Rigs) { for (const e of this.made.values()) { ride(e.o, e.on, rigs); e.o.visible = e.p.distanceTo(c) < e.far } }
 }
 
 export { Particles } from './particles'

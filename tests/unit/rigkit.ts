@@ -1,11 +1,12 @@
-import { B, defOf } from '../../src/content/blocks'
+import { B, BOXES, defOf } from '../../src/content/blocks'
 import { readFine } from '../../src/engine/fine'
 import { BatchBuilder, posKey, World, type WorldDef } from '../../src/engine/world'
 import { Fleet } from '../../src/motion/fleet'
 import type { Shift } from '../../src/motion/gather'
 import { Physics, loadRapier } from '../../src/motion/physics'
 import { Rigs, type Rig, type RigSave } from '../../src/motion/rigs'
-import type { Meta, MetaMap } from '../../src/net/codec'
+import type { Meta, MetaMap, Slots } from '../../src/net/codec'
+import { MAKES, MILL } from '../../src/works/makes'
 import { REST } from '../../src/motion/drive'
 import { Ties } from '../../src/motion/ties'
 import { Works } from '../../src/works/works'
@@ -39,4 +40,13 @@ export async function kit(def: Partial<WorldDef> = {}) {
   const go = (sec: number, each?: (t: number) => void) => { phys.ties = () => s.ties.list; if (!works.signals) works.start(); phys.forces = (h, dt) => works.drive(h.r).forces(h, dt, phys); for (let i = 0; i < sec * 60; i++) { const l = free().filter((r) => r.kind !== 'part'); for (const r of l) load(Math.floor(r.P[0]), Math.floor(r.P[2]), 2); works.update(1 / 60); phys.step(1 / 60, l, free().filter((r) => r.kind === 'part')); rigs.settle(); each?.(i / 60) } }
   const launch = (x: number, y: number, z: number): Rig => { const r = fleet.launch(who, [x, y, z]); if (!r) throw new Error('Not launched: ' + said.at(-1)); return r }
   return { w, meta, rigs, fleet, phys, s, who, build, box, launch, run, go, works, load, yard, setMeta, B, key: (x: number, y: number, z: number) => defOf(w.get(x, y, z)).key }
+}
+/** The same, with somebody who looks after what is in chests, as the host does. */
+export async function shop() {
+  const k = await kit(), M = k.meta
+  k.s.sim = {
+    stock: (x: number, y: number, z: number) => { const d = defOf(k.w.get(x, y, z)); if (!BOXES.has(d.key)) return null; const q = posKey(x, y, z), m = M.get(q); if (!m?.items) M.set(q, { ...m, items: new Array(MAKES[d.key] ? MILL : 27).fill(null) }); return M.get(q)!.items },
+    restock: (x: number, y: number, z: number, items: Slots) => k.s.worldMeta([[posKey(x, y, z), { ...M.get(posKey(x, y, z)), items }]]), busy: () => false, squash: () => {},
+  }
+  return k
 }

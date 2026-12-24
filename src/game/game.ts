@@ -1003,7 +1003,7 @@ export class Game {
     this.parts.update(dt, w)
     // Signs can only be written once the land they stand on is there.
     if (this.signsT && (this.signsT = Math.max(0, this.signsT - dt)) === 0) { this.signs.sync(this.session.meta, w); this.flags.sync(this.session.meta, w); for (const [x, z] of this.stream.dress(this.session.meta)) this.map.column(x, z) }
-    this.signs.cull(eye); this.flags.update(dt, eye, (x, y, z) => this.lightAt(x, y, z))
+    this.signs.cull(eye, this.session.rigs); this.flags.update(dt, eye, (x, y, z) => this.lightAt(x, y, z), this.session.rigs)
     this.air(dt); this.embers(dt)
     this.r.setTime(this.hour(), dt)
     sound.ear = { x: eye.x, y: eye.y, z: eye.z, yaw: P.yaw }

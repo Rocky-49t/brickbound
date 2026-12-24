@@ -4,7 +4,7 @@ import { ASSETS } from '../../src/game/editor/assets'
 import { Painter, pasteClip, rotateClip, type V3 } from '../../src/game/editor/ops'
 import '../../src/game/editor/presets'
 import type { Rig } from '../../src/motion/rigs'
-import { kit } from './rigkit'
+import { shop as kit } from './rigkit'
 
 /** Places something from the library in an empty world, and gives its own coordinates a meaning there. */
 export async function place(id: string, o: { seed?: number; turns?: number; at?: V3; before?: (k: Awaited<ReturnType<typeof kit>>) => void } = {}) {

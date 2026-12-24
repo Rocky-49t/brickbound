@@ -42,8 +42,15 @@ export class Bench {
   private drops: Box6[][] = []
   /** Glues everything inside some boxes together, across them as well. Counts for what is put there later, too. */
   glue(...boxes: Box6[]) { this.drops.push(boxes) }
+  private cuts: Box6[] = []
+  /** What is in a box touches what lies around it without being joined to it, as if parted with the brush. */
+  part(...boxes: Box6[]) { this.cuts.push(...boxes) }
   /** Everything has been drawn. */
-  done() { for (const l of this.drops) this.join(l); this.drops = [] }
+  done() { for (const l of this.drops) this.join(l); this.drops = []
+    for (const [x0, y0, z0, x1, y1, z1] of this.cuts) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (this.m.m.get(this.m.k(x, y, z))) DIR6.forEach(([i, j, k], d) => { const X = x + i, Y = y + j, Z = z + k; if ((X >= x0 && X <= x1 && Y >= y0 && Y <= y1 && Z >= z0 && Z <= z1) || !this.m.m.get(this.m.k(X, Y, Z))) return; this.bit([x, y, z], 64 << d); this.bit([X, Y, Z], 64 << (d ^ 1)) })
+    this.cuts = []
+  }
+  private bit(p: At, b: number) { this.note(p, { g: ((this.m.notes.get(this.m.k(...p))?.g ?? 0) & ~(b >> 6)) | b }) }
   private join(boxes: Box6[]) {
     const cells = new Set<string>()
     for (const [x0, y0, z0, x1, y1, z1] of boxes) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (this.m.m.get(this.m.k(x, y, z))) cells.add(`${x},${y},${z}`)

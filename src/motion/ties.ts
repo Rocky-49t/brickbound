@@ -115,6 +115,8 @@ export class Ties {
       let l = l0; if (busy) l = clamp(l0 + v * clamp(Number(this.cfg(k).speed ?? 3), 0.5, 8) * W.power.share(k) * dt, SHORT, this.most(k))
       // A winch pulls hard, but it does not tear anything apart: with a load that is stuck it stops.
       if (l < l0 && m?.tie !== undefined) { const t = this.list.find((q) => q.id === k); if (t) l = Math.min(l0, Math.max(l, len(sub(s.rigs.real(...t.pa), s.rigs.real(...t.pb))) - 0.8)) }
+      // No more rope than it takes: once the load stands, or the hook lies, it stops letting out.
+      if (l > l0) { const t = m?.tie !== undefined ? this.list.find((q) => q.id === k) : null, d = t ? len(sub(s.rigs.real(...t.pa), s.rigs.real(...t.pb))) : m?.tie === undefined ? this.hang(k).hit?.dist : undefined; if (d !== undefined) l = Math.max(l0, Math.min(l, d + 0.8)) }
       if (l !== l0) { this.out.set(k, l); G.show(k + ROPE, l); this.say(k); for (const r of [this.root(k), m?.tie !== undefined ? this.root(m.tie) : null]) if (r) r.still = 0 }
       else if (this.kept.get(k) !== l && !busy) { this.kept.set(k, l); if (Math.abs(Number(m?.cfg?.out ?? SHORT) - l) > 0.05) s.worldMeta([[k, { ...m, cfg: { ...m?.cfg, out: Math.round(l * 10) / 10 } }]]) }
       const drop = G.read(k, 'drop') ?? 0, grab = G.read(k, 'grab') ?? 0

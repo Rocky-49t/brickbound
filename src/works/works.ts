@@ -195,6 +195,7 @@ export class Works {
   private day() { const h = hourOf(this.s.env), s = Math.max(0, Math.sin(((h - 6) / 12.6) * Math.PI)); return Math.min(1, s * 1.5) * (this.s.env.weather === 'clear' ? 1 : 0.35) }
   /** Units a windmill or a water wheel gives. Larger ones give more, and those that stand high up in the open. */
   mill(k: number): number {
+    if (this.signals?.stopped(k)) return 0 // held by its brake
     const now = performance.now(), had = this.mills.get(k); if (had && now - had.at < 3000) return had.v
     const p = keyPos(k), w = this.s.world, s = w.get(...p); let v = 0
     const r = this.root(k), role = this.s.meta.get(k)?.cfg?.role
@@ -205,7 +206,7 @@ export class Works {
         const mid = this.s.rigs.real(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5), R = Math.ceil(b.radius) + 1
         // Looked at in rings around the axle, so that it does not matter how the wheel stands right now.
         const n = axis.findIndex((q) => q !== 0), a = (n + 1) % 3, c = (n + 2) % 3, X = Math.floor(mid[0] + axis[0]), Y = Math.floor(mid[1] + axis[1]), Z = Math.floor(mid[2] + axis[2])
-        if (n !== 1) for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { if (Math.hypot(i, j) > b.radius + 0.7) continue; const q: V3 = [X, Y, Z]; q[a] += i; q[c] += j; wet += stream(w, ...q) }
+        if (n !== 1) for (let t = 0; t < Math.min(4, b.wide); t++) for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { if (Math.hypot(i, j) > b.radius + 0.7) continue; const q: V3 = [X, Y, Z]; q[n] += Math.sign(axis[n]) * t; q[a] += i; q[c] += j; wet += stream(w, ...q) }
         if (wet > 0.3) v = Math.min(80, wet * b.radius * 1.1)
         else if (b.blades >= 3) {
           let open = 0; for (const t of [1, 2, 3, 4, 5, 6]) { const q: V3 = [Math.floor(mid[0] + axis[0] * (t + 1)), Math.floor(mid[1] + axis[1] * (t + 1)), Math.floor(mid[2] + axis[2] * (t + 1))]; if (!SOLID[w.get(...q)]) open++ }

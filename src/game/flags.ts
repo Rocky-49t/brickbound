@@ -6,6 +6,8 @@ import type { Renderer } from '../engine/render/renderer'
 import * as S from '../engine/render/shaders'
 import { keyPos, type World } from '../engine/world'
 import type { MetaMap } from '../net/codec'
+import type { Rigs } from '../motion/rigs'
+import { boarded, ride, type Aboard } from './fx'
 
 const cloth = new THREE.PlaneGeometry(1, 1, 24, 8)
 cloth.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0.95)
@@ -47,7 +49,7 @@ function pole(parts: [number, number, number, number, number, number, number][])
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
   return g
 }
-interface Made { sig: string; o: THREE.Group; cloth: THREE.Mesh<THREE.PlaneGeometry, THREE.RawShaderMaterial>; wood: THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial> | null; p: THREE.Vector3; far: number }
+interface Made { sig: string; o: THREE.Group; cloth: THREE.Mesh<THREE.PlaneGeometry, THREE.RawShaderMaterial>; wood: THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial> | null; p: THREE.Vector3; far: number; on?: Aboard }
 /** Every flag that stands, hangs or lies in the loaded land. */
 export class Flags {
   private made = new Map<string, Made>()
@@ -95,7 +97,7 @@ export class Flags {
       let stick: Made['wood'] = null
       if (parts.length) { stick = new THREE.Mesh(pole(parts), this.r.modelMaterial()); o.add(stick) }
       this.r.models.add(o)
-      this.made.set(k, { sig, o, cloth: c, wood: stick, p: o.position, far: (60 + W * 26) * Math.sqrt(K) })
+      this.made.set(k, { sig, o, cloth: c, wood: stick, p: o.position, far: (60 + W * 26) * Math.sqrt(K), on: boarded(o) })
       this.t = 0
     }
   }
@@ -122,7 +124,8 @@ export class Flags {
     this.mark(null)
     this.rim = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1.03, 1.03)), new THREE.LineBasicMaterial({ color })); this.rim.position.z = 0.02; e.cloth.add(this.rim)
   }
-  update(dt: number, eye: THREE.Vector3, lightAt: (x: number, y: number, z: number) => [number, number]) {
+  update(dt: number, eye: THREE.Vector3, lightAt: (x: number, y: number, z: number) => [number, number], rigs: Rigs) {
+    for (const e of this.made.values()) ride(e.o, e.on, rigs)
     const fresh = (this.t -= dt) <= 0
     if (fresh) this.t = 0.7
     for (const e of this.made.values()) {

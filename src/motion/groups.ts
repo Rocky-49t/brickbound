@@ -43,7 +43,7 @@ export function groupOf(w: World, meta: MetaMap, x: number, y: number, z: number
   const one = posKey(...p); return { cells: [one], over: false, box: [p[0], p[1], p[2], p[0] + 1, p[1] + 1, p[2] + 1] }
 }
 
-export interface Spun { blades: number; radius: number; round: boolean; /** The blocks that turn. */ cells: number[] }
+export interface Spun { blades: number; radius: number; round: boolean; /** How many layers it is thick, counted from its hub. */ wide: number; /** The blocks that turn. */ cells: number[] }
 /** What hangs on a hub, looked at as a propeller or a wheel. */
 export function spunOn(w: World, meta: MetaMap, rigs: Rigs, r: Rig | null, p: V3, axis: V3): Spun | null {
   const k = posKey(...p), kid = [...rigs.map.values()].find((q) => q.at === k && q.parent === (r?.id ?? 0)), cells: [V3, number][] = [], keys: number[] = []
@@ -52,12 +52,13 @@ export function spunOn(w: World, meta: MetaMap, rigs: Rigs, r: Rig | null, p: V3
   else { const s = w.get(...p), g = groupOf(w, meta, ...p, s); for (const q of g.cells) { const c = keyPos(q) as V3; cells.push([c, w.get(...c)]); keys.push(q) } }
   if (!cells.length) return null
   const n = axis.findIndex((v) => v !== 0), a = (n + 1) % 3, b = (n + 2) % 3
-  let R = 0, blades = 0, off = 0, amax = 0, bmax = 0, depth = 0; const flat = new Set<string>()
+  let wide = 1, R = 0, blades = 0, off = 0, amax = 0, bmax = 0, depth = 0; const flat = new Set<string>()
   for (const [c, s] of cells) {
+    wide = Math.max(wide, (c[n] - mid[n]) * Math.sign(axis[n]) + 1)
     const u = c[a] - mid[a], v = c[b] - mid[b], d = Math.hypot(u, v); depth = Math.max(depth, Math.abs(c[n] - mid[n])); if (d < 0.5) continue
     off++; R = Math.max(R, d); amax = Math.max(amax, Math.abs(u)); bmax = Math.max(bmax, Math.abs(v)); flat.add(u + ',' + v)
     const sh = defOf(s).shape; if (sh === 'wing' || sh === 'flap' || sh.startsWith('trapdoor') || (sh !== 'cube' && volumeOf(s) < 0.8 && volumeOf(s) > 0.02)) blades++
   }
   const rad = Math.max(amax, bmax) + 0.5, ring = 2 * Math.PI * (rad - 0.5)
-  return { blades, radius: rad, round: off >= 4 && amax === bmax && flat.size >= Math.min(ring * 0.7, Math.PI * rad * rad * 0.6) && depth <= 2, cells: keys }
+  return { blades, wide, radius: rad, round: off >= 4 && amax === bmax && flat.size >= Math.min(ring * 0.7, Math.PI * rad * rad * 0.6) && depth <= 2, cells: keys }
 }
