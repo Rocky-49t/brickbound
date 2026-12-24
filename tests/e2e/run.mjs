@@ -61,7 +61,43 @@ async function together(user, q) {
   return { a, b, id }
 }
 
+/** Puts a vehicle from the library on a road, and gives a page the means to look at it, sit in it and drive. */
+const wheels = async (p) => p.evaluate(async () => {
+  const W = await import('/brickbound/src/engine/world.ts'), g = __game, R = () => [...g.session.rigs].filter((r) => !r.parent)[0]
+  window.car = { R, count: () => { const r = R(); return r ? g.session.rigs.family(r).reduce((n, q) => n + q.count, 0) : 0 }, spot: () => { const r = R(); return r ? { x: r.P[0], y: r.P[1], z: r.P[2], v: Math.hypot(...r.v), own: r.owner, n: car.count() } : null },
+    seat: (role) => { const r = R(), c = g.session.rigs.of(r), i = c.list('seat').find((j) => (g.session.meta.get(W.posKey(...c.pos(j)))?.cfg?.role === 'driver') === (role === 'driver')); return c.pos(i) },
+    near: (role) => { const at = car.seat(role), q = R().real(at[0] + 0.5, at[1] + 1.2, at[2] + 0.5); g.p.flying = false; g.p.put(...q) }, sit: (role) => g.pilot.sit(...car.seat(role)),
+    keys: (...l) => { __hud.screen = 'none'; for (const k of ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'Space']) if (l.includes(k)) g.keys.add(k); else g.keys.delete(k) } }
+  setInterval(() => { if (g.pilot.at) { __hud.screen = 'none'; __hud.locked = true } }, 60)
+})
+const park = (p, id) => p.evaluate(async (id) => {
+  const W = await import('/brickbound/src/engine/world.ts'), C = await import('/brickbound/src/content/blocks.ts'), g = __game, w = g.session.world, e = g.editor, d = __ed; let y = 200; while (y > 1 && !w.get(0, y, 20)) y--; y++
+  const b = new W.BatchBuilder(w); for (let x = -7; x <= 7; x++) for (let z = -150; z <= 12; z++) b.set(x, y - 1, z, C.S('asphalt')); g.commit(b.build(w), 'road')
+  g.p.flying = true; g.p.put(6, y + 2, 6); e.toggle(); d.vary = d.spin = false; d.ready = d.goes = true; d.tool = d.phase = 'stamp'; e.asset = { id, seed: 0, turns: 0 }; e.clip = e.build(id, 0, 0); e.hit = { dir: 2, x: 0, y: y - 1, z: 0, dist: 5 }; e.at = [0, y, 0]; e.stamp(); e.toggle(); __hud.screen = 'none'
+}, id)
+const nearly = (a, b, d = 0.6) => a && b && Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < d
+const same = async (a, b, m, t = 40) => { let u, v; for (let i = 0; i < t; i++) { [u, v] = await Promise.all([a.evaluate(() => car.spot()), b.evaluate(() => car.spot())]); if (nearly(u, v) && u.n === v.n) return u; await a.waitForTimeout(150) } throw new Error(`${m}: ${JSON.stringify(u)} and ${JSON.stringify(v)}`) }
+
 const all = [
+  () => scenario('vehicles', async (user) => {
+    const { a, b, id } = await together(user, ''); await wheels(a); await wheels(b); await park(a, 'roadster')
+    await until(a, () => car.count() > 60, 0, 'the car is set going'); await until(b, () => car.count() > 60, 0, 'the guest sees the car'); await same(a, b, 'it stands in the same place for both')
+    // The guest drives and the host rides along.
+    await b.evaluate(() => car.near('driver')); await b.waitForTimeout(700); await b.evaluate(() => car.sit('driver')); await until(b, () => car.spot().own === __game.session.pid, 0, 'the guest has the wheel')
+    await a.evaluate(() => car.near('rider')); await a.waitForTimeout(500); await a.evaluate(() => car.sit('rider')); await until(a, () => !!__game.pilot.at && __game.pilot.at !== 0, 0, 'the host sits beside the driver')
+    await b.evaluate(() => car.keys('KeyW')); await until(a, () => car.spot().z < -25, 0, 'the host sees the car drive off'); const far = await Promise.all([a.evaluate(() => { const s = car.spot(), q = __game.p.body; return Math.hypot(q.x - s.x, q.z - s.z) }), b.evaluate(() => { const s = car.spot(), o = [...__game.session.players.values()].find((p) => p.pid !== __game.session.pid); return Math.hypot(o.x - s.x, o.z - s.z) })])
+    ok(far[0] < 4, `the host moves along with the car, ${far[0]}`); ok(far[1] < 7, `the guest sees the host aboard, ${far[1]}`)
+    await b.evaluate(() => car.keys('Space')); await until(b, () => car.spot().v < 0.1, 0, 'the car brakes'); const there = await same(a, b, 'it stops in the same place for both')
+    // Someone builds on it.
+    await a.evaluate(async () => { const W = await import('/brickbound/src/engine/world.ts'), g = __game, w = g.session.world, c = g.session.rigs.of(car.R()); for (let i = 0; i < c.n; i++) { const p = c.pos(i); if (!w.get(p[0], p[1] + 1, p[2]) && !w.get(p[0], p[1] + 2, p[2])) { const q = new W.BatchBuilder(w); q.set(p[0], p[1] + 1, p[2], 320); g.commit(q.build(w), 'more'); break } } })
+    await until(b, (n) => car.count() === n + 1, there.n, 'the driver sees the new block on the car'); await b.evaluate(() => car.keys('KeyW')); await until(a, (z) => car.spot().z < z - 12, there.z, 'the car still drives')
+    // The driver's connection is lost at speed.
+    await b.context().close(); await until(a, () => car.spot().own === 0, 0, 'the host takes the car back', 40000); await until(a, () => car.spot().v < 0.3, 0, 'the car comes to a stop by itself')
+    const c = await user(); await c.play(id); await wheels(c); await until(c, (n) => car.count() === n, there.n + 1, 'a newcomer gets the car with its new block'); await same(a, c, 'a newcomer sees it where it is')
+    // The host vanishes while the newcomer drives.
+    await c.evaluate(() => car.near('driver')); await c.waitForTimeout(700); await c.evaluate(() => car.sit('driver')); await until(c, () => car.spot().own === __game.session.pid, 0, 'the newcomer has the wheel'); await c.evaluate(() => car.keys('KeyS')); await c.waitForTimeout(1500); await a.context().close()
+    await until(c, () => __game.session.hosting, 0, 'the newcomer takes over the room', 40000); const z = (await c.evaluate(() => car.spot())).z; await c.evaluate(() => car.keys('KeyW')); await until(c, (z) => Math.abs(car.spot().z - z) > 8, z, 'the car drives on in the new room'); ok((await c.evaluate(() => car.count())) === there.n + 1, 'no block was lost')
+  }),
   () => scenario('direct', async (user) => {
     const { a, b, id } = await together(user, '')
     ok(!(await b.evaluate(() => __game.session.relayed)), 'players connect directly')

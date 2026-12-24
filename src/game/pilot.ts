@@ -51,7 +51,15 @@ export class Pilot {
   get outside() { return this.at > 0 && this.view > 0 && !!this.rig }
 
   sit(x: number, y: number, z: number) { const p = this.g.p; if (p.ride) this.g.dismount(); this.s.send({ t: 'sit', x, y, z }) }
-  leave() { if (this.at || this.g.p.seat) this.s.send({ t: 'stand' }) }
+  leave() { this.again = 0; if (this.at || this.g.p.seat) { this.s.send({ t: 'stand' }); if (!this.s.seats.has(this.s.pid)) this.heard() } }
+  /** The seat to have back once the room has moved to another computer. */
+  private again = 0
+  moved(s: string) { if (s === 'moving') this.again = this.at; else if (s === 'live' && this.again) { this.mask = 0; this.ask(0) } }
+  private ask(n: number) {
+    if (!this.again || this.s.state !== 'live') return
+    if (this.s.seats.get(this.s.pid) === this.again || n > 7) { this.again = 0; return this.heard() }
+    const [x, y, z] = keyPos(this.again); this.s.send({ t: 'sit', x, y, z }); setTimeout(() => this.ask(n + 1), 450)
+  }
   /** Something hit something. */
   crashed(m: { id: number; v: number; x: number; y: number; z: number }) {
     const b = this.g.p.body, own = this.rig, d = Math.hypot(m.x - b.x, m.y - b.y, m.z - b.z), aboard = own?.id === m.id || (this.g.p.deck && this.s.rigs.root(this.g.p.deck).id === m.id)
@@ -62,7 +70,7 @@ export class Pilot {
   /** The host said who sits where. */
   heard() {
     const k = this.s.seats.get(this.s.pid) ?? 0, P = this.g.p, was = this.at
-    if (k === was) return
+    if (k === was || (!k && this.again)) return
     this.at = k
     if (!k) {
       const q = this.s.rigs.at(...this.cell(was)), r = q && this.s.rigs.root(q), out = r && this.s.meta.get(was)?.cfg?.role === 'eject' && !r.still && len(r.v) > 4

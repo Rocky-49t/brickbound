@@ -153,7 +153,7 @@ export class Game {
       players: () => { this.cast.sync(); this.roster() },
       chat: (m) => this.chatLine(m),
       env: () => this.refreshRole(),
-      state: (s, d) => { if (s === 'ended') { hud.ended = d ?? 'The game ended'; hud.status = ''; this.unlock() } else hud.status = s === 'moving' ? 'Switching host. You can keep playing.' : '' },
+      state: (s, d) => { this.pilot?.moved(s); if (s === 'ended') { hud.ended = d ?? 'The game ended'; hud.status = ''; this.unlock() } else hud.status = s === 'moving' ? 'Switching host. You can keep playing.' : '' },
       act: (m) => this.act(m),
       saved: (ok, msg) => { hud.saved = ok ? 'saved' : 'failed'; if (!ok) toast(`Could not save: ${msg}`); else if (this.ready) void this.autoThumb() },
       ahead: (def) => this.stream.warm(def, () => {
@@ -850,7 +850,6 @@ export class Game {
       case 'boom': return this.boom(m.x, m.y, m.z, m.p)
       case 'crash': return this.pilot.crashed(m)
       case 'hiss': sound.fx('hiss', at, m.g ?? 1); this.parts.smoke(m.x, m.y, m.z, 7, 0.3, 0.9, 0.26); return
-      case 'note': return toast(String(m.text))
       case 'puff': if (m.k === 'clank' || m.k === 'unclank') { sound.fx(m.k === 'clank' ? 'clank' : 'snap', at); if (m.k === 'clank') this.parts.emit(m.x, m.y, m.z, [255, 200, 120], 6, 0.2, 2.2, 0.05, 1); return }
         if (m.k === 'place') { sound.block(defOf(m.s).sound, 'place', at); return }
         if (m.k === 'dig') { this.parts.block(m.x - 0.5, m.y - 0.3, m.z - 0.5, m.s, Math.max(0.3, this.lightAt(m.x, m.y + 0.5, m.z)[0])); sound.block(defOf(m.s).sound, 'break', at); return }

@@ -17,7 +17,7 @@ export class Fleet {
   get w() { return this.s.world }
   get rigs() { return this.s.rigs }
   private say(p: Player, text: string) { this.s.tell(p, { t: 'chat', kind: 'info', from: '', text, own: true }) }
-  private no(p: Player, text: string) { this.s.tell(p, { t: 'refused', text }) }
+  private no(p: Player, text: string) { this.s.tell(p, { t: 'note', text }) }
   get allowed() { return this.s.game.rules.vehicles !== false && this.w.scale === 1 }
 
   request(p: Player, m: any, rank: number) {
