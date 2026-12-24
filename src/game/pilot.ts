@@ -67,7 +67,7 @@ export class Pilot {
     const b = this.g.p.body, own = this.rig, d = Math.hypot(m.x - b.x, m.y - b.y, m.z - b.z), aboard = own?.id === m.id || (this.g.p.deck && this.s.rigs.root(this.g.p.deck).id === m.id)
     sound.fx('crash', aboard ? undefined : m, Math.min(1.4, 0.3 + m.v / 22)); if (m.v > 6) this.g.parts.emit(m.x, m.y, m.z, [255, 205, 130], Math.min(26, Math.round(m.v)), 0.3, 3 + m.v * 0.12, 0.05, 1)
     this.g.shake = Math.max(this.g.shake, aboard ? Math.min(1.6, m.v / 11) : Math.min(0.7, m.v / 14) * Math.max(0, 1 - d / 30))
-    if (aboard && m.v > 10) this.g.survive.landed(3 + (m.v - 9) * 0.45, 'crash')
+    if (aboard && m.v > 14) this.g.survive.landed(3 + (m.v - 13) * 0.75, 'crash')
   }
   /** The host said who sits where. */
   heard(thrown = false) {

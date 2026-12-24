@@ -33,7 +33,7 @@ export class Motion {
   private failed = 0
   private ready() {
     if (this.phys) return true
-    if (rapierReady()) { this.phys = new Physics(this.s.world, this.rigs); this.phys.forces = (h, dt) => this.forces(h, dt); this.phys.ties = () => this.s.ties.list; this.phys.onCrash = (h, v, way) => this.s.crashes.felt(h.r, v, way); return true }
+    if (rapierReady()) { this.phys = new Physics(this.s.world, this.rigs); this.phys.forces = (h, dt) => this.forces(h, dt); this.phys.ties = () => this.s.ties.list; this.phys.under = (r) => this.s.works.drive(r).gives; this.phys.onCrash = (h, v, way) => this.s.crashes.felt(h.r, v, way); return true }
     if (performance.now() - this.failed > 5000) { this.failed = performance.now(); void loadRapier().catch(() => { this.failed = performance.now() }) }
     return false
   }

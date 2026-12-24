@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { B, S } from '../../src/content/blocks'
 import { Crashes } from '../../src/motion/crash'
+import { about } from '../../src/motion/math'
 import type { Rig } from '../../src/motion/rigs'
+import { field, garage } from './garage'
 import { kit } from './rigkit'
 
 type Kit = Awaited<ReturnType<typeof kit>>
@@ -26,6 +28,11 @@ describe('crashes', () => {
       expect(c.list('helm').length).toBe(1); expect((r.cfg.lost as number[]).length / 4).toBe(n - c.n)
     }
     expect(lost[0]).toBeGreaterThan(5); expect(lost[0]).toBeLessThanOrEqual(24); expect(lost[1]).toBeLessThan(lost[0])
+  })
+  it('a plane that dives into the ground is a wreck, one that touches down hard is not', async () => {
+    const g = await garage('propeller_plane', { before: field(-200) }), { k, r } = g, h = hard(k); g.drive(r); const n = k.rigs.of(r).n, down = (v: number, deg: number, y: number) => { const a = (-deg * Math.PI) / 180; r.P = [r.P[0], y, -20]; r.O = about([1, 0, 0], a); r.v = [0, Math.sin(a) * v, -Math.cos(a) * v]; const o = k.phys.held.get(r.id); if (o) k.phys.throw(o) }
+    g.ctl({ gas: 0 }); down(18, 20, 70); k.go(4, () => h.c.update(1 / 60)); expect(k.rigs.of(r).n).toBeGreaterThan(n - 12)
+    down(42, 70, 92); k.go(5, () => h.c.update(1 / 60)); expect(k.rigs.of(r).n).toBeLessThan(n * 0.5); expect([...k.rigs].filter((q) => q.kind === 'wreck').length).toBeGreaterThan(1)
   })
   it('does not break anything when the rule is off', async () => { const k = await kit(), h = hard(k); k.s.game.rules.crashdamage = false; wall(k); const r = brick(k, B.oak_planks), n = k.rigs.of(r).n; against(k, r, 24, h); expect(k.rigs.of(r).n).toBe(n); expect(h.told.length).toBeGreaterThan(0) })
   it('a wing that is no longer joined falls off and flies on by itself', async () => {

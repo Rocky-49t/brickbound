@@ -10,6 +10,8 @@ import type { Tie } from './ties'
 
 const ROUND = new Set(['wheel', 'rail_truck'])
 export const GRAVITY = 20
+/** Who bumps into whom: everything into everything, but the low edge of something on wheels rolls over land and ramps. */
+const LAND = 0x0001ffff, BODY = 0x0002ffff, EDGE = 0x00040000
 /** Land goes in and out in cubes of this size. */
 const SQ = 16
 const sq = (x: number, y: number, z: number) => ((x + 8192) * 16384 + (z + 8192)) * 64 + y
@@ -23,7 +25,9 @@ export const rapierReady = () => !!R
 export interface Held {
   r: Rig; body: RigidBody; free: boolean
   /** Shapes by rig: a crane's arm is a part of the crane. */
-  shapes: Map<number, { rev: number; packed: number; list: { c: Collider; at: V3 }[]; p: V3; q: Quat }>
+  shapes: Map<number, { rev: number; packed: number; list: { c: Collider; at: V3; low?: boolean }[]; p: V3; q: Quat }>
+  /** Its wheels carry it over steps, so its low edge does not catch on them. */
+  rolls: boolean
   mass: number; com: V3; inertia: number[]; stale: boolean
   /** Forces of this step, around the centre of weight. */
   f: V3; t: V3
@@ -56,6 +60,8 @@ export class Physics {
   forces: (h: Held, dt: number) => void = () => {}
   /** Called when two things meet hard: how much speed was lost, and which way it was pushed. */
   onCrash: (h: Held, loss: number, way: V3) => void = () => {}
+  /** Below this height, in the yard, a body gives way to the land while its wheels carry it. */
+  under: (r: Rig) => ((x: number, z: number) => number) | null = () => null
   /** Couplings and ropes between things. */
   ties: () => Tie[] = () => []
   private joints = new Map<number, { j: ImpulseJoint; a: RigidBody; b: RigidBody; sig: string }>()
@@ -80,8 +86,8 @@ export class Physics {
     if (a && a.length) {
       const odd: [number, number, number, number][] = []
       for (let y = y0; y < y0 + SQ; y++) for (let z = z0; z < z0 + SQ; z++) for (let x = x0; x < x0 + SQ; x++) { const s = a[((y & 31) << 10) | ((z & 31) << 5) | (x & 31)]; if (!SOLID[s]) continue; if (CUBE[s]) vox.push(x - O[0], y - O[1], z - O[2]); else odd.push([x, y, z, s]) }
-      if (vox.length) out.push((v = this.room.createCollider(R!.ColliderDesc.voxels(new Int32Array(vox), { x: 1, y: 1, z: 1 }).setFriction(0.6))))
-      for (const b of weld(boxesIn(w, odd))) out.push(this.room.createCollider(R!.ColliderDesc.cuboid((b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2).setTranslation((b[0] + b[3]) / 2 - O[0], (b[1] + b[4]) / 2 - O[1], (b[2] + b[5]) / 2 - O[2]).setFriction(0.6)))
+      if (vox.length) out.push((v = this.room.createCollider(R!.ColliderDesc.voxels(new Int32Array(vox), { x: 1, y: 1, z: 1 }).setFriction(0.6).setCollisionGroups(LAND))))
+      for (const b of weld(boxesIn(w, odd))) out.push(this.room.createCollider(R!.ColliderDesc.cuboid((b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2).setTranslation((b[0] + b[3]) / 2 - O[0], (b[1] + b[4]) / 2 - O[1], (b[2] + b[5]) / 2 - O[2]).setFriction(0.6).setCollisionGroups(LAND)))
     }
     if (v) for (const [i, j, k] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) { const o = this.land.get(sq(X + i, Y + j, Z + k)); if (o?.vox) v.combineVoxelStates(o.vox, 0, 0, 0) }
     this.land.set(sq(X, Y, Z), { c: out, vox: v, at: this.tick, full: vox.length === SQ ** 3 * 3 })
@@ -109,7 +115,7 @@ export class Physics {
     let h = this.held.get(r.id); const fresh = !h
     if (!h) {
       const O = this.origin, d = (free ? R!.RigidBodyDesc.dynamic() : R!.RigidBodyDesc.kinematicPositionBased()).setTranslation(r.P[0] - O[0], r.P[1] - O[1], r.P[2] - O[2]).setRotation({ x: r.O[0], y: r.O[1], z: r.O[2], w: r.O[3] }).setLinvel(...r.v).setAngvel({ x: r.w[0], y: r.w[1], z: r.w[2] }).setCanSleep(false).setLinearDamping(0).setAngularDamping(0)
-      h = { r, body: this.room.createRigidBody(d), free, shapes: new Map(), mass: 1, com: [0, 0, 0], inertia: [1, 1, 1, 0, 0, 0], stale: true, f: [0, 0, 0], t: [0, 0, 0], cw: [...r.P], waiting: false, was: [...r.v] }
+      h = { r, body: this.room.createRigidBody(d), free, shapes: new Map(), mass: 1, com: [0, 0, 0], inertia: [1, 1, 1, 0, 0, 0], stale: true, f: [0, 0, 0], t: [0, 0, 0], cw: [...r.P], waiting: false, was: [...r.v], rolls: false }
       this.held.set(r.id, h)
     } else if (h.free !== free) { h.free = free; h.body.setBodyType(free ? R!.RigidBodyType.Dynamic : R!.RigidBodyType.KinematicPositionBased, true); if (free) this.throw(h) }
     this.shape(h); if (fresh) this.throw(h)
@@ -185,20 +191,27 @@ export class Physics {
     h.body.setAdditionalMassProperties(m.mass, { x: m.com[0], y: m.com[1], z: m.com[2] }, { x: I[0], y: I[1], z: I[2] }, { x: f[0], y: f[1], z: f[2], w: f[3] }, true)
   }
   private build(h: Held, r: Rig, c: Census) {
-    const vox: number[] = [], core: V3[] = [], odd: [number, number, number, number][] = [], list: { c: Collider; at: V3 }[] = [], fx = Math.floor(r.pv[0]), fy = Math.floor(r.pv[1]), fz = Math.floor(r.pv[2])
-    for (let i = 0; i < c.n; i++) { const s = c.st[i]; if (!SOLID[s]) continue; const [x, y, z] = c.pos(i); if (ROUND.has(defOf(s).key)) { core.push([x + 0.5 - r.pv[0], y + 0.5 - r.pv[1], z + 0.5 - r.pv[2]]); continue } if (CUBE[s]) vox.push(x - fx, y - fy, z - fz); else odd.push([x, y, z, s]) }
+    const under = r === h.r ? this.under(r) : null, low: number[][] = [], vox: number[] = [], core: V3[] = [], odd: [number, number, number, number][] = [], list: { c: Collider; at: V3; low?: boolean }[] = [], fx = Math.floor(r.pv[0]), fy = Math.floor(r.pv[1]), fz = Math.floor(r.pv[2])
+    for (let i = 0; i < c.n; i++) { const s = c.st[i]; if (!SOLID[s]) continue; const [x, y, z] = c.pos(i); if (ROUND.has(defOf(s).key)) { core.push([x + 0.5 - r.pv[0], y + 0.5 - r.pv[1], z + 0.5 - r.pv[2]]); continue } if (under && y < under(x + 0.5, z + 0.5) - 0.02) { for (const b of CUBE[s] ? [[x, y, z, x + 1, y + 1, z + 1]] : boxesIn(this.w, [[x, y, z, s]])) low.push(b); continue } if (CUBE[s]) vox.push(x - fx, y - fy, z - fz); else odd.push([x, y, z, s]) }
     // Slabs, panes and the like keep their true shape: a car has to fit through a doorway. Rows of them become one long box.
     let bs = weld(boxesIn(this.w, odd))
+    // What is low is cut in two: the lower part gives way to the land. At the outer edge, where nothing stands above it far and wide, a thin strip stays on top, to stop at walls.
+    const give: number[][] = [], keep: number[][] = []
+    for (const b of low) { const x = Math.floor(b[0] + 0.01), y = Math.floor(b[1] + 0.01) + 1, z = Math.floor(b[2] + 0.01); let up = [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, k]) => SOLID[this.w.get(x + i, y - 1, z + k)]); for (let i = -2; i < 3 && !up; i++) for (let k = -2; k < 3 && !up; k++) up = !!SOLID[this.w.get(x + i, y, z + k)]
+      const t = Math.max(b[1], Math.min(under!(x + 0.5, z + 0.5), up ? b[4] : b[4] - 0.15)); if (t > b[1] + 0.02) give.push([b[0], b[1], b[2], b[3], t, b[5]]); if (b[4] > t + 0.02) keep.push([b[0], t > b[1] + 0.02 ? t : b[1], b[2], b[3], b[4], b[5]]) }
     if (bs.length > 1200) { for (const o of odd) vox.push(o[0] - fx, o[1] - fy, o[2] - fz); bs = [] }
     // Two centimetres narrower on every side than it looks: a train fits its platform and a lift its shaft without a gap, and must not catch on them.
     const o = c.box, kx = 1 - 0.04 / Math.max(1, o[3] - o[0]), kz = 1 - 0.04 / Math.max(1, o[5] - o[2]), mx = (o[0] + o[3]) / 2 - r.pv[0], mz = (o[2] + o[5]) / 2 - r.pv[2], X = (x: number) => mx + (x - mx) * kx, Z = (z: number) => mz + (z - mz) * kz
-    const put = (d: Rapier.ColliderDesc, at: V3) => list.push({ c: this.room.createCollider(d.setTranslation(...at).setDensity(0).setFriction(0.5), h.body), at })
+    const put = (d: Rapier.ColliderDesc, at: V3, low = false) => list.push({ c: this.room.createCollider(d.setTranslation(...at).setDensity(0).setFriction(0.5).setCollisionGroups(low && h.rolls ? EDGE : BODY), h.body), at, low })
     if (vox.length) put(R!.ColliderDesc.voxels(new Int32Array(vox), { x: kx, y: 1, z: kz }), [X(fx - r.pv[0]), fy - r.pv[1], Z(fz - r.pv[2])])
     // Wheels feel their way over the ground themselves; only their middle is hard.
-    for (const p of core) put(R!.ColliderDesc.ball(0.2), p)
-    for (const b of bs) put(R!.ColliderDesc.cuboid(((b[3] - b[0]) / 2) * kx, (b[4] - b[1]) / 2, ((b[5] - b[2]) / 2) * kz), [X((b[0] + b[3]) / 2 - r.pv[0]), (b[1] + b[4]) / 2 - r.pv[1], Z((b[2] + b[5]) / 2 - r.pv[2])])
+    for (const p of core) put(R!.ColliderDesc.ball(0.2), p, true)
+    for (const [l, soft] of [[bs, false], [weld(keep), false], [weld(give), true]] as const) for (const b of l) put(R!.ColliderDesc.cuboid(((b[3] - b[0]) / 2) * kx, (b[4] - b[1]) / 2, ((b[5] - b[2]) / 2) * kz), [X((b[0] + b[3]) / 2 - r.pv[0]), (b[1] + b[4]) / 2 - r.pv[1], Z((b[2] + b[5]) / 2 - r.pv[2])], soft)
     return list
   }
+
+  /** Lets the low edge of something give way to the land, or not. */
+  rolls(h: Held, on: boolean) { if (h.rolls === on) return; h.rolls = on; for (const s of h.shapes.values()) for (const l of s.list) if (l.low) l.c.setCollisionGroups(on ? EDGE : BODY) }
 
   // ------------------------------------------------------------ a step
   /** Adds a force (in newtons) at a real place. */

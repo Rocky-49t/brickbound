@@ -1,8 +1,9 @@
-import { defOf, DIR6, ROT_DIR } from '../content/blocks'
+import { defOf, DIR6, ROT_DIR, SOLID } from '../content/blocks'
 import { fluidAt, raycast } from '../engine/physics'
 import { keyPos, posKey, type World } from '../engine/world'
 import { GIVES } from '../works/power'
 import type { Cfg } from '../net/codec'
+import type { Census } from './census'
 import { Hull, waterAt } from './hull'
 import { floorAt, grip } from './land'
 import { follow, pace, rails, type Line } from './rails'
@@ -28,8 +29,14 @@ export interface Flap extends Part { n: V3; pitch: number; roll: number; yaw: nu
 interface Wing { r: Rig; p: V3; n: V3 }
 
 /** Everything about one vehicle that makes it go, and the forces that follow from it. */
+/** Where along its width a wheel feels the ground, and where when it is fast. */
+const FEEL = [-1, -0.72, -0.42, 0, 0.42, 0.72, 1], AHEAD = [...FEEL, 1.04, 1.08]
 /** How far the body stands above where its wheels were built, so that it does not scrape along the ground. */
 export const LIFT = 0.2
+/** How high a step a wheel gets over: single blocks with every size, two blocks from size 2 on. */
+export const climbs = (w: { R: number; track: boolean }) => clamp(w.R * 2, w.track ? 2 : 1.25, 3)
+/** How high a step it takes in its stride. Anything higher costs speed. */
+const easily = (w: { R: number; track: boolean }) => (w.track ? 1.2 : w.R * 1.3)
 export class Drive {
   hull = new Hull()
   wheels: Wheel[] = []; /** The big wheels of an engine on rails: they turn with it and carry nothing. */ idle: Wheel[] = []; props: Prop[] = []; flaps: Flap[] = []; wings: Wing[] = []; burners: Part[] = []; engines: Part[] = []
@@ -45,6 +52,10 @@ export class Drive {
   private trim = 0; private area = 1
   /** Any wheel on the ground; in the water; how fast it goes ahead. */
   grounded = false; afloat = false; speed = 0; airborne = false
+  /** Below this height, in the yard, the body gives way to steps while the wheels carry it, and the places there that feel the ground. */
+  gives: ((x: number, z: number) => number) | null = null; private belly: V3[] = []; private off = 1; private hard = false
+  /** Its wheels stand on something that can move itself. */
+  private aboard = false
   /** Couplings to something else, so the brakes stay open. */
   towed = false
   level = 1
@@ -115,6 +126,21 @@ export class Drive {
     // A plane rolls; its propellers do the pulling.
     if (this.wings.length > 3 && this.props.length) for (const w of this.wheels) if (w.auto) w.drives = false
     this.face = [seen[0].size, seen[1].size, seen[2].size]
+    this.feel(C)
+  }
+  /** How high a step its wheels get over, and where its belly could touch it. */
+  private feel(C: Census) {
+    this.gives = null; this.belly = []; if (!this.wheels.length || this.wheels.some((w) => w.rail)) return
+    const l = this.fwd, s = this.side, W = this.wheels.map((w) => ({ p: w.r === this.r ? w.p : this.r.local(...w.r.real(...w.p)), w })), foot = Math.min(...W.map((q) => q.p[1] - q.w.R)), under = Math.min(...W.map((q) => q.p[1] - q.w.R + climbs(q.w))), most = foot + Math.ceil(under - foot - 0.55) + 0.6, f0 = Math.min(...W.map((q) => dot(q.p, l))), f1 = Math.max(...W.map((q) => dot(q.p, l)))
+    // Ahead of the front wheels and behind the rear ones it gives way a little higher up, like a bumper that is cut back.
+    const gives = (this.gives = (x: number, z: number) => { const f = x * l[0] + z * l[2], d = Math.max(f - f1, f0 - f), near = Math.min(...W.map((q) => Math.abs(dot(q.p, l) - f))); const y = under + clamp((d - 0.5) * 0.4, 0, 0.6) + (this.wings.length > 3 ? 0 : clamp((near - 2.5) * 0.25, 0, 0.8)); return d > 0 && !this.towed ? Math.min(y, Math.max(under, most)) : y })
+    const a: [number, V3][] = []; let lo = 1e9, hi = -1e9, ls = 1e9, hs = -1e9
+    const low = new Map<number, number>(); for (let i = 0; i < C.n; i++) if (SOLID[C.st[i]]) { const [x, y, z] = C.pos(i); if (y < gives(x + 0.5, z + 0.5) - 0.02) { const k = posKey(x, 0, z); if ((low.get(k) ?? 1e9) > y) low.set(k, y) } }
+    for (const [k, y] of low) { const [x, , z] = keyPos(k), p: V3 = [x + 0.5, y, z + 0.5], f = dot(p, l), g = dot(p, s); lo = Math.min(lo, f); hi = Math.max(hi, f); ls = Math.min(ls, g); hs = Math.max(hs, g); a.push([y, p]) }
+    // At most three across and a dozen along, the lowest of each patch.
+    const nl = Math.min(12, Math.round(hi - lo) + 1), ns = Math.min(3, Math.round(hs - ls) + 1), best = new Map<number, [number, V3]>()
+    for (const q of a) { const i = Math.round(((dot(q[1], l) - lo) / Math.max(0.01, hi - lo)) * (nl - 1)), j = Math.round(((dot(q[1], s) - ls) / Math.max(0.01, hs - ls)) * (ns - 1)), o = best.get(i * 4 + j); if (!o || q[0] < o[0]) best.set(i * 4 + j, q) }
+    this.belly = [...best.values()].map((q) => q[1])
   }
   /** Turns propellers and block-built wheels, as a picture only. */
   whirl(dt: number) {
@@ -155,8 +181,8 @@ export class Drive {
       const drag = 1.15 * share * (1 + V * 0.03); for (const [a, k] of [[fw, 1.3], [rt, 1.5], [up, 1.1]] as const) twist(mul(a, -dot(r.w, a) * spinUp(a) * Math.min(drag * k, 0.6 / dt)))
     }
     // ---- wheels
-    this.grounded = false
-    if (n) this.rollOn(h, dt, push, { m: m + load, up, fw, v, g, twist, spinUp })
+    this.grounded = this.aboard = false
+    if (n) { this.rollOn(h, dt, push, { m: m + load, up, fw, v, g, twist, spinUp }); this.slide(h, dt, phys, push, m + load, up, v); if (this.level && this.grounded && !this.aboard && this.gives && (this.wings.length < 4 || Math.abs(this.speed) < 9)) this.lean(h, dt, push, twist, m + load, up, fw, rt, spinUp) }
     this.airborne = !this.grounded && !this.afloat
     // ---- air
     const wind = this.wings.length > 3 ? 1.7 : this.afloat ? 3 : 5, [fs, ft, ff] = this.face, dry = 1 - Math.min(1, share) * 0.6
@@ -192,6 +218,33 @@ export class Drive {
     if (fly) push([0, m * clamp(1 - (V / was) ** 2, 0, 1) * (GRAVITY + clamp(-v[1], 0, 5) * 7), 0], h.cw)
   }
 
+  /** The low edge of the body: carried softly over steps while the wheels are down, hard when it lands on its belly. */
+  private slide(h: Held, dt: number, phys: Physics, push: (f: V3, at: V3) => void, m: number, up: V3, v: V3) {
+    this.off = this.grounded ? 0 : this.off + dt; if (this.off > 0.35 || up[1] < 0.55) this.hard = true; else if (v[1] > -9 && this.off === 0) this.hard = false
+    const soft = !this.hard && !!this.gives; phys.rolls(h, soft); if (!soft) return
+    for (const p of this.belly) {
+      const at = this.r.real(...p), hit = floorAt(this.w, at[0] + v[0] * 0.05, at[1] + 1.05, at[2] + v[2] * 0.05, 1.1); if (!hit) continue
+      const deep = hit[0] - at[1]; if (deep <= 0) continue; this.off = Math.min(this.off, 0.2)
+      const vy = v[1] + h.r.w[2] * (at[0] - h.cw[0]) - h.r.w[0] * (at[2] - h.cw[2]); push([0, clamp(m * GRAVITY * Math.min(2.2, deep * 2.6) - m * vy * 3, 0, m * 60) / 4, 0], at)
+    }
+  }
+
+  /** Which way the land goes up and down under it and just ahead, a little behind what it is. */
+  private rise = 0
+  /** Quiet help on rough land: the nose follows the land ahead, so that it does not run into the other side of a dip. */
+  private lean(h: Held, dt: number, push: (f: V3, at: V3) => void, twist: (t: V3) => void, m: number, up: V3, fw: V3, rt: V3, spinUp: (a: V3) => number) {
+    const V = this.speed, way = V < -0.5 ? -1 : 1, half = this.size[2] / 2, l = Math.hypot(fw[0], fw[2]) || 1, u = [fw[0] / l, fw[2] / l], c = this.r.middle(), low = c[1] - this.size[1] / 2
+    const at = (d: number) => { const q = floorAt(this.w, c[0] + u[0] * d, low + 2.6 + Math.max(0, fw[1] * d), c[2] + u[1] * d, 6); return q && q[0] < low + 2.59 + Math.max(0, fw[1] * d) ? q[0] : null }
+    let a = 0, n = 0, b = 0, k = 0, x = 0, y = 0
+    for (const e of [0.4, 1, 1.5]) { const d = way * (half + Math.abs(V) * 0.12 * e), q = at(d); if (q !== null) { a += q; x += d; n++ } }
+    for (const e of [0.2, 0.6, 0.9]) { const d = -way * half * e, q = at(d); if (q !== null) { b += q; y += d; k++ } }
+    if (!n || !k) return
+    const want = clamp(Math.atan2((a / n - b / k) * Math.sign(x / n - y / k), Math.abs(x / n - y / k)), -0.7, 0.7); this.rise += (want - this.rise) * Math.min(1, dt * 9)
+    const now = Math.asin(clamp(fw[1], -1, 1)), I = spinUp(rt), most = m * GRAVITY * this.size[2] * 0.35; twist(mul(rt, clamp(I * ((this.rise - now) * 40 - dot(h.r.w, rt) * 9), -most, most)))
+    // Land that rises steeply right ahead: it slows down before it gets there.
+    const steep = (want - now) * way; if (steep > 0.25 && Math.abs(V) > 8) push(mul(fw, -Math.sign(V) * m * Math.min(45, (Math.abs(V) - 7) * steep * 9)), h.cw)
+  }
+
   /** What the outside of a wheel made of blocks is like to roll on: rubber grips, metal slips, cloth bounces. */
   private rim(cells: number[]): { hold: number; bounce: number } {
     let n = 0, hold = 0, bounce = 0
@@ -217,17 +270,19 @@ export class Drive {
       const at = w.r.real(...w.p), soft = clamp(Number(w.cfg.soft ?? 1) + (w.bounce ?? 0) * 0.7, 0, 2.5), S0 = (0.2 + 0.14 * w.R) * (0.6 + soft * 0.4), Rv = Math.max(1.55, w.R * 1.25), reach = w.R + S0 + LIFT + 0.7
       const want = c.steer * w.steers * (w.track ? 0 : lim); w.angle += clamp(want - w.angle, -dt * 2.6, dt * 2.6)
       const f0 = w.angle ? spin(about(up, -w.angle), fw) : fw, flat = norm([f0[0], 0, f0[2]]), side = norm(cross(f0, up))
-      let E = -1e9, ground = 0, on: Rig | null = null
-      for (const k of [-1, -0.72, -0.42, 0, 0.42, 0.72, 1]) {
-        const o = k * Rv * 0.985, x = at[0] + flat[0] * o, z = at[2] + flat[2] * o, sag = Rv - Math.sqrt(Math.max(0, Rv * Rv - o * o)), top = at[1] + 0.75 + (f0[1] || 0) * o, hit = floorAt(this.w, x, top, z, reach + 1.6)
+      let E = -1e9, ground = 0, on: Rig | null = null, y0 = -1e9, y1 = -1e9; const over = Math.max(0.75, w.R)
+      // It feels its way as a larger wheel would, and at speed a little ahead as well, for land that rises.
+      for (const k of V > 4 ? AHEAD : FEEL) {
+        const far = Math.abs(k) > 1, o = far ? Math.sign(this.speed) * (Rv + V * (k - 1)) : k * Rv * 0.985, x = at[0] + flat[0] * o, z = at[2] + flat[2] * o, sag = far ? Math.abs(o) * 0.38 : Rv - Math.sqrt(Math.max(0, Rv * Rv - o * o)), top = at[1] + over + (f0[1] || 0) * o, hit = floorAt(this.w, x, top, z, reach + 1.6)
         let y = hit ? hit[0] : -1e9, s = hit ? hit[1] : 0, u: Rig | null = null
         for (const g of others) { const d = unspin(g.O, [0, -1, 0]), t = raycast(this.w, ...g.local(x, top, z), ...d, reach + 1.6); if (t && t.dist > 0 && top - t.dist > y) { y = top - t.dist; s = t.state; u = g } }
+        if (k === 0) y0 = y; else if (!far && k * this.speed > 0 && y > y1) y1 = y
         if (y - sag > E) { E = y - sag; ground = s; on = u }
       }
       const d = at[1] - E, x = w.R + S0 + LIFT - d, was = w.on; w.on = x > 0 && ground > 0; w.ground = ground
       w.drop += (clamp(d - w.R, -0.6, S0 + LIFT) - w.drop) * Math.min(1, dt * 18)
       if (!w.on) { w.slip = 0; w.stiff = 1 + ((w.stiff ?? 1) - 1) * Math.max(0, 1 - dt); w.roll += ((this.speed * dt) / w.R) * 0.6; continue }
-      this.grounded = true
+      this.grounded = true; if (on) this.aboard = true
       w.stiff = clamp((w.stiff ?? 1) + clamp(x / S0 - 1, -0.5, 0.5) * dt * 1.2, 0.6, 5)
       const k = (w.stiff * m * g * shares[i]) / S0, vp = sub(add(r.v, cross(r.w, sub(at, r.P))), on ? on.speedAt(at[0], E, at[2]) : [0, 0, 0]), damp = (1.25 - Math.min(1, w.bounce ?? 0) * 0.85) * Math.sqrt(k * m * shares[i]), N = clamp(k * x * (x > S0 * 1.7 ? 1 + (x - S0 * 1.7) * 3 : 1) - damp * vp[1] * (was ? 1 : 0.6), 0, Math.max(5 / n, shares[i] * 4) * Math.max(1, w.stiff) * m * g)
       push([0, N, 0], at)
@@ -238,6 +293,8 @@ export class Drive {
       if (w.drives && pw > 1 && !w.rail) { const top = w.track ? (gas < 0 ? 7 : 13) : gas < 0 ? 9 : 60; F += Math.sign(go) * Math.min(pw / Math.max(3.5, Math.abs(vl)), max) * (Math.abs(vl) > top && Math.sign(vl) === Math.sign(go) ? 0 : 1) * (both ? Math.abs(go) : 1) }
       if (w.rail) F -= clamp(vl * (m / n) * 9, -N * 0.45, N * 0.45) // off the rails it only scrapes along
       F -= clamp(vl * (m / n) * 3, -N * (0.012 + drag * 0.11 * (w.track ? 0.3 : 1 / wide)), N * (0.012 + drag * 0.11 * (w.track ? 0.3 : 1 / wide)))
+      // A step that is high for this wheel takes away speed, but never all of it.
+      if (y0 > -1e8 && y1 - y0 > easily(w) && Math.abs(vl) > 5) F -= Math.sign(vl) * Math.min(m * shares[i] * (Math.abs(vl) - 5) * 3.2, max * 3)
       if (brake && w.cfg.brake !== 'no') F -= clamp(vl * (m / n) * 14, -max * brake, max * brake)
       let L = -vs * (m / n) * Math.min(0.55 / dt, 16) * (both && c.steer ? 0.25 : 1)
       const t = Math.hypot(F, L); w.slip = 0; if (t > max * 1.12) { w.slip = Math.min(1, t / max / 1.12 - 1); F *= (max * 1.12) / t; L *= (max * 1.12) / t }

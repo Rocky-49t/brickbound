@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { B, S } from '../../src/content/blocks'
 import { keepGlue } from '../../src/engine/fine'
 import { flues } from '../../src/works/flues'
 import { posKey } from '../../src/engine/world'
 import { ASSETS } from '../../src/game/editor/assets'
 import '../../src/game/editor/presets'
-import { yawOf } from '../../src/motion/math'
+import { spin, yawOf } from '../../src/motion/math'
 import { field, garage, upright } from './garage'
 import { place } from './presetkit'
 
@@ -37,6 +38,17 @@ describe('cars', () => {
     const g = await garage('off_roader', { before: field(-100) }), { k, r } = g; k.go(2); whole(g)
     k.build((p) => { for (let i = 0; i < 4; i++) for (let z = -20 - i * 5; z > -60; z--) for (let x = -8; x <= 8; x++) p(x, 64 + i, z, k.B.stone) })
     const d = g.drive(r), y = r.P[1]; g.ctl({ gas: 1 }); let top = 0; k.go(6, () => { top = Math.max(top, r.P[1]) }); expect(top).toBeGreaterThan(y + 3); expect(upright(r)).toBeGreaterThan(0.9); expect(d.speed).toBeGreaterThan(8)
+  })
+  it('a road car rolls over slabs and slopes, single blocks cost it speed, and walls stop it', T, async () => {
+    const way = async (lay: (p: (x: number, y: number, z: number, s: number) => void) => void) => { const g = await garage('roadster', { before: field(-200) }), { k, r } = g; k.go(1); k.build(lay); const z = r.P[2], n = k.rigs.of(r).n; g.drive(r); g.ctl({ gas: 1 }); let slow = 99, t = 0; k.go(6, () => { if ((t += 1 / 60) > 1.8 && r.P[2] > -105) slow = Math.min(slow, k.works.drive(r).speed) }); expect(k.rigs.of(r).n).toBe(n); return [z - r.P[2], slow] }, row = (p: (x: number, y: number, z: number, s: number) => void, y: number, z: number, s: number) => { for (let x = -8; x <= 8; x++) p(x, y, z, s) }
+    const flat = await way(() => {}), slabs = await way((p) => { for (let i = 0; i < 10; i++) for (let z = 0; z < 5; z++) row(p, 64, -20 - i * 10 - z, S('stone_slab', 0)) }), curbs = await way((p) => { for (let i = 0; i < 10; i++) for (let z = 0; z < 5; z++) row(p, 64, -20 - i * 10 - z, B.stone) }), hill = await way((p) => { for (let i = 0; i < 6; i++) { row(p, 64 + i, -20 - i * 2, S('stone_slab', 0)); for (let z = -21 - i * 2; z > -200; z--) row(p, 64 + i, z, B.stone) } })
+    expect(slabs[0]).toBeGreaterThan(flat[0] * 0.93); expect(slabs[1]).toBeGreaterThan(14); expect(hill[1]).toBeGreaterThan(9); expect(curbs[1]).toBeGreaterThan(8); expect(curbs[0]).toBeLessThan(flat[0] * 0.92)
+  })
+  it('the off-roader crosses hills made of single blocks and a ledge of two', T, async () => {
+    const g = await garage('off_roader', { before: field(-200) }), { k, r } = g; k.go(1); const H = (x: number, z: number) => Math.round(2.2 * Math.sin(x / 9 + 1) + 2.6 * Math.sin(z / 8) + 1.2 * Math.sin((x + z) / 5))
+    k.build((p) => { for (let z = -14; z > -100; z--) for (let x = -14; x <= 14; x++) { const h = H(x, z) - Math.min(H(x, -14), 0); for (let y = 0; y <= h; y++) p(x, 64 + y, z, B.stone); for (let y = -1; y > h; y--) p(x, 64 + y, z, 0) } })
+    const z0 = r.P[2], n = k.rigs.of(r).n; g.drive(r); k.go(9, () => { const f = spin(r.O, [0, 0, -1]), yaw = Math.atan2(f[0], -f[2]); g.ctl({ gas: 1, steer: Math.max(-1, Math.min(1, -r.P[0] * 0.15 - yaw * 2)) }) }); expect(z0 - r.P[2]).toBeGreaterThan(80); expect(k.rigs.of(r).n).toBe(n); expect(upright(r)).toBeGreaterThan(0.6)
+    const o = await garage('off_roader', { before: field(-200) }); o.k.go(1); o.k.build((p) => { for (let z = -30; z > -90; z--) for (let x = -8; x <= 8; x++) for (let y = 64; y < 66; y++) p(x, y, z, B.stone) }); o.drive(o.r); o.ctl({ gas: 1 }); o.k.go(5); expect(o.r.P[2]).toBeLessThan(-40)
   })
   it('the truck pulls its trailer with a car on it, and the ramp comes down', T, async () => {
     const g = await garage('truck_and_trailer', { before: field(-150) }), { k } = g; k.go(2); whole(g); expect(g.rigs.length).toBe(3)
