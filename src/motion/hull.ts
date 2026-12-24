@@ -64,7 +64,7 @@ export class Hull {
   /** Space in which hot air gathers under balloon blocks. */
   hot = 0; hotAt: V3 = [0, 0, 0]
   /** From the last step: how much is under water (m³), how deep the lowest part is, and the water surface found there. */
-  sunk = 0; depth = 0; level = -1e9; inflow = 0
+  sunk = 0; depth = 0; level = -1e9; inflow = 0; /** Where the water pushes it up. */ mid: V3 = [0, 0, 0]
   /** Everything it could push aside. */
   total = 0
   private sortT = 0
@@ -155,7 +155,7 @@ export class Hull {
       if (s <= 0) continue
       const v = b[j + 3] * (s < 1 ? s : 1); V += v; X += x * v; Y += (s < 1 ? y - 0.5 + s / 2 : y) * v; Z += z * v; if (s > this.depth) this.depth = s
     }
-    if (V > 0.001) { this.sunk = V; push([0, V * WATER * g, 0], [X / V, Y / V, Z / V]) }
+    if (V > 0.001) { this.sunk = V; this.mid = [X / V, Y / V, Z / V]; push([0, V * WATER * g, 0], this.mid) }
     this.sortT -= dt; const sort = this.sortT <= 0; if (sort) this.sortT = 0.25
     for (const q of this.rooms) this.drain(q, r, dt, H, load, sort)
   }

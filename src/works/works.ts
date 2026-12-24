@@ -9,10 +9,11 @@ import { clamp, dot, spin, type V3 } from '../motion/math'
 import type { Rig } from '../motion/rigs'
 import type { Meta } from '../net/codec'
 import { hourOf, type Session } from '../net/session'
+import { ON } from '../content/machines'
 import { Finds } from './finds'
 import { Movers, trackOf } from './movers'
 import { Drafts } from './plans'
-import { BURNS, CHARGE, NEEDS, Power, SMALL, stream, TANK, type Host, type PNet } from './power'
+import { BURNS, CHARGE, GULP, NEEDS, Power, SMALL, stream, TANK, type Host, type PNet } from './power'
 import { Shop } from './shop'
 import { HELM, Signals } from './signals'
 
@@ -22,7 +23,7 @@ const follows = (d: Drive, by: Rig, fwd: V3) => { const f = spin(by.O, fwd), m =
 export const BUSY = 0.625, HAND = 0.75
 /** Blocks that spring back once pressed. */
 const PRESSED = new Uint8Array(1024); for (const b of blocks) if (b.shape === 'button') PRESSED[b.id] = 1
-const POWERED = ['steam_engine', 'combustion_engine', 'motor', 'crank', 'generator', 'battery', 'solar_panel', 'hub', 'wheel', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'drill_head', 'pump', 'winch', 'burner']
+const POWERED = ['steam_engine', 'combustion_engine', 'motor', 'crank', 'generator', 'battery', 'solar_panel', 'hub', 'wheel', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'drill_head', 'pump', 'winch', 'burner', 'jet_engine', 'radar', 'sonar']
 
 /**
  * Everything in a world that works by itself. Everyone knows where machines stand, who drives what and who gets how much power;
@@ -116,14 +117,16 @@ export class Works {
     this.drives.set(r.id, d); return d
   }
   /** What of its power a machine on a vehicle gets. A burner only needs something to burn. */
-  private got(k: number): number { if (!this.finds.is(k, 'burner')) return this.power.share(k); const v = this.val(k); return (v === undefined || Math.abs(v) >= 0.5) && (this.free || (this.s.meta.get(k)?.fire ?? 0) > 0) ? 1 : 0 }
+  private got(k: number): number { if (this.finds.is(k, 'jet_engine')) return this.power.fueled(k, 'jet_engine', undefined) ? 1 : 0; if (!this.finds.is(k, 'burner')) return this.power.share(k); const v = this.val(k); return (v === undefined || Math.abs(v) >= 0.5) && (this.free || (this.s.meta.get(k)?.fire ?? 0) > 0) ? 1 : 0 }
   private hands = new Map<number, number>()
   /** Somebody turns a crank, for as long as they keep saying so. */
   hand(k: number, on: boolean) { if (!this.signals || defOf(this.s.world.get(...keyPos(k))).key !== 'crank') return; if (on) { this.hands.set(k, 0.9); this.signals.show(k + HAND, 100) } else if (this.hands.delete(k)) this.signals.hide(k + HAND) }
   /** Is a real place inside something that keeps the water out? */
-  dry(x: number, y: number, z: number): boolean {
-    for (const r of this.s.rigs) { if (r.parent || r.kind === 'part') continue; const m = r.middle(); if (Math.hypot(m[0] - x, m[1] - y, m[2] - z) > r.radius) continue; const d = this.drives.get(r.id); if (d?.hull.dry(...r.local(x, y, z))) return true }
-    return false
+  dry(x: number, y: number, z: number): boolean { return !!this.within(x, y, z) }
+  /** The vehicle whose hull keeps the water out of a place. */
+  within(x: number, y: number, z: number): Drive | null {
+    for (const r of this.s.rigs) { if (r.parent || r.kind === 'part') continue; const m = r.middle(); if (Math.hypot(m[0] - x, m[1] - y, m[2] - z) > r.radius) continue; const d = this.drives.get(r.id); if (d?.hull.dry(...r.local(x, y, z))) return d }
+    return null
   }
   /** Whoever sits right beside a crank turns it while the vehicle is told to go: oars, pedals and the like. */
   private crew(d: Drive) {
@@ -132,8 +135,8 @@ export class Works {
   /** What is left to burn on a vehicle, in percent, or null where nothing runs out. */
   fuel(r: Rig): number | null {
     if (this.free) return null
-    const d = this.drives.get(r.id); if (!d?.engines.length) return null
-    let have = 0, all = 0, bat = 0, cells = 0, oil = false, steam = 0, fire = 0, motor = false
+    const d = this.drives.get(r.id); if (!d || !(d.engines.length + d.jets.length)) return null
+    let have = 0, all = 0, bat = 0, cells = 0, oil = false, steam = 0, fire = 0, motor = false; if (d.jets.length) oil = true
     for (const e of d.engines) { const key = defOf(this.s.world.get(...keyPos(e.k))).key; if (key === 'combustion_engine') oil = true; else if (key === 'steam_engine') { steam++; if ((this.s.meta.get(e.k)?.fire ?? 0) > 0) fire++ } else if (key === 'motor') motor = true }
     for (const q of this.s.rigs.family(r)) { const c = this.s.rigs.of(q); for (const i of c.list('tank')) { const t = this.s.meta.get(posKey(...c.pos(i)))?.tank; all += TANK; if (t?.[0] === 'fuel') have += t[1] } for (const i of c.list('battery')) { bat += (this.s.meta.get(posKey(...c.pos(i)))?.tank?.[1] ?? 0) / CHARGE; cells++ } }
     const l: number[] = []; if (oil) l.push(all ? (have / all) * 100 : 0); if (steam) l.push((fire / steam) * 100); if (motor && cells) l.push((bat / cells) * 100)
@@ -141,6 +144,7 @@ export class Works {
   }
   /** How hard an engine works, 0–1, or −1 while it stands still. Aboard a vehicle it idles as long as somebody drives. */
   effort(k: number, key: string): number {
+    if (key === 'jet_engine') { const r = this.root(k), j = r && this.drives.get(r.id)?.jets.find((q) => q.k === k); return j && j.burn > 0.02 ? j.burn : -1 }
     const v = this.val(k); if ((v !== undefined && Math.abs(v) < 0.5) || !this.power.fueled(k, key, this.s.meta.get(k))) return -1
     const l = this.power.load.get(k) ?? 0, r = this.root(k); return l > 0.01 || (r && r.kind !== 'part' ? r.live.driver : Math.abs(this.power.turn(k)) > 0.03) ? l : -1
   }
@@ -161,7 +165,7 @@ export class Works {
       if (r.parent || r.kind === 'part' || !R.of(r).n) continue
       const m = r.middle(), own = S.mine(r); if (!own && !S.hosting && Math.hypot(m[0] - e[0], m[2] - e[2]) > 260 + r.radius) continue
       const d = this.drive(r), L = r.live; d.scan(); d.towed = !!r.towed && !!R.get(r.towed)?.live.driver; d.gale = S.env.weather === 'clear' ? 1 : 1.4
-      if (own && !this.mine.has(r.id)) { this.mine.add(r.id); d.hull.fill(L.wet, r); d.heat = L.heat } else if (!own) this.mine.delete(r.id)
+      if (own && !this.mine.has(r.id)) { this.mine.add(r.id); d.hull.fill(L.wet, r); d.take(L.heat) } else if (!own) this.mine.delete(r.id)
       if (own) {
         const by = r.towed ? R.get(r.towed) : undefined; d.ctl = by ? { ...REST, steer: follows(d, by, this.drives.get(by.id)?.fwd ?? [0, 0, -1]), brake: by.live.driver ? Math.max(0, by.live.brake) : 1 } : r.owner === S.pid && r.owner ? S.ctl : { ...REST }
         // Signals at the helm steer it, with or without somebody in it.
@@ -170,6 +174,8 @@ export class Works {
       } else { d.ctl = { gas: L.gas, steer: L.steer, up: L.up, roll: 0, brake: L.brake, aim: null, driver: L.driver }; d.heat = L.heat; if (Math.abs(d.hull.water - L.wet) > 0.4) d.hull.fill(L.wet, r) }
       d.demand(); if (this.signals && L.driver && d.wants.size) this.crew(d)
       if (!own || r.still >= 1.5) this.guess(d, dt, Math.hypot(m[0] - e[0], m[1] - e[1], m[2] - e[2]) < 90)
+      if (d.jets.length) { if (!own) for (const j of d.jets) j.burn += clamp(j.want * this.got(j.k) - j.burn, -dt * 1.6, dt); if (this.signals) for (const j of d.jets) { if (!this.free && j.burn > 0.01) this.power.sip(j.k, (j.burn * dt) / GULP); const p = keyPos(j.k); this.signals.lit(p, S.world.get(...p), j.burn > (S.world.get(...p) & ON.dir ? 0.03 : 0.08)) } }
+      if (this.signals) for (const t of d.tanks) { const s = d.sig(t.k), v = Math.round((s !== undefined ? clamp(s, 0, 1) : L.heat) * 100); if (this.signals.out(t.k) !== v) this.signals.give(t.k, v) }
       this.shopOf(d)
     }
     this.powerT += dt; if (this.powerT >= 0.05) { this.power.step(Math.min(0.25, this.powerT)); this.powerT = 0 }

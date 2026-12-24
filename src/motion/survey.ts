@@ -4,7 +4,7 @@ import { BatchBuilder } from '../engine/world'
 import type { Meta, MetaMap } from '../net/codec'
 import { GIVES, SMALL } from '../works/power'
 import { combine } from './census'
-import { BLADE, PULL, Drive, UNIT } from './drive'
+import { airy, BALLAST, BLADE, Drive, JET, PULL, thirst, UNIT } from './drive'
 import { turnMeta } from './gather'
 import { spunOn } from './groups'
 import { add, dot, mul, sub, type V3 } from './math'
@@ -50,7 +50,8 @@ export function survey(w: World, meta: MetaMap, rigs: Rigs, r: Rig, drive?: Driv
   const list = (...k: string[]) => fam.flatMap((q) => { const c = rigs.of(q); return c.list(...k).map((i) => ({ q, i, k: posKey(...c.pos(i)), key: defOf(c.st[i]).key })) })
   // ---- power
   const eng = d.engines.map((e) => defOf(w.get(...keyPos(e.k))).key), give = eng.reduce((a, k) => a + (GIVES[k] ?? 0), 0), was = d.ctl; d.ctl = { gas: 1, steer: 0, up: 1, brake: 0, roll: 0, aim: null, driver: true }; d.demand(); const need = [...d.wants.values()].reduce((a, v) => a + v, 0); d.ctl = was; if (drive) d.demand()
-  const wheels = d.wheels.length, props = d.props.filter((p) => p.kind !== 'rotor'), wings = d.wings.length, hull = d.hull, kind: Drive['kind'] = wings >= 4 && d.props.length ? 'air' : hull.hot > 8 ? 'ship' : wheels ? 'land' : d.props.length || hull.rooms.length ? 'water' : 'none'
+  const wheels = d.wheels.length, rotors = d.props.filter((p) => p.kind === 'rotor'), props = d.props.filter((p) => p.kind !== 'rotor' && p.kind !== 'tail'), wings = d.wings.length, hull = d.hull, jets = d.jets.filter((j) => !j.up && dot(j.axis, d.fwd) > 0.5).length, lifts = d.jets.filter((j) => j.up).length, ahead = props.length || jets
+  const kind: Drive['kind'] = d.hovers || (rotors.length && hull.hot <= 8 && !(wings >= 4 && ahead)) ? 'heli' : wings >= 4 && ahead ? 'air' : hull.hot > 8 ? 'ship' : wheels ? 'land' : ahead || hull.rooms.length ? 'water' : 'none'
   // ---- floating: how high the water would stand, lying level
   let deep: number | null = null, line: Survey['line'] = null; const y0 = C.box[1], H = C.box[4] - C.box[1]
   if (hull.bulkN) {
@@ -70,15 +71,26 @@ export function survey(w: World, meta: MetaMap, rigs: Rigs, r: Rig, drive?: Driv
       deep = l - y0; line = { x0: C.box[0], x1: C.box[3], z0: C.box[2], z1: C.box[5], y: l }
       const edge = Math.min(...hull.rooms.filter((_, i) => !lost.has(i + 1)).flatMap((q) => { const o: number[] = []; for (let j = 1; j < q.rim.length; j += 3) o.push(q.rim[j]); return o })) + y0 - l
       if (boat || (hull.rooms.length && kind !== 'land' && kind !== 'ship')) { if (lost.size) bad(`Water runs into ${lost.size > 1 ? `${lost.size} rooms` : 'it'}, but it stays afloat, ${N(deep)} deep.`); else good(`Floats ${N(deep)} deep${Number.isFinite(edge) ? `. Its edge stays ${N(edge)} above the water` : ''}.`) } else if (kind !== 'ship') say(`Floats ${N(deep)} deep.`)
+      if (d.tanks.length) { const need = Math.ceil((hull.total * WATER - kg) / BALLAST), has = d.tanks.length; if (lost.size) bad('Water would run in when it dives. A submarine has to be closed on all sides.'); else if (has < need) bad(`Too light to dive: it needs ${need} ballast tanks and has ${has}.`); else good(`Dives: ${need} of its ${has} ballast tanks are enough to pull it down.`) }
     } else if (boat) bad(leak || hull.rooms.length ? `Sinks: ${T(kg - hull.total * WATER > 0 ? kg - hull.total * WATER : kg - at(y0 + H, (i) => !lost.has(room(i))) * WATER)} too heavy. Make the hull higher or wider, or use lighter blocks.` : 'Sinks: there is no space inside that keeps the water out.')
   }
-  // ---- air
+  // ---- a rotor, or jets that carry it
   let lift: V3 | null = null
+  if (kind === 'heli') {
+    const all = rotors.reduce((a, p) => a + thirst(p), 0), units = all ? Math.min(1, give / all) : 1, can = (rotors.reduce((a, p) => a + Math.min(p.blades * BLADE, (PULL * thirst(p) * units * UNIT) / airy(p.R)), 0) + lifts * JET) / GRAVITY, blades = rotors.reduce((a, p) => a + p.blades * BLADE, 0) / GRAVITY + (lifts * JET) / GRAVITY, what = rotors.length ? (rotors.length > 1 ? 'The rotors carry' : 'The rotor carries') : 'The jets carry'
+    if (rotors.length && !give) bad('Nothing turns the rotor. It needs an engine.')
+    else if (can < kg * 1.08) bad(`Too heavy to fly: ${what[0].toLowerCase() + what.slice(1)} ${T(can)}, and it weighs ${T(kg)}. ${blades < kg * 1.08 ? (rotors.length ? 'It needs longer or more blades.' : `It needs ${Math.ceil((kg * 1.08 * GRAVITY) / JET)} jet engines that point up.`) : 'It needs more power.'}`)
+    else good(`${what} ${T(can)}, and it weighs ${T(kg)}.`)
+    const X = [...rotors.map((p) => ({ p, w: p.blades * BLADE })), ...d.jets.filter((j) => j.up).map((j) => ({ p: j, w: JET }))], w = X.reduce((a, q) => a + q.w, 0); let C: V3 = [0, 0, 0]; for (const q of X) C = add(C, mul(q.p.r === r ? q.p.p : r.local(...q.p.r.real(...q.p.p)), q.w / Math.max(1, w))); lift = C
+    const x = dot(sub(C, com), d.fwd), s = dot(sub(C, com), d.side), most = rotors.length ? Math.max(1.2, Math.max(...rotors.map((p) => p.R)) * 0.35) : 0.8; if (Math.abs(x) > most) bad(`It is lifted ${N(Math.abs(x))} blocks ${x > 0 ? 'ahead of' : 'behind'} its weight.`); else if (Math.abs(s) > most) bad(`It is lifted ${N(Math.abs(s))} blocks to the ${s > 0 ? 'right' : 'left'} of its weight.`); else good('It hangs in balance.')
+    if (d.twists) bad('A single rotor turns the body the other way. It needs a small upright one at the tail, or a second one above.')
+  }
+  // ---- air
   if (kind === 'air') {
     let X: V3 = [0, 0, 0], a = 0; for (const q of d.wings) { const s = Math.abs(q.n[1]); if (s < 0.5) continue; X = add(X, mul(q.r === r ? q.p : r.local(...q.r.real(...q.p)), s)); a += s } if (a) lift = mul(X, 1 / a)
-    const off = Math.sqrt((kg * GRAVITY) / Math.max(1, a * 215 * 0.24)), P = Math.min(give || 0, need) * UNIT * PULL, push = (V: number) => Math.min(P / (V + 9), d.props.reduce((s, p) => s + p.blades * BLADE, 0)), drag = (V: number) => 1.7 * d.face[2] * V * V + a * 215 * V * V * 0.012; let top = 0; while (top < 45 && push(top) > drag(top)) top += 0.5
+    const off = Math.sqrt((kg * GRAVITY) / Math.max(1, a * 215 * 0.24)), P = Math.min(give || 0, need) * UNIT * PULL, push = (V: number) => Math.min(P / (V + 9), d.props.reduce((s, p) => s + p.blades * BLADE, 0)) + jets * JET, drag = (V: number) => 1.7 * d.face[2] * V * V + a * 215 * V * V * 0.012; let top = 0; while (top < 45 && push(top) > drag(top)) top += 0.5
     if (a < 4) bad('The wings stand upright. They need to lie flat to carry it.')
-    else if (top < off) bad(give ? `Too heavy to fly: it takes off at ${Math.round(off)} blocks a second and only gets to ${Math.round(top)}. More wings, more power or less weight.` : 'Nothing drives the propellers.')
+    else if (top < off) bad(give || jets ? `Too heavy to fly: it takes off at ${Math.round(off)} blocks a second and only gets to ${Math.round(top)}. More wings, more power or less weight.` : 'Nothing drives the propellers.')
     else { good(`Takes off at about ${Math.round(off)} blocks a second, after ${Math.round((kg * off * off) / 2 / Math.max(1, push(off * 0.7) - drag(off * 0.7)))} blocks. Top speed about ${Math.round(top)}.`) }
     if (lift) { const x = dot(sub(com, lift), d.fwd), s = dot(sub(com, lift), d.side); if (x < -size[2] * 0.09 - 0.4) bad(`Tail-heavy: the weight lies ${N(-x)} blocks behind the wings.`); else if (x > size[2] * 0.2 + 1) bad(`Nose-heavy: the weight lies ${N(x)} blocks ahead of the wings.`); else good('Weight and wings are in balance.'); if (Math.abs(s) > size[0] * 0.08 + 0.3) bad(`Leans to the ${s > 0 ? 'right' : 'left'}: one side is heavier.`) }
     if (!d.flaps.some((f) => f.pitch)) bad('No flap at the tail to lift the nose.'); if (!d.flaps.some((f) => f.yaw) && !d.flaps.some((f) => f.roll)) bad('Nothing steers this in the air. Add flaps to the wings or an upright one to the tail.')
@@ -91,20 +103,20 @@ export function survey(w: World, meta: MetaMap, rigs: Rigs, r: Rig, drive?: Driv
     if (!d.props.length) say('Without a propeller it only goes up and down.')
   }
   // ---- wheels
-  if (wheels && kind !== 'air') {
-    const dr = d.wheels.filter((q) => q.drives), P = Math.min(give, need) * UNIT * 0.85, rest = (V: number) => 11 * d.face[2] * V * V + kg * GRAVITY * 0.012; let top = 0; while (top < 45 && P && Math.min(P / Math.max(3.5, top), kg * GRAVITY * 0.9) > rest(top)) top += 0.5
-    if (!give) say(d.sails.length ? `${d.sails.length} blocks of sail move it.` : 'No engine: it rolls only when something pulls it.'); else if (!dr.length) bad('No wheel is driven.'); else good(`Top speed on a road about ${Math.round(top)} blocks a second.`)
+  if (wheels && kind !== 'air' && kind !== 'heli') {
+    const dr = d.wheels.filter((q) => q.drives), P = Math.min(give, need) * UNIT * 0.85, rest = (V: number) => 11 * d.face[2] * V * V + kg * GRAVITY * 0.012; let top = 0; while (top < 45 && P && Math.min(P / Math.max(3.5, top), kg * GRAVITY * 0.9) + jets * JET > rest(top)) top += 0.5; if (jets && !P) while (top < 45 && jets * JET > rest(top)) top += 0.5
+    if (!give && jets) good(`Top speed on a road about ${Math.round(top)} blocks a second.`); else if (!give) say(d.sails.length ? `${d.sails.length} blocks of sail move it.` : 'No engine: it rolls only when something pulls it.'); else if (!dr.length) bad('No wheel is driven.'); else good(`Top speed on a road about ${Math.round(top)} blocks a second.`)
     if (give && !d.wheels.some((q) => q.steers || q.track || q.rail)) bad('No wheel steers.')
     const f = d.wheels.map((q) => dot(sub(q.r === r ? q.p : r.local(...q.r.real(...q.p)), com), d.fwd)), s = d.wheels.map((q) => dot(sub(q.r === r ? q.p : r.local(...q.r.real(...q.p)), com), d.side))
     const rail = d.wheels.some((q) => q.rail); if (!rail && (Math.min(...f) > 0 || Math.max(...f) < 0 || Math.min(...s) > 0 || Math.max(...s) < 0)) bad('The weight lies outside its wheels: it tips over.')
     const low = Math.min(...d.wheels.map((q) => (q.r === r ? q.p[1] : r.local(...q.r.real(...q.p))[1]) - q.R)); if (!rail && low > y0 + 0.02) say('Something hangs lower than the wheels and may scrape along the ground.')
   }
   if (kind === 'water' && deep !== null) {
-    const P = Math.min(give, need) * UNIT * 0.8, slim = 0.05 + 0.24 * Math.max(0.1, Math.min(1.2, size[0] / Math.max(1, size[2]))); let top = 0; while (top < 45 && P / (top + 4) > 500 * slim * size[0] * deep * top * top + (kg / 1000) * 45 * top) top += 0.5
-    if (d.sails.length) good(`${d.sails.length} blocks of sail move it, best with the wind from the side or from behind.`); if (d.props.length && give) good(`Top speed about ${Math.round(top)} blocks a second.`); else if (!d.props.length && !d.sails.length) say('Nothing drives it. A hub with blades below the water line pushes it, or upright slabs of wool as sails.')
+    const P = Math.min(give, need) * UNIT * 0.8, slim = 0.05 + 0.24 * Math.max(0.1, Math.min(1.2, size[0] / Math.max(1, size[2]))); let top = 0; while (top < 45 && P / (top + 4) + jets * JET > 500 * slim * size[0] * deep * top * top + (kg / 1000) * 45 * top) top += 0.5
+    if (d.sails.length) good(`${d.sails.length} blocks of sail move it, best with the wind from the side or from behind.`); if ((d.props.length && give) || jets) good(`Top speed about ${Math.round(top)} blocks a second.`); else if (!d.props.length && !d.sails.length) say('Nothing drives it. A hub with blades below the water line pushes it, or upright slabs of wool as sails.')
     const side = dot(sub(com, [(C.box[0] + C.box[3]) / 2, com[1], (C.box[2] + C.box[5]) / 2]), d.side); if (Math.abs(side) > size[0] * 0.1 + 0.2) bad(`Heavier on the ${side > 0 ? 'right' : 'left'}: it will lie at an angle.`)
   }
-  if (d.props.length && !give) bad('There is no engine for its propellers.')
+  if (d.props.length && !give && kind !== 'heli') bad('There is no engine for its propellers.')
   if (give && need > give * 1.15) say(`Its engines give ${Math.round(give)} of the ${Math.round(need)} units it could use.`)
   if (!list('seat').length) say('There is no seat to drive it from.')
   if (kind === 'none' && !hull.rooms.length) say('Nothing on it makes it go.')
@@ -112,9 +124,9 @@ export function survey(w: World, meta: MetaMap, rigs: Rigs, r: Rig, drive?: Driv
   if (n > SMALL) {
     const loose = (joined ? list('wheel', 'hub', 'burner', 'pump', 'winch', 'drill_head').filter((q) => (d.wants.has(q.k) || q.key !== 'hub') && !joined(q.k)) : []); if (loose.length) bad(`${loose.length === 1 ? 'One machine is' : `${loose.length} machines are`} not joined to an engine. Above ${SMALL} blocks, shafts or power cables have to lead there.`); else say(`With more than ${SMALL} blocks, power needs shafts or cables, and fuel needs pipes.`)
   }
-  if (eng.includes('combustion_engine') && !list('tank').length) bad('No tank for the fuel.')
+  if ((eng.includes('combustion_engine') || d.jets.length) && !list('tank').length) bad('No tank for the fuel.')
   if (eng.includes('motor') && !list('battery').length && !eng.some((k) => k !== 'motor')) bad('No battery for the motor.')
   const R = (p: V3) => r.real(...p)
-  return { n, kg, size: [...size], notes, com: R(com), lift: lift && R(lift), deep, line: line && (() => { const a = R([line!.x0, line!.y, line!.z0]), b = R([line!.x1, line!.y, line!.z1]); return { x0: a[0], z0: a[2], x1: b[0], z1: b[2], y: a[1] } })(), thrust: d.props.map((p) => ({ at: p.r.real(...p.p), dir: p.kind === 'prop' ? d.fwd : p.kind === 'rotor' ? [0, 1, 0] : d.fwd })), kind, give, need }
+  return { n, kg, size: [...size], notes, com: R(com), lift: lift && R(lift), deep, line: line && (() => { const a = R([line!.x0, line!.y, line!.z0]), b = R([line!.x1, line!.y, line!.z1]); return { x0: a[0], z0: a[2], x1: b[0], z1: b[2], y: a[1] } })(), thrust: [...d.props.filter((p) => p.kind !== 'tail').map((p) => ({ at: p.r.real(...p.p), dir: (p.kind === 'rotor' ? [0, 1, 0] : d.fwd) as V3 })), ...d.jets.map((j) => ({ at: j.r.real(...j.p), dir: j.axis }))], kind, give, need }
 }
 export { blocks, CURRENT, LIQUID, TURNS, T as tons }

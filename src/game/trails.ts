@@ -3,7 +3,7 @@ import { defOf, DIR6 } from '../content/blocks'
 import type { Renderer } from '../engine/render/renderer'
 import * as S from '../engine/render/shaders'
 import { keyPos } from '../engine/world'
-import type { Drive, Wheel } from '../motion/drive'
+import type { Drive, Jet, Wheel } from '../motion/drive'
 import { waterAt } from '../motion/hull'
 import { floorAt, grip } from '../motion/land'
 import { add, clamp, cross, dot, len, mad, norm, spin, sub, type V3 } from '../motion/math'
@@ -115,6 +115,8 @@ export class Trails {
       if (d.afloat && far < 170) this.wake(d, r, m, dt)
       for (const p of d.props) if (Math.abs(p.rate) > 9 && p.kind !== 'paddle' && p.wet < 0.5) { const s = R.get(p.r.id) ?? r, q = keyPos(p.k), n = spin(s.O, DIR6[g.session.world.get(...q) & 7] as V3); this.disks.put(mad(s.real(...p.p), n, 1), n, p.R, clamp((Math.abs(p.rate) - 9) / 7, 0, 1)) }
       if (d.kind === 'air' && !d.grounded && v > 16) this.vapor(d, r, v)
+      for (const j of d.jets) if (j.burn > 0.04) this.jet(j, r, far, dt)
+      if (d.hovers && far < 70) this.gust(d, r, dt)
     }
     this.strips.update(dt); this.disks.done()
   }
@@ -131,6 +133,23 @@ export class Trails {
     P.drift = [v[0] * 0.55 + up[0], Math.max(-2, v[1] * 0.55), v[2] * 0.55 + up[2]]
     P.stay = e.steam ? 2.1 : 1.5; if (e.steam) { P.smoke(...p, 2, 0.16, 0.22 + Math.random() * 0.1, 0.6 * wide, l, 2.6 + load * 2.2); P.smoke(...p, 3, 0.2, 0.95, 0.5 * wide, l, 3 + load * 2.4) } else P.smoke(...p, 1, 0.06, 0.45 - load * 0.27, (0.26 + load * 0.2) * wide, l, 0.7 + load * 0.8)
     P.drift = null; P.stay = 1
+  }
+
+  /** The flame behind a jet engine, and the hot haze it leaves. */
+  private jet(j: Jet, r: Rig, far: number, dt: number) {
+    const P = this.g.parts, a = spin(j.r.O, j.axis), p = j.r.real(...j.p), q = mad(p, a, -0.55), v = r.v, few = far > 70 ? 0.4 : 1, back = (n: number): V3 => [v[0] - a[0] * n, v[1] - a[1] * n, v[2] - a[2] * n]
+    for (let n = dt * 46 * few * (0.4 + j.burn * 0.6); n > 0; n--) { if (n < 1 && Math.random() > n) break; const o = mad(q, a, -Math.random() * 0.5); P.drift = back(9 + j.burn * 9); P.stay = 0.32; P.emit(o[0], o[1], o[2], Math.random() < 0.35 ? [150, 190, 255] : [255, 196, 110], 1, 0.1, 0, (0.26 + j.burn * 0.2) * (0.7 + Math.random() * 0.5), 2.6, 0.4, 'flame') }
+    if (Math.random() < dt * 9 * few) { const o = mad(q, a, -2.2 - Math.random() * 2); P.drift = back(4); P.stay = 1; P.smoke(o[0], o[1], o[2], 1, 0.2, 0.5, 0.42, this.lit(o), 0.6) }
+    P.drift = null; P.stay = 1
+  }
+  /** What a rotor or a rocket blows about when it is close to the ground. */
+  private gust(d: Drive, r: Rig, dt: number) {
+    const P = this.g.parts, w = this.g.session.world, big = Math.max(1.5, ...d.props.filter((p) => p.kind === 'rotor').map((p) => p.R)), hard = Math.max(0, ...d.props.filter((p) => p.kind === 'rotor').map((p) => clamp((Math.abs(p.rate) - 5) / 5, 0, 1)), ...d.jets.filter((j) => j.up).map((j) => j.burn)); if (hard < 0.1) return
+    const m = r.middle(), low = m[1] - (r.box[4] - r.box[1]) / 2; if (Math.random() > dt * 26 * hard) return
+    const t = Math.random() * Math.PI * 2, R = big * (0.5 + Math.random() * 0.6), x = m[0] + Math.cos(t) * R, z = m[2] + Math.sin(t) * R, wet = waterAt(w, x, z, low, 2, 9), hit = wet > 0 ? null : floorAt(w, x, low + 1.5, z, 10), y = wet > 0 ? wet : hit ? hit[0] : -1; if (y < 0 || low - y > 8) return
+    const near = 1 - clamp((low - y) / 8, 0, 1), l = this.lit([x, y + 0.5, z]); P.drift = [Math.cos(t) * (2.5 + 4 * near), 0.2, Math.sin(t) * (2.5 + 4 * near)]
+    if (wet > 0) P.emit(x, y + 0.1, z, [215, 234, 250], 2, 0.3, 1.4, 0.09, l, 1, 'drop'); else if (grip(hit![1])[1] > 0.2) { const c = this.g.parts.tone(hit![1]); P.emit(x, y + 0.15, z, c.map((q) => 60 + q * 0.72), 1, 0.3, 0.7, 0.3 + near * 0.3, l, 0.6, 'smoke') } else P.smoke(x, y + 0.15, z, 1, 0.3, 0.7, 0.3, l, 0.4)
+    P.drift = null
   }
 
   /** Dust, ruts and rubber. */

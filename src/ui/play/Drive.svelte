@@ -2,14 +2,15 @@
   // What the panel in front of a driver shows.
   import type { Panel } from '../../game/pilot'
   let { d }: { d: Panel } = $props()
-  const way = $derived(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(d.heading / 45) % 8]), lever = $derived(d.kind === 'air'), low = $derived(d.power < 0.35 && (Math.abs(d.gas) > 0.05 || d.kind === 'ship'))
+  const way = $derived(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(d.heading / 45) % 8]), lever = $derived(d.kind === 'air'), low = $derived(d.power < 0.35 && (Math.abs(d.gas) > 0.05 || d.kind === 'ship' || d.kind === 'heli'))
 </script>
 <div class="dash num" class:slim={!d.lead} role="group" aria-label="{d.name || 'Vehicle'}: {Math.round(d.speed)} blocks a second, height {Math.round(d.height)}">
   {#if d.name}<span class="name">{d.name}</span>{/if}
   <span class="speed"><b>{Math.round(d.speed)}</b><small>blocks/s</small></span>
   {#if d.lead}<span class="gas" class:lever><i style={lever ? `height:${d.gas * 100}%;bottom:0` : `height:${Math.abs(d.gas) * 50}%;${d.gas < 0 ? 'top:50%' : 'bottom:50%'}`}></i></span>{/if}
   <span class="cell"><small>Heading</small><b>{way}</b></span>
-  {#if d.kind === 'air' || d.kind === 'ship'}<span class="cell"><small>Height</small><b>{Math.round(d.height)}{#if Math.abs(d.climb) > 0.8}<em>{d.climb > 0 ? '▲' : '▼'}</em>{/if}</b></span>{/if}
+  {#if d.kind === 'air' || d.kind === 'ship' || d.kind === 'heli'}<span class="cell"><small>Height</small><b>{Math.round(d.height)}{#if Math.abs(d.climb) > 0.8}<em>{d.climb > 0 ? '▲' : '▼'}</em>{/if}</b></span>{/if}
+  {#if d.deep !== null}<span class="cell"><small>Depth</small><b>{d.deep > 0.3 ? Math.round(d.deep) : 'Surface'}{#if Math.abs(d.climb) > 0.5 && d.deep > 0.3}<em>{d.climb > 0 ? '▲' : '▼'}</em>{/if}</b></span><span class="cell"><small>Ballast</small><i class="bar wet"><u style="width:{d.ballast}%"></u></i></span>{/if}
   {#if d.fuel !== null}<span class="cell"><small>Fuel</small><i class="bar" class:bad={d.fuel < 15}><u style="width:{d.fuel}%"></u></i></span>{/if}
   {#if d.wet > 2}<span class="cell"><small>Water aboard</small><i class="bar wet" class:bad={d.wet > 45}><u style="width:{d.wet}%"></u></i></span>{/if}
   {#if d.worn > 0}<span class="cell"><small>Damage</small><b>{d.worn}%</b></span>{/if}

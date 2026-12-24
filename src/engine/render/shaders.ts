@@ -18,6 +18,7 @@ uniform vec2 uFog;
 uniform vec3 uOrigin;     // whole blocks taken off every position, so numbers stay small
 uniform vec4 uMedium;     // colour and density when the camera is inside a fluid
 uniform float uDeep;      // 1 when the camera is far from any daylight
+uniform vec4 uHullQ, uHullA, uHullB; // the dry hull around the camera: how it is turned, and where it ends as seen from there. A.w says whether there is one, B.w how far up the surface is
 `
 export const SKYFN = /* glsl */ `
 vec3 skyBase(vec3 d) {
@@ -30,10 +31,20 @@ vec3 skyBase(vec3 d) {
 }
 /** Hides the coarse steps of the small colour format. */
 vec3 grain(vec3 c) { float r = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5; return c * (1.0 + r * vec3(0.016, 0.016, 0.032)); }
+/** How much of the way to a place leads through water. */
+float wetWay(vec3 v) {
+  float l = length(v); if (uHullA.w < 0.5) return l;
+  vec3 d = v / max(l, 0.001), q = uHullQ.xyz, e = d + 2.0 * cross(q, cross(q, d) + uHullQ.w * d);
+  vec3 t = mix(uHullA.xyz, uHullB.xyz, step(0.0, e)) / (sign(e) * max(abs(e), vec3(0.0001)));
+  float out_ = max(0.0, min(t.x, min(t.y, t.z)));
+  if (d.y * out_ > uHullB.w) return 0.0;
+  if (d.y > 0.0) l = min(l, uHullB.w / d.y);
+  return max(0.0, l - out_);
+}
 /** Fog takes the colour of the air it goes through: that of the sky outdoors, near black where no daylight comes. */
 vec3 applyFog(vec3 c, vec3 world, float sky) {
   vec3 v = world - uCam;
-  if (uMedium.a > 0.0) return mix(c * mix(vec3(1.0), uMedium.rgb * 1.6 + 0.35, 0.6), uMedium.rgb, 1.0 - exp(-length(v) * uMedium.a));
+  if (uMedium.a > 0.0) { float w = wetWay(v); return mix(c * mix(vec3(1.0), uMedium.rgb * 1.6 + 0.35, 0.6 * smoothstep(0.0, 0.4, w)), uMedium.rgb, 1.0 - exp(-w * uMedium.a)); }
   float d = length(v.xz);
   float f = max(smoothstep(uFog.x, uFog.y, d), 1.0 - exp(-pow(d / uFog.y, 2.0) * (0.2 + uRain * 1.6)));
   if (f < 0.004) return c;
@@ -692,9 +703,9 @@ vec4 moon(vec3 d) {
   return vec4(vec3(0.93, 0.95, 1.0) * k * 1.35, 1.0);
 }
 void main() {
-  if (uMedium.a > 0.0) { outColor = vec4(uMedium.rgb, 1.0); return; }
   vec4 a = uInvVP * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec3 d = normalize(a.xyz / a.w - uCam);
+  if (uMedium.a > 0.0 && (uHullA.w < 0.5 || wetWay(d * 400.0) > 0.0)) { outColor = vec4(uMedium.rgb, 1.0); return; }
   vec3 c = skyBase(d);
   float sunD = dot(d, uRealSun), clear = 1.0 - uRain;
   // Low bodies dissolve into the haze instead of being cut off by a line.

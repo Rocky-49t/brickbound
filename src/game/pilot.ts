@@ -14,7 +14,7 @@ import { keyName, type Action } from './settings'
 
 /** What a seat's panel shows. */
 export interface Panel {
-  name: string; kind: 'land' | 'water' | 'air' | 'ship' | 'none'; lead: boolean; view: number
+  name: string; kind: 'land' | 'water' | 'air' | 'heli' | 'ship' | 'none'; lead: boolean; view: number
   speed: number; climb: number; height: number; heading: number
   /** How far the lever or the pedal is, −1 to 1. */
   gas: number
@@ -24,6 +24,8 @@ export interface Panel {
   power: number
   /** Water aboard, in percent of what fits inside. */
   wet: number
+  /** How far its top is under water, and how full the ballast tanks are, in percent. Only where it has some. */
+  deep: number | null; ballast: number
   /** Blocks lost since it was launched, in percent. */
   worn: number
 }
@@ -127,16 +129,16 @@ export class Pilot {
     KEYS.forEach((k, i) => { if (on && (k === 'w' ? down('forward') : k === 's' ? down('back') : k === 'a' ? down('left') : k === 'd' ? down('right') : k === 'up' ? down('jump') : k === 'down' ? down('crouch') : k === 'fire' ? g.buttons[0] : k === 'aim' ? g.buttons[1] : g.keys.has('Digit' + k))) m |= 1 << i })
     if (m !== this.mask) { this.mask = m; s.send({ t: 'keys', m }) }
     if (!lead || !r) { if (C.driver) Object.assign(C, REST); P.seat.loose = this.view === 2; return }
-    const d = s.works.drive(r), kind = d.kind, w = +down('forward') - +down('back'), a = +down('right') - +down('left'), up = +down('jump') - +down('crouch'), plane = kind === 'air', fly = plane && !d.grounded && !d.afloat
+    const d = s.works.drive(r), kind = d.kind, w = +down('forward') - +down('back'), a = +down('right') - +down('left'), up = +down('jump') - +down('crouch'), plane = kind === 'air', heli = kind === 'heli', fly = (plane || heli) && !d.grounded && !d.afloat
     C.driver = true
     if (plane) { this.lever = Math.max(0, Math.min(1, this.lever + (w > 0 ? 0.65 : w < 0 ? -0.9 : 0) * dt)); C.gas = this.lever } else { this.lever = 0; C.gas = w }
     // The wheel turns a little faster back than away, like a real one that is let go.
     const k = dt * (a ? (kind === 'land' ? 3.4 : 2.6) : 5); C.steer += Math.max(-k, Math.min(k, a - C.steer))
-    C.roll = plane ? C.steer : 0; C.up = plane || kind === 'land' ? 0 : up
+    C.roll = plane || heli ? C.steer : 0; C.up = plane || kind === 'land' ? 0 : up
     C.brake = kind === 'land' ? (up ? 1 : 0) : plane && !fly ? (down('jump') || (w < 0 && !this.lever) ? 1 : 0) : 0
     P.seat.loose = this.view === 2 || fly
     if (this.view !== 2) this.aim = [P.yaw, P.pitch]
-    C.aim = plane ? this.aim : null
+    C.aim = plane || (heli && fly) ? this.aim : null
   }
 
   /** Places the camera. False when it is up to the game. */
@@ -172,7 +174,8 @@ export class Pilot {
     const f = spin(r.O, d.fwd), cap = d.hull.rooms.reduce((a, q) => a + q.cells.length / 3, 0), whole = Number(r.cfg.whole ?? 0), n = this.s.rigs.family(r).reduce((a, q) => a + q.count, 0), wants = [...d.wants.keys()]
     hud.drive = {
       name: r.name ?? '', kind: d.kind, lead: this.leads, view: this.view, speed: len(r.v), climb: r.v[1], height: r.middle()[1], heading: ((Math.atan2(f[0], -f[2]) * 180) / Math.PI + 360) % 360,
-      gas: r.live.gas, fuel: this.s.works.fuel(r), power: wants.length ? wants.reduce((a, k) => a + d.got(k), 0) / wants.length : 1, wet: cap ? Math.min(100, (r.live.wet / cap) * 100) : 0, worn: whole ? Math.max(0, Math.round((1 - n / whole) * 100)) : 0,
+      gas: r.live.gas, fuel: this.s.works.fuel(r), power: wants.length + d.jets.length ? (wants.reduce((a, k) => a + d.got(k), 0) + d.jets.reduce((a, j) => a + d.got(j.k), 0)) / (wants.length + d.jets.length) : 1, wet: cap ? Math.min(100, (r.live.wet / cap) * 100) : 0, worn: whole ? Math.max(0, Math.round((1 - n / whole) * 100)) : 0,
+      deep: d.tanks.length ? d.deep : null, ballast: d.tanks.length ? r.live.heat * 100 : 0,
     }
   }
   /** Where the hand is on a seat's cell, for a click on it. */

@@ -1104,9 +1104,14 @@ export class Game {
   private emberT = 0
   /** What is in a place, unless a hull keeps it out. */
   private fluid(e: { x: number; y: number; z: number }) { const f = fluidAt(this.session.world, e.x, e.y, e.z); return f && this.session.rigs.size && this.session.works.dry(e.x, e.y, e.z) ? 0 : f }
+  /** The hull that keeps the camera dry below the surface, for the haze behind its windows. */
+  private hold(e: { x: number; y: number; z: number }) {
+    if (!this.session.rigs.size || fluidAt(this.session.world, e.x, e.y, e.z) !== 1) return null; const d = this.session.works.within(e.x, e.y, e.z); if (!d || d.hull.level < e.y) return null
+    const r = d.r, l = r.local(e.x, e.y, e.z), b = r.box, O = r.O; return { q: [-O[0], -O[1], -O[2], O[3]], a: [0, 1, 2].map((i) => b[i] - l[i]), b: [0, 1, 2].map((i) => b[i + 3] - l[i]), up: d.hull.level - e.y }
+  }
   /** What the camera is surrounded by: water, lava, or the dark of a cave. */
   private air(dt: number) {
-    const e = this.r.camera.position, w = this.session.world, f = this.fluid(e), L = this.lightAt(e.x, e.y, e.z), bi = this.stream.biomeAt(Math.floor(e.x), Math.floor(e.z)), B = biomes[bi]
+    const e = this.r.camera.position, w = this.session.world, h = (this.r.hull = this.hold(e)), f = h ? 1 : this.fluid(e), L = this.lightAt(e.x, e.y, e.z), bi = this.stream.biomeAt(Math.floor(e.x), Math.floor(e.z)), B = biomes[bi]
     if (f === 1) {
       const c = B?.water ?? '#2f78c4', k = 0.12 + 0.5 * Math.max(L[0] * this.day, L[1] * 0.8)
       this.r.medium = [parseInt(c.slice(1, 3), 16) / 255 * k * 0.7, parseInt(c.slice(3, 5), 16) / 255 * k, parseInt(c.slice(5, 7), 16) / 255 * k, 0.05 / this.scale]

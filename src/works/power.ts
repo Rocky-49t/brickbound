@@ -13,7 +13,7 @@ export const GIVES: Record<string, number> = { crank: 5, steam_engine: 160, comb
 /** Units a machine needs while it works. */
 export const NEEDS: Record<string, number> = { crusher: 24, press: 20, saw: 20, mixer: 16, refinery: 20, drill_head: 25, pump: 8, winch: 24, generator: 60 }
 /** Seconds of work at full power: a piece of coal in a steam engine, a bucket of fuel in a combustion engine. */
-export const COAL = 80, BUCKET = 90
+export const COAL = 80, BUCKET = 90, /** And in a jet engine. */ GULP = 30
 /** What a tank and a battery hold: buckets, and units times seconds. */
 export const TANK = 16, CHARGE = 12000
 /** A steam engine takes these, with how long they last compared to coal. */
@@ -125,7 +125,7 @@ export class Power {
     if (key === 'crank') return this.h.cranked(k)
     if (this.h.free()) return true
     if (key === 'steam_engine') return (m?.fire ?? 0) > 0
-    if (key === 'combustion_engine') return !!this.find(k, 'fuel')
+    if (key === 'combustion_engine' || key === 'jet_engine') return !!this.find(k, 'fuel')
     return true
   }
   /** The fullest tank of a liquid that a machine is joined to, or the machine itself. */
@@ -204,10 +204,11 @@ export class Power {
       if (left > 0) this.keep(k, { ...m, fire: left }, undefined, Math.floor(left / 5) !== Math.floor((m?.fire ?? 0) / 5))
       else { const c = H.coal?.(k, n) ?? null; H.store(k, { ...m, fire: c ? COAL * (BURNS[c] ?? 1) : 0 }) }
     } else if (key === 'combustion_engine') {
-      const t = this.find(k, 'fuel'); if (t === null) return
-      const q = H.meta.get(t)!, a = q.tank![1], v = Math.max(0, a - (dt * (0.06 + 0.94 * load)) / BUCKET); this.keep(t, q, ['fuel', v], Math.floor(v * 4) !== Math.floor(a * 4) || v === 0)
+      this.sip(k, (dt * (0.06 + 0.94 * load)) / BUCKET)
     }
   }
+  /** Takes some buckets of fuel out of the tank a machine is joined to. */
+  sip(k: number, n: number) { const t = this.find(k, 'fuel'); if (t === null) return; const q = this.h.meta.get(t)!, a = q.tank![1], v = Math.max(0, a - n); this.keep(t, q, ['fuel', v], Math.floor(v * 4) !== Math.floor(a * 4) || v === 0) }
   /** Lights the fire of a cold steam engine if coal is at hand. */
   stoke(k: number) { const H = this.h; if (!H.store || H.free() || (H.meta.get(k)?.fire ?? 0) > 0) return; const n = this.net(k, 2), c = H.coal?.(k, n ?? EMPTYNET) ?? null; if (c) H.store(k, { ...H.meta.get(k), fire: COAL * (BURNS[c] ?? 1) }) }
   /** Small changes stay here and are only told to others now and then. */

@@ -632,9 +632,9 @@ export const SIGNAL = new Uint8Array(1024), CURRENT = new Uint8Array(1024), LIQU
 {
   const set = (t: Uint8Array, l: string) => { for (const k of l.split(' ')) t[byKey.get(k)!.id] = 1 }
   for (const b of blocks) if (['button', 'lever', 'door', 'door1', 'trapdoor', 'trapdoor1', 'gate'].includes(b.shape)) SIGNAL[b.id] = 1
-  set(SIGNAL, 'lamp lamp_off tnt logic sensor gauge radio sounder piston slider hinge hub coupling winch wheel flap gearbox pump steam_engine combustion_engine motor crusher press saw mixer refinery drill_head helm seat burner headlight rail_switch')
-  set(CURRENT, 'power_cable motor generator battery solar_panel crusher press saw mixer refinery drill_head pump winch hinge hub piston slider')
-  set(LIQUID, 'pipe tank pump combustion_engine steam_engine refinery burner hinge hub')
+  set(SIGNAL, 'lamp lamp_off tnt logic sensor gauge radio sounder piston slider hinge hub coupling winch wheel flap gearbox pump steam_engine combustion_engine motor crusher press saw mixer refinery drill_head helm seat burner headlight rail_switch breech hardpoint shell gun_mount targeting radar sonar camera screen ballast jet_engine belt chute arm keeper')
+  set(CURRENT, 'power_cable motor generator battery solar_panel crusher press saw mixer refinery drill_head pump winch hinge hub piston slider radar sonar arm belt keeper')
+  set(LIQUID, 'pipe tank pump combustion_engine steam_engine refinery burner hinge hub jet_engine')
   set(TURNS, 'shaft gearbox crank steam_engine combustion_engine motor generator hub wheel rail_truck crusher press saw mixer refinery drill_head pump winch')
 }
 const PIPE = byKey.get('pipe')!.id, WIRE = byKey.get('power_cable')!.id, BUNDLE = byKey.get('cable_bundle')!.id

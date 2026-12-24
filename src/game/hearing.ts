@@ -41,9 +41,12 @@ export class Hearing {
     for (const [id, d] of W.drives) {
       const r = R.get(id); if (!r) continue; const mine = r === own, m = mine ? inside(r.middle()) : r.middle(), a = away(m); if (a > 130) continue
       const v = len(r.v), big = clamp(r.count / 600, 0.35, 1.2)
-      let spin = 0, skid = 0; for (const p of d.props) if (p.kind !== 'paddle') spin = Math.max(spin, Math.abs(p.rate) * (p.wet > 0.5 ? 0.25 : 1)); for (const w of d.wheels) if (w.on && w.slip > 0.4) skid = Math.max(skid, Math.min(1, w.slip * 0.35) * Math.min(1, v / 4))
+      let spin = 0, skid = 0, chop = 0, wide = 0, jet = 0; for (const j of d.jets) jet = Math.max(jet, j.burn); for (const p of d.props) if (p.kind === 'rotor') { if (Math.abs(p.rate) > chop) { chop = Math.abs(p.rate); wide = p.R } } else if (p.kind !== 'paddle') spin = Math.max(spin, Math.abs(p.rate) * (p.wet > 0.5 ? 0.25 : 1)); for (const w of d.wheels) if (w.on && w.slip > 0.4) skid = Math.max(skid, Math.min(1, w.slip * 0.35) * Math.min(1, v / 4))
       if (r.live.brake > 0.7 && r.live.driver && v > 5 && d.wheels.some((w) => w.on && !w.rail)) skid = Math.max(skid, Math.min(0.8, v / 24))
       if (spin > 0.6) hum('p' + id, 'prop', m, 9 + spin * 2.2, 0.5 * Math.min(1, spin / 12) * big ** 0.3, 130)
+      // Each blade that comes past is a beat of its own.
+      if (chop > 0.8) hum('c' + id, 'chop', m, Math.min(17, chop * 0.64 * (wide > 5 ? 1 : 1.3)), 0.85 * Math.min(1, chop / 6) * (0.75 + Math.abs(r.live.up) * 0.25) * big ** 0.3, 170)
+      if (jet > 0.03) hum('j' + id, 'jet', m, 500 + jet * 900, (0.25 + jet * 0.6) * (mine ? 0.75 : 1), 190)
       if (skid > 0.05) hum('k' + id, 'skid', m, 190, 0.5 * skid, 50)
       if (d.afloat && v > 1.2) hum('w' + id, 'water', m, 1, Math.min(0.6, v / 22) * big ** 0.4, 60)
       // Wheels sound like the ground they roll on, and hulls and frames work when something bends them.

@@ -113,6 +113,8 @@ export class Signals {
   /** What one of the things linked to a machine says to it. */
   private said(k: number, from: number) { const l = this.into.get(k)?.find((e) => e.k === from); return this.output(from, l?.out ?? '') }
   value(k: number) { return this.vals.get(k) }
+  /** What it says itself. */
+  out(k: number) { return this.node(k).out }
 
   // ------------------------------------------------------------ giving
   /** Sets what comes out of a machine. */
@@ -167,16 +169,16 @@ export class Signals {
     if (this.tick % 5 === 0) for (const k of this.s.works.finds.of('sensor')) this.wake.add(k)
     if (this.tick % 10 === 0) for (const k of this.s.works.finds.of('radio')) this.wake.add(k)
     if (this.waits.size) for (const [k, t] of this.waits) if (t <= now + 1e-6) { this.waits.delete(k); this.wake.add(k) }
-    if (!this.wake.size) return
+    if (!this.wake.size) return this.flush()
     const list = [...this.wake], done: [number, number, Record<string, number>?][] = []; this.wake.clear()
     for (const k of list) this.look(k, now, done)
     this.pulled.clear()
     // All answers are given at once, after everyone has listened. So loops are only slow, never endless.
     for (const [k, v, o] of done) this.give(k, v, o)
     for (const k of this.thrown.splice(0)) this.s.fleet?.eject(k)
-    if (this.b) { const b = this.b.build(this.w); this.b = null; if (b.size) this.s.worldEdit(b) }
-    this.first = false
+    this.flush(); this.first = false
   }
+  private flush() { if (!this.b) return; const b = this.b.build(this.w); this.b = null; if (b.size) this.s.worldEdit(b) }
   private waits = new Map<number, number>()
   private look(k: number, now: number, done: [number, number, Record<string, number>?][]) {
     const p = keyPos(k); if (!this.w.has(p[0], p[2])) return

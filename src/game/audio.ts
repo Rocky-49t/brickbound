@@ -5,7 +5,7 @@ type Bus = 'effects' | 'ambience' | 'music' | 'ui'
 export type Fx = 'shot0' | 'shot1' | 'shot2' | 'shot3' | 'hush' | 'dry' | 'magout' | 'magin' | 'round' | 'bolt' | 'struck' | 'felled' | 'thwip' | 'ping' | 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'crash' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'chute' | 'eject' | 'clank' | 'ratchet' | 'page' | 'chew' | 'hoof' | 'clop' | 'gun1' | 'gun2' | 'gun3' | 'launch' | 'jet' | 'hit' | 'crack' | 'whizz' | 'seek' | 'locked' | 'deep'
 
 /** Sounds that go on for as long as something keeps asking for them. */
-export type Hum = 'horn' | 'whistle' | 'siren' | 'beep' | 'note' | 'diesel' | 'steam' | 'motor' | 'prop' | 'drill' | 'wind' | 'skid' | 'winch' | 'rails' | 'water' | 'road' | 'loose' | 'planks' | 'tracks'
+export type Hum = 'horn' | 'whistle' | 'siren' | 'beep' | 'note' | 'diesel' | 'steam' | 'motor' | 'prop' | 'drill' | 'wind' | 'skid' | 'winch' | 'rails' | 'water' | 'road' | 'loose' | 'planks' | 'tracks' | 'jet' | 'chop'
 interface Voice {
   /** Tones: shape, times the pitch, loudness, cents off. */
   osc?: [OscillatorType, number, number, number?][]
@@ -36,6 +36,8 @@ const VOICES: Record<Hum, Voice> = {
   loose: { air: [['bandpass', 900, 0.7, 0.55, true], ['highpass', 3100, 0.6, 0.22], ['lowpass', 210, 0.8, 0.6]], beat: ['sawtooth', 0.031, 0.45, true], slow: 0.12 },
   planks: { air: [['lowpass', 240, 1.4, 1], ['bandpass', 640, 2.2, 0.35]], beat: ['triangle', 0.02, 0.75, true], slow: 0.12 },
   tracks: { osc: [['square', 0.25, 0.03]], air: [['bandpass', 1900, 3.2, 0.4], ['bandpass', 420, 1.6, 0.7]], beat: ['square', 0.03, 0.7, true], low: 3400, slow: 0.08 },
+  jet: { osc: [['sawtooth', 1, 0.035], ['sine', 1.007, 0.05]], air: [['bandpass', 340, 0.5, 1], ['bandpass', 1700, 0.8, 0.5, true], ['highpass', 4200, 0.6, 0.14], ['lowpass', 120, 0.8, 0.9]], low: 5200, slow: 0.35 },
+  chop: { osc: [['sawtooth', 4, 0.05], ['triangle', 2, 0.1]], air: [['lowpass', 190, 1.2, 1.3], ['bandpass', 620, 0.8, 0.45]], beat: ['sawtooth', 1, 0.85, true], low: 1100, slow: 0.2 },
   water: { air: [['lowpass', 620, 0.7, 0.8], ['bandpass', 1700, 0.8, 0.2]], beat: ['sine', 0.7, 0.35], slow: 0.4 },
 }
 interface Live { out: GainNode; pan: StereoPannerNode; vol: GainNode; follow: ((f: number) => void)[]; ends: AudioScheduledSourceNode[]; t: number; slow: number }

@@ -25,10 +25,18 @@ export const UNIT = 20000
 const AIR = 215, DENSE = 10
 /** What a propeller makes of its power in the air, and the most one blade can pull, in newtons. */
 export const PULL = 2.6, BLADE = 50000
+/** What a jet engine pushes with, in newtons, and the most a ballast tank takes in, in kilograms. */
+export const JET = 220000, BALLAST = 32000
+/** How well a rotor makes lift of its power: a large one moves much air slowly, which costs less. */
+export const airy = (R: number) => clamp(25 / (R + 1), 3, 12)
+/** Units a rotor can make use of: enough for all its blades to pull as hard as they can while it climbs. */
+export const thirst = (p: { blades: number; R: number }) => Math.min(300, (p.blades * BLADE * (airy(p.R) + 3.6)) / (PULL * UNIT))
 
 interface Part { r: Rig; p: V3; k: number; cfg: Cfg; /** What turns on it, where it is made of blocks. */ kid?: Rig }
 export interface Wheel extends Part { R: number; front: boolean; left: number; steers: number; drives: boolean; auto?: boolean; track: boolean; /** A wheel made of blocks: how well its material grips, how much it gives, and whether it steers by turning slower than those on the other side. */ hold?: number; bounce?: number; skid?: boolean; /** Runs on rails, and the line it is on. */ rail?: boolean; line?: Line | null; /** How much stiffer its spring has become under a load it was not built for, such as a trailer. */ stiff?: number; /** How far it hangs below its middle, how far it has turned, where it steers. */ drop: number; roll: number; angle: number; on: boolean; slip: number; ground: number; at: V3 }
-export interface Prop extends Part { axis: V3; blades: number; R: number; kind: 'prop' | 'paddle' | 'rotor'; wet: number; push: number; want: number; /** How far it has turned, and how fast it turns. */ roll: number; rate: number }
+export interface Prop extends Part { axis: V3; blades: number; R: number; kind: 'prop' | 'paddle' | 'rotor' | 'tail'; wet: number; push: number; want: number; /** How far it has turned, and how fast it turns. */ roll: number; rate: number }
+/** A jet engine: which way it pushes, how hard it should and does, and whether it holds the whole thing up. */
+export interface Jet extends Part { axis: V3; up: boolean; want: number; burn: number }
 export interface Flap extends Part { n: V3; pitch: number; roll: number; yaw: number; d: number; wet: boolean }
 interface Wing { r: Rig; p: V3; n: V3 }
 
@@ -43,7 +51,7 @@ export const climbs = (w: { R: number; track: boolean }) => clamp(w.R * 2, w.tra
 const easily = (w: { R: number; track: boolean }) => (w.track ? 1.2 : w.R * 1.3)
 export class Drive {
   hull = new Hull()
-  wheels: Wheel[] = []; /** The big wheels of an engine on rails: they turn with it and carry nothing. */ idle: Wheel[] = []; props: Prop[] = []; flaps: Flap[] = []; wings: Wing[] = []; burners: Part[] = []; engines: Part[] = []; /** Upright cloth. */ sails: Part[] = []; /** How strong the wind is. */ gale = 1
+  wheels: Wheel[] = []; /** The big wheels of an engine on rails: they turn with it and carry nothing. */ idle: Wheel[] = []; props: Prop[] = []; flaps: Flap[] = []; wings: Wing[] = []; jets: Jet[] = []; /** Ballast tanks. */ tanks: Part[] = []; burners: Part[] = []; engines: Part[] = []; /** Upright cloth. */ sails: Part[] = []; /** How strong the wind is. */ gale = 1
   fwd: V3 = [0, 0, -1]; side: V3 = [1, 0, 0]
   helm: Part | null = null
   ctl: Ctl = { ...REST }
@@ -52,7 +60,14 @@ export class Drive {
   wants = new Map<number, number>()
   /** A signal that reaches a cell and takes over from the driver. */
   sig: (k: number) => number | undefined = () => undefined
+  /** How hot the air in the balloon is, or how full the ballast tanks are, 0–1. */
   heat = 0
+  /** Rotors or jets carry it. */
+  hovers = false
+  /** How much of what the rotors could lift is asked of them, how fast they turn by now, 0–1, and how high above the ground it is. */
+  use = 0.3; spun = 0; over = 1e9
+  /** The height it stays at, and whether it is meant to be under water. */
+  private hold: number | null = null; private under = false
   private trim = 0; private area = 1
   /** Any wheel on the ground; in the water; how fast it goes ahead. */
   grounded = false; afloat = false; speed = 0; airborne = false
@@ -81,7 +96,7 @@ export class Drive {
     if (rev === this.revs) return
     this.revs = rev
     const root = this.r, C = this.rigs.of(root), old = new Map([...this.wheels, ...this.idle].map((w) => [w.k, w])), oldP = new Map(this.props.map((w) => [w.k, w])), kid = (k: number) => fam.find((q) => q.at === k)
-    this.wheels = []; this.props = []; this.flaps = []; this.wings = []; this.burners = []; this.engines = []; this.sails = []; this.helm = null
+    this.wheels = []; this.props = []; this.flaps = []; this.wings = []; this.burners = []; this.engines = []; this.sails = []; this.tanks = []; const oldJ = new Map(this.jets.map((j) => [j.k, j])); this.jets = []; this.helm = null
     const part = (r: Rig, i: number): Part => { const c = this.rigs.of(r), p = c.pos(i), k = posKey(...p); return { r, p: c.mid(i), k, cfg: this.cfgAt(k) ?? {} } }
     const facing = (i: number) => DIR6[ROT_DIR[C.st[i] & 3]] as V3
     const h = C.list('helm')[0], s = C.list('seat')[0]
@@ -110,6 +125,8 @@ export class Drive {
         const o = oldP.get(p.k); this.props.push({ ...p, kid: kid(p.k), roll: o?.roll ?? 0, rate: o?.rate ?? 0, axis, blades: b.blades, R: b.radius, kind: Math.abs(a[1]) > 0.7 ? 'rotor' : across > along ? 'paddle' : 'prop', wet: 0, push: 0, want: 0 })
       }
       for (const i of c.list('burner')) this.burners.push(part(r, i))
+      for (const i of c.list('ballast')) this.tanks.push(part(r, i))
+      for (const i of c.list('jet_engine')) { const p = part(r, i), axis = DIR6[c.st[i] & 7] as V3; this.jets.push({ ...p, axis, up: dir(axis)[1] > 0.7, want: 0, burn: oldJ.get(p.k)?.burn ?? 0 }) }
       for (const i of c.list('steam_engine', 'combustion_engine', 'motor', 'crank')) this.engines.push(part(r, i))
     }
     for (const r of fam) for (const i of this.rigs.of(r).list('sail')) if (!spun.has(posKey(...this.rigs.of(r).pos(i)))) this.sails.push(part(r, i))
@@ -126,11 +143,15 @@ export class Drive {
       for (const i of c.list('wing_slope')) { if (spun.has(posKey(...c.pos(i)))) continue; const d = DIR6[ROT_DIR[c.st[i] & 3]]; this.wings.push({ r, p: c.mid(i), n: norm([-d[0], 1, -d[2]]) }) }
       for (let i = 0; i < c.n; i++) if (c.vol[i] > 0.05 && !spun.has(posKey(...c.pos(i)))) { const p = to(c.mid(i)), x = Math.floor(p[0]) & 511, y = Math.floor(p[1]) & 511, z = Math.floor(p[2]) & 511; seen[0].add((sf ? x : z) * 512 + y); seen[1].add(x * 512 + z); seen[2].add((sf ? z : x) * 512 + y) }
     }
+    // With a rotor above, whatever turns sideways holds the tail.
+    if (this.props.some((p) => p.kind === 'rotor')) for (const p of this.props) if (p.kind === 'paddle') p.kind = 'tail'
+    const weight = fam.reduce((n, r) => n + this.rigs.of(r).mass, 0) * GRAVITY, lifts = this.props.reduce((n, p) => n + (p.kind === 'rotor' ? p.blades * BLADE : 0), 0) + this.jets.reduce((n, j) => n + (j.up ? JET : 0), 0)
+    this.hovers = this.hull.hot <= 8 && lifts > weight * 0.5 && !(this.wings.length >= 4 && (this.props.some((p) => p.kind === 'prop') || this.jets.some((j) => !j.up)))
     this.idle = this.wheels.some((w) => w.rail) ? this.wheels.filter((w) => !w.rail && !w.kid) : []; if (this.idle.length) this.wheels = this.wheels.filter((w) => w.rail || w.kid)
     // Wheels made of blocks turn like tracks do, one side against the other, unless something else steers.
     if (!this.wheels.some((w) => w.steers || w.track || w.rail)) for (const w of this.wheels) w.skid = w.hold !== undefined
     // A plane rolls; its propellers do the pulling.
-    if (this.wings.length > 3 && this.props.length) for (const w of this.wheels) if (w.auto) w.drives = false
+    if (this.hovers || (this.wings.length > 3 && (this.props.length || this.jets.length))) for (const w of this.wheels) if (w.auto) w.drives = false
     this.face = [seen[0].size, seen[1].size, seen[2].size]
     this.feel(C)
   }
@@ -151,17 +172,20 @@ export class Drive {
   /** Turns propellers and block-built wheels, as a picture only. */
   whirl(dt: number) {
     for (const w of this.idle) w.roll += (this.speed * dt) / w.R
-    for (const p of this.props) { const go = p.want * Math.min(1, this.got(p.k) * 1.4) * (this.wants.get(p.k) ? 1 : 0), top = (p.kind === 'paddle' ? 5 : 26) / (1 + p.R * 0.22); p.rate += (go * top - p.rate) * Math.min(1, dt * (go ? 1.6 : 0.7)); p.roll = (p.roll + p.rate * dt) % (Math.PI * 2); if (p.kid && Math.abs(p.rate) > 0.01) p.kid.O = qmul(p.kid.O, about(p.axis, p.roll)) }
+    for (const p of this.props) { const go = p.want * Math.min(1, this.got(p.k) * 1.4) * (this.wants.get(p.k) ? 1 : 0), top = (p.kind === 'paddle' ? 5 : p.kind === 'rotor' ? 34 : 26) / (1 + p.R * 0.22); p.rate += (go * top - p.rate) * Math.min(1, dt * (go ? 1.6 : 0.7)); p.roll = (p.roll + p.rate * dt) % (Math.PI * 2); if (p.kid && Math.abs(p.rate) > 0.01) p.kid.O = qmul(p.kid.O, about(p.axis, p.roll)) }
     const up = spin(this.r.O, [0, 1, 0]); for (const w of this.wheels) if (w.kid) { const a = DIR6[this.w.get(...cell(w.p)) & 7] as V3; w.kid.O = qmul(w.kid.O, about(a, -w.roll * (dot(a, this.side) < 0 ? -1 : 1))); w.kid.P = mad(w.kid.P, up, -w.drop) }
   }
   /** What kind of vehicle this is, by what it has. */
-  get kind(): 'land' | 'water' | 'air' | 'ship' | 'none' { return this.wings.length >= 4 && this.props.length ? 'air' : this.hull.hot > 8 ? 'ship' : this.wheels.length && !this.afloat ? 'land' : this.props.length || this.hull.rooms.length ? 'water' : this.wheels.length ? 'land' : 'none' }
+  get kind(): 'land' | 'water' | 'air' | 'heli' | 'ship' | 'none' { return this.hovers ? 'heli' : this.wings.length >= 4 && (this.props.length || this.jets.length) ? 'air' : this.hull.hot > 8 ? 'ship' : this.wheels.length && !this.afloat ? 'land' : this.props.length || this.jets.length || this.hull.rooms.length ? 'water' : this.wheels.length ? 'land' : 'none' }
   /** Notes what each part would draw at the present settings. Also run where the vehicle is not moved, so that fuel is counted. */
   demand() {
     const c = this.ctl, W = this.wants; W.clear()
     const gas = Math.abs(c.gas), dr = this.wheels.filter((w) => w.drives)
     for (const w of dr) { const g = Math.min(1, Math.max(Math.abs(this.sig(w.k) ?? c.gas), w.track ? Math.abs(c.steer) * 0.7 : 0)); if (g > 0.01) { /* Wheels make use of strong engines. */ const own = w.rail ? 32 : 30 + w.R * 20; W.set(w.k, clamp(this.give / dr.length, own, own * (w.rail ? 8 : 2.5)) * g) } }
-    for (const p of this.props) { const s = this.sig(p.k), g = s !== undefined ? Math.abs(s) : p.kind === 'rotor' ? 0.5 + c.up * 0.5 : gas; p.want = s ?? (p.kind === 'rotor' ? (c.driver ? 0.6 + c.up * 0.4 : 0) : c.gas); if (g > 0.01 && (p.kind !== 'rotor' || c.driver || s !== undefined)) W.set(p.k, Math.min(200, p.blades * 40) * g) }
+    for (const j of this.jets) { const s = this.sig(j.k), a = dot(j.axis, this.fwd); j.want = clamp(s !== undefined ? s : j.up ? (this.hovers ? (c.driver ? this.use : 0) : Math.max(0, c.up)) : Math.abs(a) > 0.5 ? c.gas * Math.sign(a) : 0, 0, 1) }
+    // Two rotors turn against each other, so that the body stays still between them.
+    if (this.hovers) { let i = 0; for (const p of this.props) if (p.kind === 'rotor' || p.kind === 'tail') { const s = this.sig(p.k), on = s !== undefined ? Math.abs(s) : c.driver ? 1 : 0; p.want = on * (p.kind === 'rotor' && i++ % 2 ? -1 : 1); if (on > 0.01) W.set(p.k, p.kind === 'tail' ? 8 : thirst(p) * Math.max(0.1, this.use) * on) } }
+    for (const p of this.props) { if (p.kind === 'tail' || (this.hovers && p.kind === 'rotor')) continue; const s = this.sig(p.k), g = s !== undefined ? Math.abs(s) : p.kind === 'rotor' ? 0.5 + c.up * 0.5 : gas; p.want = s ?? (p.kind === 'rotor' ? (c.driver ? 0.6 + c.up * 0.4 : 0) : c.gas); if (g > 0.01 && (p.kind !== 'rotor' || c.driver || s !== undefined)) W.set(p.k, Math.min(200, p.blades * 40) * g) }
   }
 
   /** All forces for one step. */
@@ -178,7 +202,7 @@ export class Drive {
     const sunk = this.hull.sunk, share = this.hull.total ? Math.min(1, sunk / Math.max(1, Math.min(this.hull.total, m / WATER))) : 0
     this.afloat = sunk > 0.4 && sunk * WATER > m * 0.25
     if (sunk > 0) {
-      const [wide, high, long] = this.size, deep = clamp(this.hull.depth, 0.1, high), slim = 0.05 + 0.24 * clamp(wide / Math.max(1, long), 0.1, 1.2), vf = dot(v, fw), vs = dot(v, rt), vu = dot(v, up), q = 500, glide = vf > 3 ? Math.min(0.5, (q * 0.05 * wide * long * vf * vf * Math.min(1, share * 3)) / (m * g)) : 0
+      const [wide, high, long] = this.size, deep = clamp(this.hull.depth, 0.1, high), slim = 0.05 + 0.24 * clamp(wide / Math.max(1, long), 0.1, 1.2), vf = dot(v, fw), vs = dot(v, rt), vu = dot(v, up), q = 500, glide = vf > 3 && !this.under ? Math.min(0.5, (q * 0.05 * wide * long * vf * vf * Math.min(1, share * 3)) / (m * g)) : 0
       const cap = (f: number, a: number) => clamp(f, -Math.abs(a) * m * 0.7 / dt, Math.abs(a) * m * 0.7 / dt)
       const F = add(add(mul(fw, -cap(q * slim * wide * deep * vf * Math.abs(vf) * (1 - glide) + sunk * 45 * clamp(14 / long, 0.4, 1) * vf, vf)), mul(rt, -cap(q * 0.75 * long * deep * vs * Math.abs(vs) + sunk * 500 * vs, vs))), mul(up, -cap(q * 0.6 * long * wide * Math.min(1, share) * vu * Math.abs(vu) + sunk * 900 * vu, vu)))
       push(F, h.cw)
@@ -189,15 +213,24 @@ export class Drive {
     // ---- wheels
     this.grounded = this.aboard = false
     if (n) { this.rollOn(h, dt, push, { m: m + load, up, fw, v, g, twist, spinUp }); this.slide(h, dt, phys, push, m + load, up, v); if (this.level && this.grounded && !this.aboard && this.gives && (this.wings.length < 4 || Math.abs(this.speed) < 9)) this.lean(h, dt, push, twist, m + load, up, fw, rt, spinUp) }
+    if (this.hovers) { this.over = this.height(); if (this.over < 0.35 && up[1] > 0.7) this.grounded = true } else this.over = 1e9
     this.airborne = !this.grounded && !this.afloat
+    if (this.tanks.length && !this.hull.hot) this.dive(h, dt, push, m + load, v, twist)
     // ---- air
     const wind = this.wings.length > 3 ? 1.7 : this.afloat ? 3 : 5, [fs, ft, ff] = this.face, dry = 1 - Math.min(1, share) * 0.6
     if (V > 0.05) { const a = (Math.abs(dot(v, fw)) * ff + Math.abs(dot(v, rt)) * fs * 1.3 + Math.abs(dot(v, up)) * ft * 1.3) / V, ship = this.hull.hot > 8 && this.burners.length ? 0.8 : 1, F = Math.min(wind * a * V * V * dry * ship + (V > 43 ? m * (V - 43) * 2.5 : 0), (m * V * 0.5) / dt); push(mul(v, -F / V), h.cw) }
     twist(mul(r.w, -spinUp(norm(len(r.w) > 1e-4 ? r.w : up)) * Math.min(0.35 + V * 0.01, 0.5 / dt)))
     this.fly(h, dt, push, { m: m + load, up, fw, rt, v, V, g, twist, spinUp })
     if (this.sails.length && !this.airborne) this.sail(h, push, twist, fw, rt, v)
+    // ---- jets
+    for (const j of this.jets) {
+      const at = j.r.real(...j.p), go = fluidAt(this.w, ...at) ? 0 : j.want * this.got(j.k); j.burn += clamp(go - j.burn, -dt * 1.6, dt * (j.up ? 1.6 : 0.8)); if (j.burn < 0.01 || (j.up && this.hovers)) continue
+      push(mul(spin(j.r.O, j.axis), j.burn * JET), this.level && !j.up ? mad(at, up, -dot(sub(at, h.cw), up) * 0.7) : at)
+    }
+    if (this.hovers) this.hover(h, dt, push, { m: m + load, up, fw, rt, v, g, twist, spinUp })
     // ---- propellers
     for (const p of this.props) {
+      if (this.hovers && (p.kind === 'rotor' || p.kind === 'tail')) { p.push = 0; continue }
       const at = p.r.real(...p.p), axis = spin(p.r.O, p.axis), water = fluidAt(this.w, ...at) === 1, wanted = p.want, power = (this.wants.get(p.k) ?? 0) * this.got(p.k) * UNIT
       const surf = waterAt(this.w, at[0], at[2], at[1], 5, 4); p.wet = water || surf > -1e8 ? clamp((surf - at[1]) / Math.max(1, p.R) * 0.5 + 0.55, 0, 1) : 0; p.push = 0
       if (power < 1 || Math.abs(wanted) < 0.01) continue
@@ -212,6 +245,68 @@ export class Drive {
     if (this.level) this.steady(h, { m: m + load, up, fw, rt, V, g, twist, spinUp, share })
     this.wait(h, phys, v, m, push)
   }
+  /** How high its lowest point stands above the ground or whatever deck is below it. */
+  private height(): number {
+    const r = this.r, [x0, y0, z0, x1, , z1] = r.box, others = this.rigs.near(...r.middle(), r.radius + 12).filter((o) => this.rigs.root(o) !== r); let best = 1e9
+    for (const [a, b] of FEET) {
+      const p = r.real(x0 + (x1 - x0) * a, y0, z0 + (z1 - z0) * b), hit = floorAt(this.w, p[0], p[1] + 1.2, p[2], 40); if (hit) best = Math.min(best, p[1] - hit[0])
+      for (const o of others) { const d = unspin(o.O, [0, -1, 0]), t = raycast(this.w, ...o.local(p[0], p[1] + 1.2, p[2]), ...d, 14); if (t && t.dist > 0) best = Math.min(best, t.dist - 1.2) }
+    }
+    return best
+  }
+  /** Whether its rotors turn it round: a single one does, as long as nothing holds the tail. */
+  get twists() { const n = this.props.filter((p) => p.kind === 'rotor').length; return n === 1 && !this.jets.some((j) => j.up) && !this.props.some((p) => p.kind === 'tail' && p.blades > 1) }
+  /** Helicopters, and rockets that stand on their jets: carried from above, moved by leaning over. */
+  private hover(h: Held, dt: number, push: (f: V3, at: V3) => void, q: { m: number; up: V3; fw: V3; rt: V3; v: V3; g: number; twist: (t: V3) => void; spinUp: (a: V3) => number }) {
+    const { m, up, fw, rt, v, g, twist, spinUp } = q, c = this.ctl, on = c.driver, vy = v[1], down = this.grounded || this.afloat
+    const rotors = this.props.filter((p) => p.kind === 'rotor'), jets = this.jets.filter((j) => j.up)
+    // ---- what it can lift right now
+    let runs = 0, all = 0; const each: { at: V3; f: number; j?: Jet }[] = []
+    for (const p of rotors) { const a = this.got(p.k) * Math.min(1, Math.abs(p.want)); runs = Math.max(runs, a > 0.05 ? 1 : 0); const at = p.r.real(...p.p), wet = fluidAt(this.w, ...at) ? 0.15 : 1; const got = this.got(p.k), units = thirst(p) * Math.min(1, Math.abs(p.want)) * (got < 0.99 ? got * Math.max(0.1, this.use) : 1); each.push({ at, f: Math.min((PULL * units * UNIT) / (airy(p.R) + Math.max(0, vy) * 0.45), p.blades * BLADE) * wet * this.spun ** 2 }); all += thirst(p) }
+    for (const j of jets) { const at = j.r.real(...j.p), a = fluidAt(this.w, ...at) ? 0 : this.got(j.k); runs = Math.max(runs, a > 0 ? 1 : 0); each.push({ at, f: JET * a * Math.max(this.spun, 0.3), j }) }
+    this.spun = clamp(this.spun + ((on && runs ? 1 : 0) - this.spun > 0 ? 0.55 : -0.3) * dt, 0, 1); const can = each.reduce((a, e) => a + e.f, 0)
+    // ---- up and down: it stays at its height unless it is told otherwise, and sets down softly
+    if (!on || Math.abs(c.up) > 0.05 || down) this.hold = null; else if (this.hold === null && Math.abs(vy) < 0.7) this.hold = h.cw[1]
+    const wish = c.up > 0.05 ? c.up * 8 : c.up < -0.05 ? c.up * clamp(1 + this.over * 0.55, 1, 9) : this.hold !== null ? clamp((this.hold - h.cw[1]) * 1.4, -2, 2) : 0
+    const need = !on || (down && c.up <= 0.05) ? 0 : clamp(m * g + m * (wish - vy) * (this.level ? 2.4 : 1.2), 0, m * g * 2.2) / Math.max(0.55, up[1])
+    const total = Math.min(can, need), part = can > 1 ? total / can : 0, asks = all ? (Math.min(need, rotors.reduce((a, p) => a + p.blades * BLADE, 0)) * (rotors.reduce((a, p) => a + airy(p.R), 0) / rotors.length + Math.max(0, vy) * 0.45)) / (PULL * UNIT * all) : part
+    this.use += (clamp(asks, 0, 1) - this.use) * Math.min(1, dt * 7)
+    for (const e of each) if (e.f > 1) { const d = sub(e.at, h.cw), flat = sub(d, mul(up, dot(d, up))), F = e.f * part; if (e.j) e.j.burn = clamp(F / JET, 0, 1); push(mul(up, F), sub(e.at, mul(flat, 0.92 * Math.min(1, this.level)))) } else if (e.j) e.j.burn = 0
+    // Without power the air keeps the rotors turning, and they let it down gently.
+    const free = rotors.length && vy < -2 && !down ? clamp((-vy / (this.over < 6 ? 5 : 8)) ** 2, 0, 1.6) * clamp(1 - total / (m * g), 0, 1) * clamp(up[1], 0, 1) * clamp(rotors.reduce((a, p) => a + p.blades * BLADE, 0) / (m * g), 0, 1) : 0; if (free) push(mul(up, m * g * free), h.cw)
+    // ---- leaning
+    const grip = clamp(total / (m * g * 0.5), 0, 1) || 0, A = Math.max(grip, Math.min(1, free) * 0.6) * (down ? 0.25 : 1); if (A < 0.02) return
+    const l = Math.hypot(fw[0], fw[2]) || 1, f: V3 = [fw[0] / l, 0, fw[2] / l], s: V3 = [-f[2], 0, f[0]], aim = on ? c.aim : null, vf = dot(v, f), vs = dot(v, s), side = aim ? c.steer : c.roll, idle = down || !on
+    // The help stops it when nobody pushes it on. Without it the keys only lean it over.
+    const lf = idle ? 0 : this.level ? clamp((c.gas * (c.gas < 0 ? 12 : 28) - vf) * 0.05, -0.36, 0.36) : c.gas * 0.4, ls = idle ? 0 : this.level ? clamp((side * 14 - vs) * 0.05, -0.32, 0.32) : side * 0.4
+    const U = norm([f[0] * Math.tan(lf) + s[0] * Math.tan(ls), 1, f[2] * Math.tan(lf) + s[2] * Math.tan(ls)]), lean = cross(up, U), k = len(lean); if (k > 1e-4) { const a = mul(lean, 1 / k); twist(mul(a, spinUp(a) * Math.min(k, 0.8) * 9 * A)) }
+    const wu = dot(this.r.w, up), w = sub(this.r.w, mul(up, wu)), n = len(w); if (n > 1e-3) twist(mul(w, -spinUp(mul(w, 1 / n)) * 4.5 * A))
+    // ---- turning: the nose follows where one looks
+    let turn = -wu; const twists = this.twists
+    if (aim) { const ax = -Math.sin(aim[0]), az = -Math.cos(aim[0]); turn = clamp(Math.atan2(-ax * f[2] + az * f[0], ax * f[0] + az * f[2]) * 2.4, -1.5, 1.5) } else if (on) turn = c.steer * 1.2; else turn = 0
+    if (twists) turn = 0.75 * grip + turn * 0.15
+    twist(mul(up, clamp(-(turn + wu) * 4, -4, 4) * spinUp(up) * A * (down ? 0.3 : 1)))
+  }
+  /** Ballast tanks: they let water in to go down and blow it out to come up, and keep it at the depth it has. */
+  private dive(h: Held, dt: number, push: (f: V3, at: V3) => void, m: number, v: V3, twist: (t: V3) => void) {
+    const c = this.ctl, up = c.driver ? c.up : 0, cap = this.tanks.length * BALLAST, wet = this.hull.sunk * WATER
+    if (up < -0.05 && this.afloat) this.under = true; else if (up > 0.05 && this.hull.sunk < this.hull.total * 0.93) this.under = false
+    const deep = this.hull.level - h.cw[1]; if (Math.abs(up) > 0.05 || !this.under) this.hold = null; else if (this.hold === null && Math.abs(v[1]) < 0.4) this.hold = deep
+    const wish = Math.abs(up) > 0.05 ? up * 3.4 : this.hold !== null ? clamp((deep - this.hold) * 0.5, -0.8, 0.8) : 0; let off = v[1] - wish; if (up && Math.sign(off) === Math.sign(up)) off = 0
+    const fill = this.under && this.afloat ? clamp((wet - m + m * off * 0.15) / cap, 0, 1) : 0; this.heat += clamp(fill - this.heat, -dt * 0.4, dt * 0.3)
+    // Under water nothing but its own weight keeps it level. The help shifts some ballast to where it is needed.
+    if (this.level && this.under && this.hull.sunk > this.hull.total * 0.8) { const d = sub(this.hull.mid, h.cw); twist(mul(cross([d[0], 0, d[2]], [0, wet * GRAVITY, 0]), -0.95)) }
+    let n = 0, all = 0; const own = this.tanks.map((t) => { const s = this.sig(t.k); if (s === undefined) n++; return s === undefined ? -1 : clamp(s, 0, 1) }), rest = n ? this.heat : 0
+    // Tanks that stand far to one end would tip it over; the help keeps it level.
+    this.tanks.forEach((t, i) => { const kg = (own[i] < 0 ? rest : own[i]) * BALLAST; all += kg; if (kg < 1) return; const at = t.r.real(...t.p), d = sub(at, h.cw); push([0, -kg * GRAVITY, 0], own[i] < 0 && this.level ? [h.cw[0] + d[0] * 0.08, at[1], h.cw[2] + d[2] * 0.08] : at) }); this.sunkBy = all
+  }
+  /** Somebody else looked after it until now. */
+  take(heat: number) { this.heat = heat; this.under = heat > 0.02; this.hold = null }
+  /** Meant to be under water, and how far its top is below the surface. */
+  get dives() { return this.under }
+  get deep() { return this.hull.level > -1e8 ? this.hull.level - this.r.middle()[1] - (this.r.box[4] - this.r.box[1]) / 2 : 0 }
+  /** Water in the ballast tanks, in kilograms. */
+  sunkBy = 0
   /** Sails, always set as well as they can be: they pull best with the wind from the side or from behind, and a little against it. */
   private sail(h: Held, push: (f: V3, at: V3) => void, twist: (t: V3) => void, fw: V3, rt: V3, v: V3) {
     const c = this.ctl; if (!c.driver || Math.abs(c.gas) < 0.02) return
@@ -409,7 +504,7 @@ T(rt, (q1 - wr) * 3.2, 3.2); T(up, -(r1 + wu) * 2.4, 2); T(fw, (p1 - wf) * 3, 4)
   /** Rights what leans, within reason. */
   private steady(h: Held, q: { m: number; up: V3; fw: V3; rt: V3; V: number; g: number; twist: (t: V3) => void; spinUp: (a: V3) => number; share: number }) {
     const r = this.r, { up, m, g, twist, spinUp } = q, lean = cross(up, [0, 1, 0]), s = len(lean), ship = this.hull.hot > 8 && this.lift > 0, plane = this.wings.length >= 4
-    const k = this.afloat ? 1.1 : ship ? 2.2 : this.airborne && !plane && (this.wheels.length || this.props.length) ? 1.4 : 0, max = m * g * (ship ? 1.2 : 0.35) * this.level
+    const k = this.afloat ? (this.under ? 2.6 : 1.1) : ship ? 2.2 : this.airborne && !plane && !this.hovers && (this.wheels.length || this.props.length) ? 1.4 : 0, max = m * g * (ship ? 1.2 : 0.35) * this.level
     if (k && s > 0.01) { const a = mul(lean, 1 / s), t = Math.min(max, s * spinUp(a) * k * (0.5 + this.level * 0.5)); twist(mul(a, t)) }
     if (k) { const w = sub(r.w, mul(up, dot(r.w, up))), l = len(w); if (l > 0.001) twist(mul(w, -spinUp(mul(w, 1 / l)) * 0.9 * this.level)) }
     if ((ship || this.afloat) && this.ctl.driver) { const now = dot(r.w, up), want = -this.ctl.steer * (ship ? 0.42 : 0.26 * clamp(16 / this.size[2], 0.45, 1) * clamp(Math.abs(this.speed) / 4, 0, 1) * (this.speed < 0 ? -1 : 1)); twist(mul(up, (want - now) * spinUp(up) * (ship ? 1.4 : 2.2))) }
@@ -417,6 +512,8 @@ T(rt, (q1 - wr) * 3.2, 3.2); T(up, -(r1 + wu) * 2.4, 2); T(fw, (p1 - wf) * 3, 4)
     if (ship) { const side = dot(r.v, q.rt); h.f[0] -= q.rt[0] * side * m * 0.5; h.f[2] -= q.rt[2] * side * m * 0.5; if (Math.abs(this.ctl.gas) < 0.05) { h.f[0] -= r.v[0] * m * 0.18; h.f[2] -= r.v[2] * m * 0.18 } }
   }
 }
+/** Where a helicopter feels for the ground. */
+const FEET = [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]]
 const cell = (p: V3): V3 => [Math.floor(p[0]), Math.floor(p[1]), Math.floor(p[2])]
 export const quarterOf = (r: Rig) => qmul(r.O, [0, 0, 0, 1])
 export const nameOf = (s: number) => defOf(s).key

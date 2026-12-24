@@ -148,7 +148,7 @@ export class Shop {
   pour(p: { x: number; y: number; z: number }, k: number, what: string, n: number) {
     const S = this.s, c = keyPos(k), key = defOf(this.w.get(...c)).key, q = S.rigs.real(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5); if (Math.hypot(q[0] - p.x, q[1] - p.y - 1, q[2] - p.z) > 10 || !['oil', 'fuel', 'water'].includes(what)) return
     if (key === 'refinery') { this.tanks(k).move(what, n); return }
-    const most = key === 'tank' ? TANK : key === 'combustion_engine' && what === 'fuel' ? 4 : 0, m = S.meta.get(k), t = m?.tank; if (!most || (t && t[1] > 1e-3 && t[0] !== what)) return
+    const most = key === 'tank' ? TANK : (key === 'combustion_engine' || key === 'jet_engine') && what === 'fuel' ? 4 : 0, m = S.meta.get(k), t = m?.tank; if (!most || (t && t[1] > 1e-3 && t[0] !== what)) return
     S.worldMeta([[k, { ...m, tank: [what, Math.max(0, Math.min(most, (t?.[1] ?? 0) + n))] }]])
   }
   /** Coal put on a fire by hand. */

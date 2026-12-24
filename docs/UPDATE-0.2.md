@@ -649,8 +649,8 @@ Raiders and other enemies, new villager jobs, factory ruins, wrecks and other wo
 - [x] G4 Saving designs (needs `setup.sql`)
 
 **Step 9, advanced vehicles**
-- [ ] H1 Ballast tanks, submarines
-- [ ] H2 Rotors, helicopters, jet engine
+- [x] H1 Ballast tanks, submarines
+- [x] H2 Rotors, helicopters, jet engine
 - [ ] H3 Radar, sonar, camera, screens
 - [ ] H4 Autopilot
 

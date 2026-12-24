@@ -1,3 +1,4 @@
+import { yawOf } from '../../src/motion/math'
 import { describe, expect, it } from 'vitest'
 import { posKey } from '../../src/engine/world'
 import type { Slots } from '../../src/net/codec'
@@ -70,6 +71,17 @@ describe('the examples of the handbook work: vehicles', () => {
   it('the raft floats level and moves', async () => { tried.add('ex_boat'); const g = await garage('ex_boat', { at: [0, 64, -20], before: lake() }); g.k.go(3); expect(upright(g.r)).toBeGreaterThan(0.97); const d = g.drive(); g.ctl({ gas: 1 }); g.k.go(4); expect(d.speed).toBeGreaterThan(4); expect(upright(g.r)).toBeGreaterThan(0.95) })
   it('the smallest plane takes off and stays up', async () => { tried.add('ex_plane'); const g = await garage('ex_plane', { before: field(-320) }); g.k.go(1); const y = g.r.P[1], d = g.drive(); g.ctl({ gas: 1, aim: [0, 0.18] }); g.k.go(12); expect(g.r.P[1]).toBeGreaterThan(y + 8); expect(d.speed).toBeGreaterThan(18); g.ctl({ gas: 1, aim: [0, 0] }); g.k.go(4); expect(upright(g.r)).toBeGreaterThan(0.85) })
   it('the balloon rises, hangs and comes down', async () => { tried.add('ex_balloon'); const g = await garage('ex_balloon'); g.k.go(1); const y = g.r.P[1]; g.drive(); g.ctl({ up: 1 }); g.k.go(8); const top = g.r.P[1]; expect(top).toBeGreaterThan(y + 5); expect(upright(g.r)).toBeGreaterThan(0.97); g.ctl({ up: -1 }); g.k.go(6); expect(g.r.P[1]).toBeLessThan(top - 2) })
+  it('the smallest helicopter climbs, hangs, flies on, turns and sets down', async () => {
+    tried.add('ex_rotor'); const g = await garage('ex_rotor', { before: field(-160) }); g.k.go(1); const y = g.r.P[1], d = g.drive(); expect(d.kind).toBe('heli'); expect(d.twists).toBe(false); g.ctl({ up: 1 }); g.k.go(6); const top = g.r.P[1]; expect(top).toBeGreaterThan(y + 10); g.ctl({ aim: [0, 0] }); g.k.go(3); expect(Math.abs(g.r.v[1])).toBeLessThan(0.4)
+    g.ctl({ gas: 1, aim: [0, 0] }); g.k.go(4); expect(d.speed).toBeGreaterThan(15); g.ctl({ aim: [1.2, 0] }); g.k.go(5); expect(Math.abs(d.speed)).toBeLessThan(3); expect(yawOf(g.r.O)).toBeCloseTo(1.2, 0); g.ctl({ up: -1, aim: [1.2, 0] }); g.k.go(14); expect(g.r.P[1]).toBeLessThan(y + 0.4); expect(upright(g.r)).toBeGreaterThan(0.98); expect(g.k.rigs.of(g.r).n).toBeGreaterThan(30)
+  })
+  it('the jet cart shoots off, and stands still without fuel', async () => {
+    tried.add('ex_jet'); const g = await garage('ex_jet', { before: field(-260) }); g.k.go(1); const d = g.drive(); g.ctl({ gas: 1 }); g.k.go(4); expect(d.speed).toBeGreaterThan(18); expect(upright(g.r)).toBeGreaterThan(0.95); expect(g.find('jet_engine')[0].v & 8).toBe(8)
+    const e = await garage('ex_jet', { before: field(-60) }); e.k.s.game.rules = { mode: 'survival' }; const t = e.find('tank')[0]; e.k.setMeta([[t.k, { tank: ['fuel', 0.05] }]]); e.k.go(1); const q = e.drive(); e.ctl({ gas: 1 }); e.k.go(5); expect(e.k.meta.get(t.k)!.tank![1]).toBe(0); e.k.go(6); expect(q.jets[0].burn).toBeLessThan(0.02)
+  })
+  it('the diving bell floats, sinks, stays where it is, and comes up dry', async () => {
+    tried.add('ex_ballast'); const g = await garage('ex_ballast'); g.k.go(3); const y = g.r.P[1], d = g.drive(); expect(d.hull.water).toBeLessThan(0.1); expect(upright(g.r)).toBeGreaterThan(0.99); g.ctl({ up: -1 }); g.k.go(4); const low = g.r.P[1]; expect(low).toBeLessThan(y - 2); g.ctl({}); g.k.go(5); expect(Math.abs(g.r.P[1] - low)).toBeLessThan(1); expect(d.dives).toBe(true); expect(upright(g.r)).toBeGreaterThan(0.98); g.ctl({ up: 1 }); g.k.go(9); expect(g.r.P[1]).toBeGreaterThan(y - 0.4); expect(d.hull.water).toBeLessThan(0.1); expect(g.r.live.heat).toBeLessThan(0.05)
+  })
   it('the railcar runs straight on, or onto the other track', async () => {
     tried.add('ex_rail'); for (const on of [false, true]) { const g = await garage('ex_rail', { before: field(-60) }); if (on) g.lever(-2, 0, -4, true); g.k.go(1); const [x, , z] = g.r.P; g.drive(); g.ctl({ gas: 0.5 }); g.k.go(on ? 5 : 3.5); expect(g.r.P[2]).toBeLessThan(z - 3); if (on) expect(Math.abs(g.r.P[0] - x)).toBeGreaterThan(1.5); else expect(Math.abs(g.r.P[0] - x)).toBeLessThan(0.3) }
   })
