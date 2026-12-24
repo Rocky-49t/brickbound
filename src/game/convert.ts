@@ -72,7 +72,7 @@ export function convert(save: Uint8Array | null, rules: Rules, method: Method): 
   for (const [x, y, z, s] of tops) bb.set(x, y, z, s)
   out.apply(bb.build())
   const meta: MetaMap = new Map(), at = (x: number, y: number, z: number) => out.chunk(chunkKey(x >> 5, y >> 5, z >> 5))[((y & 31) << 10) | ((z & 31) << 5) | (x & 31)], move = (p: number) => posKey(...place(...keyPos(p)))
-  for (const [p, m] of src.meta) { const q = move(p); if (!meta.has(q) && at(...keyPos(q))) meta.set(q, m.links ? { ...m, links: [...new Set(m.links.map(move))] } : m) }
+  for (const [p, m] of src.meta) { if (m.look) continue; const q = move(p); if (!meta.has(q) && at(...keyPos(q))) meta.set(q, m.links ? { ...m, links: [...new Set(m.links.map(move))] } : m) }
   const sp = rules.spawn ?? [mid + 0.5, 64, mid + 0.5, 0], spawn: [number, number, number, number] = [(sp[0] - mid) / k, 64 + (sp[1] - 64) / k, (sp[2] - mid) / k, sp[3]]
   return { data: encodeWorld(out, { ...noExtras(), meta }), rules: { world: def, spawn } }
 }

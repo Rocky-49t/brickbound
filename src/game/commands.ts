@@ -107,7 +107,7 @@ export const COMMANDS: Cmd[] = [
     if (g.mode !== 'creative') throw new Error('You can only change size in creative mode')
     const no = g.tiny.resize(v); if (no) throw new Error(no); return v === 1 ? 'Back to your usual size' : `You are now ${v}× your usual size` } },
   { name: 'fill', args: '<block>', help: 'Fill the editor selection', rank: 1, hints: blocks, run: (g, a) => { g.editor.fill(a[0]) } },
-  { name: 'replace', args: '<from> <to>', help: 'Swap one block for another in the selection', rank: 1, hints: blocks, run: (g, a) => { need(a[1], 'Usage: /replace from to'); g.editor.replace(a[0], a[1]) } },
+  { name: 'replace', args: '<from | all> <to>', help: 'Swap one block for another in the selection', rank: 1, hints: () => ['all', ...blocks()], run: (g, a) => { need(a[1], 'Usage: /replace from to'); g.editor.replace(a[0], a[1]) } },
   { name: 'undo', args: '[count]', help: 'Undo your last edits', rank: 1, run: (g, a) => { for (let i = 0; i < Math.min(50, +a[0] || 1); i++) g.undo() } },
   { name: 'redo', args: '[count]', help: 'Redo', rank: 1, run: (g, a) => { for (let i = 0; i < Math.min(50, +a[0] || 1); i++) g.redo() } },
   { name: 'time', args: '<0-24 | day | noon | dusk | night | flow | stop>', help: 'Set or freeze the time of day', rank: 2, hints: () => ['day', 'noon', 'dusk', 'night', 'flow', 'stop'], run: (g, a) => {

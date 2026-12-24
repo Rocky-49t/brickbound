@@ -55,7 +55,9 @@ export const ed = $state({
   symX: false, symZ: false, symRot: false, sym: [0, 0],
   size: 4, cube: false, strength: 100,
   width: 3, smooth: true, bank: true, edge: '', arch: 'round' as 'round' | 'pointed' | 'flat', points: 0, // paths, curves and arches
-  look: 'plains', // biome brush
+  look: 'plains', land: true, hues: [true, true, false], // biome brush: change the ground, and paint the colours of grass, leaves and water
+  area: false, // the replace and biome tools work on an area that is dragged out instead of under a brush
+  any: false, small: false, // replace every block, and with them plants, doors and the like
   assets: [] as string[], spin: true, vary: true, // scattering assets
   scale: 0, detail: 0, // size of what is pasted (1 = half, -1 = twice) and of the steps in round shapes
   phase: 'idle' as 'idle' | 'drag' | 'height' | 'pending' | 'stamp' | 'points',

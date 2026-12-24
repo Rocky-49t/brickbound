@@ -129,8 +129,23 @@ export function swapAt(p: Painter, x: number, y: number, z: number, s: number, s
 }
 const SHAPED = /_(slab|stairs|slope|pane|fence|door1?|trapdoor1?|gate|log|leaves|planks)$/
 const base = (k: string) => k.replace(/_(slab|stairs|slope|pane|fence)$/, '')
-/** Swaps blocks of one set for blocks of another. Stairs and slabs follow their full blocks when `shapes` is on. */
-export function swapper(from: number[], to: Ingredient[], shapes: boolean, seed: number) {
+const WHOLE = new Set(['cube', 'log', 'farmland', 'front'])
+/** Swaps every block for others. `small` takes along what is no building block: plants, doors, torches, water and the like. */
+function swapAll(to: Ingredient[], shapes: boolean, seed: number, small: boolean) {
+  const pick = mixer(to.length ? to : [{ state: AIR, weight: 1 }], seed)
+  return (x: number, y: number, z: number, s: number): number => {
+    if (!s) return -1
+    const d = defOf(s), k = d.key, cut = SHAPED.test(k) && base(k) !== k
+    if (!cut && !small && !WHOLE.has(d.shape)) return -1
+    if (cut && !shapes) return -1
+    const t = pick(x, y, z); if (!t) return AIR
+    if (cut) { const m = byKey.get(base(defOf(t).key) + k.slice(base(k).length)); if (m) return stateOf(m.id, variantOf(s)) }
+    return defOf(t).shape === d.shape ? stateOf(t >> 6, variantOf(s)) : t
+  }
+}
+/** Swaps blocks of one set, or with `all` any block, for blocks of another. Stairs and slabs follow their full blocks when `shapes` is on. */
+export function swapper(from: number[] | 'all' | 'every', to: Ingredient[], shapes: boolean, seed: number) {
+  if (typeof from === 'string') return swapAll(to, shapes, seed, from === 'every')
   const ids = new Set(from.map((s) => s >> 6)), keys = new Set(from.map((s) => defOf(s).key)), pick = mixer(to.length ? to : [{ state: AIR, weight: 1 }], seed)
   return (x: number, y: number, z: number, s: number): number => {
     const d = defOf(s), k = d.key
@@ -290,14 +305,16 @@ export function flatten(w: World, p: Painter, c: V3, radius: number, cube: boole
   }
 }
 const lumps = new Noise(77)
-/** Gives the ground the look of a biome: its soil, plants, flowers, snow and, if wanted, its trees. */
-export function dressAs(key: string, w: World, p: Painter, c: V3, radius: number, cube: boolean, trees: boolean, seed: number, done: Set<number>, stood: V3[]) {
+/** The columns under a brush, or inside an area. */
+export function* columns(c: V3, radius: number, cube: boolean): Generator<[number, number]> { for (let z = -radius; z <= radius; z++) for (let x = -radius; x <= radius; x++) if (cube || Math.hypot(x, z) <= radius - 0.2) yield [c[0] + x, c[2] + z] }
+export function* columnsIn(r: Region): Generator<[number, number]> { for (let z = r.min[2]; z <= r.max[2]; z++) for (let x = r.min[0]; x <= r.max[0]; x++) yield [x, z] }
+/** Gives the ground of some columns, near a height, the look of a biome: its soil, plants, flowers, snow and, if wanted, its trees. */
+export function dressAs(key: string, w: World, p: Painter, where: Iterable<[number, number]>, near0: number, trees: boolean, seed: number, done: Set<number>, stood: V3[]) {
   const m = BY[key]; if (!m) return
   const fresh = new Map<number, number>(), put = (x: number, y: number, z: number, s: number) => { fresh.set(posKey(x, y, z), s); p.put(x, y, z, s) }, get = (x: number, y: number, z: number) => fresh.get(posKey(x, y, z)) ?? w.get(x, y, z), cols: V3[] = []
-  for (let z = -radius; z <= radius; z++) for (let x = -radius; x <= radius; x++) {
-    if (!cube && Math.hypot(x, z) > radius - 0.2) continue
-    const X = c[0] + x, Z = c[2] + z, k = posKey(X, 0, Z); if (done.has(k) || !w.inside(X, c[1], Z)) continue
-    const g = groundAt(w, X, c[1], Z); if (g < 1 || !LANDY.has(defOf(w.get(X, g, Z)).key)) continue
+  for (const [X, Z] of where) {
+    const k = posKey(X, 0, Z); if (done.has(k) || !w.inside(X, near0, Z)) continue
+    const g = groundAt(w, X, near0, Z); if (g < 1 || !LANDY.has(defOf(w.get(X, g, Z)).key)) continue
     done.add(k)
     const wet = w.get(X, g + 1, Z) === B.water
     put(X, g, Z, wet ? m.under : m.snow && m.top === B.grass ? B.snowy_grass : m.top)

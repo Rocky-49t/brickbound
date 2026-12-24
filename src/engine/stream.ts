@@ -4,6 +4,7 @@ import type { Generator } from './gen'
 import { makeGenerator } from './gen/make'
 import type { GenColumn, ToGen } from './gen/worker'
 import type { Spawn } from './gen/structures'
+import { dyed, lookCol, readLook, type Look } from './looks'
 import type { FromWorker, ToWorker } from './worker'
 import { boundsOf, chunkKey, colKey, colPos, CS, CY, flatColumn, unpack, World, type Batch, type WorldDef } from './world'
 
@@ -138,7 +139,23 @@ export class Streamer {
   private show(cx: number, cz: number) {
     const k = colKey(cx, cz)
     this.drawn.add(k)
-    this.r?.setTint(cx, cz, this.raw.get(k)?.tint ?? null)
+    this.color(cx, cz)
+  }
+  private color(cx: number, cz: number) { const k = colKey(cx, cz), own = this.raw.get(k)?.tint ?? null, l = this.looks.get(k); this.r?.setTint(cx, cz, l ? dyed(own, l) : own) }
+  /** Painted colours by column. */
+  looks = new Map<number, Look>()
+  private looked = new Map<number, string>()
+  /** Takes over the painted colours of the whole world. Returns the columns that look different now. */
+  dress(all: Iterable<[number, { look?: string }]>): [number, number][] {
+    const now = new Map<number, string>(), out: [number, number][] = []
+    for (const [k, m] of all) if (m.look) now.set(lookCol(k), m.look)
+    if (!now.size && !this.looked.size) return out
+    for (const k of new Set([...now.keys(), ...this.looked.keys()])) {
+      const s = now.get(k); if (s === this.looked.get(k)) continue
+      const l = readLook(s); if (l) this.looks.set(k, l); else this.looks.delete(k)
+      const [cx, cz] = colPos(k); out.push([cx, cz]); if (this.drawn.has(k)) this.color(cx, cz)
+    }
+    this.looked = now; return out
   }
   /** Everything known about cells of small blocks; filled in by the game. */
   fine: () => [number, string][] = () => []

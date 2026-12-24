@@ -16,6 +16,7 @@ export interface Mark { x: number; z: number; color: string; name?: string; yaw?
 
 const hex = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]
 const TINT = biomes.map((b) => [hex(b.grass), hex(b.leaf), hex(b.water)])
+const NAMED = new Map(biomes.map((b, i) => [b.key, TINT[i]]))
 const PLAIN = [[100, 164, 73], [75, 138, 61], [47, 120, 196]]
 /** Average colour of each block seen from above, before climate colours. */
 const flat = new Map<number, number[]>()
@@ -157,7 +158,7 @@ export class WorldMap {
   }
 
   private paint(cx: number, cz: number) {
-    const w = this.w, img = new ImageData(CS, CS), d = img.data, bio = this.stream.biomes.get(((cx + 4096) << 13) | (cz + 4096)), ch: (Uint16Array | undefined)[] = [], empty: boolean[] = []
+    const w = this.w, img = new ImageData(CS, CS), d = img.data, bio = this.stream.biomes.get(((cx + 4096) << 13) | (cz + 4096)), look = this.stream.looks.get(((cx + 4096) << 13) | (cz + 4096)), ch: (Uint16Array | undefined)[] = [], empty: boolean[] = []
     for (let cy = 0; cy < CY; cy++) { const a = w.chunks.get(chunkKey(cx, cy, cz)); ch.push(a); empty.push(!a || uniformOf(a) === 0) }
     const top = new Int16Array(CS * CS), under = new Uint8Array(CS * CS)
     const find = (x: number, z: number): [number, number, number] => { // block, height, depth of water above it
@@ -180,7 +181,7 @@ export class WorldMap {
     const st = new Uint16Array(CS * CS)
     for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) { const i = z * CS + x, [s, y, q] = find(x, z); st[i] = s; top[i] = y; under[i] = Math.min(255, q) }
     for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
-      const i = z * CS + x, s = st[i], q = under[i], b = bio ? bio[i] : -1, tn = TINT[b] ?? PLAIN, D = defOf(s)
+      const i = z * CS + x, s = st[i], q = under[i], b = bio ? bio[i] : -1, own = TINT[b] ?? PLAIN, tn = look ? own.map((c, l) => { const v = look.at[l * 64 + (z >> 2) * 8 + (x >> 2)]; return v ? (NAMED.get(look.keys[v - 1])?.[l] ?? c) : c }) : own, D = defOf(s)
       let [r, g, bl] = s ? colorOf(s) : [22, 24, 30]
       const t = D.tint
       if (t) { const m = tn[t - 1], k = D.key === 'grass' || t === 1 ? 1 : 0.95; r = m[0] * k; g = m[1] * k; bl = m[2] * k }

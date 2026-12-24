@@ -914,7 +914,7 @@ export class Game {
     this.dropsView.update(dt, this.session.drops, w, b, this.session.pid, (d) => !this.survive.dead && this.inv.canHold(d.id, d.w ?? 0), (d) => this.session.send({ t: 'take', d }))
     this.parts.update(dt, w)
     // Signs can only be written once the land they stand on is there.
-    if (this.signsT && (this.signsT = Math.max(0, this.signsT - dt)) === 0) { this.signs.sync(this.session.meta, w); this.flags.sync(this.session.meta, w) }
+    if (this.signsT && (this.signsT = Math.max(0, this.signsT - dt)) === 0) { this.signs.sync(this.session.meta, w); this.flags.sync(this.session.meta, w); for (const [x, z] of this.stream.dress(this.session.meta)) this.map.column(x, z) }
     this.signs.cull(eye); this.flags.update(dt, eye, (x, y, z) => this.lightAt(x, y, z))
     this.air(dt); this.embers(dt)
     this.r.setTime(this.hour(), dt)

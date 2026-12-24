@@ -74,8 +74,8 @@ Notes under an item say how it was done or what to know about it.
 - [x] B4 Signs: no browser right-click menu when the sign window opens
 - [x] B5 Raft types for every wood; the current one becomes Oak Raft
 - [x] B6 Raft paddles: no snapping, slower
-- [ ] B7 Editor "Biome look": paint grass with the colour of other biomes
-- [ ] B8 Editor Replace: drag an area, and choose "All" blocks to be replaced
+- [x] B7 Editor "Biome look": paint grass with the colour of other biomes
+- [x] B8 Editor Replace: drag an area, and choose "All" blocks to be replaced
 
 ## Loom and flags
 - [ ] G1 Loom painting is laggy

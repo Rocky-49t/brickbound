@@ -3,6 +3,7 @@ import { AIR, B, CUBE, defOf, DIR6, OPAQUE } from '../../content/blocks'
 import { tileColor } from '../../content/textures'
 import { emptyFine, fineBoxes, isBits, mainOf, pal, simple, type Fine } from '../../engine/fine'
 import { isFluid, raycast, type Hit } from '../../engine/physics'
+import { dye, emptyLook, lookKey, packLook, readLook, type Look } from '../../engine/looks'
 import { batchSize, forBatch, GROUND, keyPos as unpos, posKey, WY } from '../../engine/world'
 import type { Meta } from '../../net/codec'
 import { sound } from '../audio'
@@ -11,13 +12,16 @@ import { ed, hud, toast, type EdTool } from '../hud.svelte'
 import { itemInfo, itemForState, partName, stateForItem } from '../items'
 import { assetOf } from './assets'
 import { boxesIn, clipSpace, growClip, shrinkClip } from './scale'
-import { archLine, brush, copyRegion, dressAs, flatten, flood, footing, gradient, groundAt, LIMIT, mirrorClip, mixer, Painter, pasteClip, pathCells, regionOf, rotateClip, shapeCells, sizeOf, SKIP, swapAt, swapper, through, trimClip, tube, volumeOf, type Brush, type Clip, type Region, type ShapeKind, type Symmetry, type V3 } from './ops'
+import { archLine, brush, columns, columnsIn, copyRegion, dressAs, flatten, flood, footing, gradient, groundAt, LIMIT, mirrorClip, mixer, Painter, pasteClip, pathCells, regionOf, rotateClip, shapeCells, sizeOf, SKIP, swapAt, swapper, through, trimClip, tube, volumeOf, type Brush, type Clip, type Region, type ShapeKind, type Symmetry, type V3 } from './ops'
 
 const SHAPES: EdTool[] = ['box', 'sphere', 'cylinder', 'cone', 'pyramid', 'wall', 'line', 'floor', 'arch'], TALL: EdTool[] = ['select', 'box', 'cylinder', 'cone', 'pyramid', 'wall', 'arch'], BRUSH: EdTool[] = ['paint', 'biome', 'swap', 'raise', 'lower', 'smooth', 'flatten', 'scatter', 'erase'], FREE: EdTool[] = ['line', 'wall', 'arch']
 export const isShape = (t: EdTool) => SHAPES.includes(t)
 /** Tools that go from point to point. */
 export const isTrail = (t: EdTool) => t === 'path' || t === 'curve'
-export const isBrush = (t: EdTool) => BRUSH.includes(t)
+export const isBrush = (t: EdTool) => BRUSH.includes(t) && !byArea(t)
+/** Tools that can also be used on an area that is dragged out. */
+export const canArea = (t: EdTool) => t === 'swap' || t === 'biome'
+export const byArea = (t: EdTool) => ed.area && canArea(t)
 /** Shapes that look better when made in small steps. */
 export const isRound = (t: EdTool) => ['sphere', 'cylinder', 'cone', 'pyramid', 'line', 'arch', 'curve'].includes(t)
 const FINEST = 6_000_000 // steps in one shape
@@ -136,7 +140,7 @@ export class Editor {
     if (this.grab) { this.grab = null; return }
     if (this.painting) { this.endStroke(); return }
     if (ed.phase === 'drag') {
-      if (TALL.includes(ed.tool)) { ed.phase = 'height'; this.snapY = 0 } else this.finish()
+      if (TALL.includes(ed.tool) || (ed.tool === 'swap' && ed.area)) { ed.phase = 'height'; this.snapY = 0 } else this.finish()
     }
   }
   private sample() { if (this.hit) { ed.mix = [{ id: itemForState(this.g.tiny.thing(this.hit)?.p.s ?? this.hit.state), weight: 100 }]; toast(`Building with ${partName(ed.mix[0].id)}`); this.dirty = true } }
@@ -147,8 +151,9 @@ export class Editor {
     if (!h && d.y < 0 && this.w.def.type === 'flat') { const t = (GROUND - o.y) / d.y, x = Math.floor(o.x + d.x * t), z = Math.floor(o.z + d.z * t); if (t > 0 && this.w.inside(x, GROUND, z)) h = { x, y: GROUND - 1, z, dir: 2, state: B.grass, dist: t, px: 0, py: 0, pz: 0 } }
     this.hit = h
     if (!h) { this.at = null; return }
-    const n = DIR6[h.dir], inside = ed.tool === 'select' || isBrush(ed.tool) || ed.tool === 'flood' || ed.tool === 'path' || (isShape(ed.tool) && ed.mask === 'solid') || (isShape(ed.tool) && ed.mix.every((m) => m.id === 'air'))
+    const n = DIR6[h.dir], inside = ed.tool === 'select' || BRUSH.includes(ed.tool) || ed.tool === 'flood' || ed.tool === 'path' || (isShape(ed.tool) && ed.mask === 'solid') || (isShape(ed.tool) && ed.mix.every((m) => m.id === 'air'))
     this.at = inside ? [h.x, h.y, h.z] : [h.x + n[0], h.y + n[1], h.z + n[2]]
+    if (byArea(ed.tool) && this.w.get(h.x, h.y - 1, h.z)) for (let i = 0; i < 2 && ['cross', 'tall', 'rocks', 'flat', 'layer'].includes(defOf(this.w.get(...this.at)).shape); i++) this.at[1]-- // from the ground, not from a flower on it
   }
   /** Where the mouse ray meets the plane the shape is being drawn on. */
   private onPlane(ax: number, v: number): V3 | null {
@@ -242,9 +247,9 @@ export class Editor {
       }
     }
     else if (shown) {
-      this.frame.color(ed.erase && isShape(ed.tool) ? 0xff5a4e : ed.tool === 'select' ? 0x7fe0ff : 0xffb45a); this.frame.set(shown, cam)
+      this.frame.color(ed.erase && isShape(ed.tool) ? 0xff5a4e : ed.tool === 'select' ? 0x7fe0ff : 0xffb45a); this.frame.set(ed.tool === 'biome' ? { min: shown.min, max: [shown.max[0], shown.max[1] + 1, shown.max[2]] } : shown, cam)
       const s = sizeOf(shown), d = `${s[0]} × ${s[1]} × ${s[2]}`; if (ed.dims !== d) ed.dims = d
-      if (ed.tool === 'select') this.ghost.visible = false
+      if (ed.tool === 'select' || byArea(ed.tool)) this.ghost.visible = false
       else this.preview(ed.tool + JSON.stringify([shown, this.a, this.b, ed.hollow, ed.thickness, ed.caps, ed.mix, ed.erase, ed.gradient, ed.arch, ed.width, ed.detail, ed.phase === 'idle']), () => { if (volumeOf(shown) > 90_000) return []; const l = this.fineLevel(); return l && volumeOf(shown) << (3 * l) < 300_000 ? this.fineGhost(this.collectFine(shown, l)) : this.collect(shown) })
     } else { this.frame.g.visible = false; this.ghost.visible = false; this.lastKey = ''; if (ed.dims) ed.dims = '' }
     if (n && !this.looking && (ed.phase === 'idle' || ed.phase === 'stamp') && !this.active() || (n && ed.tool === 'select' && ed.phase === 'idle' && !this.grab)) { const r = isBrush(ed.tool) ? ed.size : 0; if (ed.tool !== 'stamp') this.cursor.set({ min: n!.map((v) => v - (r ? r - 1 : 0)) as V3, max: n!.map((v) => v + (r ? r - 1 : 0)) as V3 }, cam); else this.cursor.g.visible = false } else this.cursor.g.visible = false
@@ -360,6 +365,7 @@ export class Editor {
     if (ed.phase === 'points') return this.finishTrail()
     const r = this.region ?? this.drawn()
     if (ed.tool === 'select') { ed.region = r; this.cancel(); sound.ui('click'); return }
+    if (byArea(ed.tool)) { const t = ed.tool; this.cancel(); if (t === 'swap') this.swapIn(r); else this.dressIn(r); return }
     this.region = r
     if (ed.adjust && !FREE.includes(ed.tool)) { ed.phase = 'pending'; return }
     this.commitShape()
@@ -380,7 +386,12 @@ export class Editor {
     if (k === s.last && performance.now() % 3 > 1.5) return
     s.last = k; this.seed++
     const p = this.painter(), t = ed.tool
-    if (t === 'biome') dressAs(ed.look, this.w, p, this.at, ed.size, ed.cube, ed.trees, 5, s.done, s.stood)
+    if (t === 'biome') {
+      if (ed.land && ed.look) dressAs(ed.look, this.w, p, columns(this.at, ed.size, ed.cube), this.at[1], ed.trees, 5, s.done, s.stood)
+      const l = this.hues(columns(this.at, ed.size, ed.cube)), meta = this.g.session.meta
+      for (const [k, m] of l) { if (!s.was.has(k)) s.was.set(k, meta.get(k) ?? null); s.now.set(k, m) }
+      this.g.session.editMeta(l)
+    }
     else if (t === 'flatten') flatten(this.w, p, this.at, ed.size, ed.cube, s.level, s.done)
     else if (t === 'scatter' && ed.assets.length) this.strew(p)
     else brush(t as Brush, this.w, p, this.at, ed.size, ed.cube, ed.strength / 100, this.mix(), this.seed, t === 'swap' ? this.swapper() : undefined)
@@ -392,7 +403,27 @@ export class Editor {
     if (!this.g.session.edit(b)) { this.painting = false; return }
     for (const [ci, c] of before) c.idx.forEach((i, j) => { const q = ci * 32768 + i; if (!s.before.has(q)) s.before.set(q, c.val[j]); s.after.set(q, b.get(ci)!.val[j]) })
   }
-  private swapper() { return swapper(ed.from.map((f) => stateForItem(f.id)), ed.to.map((t) => ({ state: stateForItem(t.id), weight: t.weight })), ed.swapShapes, 7) }
+  /** Paints the colours of grass, leaves and water in the patches that hold these columns. */
+  private hues(where: Iterable<[number, number]>): [number, Meta | null][] {
+    if (!ed.hues.some((v) => v)) return []
+    const by = new Map<number, Look>(), old = new Map<number, string>(), seen = new Set<number>()
+    for (const [x, z] of where) {
+      const c = posKey(x >> 2, 0, z >> 2); if (seen.has(c) || !this.w.inside(x, 1, z)) continue
+      seen.add(c)
+      const k = lookKey(x >> 5, z >> 5); let l = by.get(k)
+      if (!l) { const s = this.g.session.meta.get(k)?.look ?? ''; old.set(k, s); by.set(k, (l = readLook(s) ?? emptyLook())) }
+      ed.hues.forEach((v, i) => { if (v) dye(l!, i, (x & 31) >> 2, (z & 31) >> 2, ed.look) })
+    }
+    return [...by].map(([k, l]) => [k, packLook(l)] as const).filter(([k, s]) => s !== old.get(k)).map(([k, s]) => [k, s ? { look: s } : null])
+  }
+  private dressIn(r: Region) {
+    this.guard((r.max[0] - r.min[0] + 1) * (r.max[2] - r.min[2] + 1), () => {
+      const p = this.painter(), l = this.hues(columnsIn(r)); if (ed.land && ed.look) dressAs(ed.look, this.w, p, columnsIn(r), r.min[1], ed.trees, 5, new Set(), [])
+      this.apply(p, 'biome look', l)
+    })
+  }
+  private swapIn(r: Region) { const f = this.swapper(); this.guard(volumeOf(r), () => { const p = this.painter(); this.each(r, (x, y, z) => swapAt(p, x, y, z, this.w.get(x, y, z), f)); this.apply(p, 'replace') }) }
+  private swapper() { if (ed.any) return swapper(ed.small ? 'every' : 'all', ed.to.map((t) => ({ state: stateForItem(t.id), weight: t.weight })), ed.swapShapes, 7); return swapper(ed.from.map((f) => stateForItem(f.id)), ed.to.map((t) => ({ state: stateForItem(t.id), weight: t.weight })), ed.swapShapes, 7) }
   /** The clip at the chosen size, moved by `off` small blocks. Null when it would be too large. */
   private at0(c: Clip, off: V3 = [0, 0, 0]): Clip | null {
     if (!ed.scale) return c
@@ -424,7 +455,7 @@ export class Editor {
   private endStroke() {
     this.painting = false
     const s = this.stroke; this.stroke = null
-    if (!s?.after.size) return
+    if (!s || (!s.after.size && !s.now.size)) return
     const pack = (m: Map<number, number>) => { const by = new Map<number, [number, number][]>(); for (const [k, v] of m) { const c = Math.floor(k / 32768); if (!by.has(c)) by.set(c, []); by.get(c)!.push([k % 32768, v]) } return new Map([...by].map(([c, l]) => { l.sort((a, b) => a[0] - b[0]); return [c, { idx: Uint16Array.from(l, (e) => e[0]), val: Uint16Array.from(l, (e) => e[1]) }] as const })) }
     this.g.history.push(pack(s.before), pack(s.after), [...s.was], [...s.now], ed.tool + ' brush'); ed.undo = this.g.history.past.length; ed.redo = 0
   }
@@ -436,8 +467,9 @@ export class Editor {
   fill(id?: string) { const r = this.sel(); if (!r) return; if (id) { if (id !== 'air' && (!itemInfo(id)?.state)) return toast(`No block called ${id}`) } this.guard(volumeOf(r), () => { const p = this.painter(), m = id ? () => stateForItem(id) : this.mix(r); this.each(r, (x, y, z) => p.put(x, y, z, m(x, y, z))); this.apply(p, 'fill') }) }
   replace(from?: string, to?: string) {
     const r = this.sel(); if (!r) return
-    for (const id of [from, to]) if (id && id !== 'air' && !itemInfo(id)?.state) return toast(`No block called ${id}`)
-    const f = from ? swapper([stateForItem(from)], to ? [{ state: stateForItem(to), weight: 1 }] : this.parts(), ed.swapShapes, 7) : this.swapper()
+    const any = from === 'all' || from === '*'
+    for (const id of [any ? '' : from, to]) if (id && id !== 'air' && !itemInfo(id)?.state) return toast(`No block called ${id}`)
+    const f = from ? swapper(any ? 'all' : [stateForItem(from)], to ? [{ state: stateForItem(to), weight: 1 }] : this.parts(), ed.swapShapes, 7) : this.swapper()
     this.guard(volumeOf(r), () => { const p = this.painter(false); this.each(r, (x, y, z) => swapAt(p, x, y, z, this.w.get(x, y, z), f)); this.apply(p, 'replace') })
   }
   /** Which materials the selection contains, most common first. */
