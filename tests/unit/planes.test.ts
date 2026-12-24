@@ -32,7 +32,7 @@ describe('planes', () => {
   it('the cargo plane flies', T, async () => { const g = await garage('cargo_plane', { before: field() }); g.k.go(2); whole(g); const { y, n } = fly(g, 140); land(g, y, n) })
   it('a car drives up the ramp into the cargo plane and is carried away', T, async () => {
     const g = await garage('cargo_plane', { before: field() }), { k, r } = g; k.go(1); const ramp = g.find('hinge', r)[0]; g.drive(r); g.ctl({ brake: 1 }); g.keys('2'); k.go(4); expect(angle(g, ramp.k)).toBeGreaterThan(95)
-    const c = await garage('roadster', { k, at: [0, 64, 36] }), car = c.rigs[0]; k.go(1); const e = c.drive(car); c.ctl({ gas: 0.5 }); k.go(12, () => { if (g.seen(car.P, r)[2] < 17) c.ctl({ brake: 1 }) }); void e
+    const c = await garage('roadster', { k, at: [0, 64, 36] }), car = c.rigs[0]; k.go(1); const e = c.drive(car); k.go(18, () => c.ctl(g.seen(car.P, r)[2] < 17 ? { brake: 1 } : { gas: e.speed < 7 ? 0.5 : 0 }))
     const at = g.seen(car.P, r); expect(at[2]).toBeLessThan(17); expect(upright(car)).toBeGreaterThan(0.97)
     const d = g.drive(r); g.ctl({ brake: 1 }); g.keys('2'); k.go(4); expect(Math.abs(angle(g, ramp.k) || 0)).toBeLessThan(6); g.ctl({ gas: 1, aim: [0, 0.18] }); k.go(14); expect(r.P[1]).toBeGreaterThan(80); expect(d.airborne).toBe(true); expect(Math.hypot(...g.seen(car.P, r).map((v, i) => v - at[i]))).toBeLessThan(6)
   })

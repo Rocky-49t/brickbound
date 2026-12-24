@@ -10,7 +10,7 @@ import { spunOn } from './groups'
 import { add, dot, mul, sub, type V3 } from './math'
 import { GRAVITY } from './physics'
 import { CORNER, FLOOR, Rigs, type Rig } from './rigs'
-import { WATER } from './weights'
+import { cargo, WATER } from './weights'
 
 export interface Note { k: 'good' | 'info' | 'bad'; t: string }
 /** What one can say about a vehicle before it is launched, or while it is one. Places are real ones. */
@@ -32,7 +32,7 @@ const N = (v: number) => (Math.round(v * 10) / 10).toString()
 
 /** Copies cells into a small world of their own, so that a build can be judged as if it had been launched. */
 export function mock(w: World, meta: MetaMap, cells: number[], box: number[]): { w: World; meta: MetaMap; rigs: Rigs; r: Rig; off: V3 } {
-  const W = new World(), rigs = new Rigs(W), [sx, sz] = slotAt(1), off: V3 = [sx + CORNER - box[0], FLOOR - box[1], sz + CORNER - box[2]], b = new BatchBuilder(), M: MetaMap = new Map()
+  const W = new World(), rigs = new Rigs(W, (x, y, z) => cargo(M.get(posKey(x, y, z)))), [sx, sz] = slotAt(1), off: V3 = [sx + CORNER - box[0], FLOOR - box[1], sz + CORNER - box[2]], b = new BatchBuilder(), M: MetaMap = new Map()
   for (let x = (sx + CORNER - 32) >> 5; x <= (sx + CORNER + box[3] - box[0] + 32) >> 5; x++) for (let z = (sz + CORNER - 32) >> 5; z <= (sz + CORNER + box[5] - box[2] + 32) >> 5; z++) W.clear(x, z)
   W.fineAt = (x, y, z) => w.fineAt(x - off[0], y - off[1], z - off[2])
   for (const k of cells) { const p = keyPos(k), m = meta.get(k); b.set(p[0] + off[0], p[1] + off[1], p[2] + off[2], w.get(...p)); if (m) M.set(posKey(p[0] + off[0], p[1] + off[1], p[2] + off[2]), turnMeta(m, 0) as Meta) }

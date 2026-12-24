@@ -46,7 +46,7 @@ describe('the ramp of the trailer', () => {
   it('a car backs down it and drives up again', T, async () => {
     const g = await garage('truck_and_trailer'), { k } = g, by = (n: string) => g.rigs.find((r) => r.name === n)!, trailer = by('Trailer'), car = by('Roadster'); k.go(2); g.drive(by('Truck')); g.ctl({ brake: 1 }); g.keys('3'); k.go(4)
     const at = g.seen(car.P, trailer)[2]; g.drive(car); g.ctl({ gas: -0.5 }); k.go(6); expect(g.seen(car.P, trailer)[2]).toBeGreaterThan(at + 12); g.ctl({ brake: 1 }); k.go(1)
-    g.ctl({ gas: 0.5 }); k.go(10, () => { if (g.seen(car.P, trailer)[2] < at + 1) g.ctl({ brake: 1 }) }); expect(g.seen(car.P, trailer)[2]).toBeLessThan(at + 2); expect(upright(car)).toBeGreaterThan(0.98)
+    k.go(20, () => { const z = g.seen(car.P, trailer)[2]; g.ctl(z < at + 1 ? { brake: 1 } : { gas: g.drive(car).speed < 7 ? 0.5 : 0 }) }); expect(g.seen(car.P, trailer)[2]).toBeLessThan(at + 2); expect(upright(car)).toBeGreaterThan(0.98)
   })
 })
 describe('machines', () => {

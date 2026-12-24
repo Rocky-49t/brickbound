@@ -9,13 +9,14 @@ import type { Meta, MetaMap, Slots } from '../../src/net/codec'
 import { MAKES, MILL } from '../../src/works/makes'
 import { REST } from '../../src/motion/drive'
 import { Ties } from '../../src/motion/ties'
+import { cargo } from '../../src/motion/weights'
 import { Works } from '../../src/works/works'
 
 /** A small flat world with everything that moves in it, without a browser or a network. */
 export async function kit(def: Partial<WorldDef> = {}) {
   await loadRapier()
   const w = new World(); w.setup({ type: 'flat', scale: 1, size: 0, seed: 1, ...def })
-  const meta: MetaMap = new Map(), rigs = new Rigs(w), said: string[] = []
+  const meta: MetaMap = new Map(), rigs = new Rigs(w, (x, y, z) => cargo(meta.get(posKey(x, y, z)))), said: string[] = []
   w.fineAt = (x, y, z) => readFine(meta.get(posKey(x, y, z))?.bits)
   const load = (x: number, z: number, r = 3) => { for (let i = -r; i <= r; i++) for (let k = -r; k <= r; k++) { const cx = (x >> 5) + i, cz = (z >> 5) + k; if (!w.has(cx << 5, cz << 5)) w.install(cx, cz, w.source!(cx, cz).slice()) } }
   load(0, 0)

@@ -23,7 +23,7 @@ export const rapierReady = () => !!R
 export interface Held {
   r: Rig; body: RigidBody; free: boolean
   /** Shapes by rig: a crane's arm is a part of the crane. */
-  shapes: Map<number, { rev: number; list: { c: Collider; at: V3 }[]; p: V3; q: Quat }>
+  shapes: Map<number, { rev: number; packed: number; list: { c: Collider; at: V3 }[]; p: V3; q: Quat }>
   mass: number; com: V3; inertia: number[]; stale: boolean
   /** Forces of this step, around the centre of weight. */
   f: V3; t: V3
@@ -165,8 +165,9 @@ export class Physics {
       let s = h.shapes.get(r.id)
       if (!s || s.rev !== r.rev) {
         for (const l of s?.list ?? []) this.room.removeCollider(l.c, true)
-        s = { rev: r.rev, list: r.cfg.own ? [] : this.build(h, r, c), p: r.cfg.own ? p : [1e9, 0, 0], q }; h.shapes.set(r.id, s); h.stale = true
+        s = { rev: r.rev, packed: r.packed, list: r.cfg.own ? [] : this.build(h, r, c), p: r.cfg.own ? p : [1e9, 0, 0], q }; h.shapes.set(r.id, s); h.stale = true
       }
+      if (s.packed !== r.packed) { s.packed = r.packed; h.stale = true }
       if (r.cfg.own) continue // propellers and wheels made of blocks turn freely and bump into nothing
       if (len(sub(s.p, p)) > 1e-4 || Math.abs(s.q[0] - q[0]) + Math.abs(s.q[1] - q[1]) + Math.abs(s.q[2] - q[2]) + Math.abs(s.q[3] - q[3]) > 1e-5) {
         for (const l of s.list) { const t = add(p, spin(q, l.at)); l.c.setTranslationWrtParent({ x: t[0], y: t[1], z: t[2] }); l.c.setRotationWrtParent({ x: q[0], y: q[1], z: q[2], w: q[3] }) }
@@ -187,11 +188,13 @@ export class Physics {
     // Slabs, panes and the like keep their true shape: a car has to fit through a doorway. Rows of them become one long box.
     let bs = weld(boxesIn(this.w, odd))
     if (bs.length > 1200) { for (const o of odd) vox.push(o[0] - fx, o[1] - fy, o[2] - fz); bs = [] }
+    // Two centimetres narrower on every side than it looks: a train fits its platform and a lift its shaft without a gap, and must not catch on them.
+    const o = c.box, kx = 1 - 0.04 / Math.max(1, o[3] - o[0]), kz = 1 - 0.04 / Math.max(1, o[5] - o[2]), mx = (o[0] + o[3]) / 2 - r.pv[0], mz = (o[2] + o[5]) / 2 - r.pv[2], X = (x: number) => mx + (x - mx) * kx, Z = (z: number) => mz + (z - mz) * kz
     const put = (d: Rapier.ColliderDesc, at: V3) => list.push({ c: this.room.createCollider(d.setTranslation(...at).setDensity(0).setFriction(0.5), h.body), at })
-    if (vox.length) put(R!.ColliderDesc.voxels(new Int32Array(vox), { x: 1, y: 1, z: 1 }), [fx - r.pv[0], fy - r.pv[1], fz - r.pv[2]])
+    if (vox.length) put(R!.ColliderDesc.voxels(new Int32Array(vox), { x: kx, y: 1, z: kz }), [X(fx - r.pv[0]), fy - r.pv[1], Z(fz - r.pv[2])])
     // Wheels feel their way over the ground themselves; only their middle is hard.
     for (const p of core) put(R!.ColliderDesc.ball(0.2), p)
-    for (const b of bs) put(R!.ColliderDesc.cuboid((b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2), [(b[0] + b[3]) / 2 - r.pv[0], (b[1] + b[4]) / 2 - r.pv[1], (b[2] + b[5]) / 2 - r.pv[2]])
+    for (const b of bs) put(R!.ColliderDesc.cuboid(((b[3] - b[0]) / 2) * kx, (b[4] - b[1]) / 2, ((b[5] - b[2]) / 2) * kz), [X((b[0] + b[3]) / 2 - r.pv[0]), (b[1] + b[4]) / 2 - r.pv[1], Z((b[2] + b[5]) / 2 - r.pv[2])])
     return list
   }
 

@@ -22,7 +22,7 @@ const AIR = 215, DENSE = 10
 export const PULL = 2.6, BLADE = 50000
 
 interface Part { r: Rig; p: V3; k: number; cfg: Cfg; /** What turns on it, where it is made of blocks. */ kid?: Rig }
-export interface Wheel extends Part { R: number; front: boolean; left: number; steers: number; drives: boolean; auto?: boolean; track: boolean; /** Runs on rails, and the line it is on. */ rail?: boolean; line?: Line | null; /** How much stiffer its spring has become under a load it was not built for, such as a trailer. */ stiff?: number; /** How far it hangs below its middle, how far it has turned, where it steers. */ drop: number; roll: number; angle: number; on: boolean; slip: number; ground: number; at: V3 }
+export interface Wheel extends Part { R: number; front: boolean; left: number; steers: number; drives: boolean; auto?: boolean; track: boolean; /** A wheel made of blocks: how well its material grips, how much it gives, and whether it steers by turning slower than those on the other side. */ hold?: number; bounce?: number; skid?: boolean; /** Runs on rails, and the line it is on. */ rail?: boolean; line?: Line | null; /** How much stiffer its spring has become under a load it was not built for, such as a trailer. */ stiff?: number; /** How far it hangs below its middle, how far it has turned, where it steers. */ drop: number; roll: number; angle: number; on: boolean; slip: number; ground: number; at: V3 }
 export interface Prop extends Part { axis: V3; blades: number; R: number; kind: 'prop' | 'paddle' | 'rotor'; wet: number; push: number; want: number; /** How far it has turned, and how fast it turns. */ roll: number; rate: number }
 export interface Flap extends Part { n: V3; pitch: number; roll: number; yaw: number; d: number; wet: boolean }
 interface Wing { r: Rig; p: V3; n: V3 }
@@ -90,7 +90,7 @@ export class Drive {
       for (const i of c.list('hub')) {
         const p = part(r, i), axis = DIR6[c.st[i] & 7] as V3, a = dir(axis), role = p.cfg.role as string | undefined, b = this.bladesOf(r, c.pos(i), axis); if (b) for (const q of b.cells) spun.add(q); if (!b || role === 'aim' || role === 'spin') continue
         const along = Math.abs(dot(a, this.fwd)), across = Math.abs(dot(a, this.side)), d = sub(to(p.p), com)
-        if (role === 'wheel' || (!role && across > 0.7 && b.round && dot(d, [0, 1, 0]) <= 0.5 && b.radius >= 1 && !b.blades)) { const o = old.get(p.k); this.wheels.push({ ...p, kid: kid(p.k), R: b.radius, front: dot(d, this.fwd) > 0, left: dot(d, this.side) < 0 ? 1 : -1, steers: 0, drives: true, track: false, drop: o?.drop ?? 0, roll: o?.roll ?? 0, angle: 0, on: false, slip: 0, ground: 0, at: p.p }); continue }
+        if (role === 'wheel' || (!role && across > 0.7 && b.round && dot(d, [0, 1, 0]) <= 0.5 && b.radius >= 1 && !b.blades)) { const o = old.get(p.k); this.wheels.push({ ...p, kid: kid(p.k), R: b.radius, front: dot(d, this.fwd) > 0, left: dot(d, this.side) < 0 ? 1 : -1, steers: 0, drives: true, track: false, drop: o?.drop ?? 0, roll: o?.roll ?? 0, angle: 0, on: false, slip: 0, ground: 0, at: p.p, ...this.rim(b.cells) }); continue }
         if (!b.blades) continue
         const o = oldP.get(p.k); this.props.push({ ...p, kid: kid(p.k), roll: o?.roll ?? 0, rate: o?.rate ?? 0, axis, blades: b.blades, R: b.radius, kind: Math.abs(a[1]) > 0.7 ? 'rotor' : across > along ? 'paddle' : 'prop', wet: 0, push: 0, want: 0 })
       }
@@ -110,6 +110,8 @@ export class Drive {
       for (let i = 0; i < c.n; i++) if (c.vol[i] > 0.05 && !spun.has(posKey(...c.pos(i)))) { const p = to(c.mid(i)), x = Math.floor(p[0]) & 511, y = Math.floor(p[1]) & 511, z = Math.floor(p[2]) & 511; seen[0].add((sf ? x : z) * 512 + y); seen[1].add(x * 512 + z); seen[2].add((sf ? z : x) * 512 + y) }
     }
     this.idle = this.wheels.some((w) => w.rail) ? this.wheels.filter((w) => !w.rail && !w.kid) : []; if (this.idle.length) this.wheels = this.wheels.filter((w) => w.rail || w.kid)
+    // Wheels made of blocks turn like tracks do, one side against the other, unless something else steers.
+    if (!this.wheels.some((w) => w.steers || w.track || w.rail)) for (const w of this.wheels) w.skid = w.hold !== undefined
     // A plane rolls; its propellers do the pulling.
     if (this.wings.length > 3 && this.props.length) for (const w of this.wheels) if (w.auto) w.drives = false
     this.face = [seen[0].size, seen[1].size, seen[2].size]
@@ -177,6 +179,12 @@ export class Drive {
     if (this.level) this.steady(h, { m: m + load, up, fw, rt, V, g, twist, spinUp, share })
   }
 
+  /** What the outside of a wheel made of blocks is like to roll on: rubber grips, metal slips, cloth bounces. */
+  private rim(cells: number[]): { hold: number; bounce: number } {
+    let n = 0, hold = 0, bounce = 0
+    for (const k of cells) { const d = defOf(this.w.get(...keyPos(k))); if (!d.id) continue; const key = d.key; n++; hold += /^(rubber|gel_block)/.test(key) ? 1.25 : d.sound === 'metal' ? 0.7 : d.sound === 'cloth' ? 0.95 : d.sound === 'wood' ? 0.9 : d.sound === 'glass' || /ice/.test(key) ? 0.4 : 0.85; bounce += /^gel_block/.test(key) ? 1.6 : d.sound === 'cloth' ? 1 : /^rubber/.test(key) ? 0.25 : 0 }
+    return n ? { hold: hold / n, bounce: bounce / n } : { hold: 0.9, bounce: 0 }
+  }
   /** How much of the weight each wheel carries, so that a vehicle stands level even with something heavy at one end. */
   private loads(h: Held, fw: V3, rt: V3): number[] {
     const n = this.wheels.length, q = this.wheels.map((w) => { const d = sub(w.r.real(...w.p), h.cw); return [dot(d, fw), dot(d, rt)] }); let a = 0, b = 0, xx = 0.01, xz = 0, zz = 0.01
@@ -193,7 +201,7 @@ export class Drive {
     const on = this.wheels.some((w) => w.rail) ? this.onRails(h, dt, shares, park, q, push) : 0
     for (const [i, w] of this.wheels.entries()) {
       if (w.rail && w.line) continue
-      const at = w.r.real(...w.p), soft = clamp(Number(w.cfg.soft ?? 1), 0, 2), S0 = (0.2 + 0.14 * w.R) * (0.6 + soft * 0.4), Rv = Math.max(1.55, w.R * 1.25), reach = w.R + S0 + LIFT + 0.7
+      const at = w.r.real(...w.p), soft = clamp(Number(w.cfg.soft ?? 1) + (w.bounce ?? 0) * 0.7, 0, 2.5), S0 = (0.2 + 0.14 * w.R) * (0.6 + soft * 0.4), Rv = Math.max(1.55, w.R * 1.25), reach = w.R + S0 + LIFT + 0.7
       const want = c.steer * w.steers * (w.track ? 0 : lim); w.angle += clamp(want - w.angle, -dt * 2.6, dt * 2.6)
       const f0 = w.angle ? spin(about(up, -w.angle), fw) : fw, flat = norm([f0[0], 0, f0[2]]), side = norm(cross(f0, up))
       let E = -1e9, ground = 0, on: Rig | null = null
@@ -208,22 +216,22 @@ export class Drive {
       if (!w.on) { w.slip = 0; w.stiff = 1 + ((w.stiff ?? 1) - 1) * Math.max(0, 1 - dt); w.roll += ((this.speed * dt) / w.R) * 0.6; continue }
       this.grounded = true
       w.stiff = clamp((w.stiff ?? 1) + clamp(x / S0 - 1, -0.5, 0.5) * dt * 1.2, 0.6, 5)
-      const k = (w.stiff * m * g * shares[i]) / S0, vp = sub(add(r.v, cross(r.w, sub(at, r.P))), on ? on.speedAt(at[0], E, at[2]) : [0, 0, 0]), damp = 1.25 * Math.sqrt(k * m * shares[i]), N = clamp(k * x * (x > S0 * 1.7 ? 1 + (x - S0 * 1.7) * 3 : 1) - damp * vp[1] * (was ? 1 : 0.6), 0, Math.max(5 / n, shares[i] * 4) * Math.max(1, w.stiff) * m * g)
+      const k = (w.stiff * m * g * shares[i]) / S0, vp = sub(add(r.v, cross(r.w, sub(at, r.P))), on ? on.speedAt(at[0], E, at[2]) : [0, 0, 0]), damp = (1.25 - Math.min(1, w.bounce ?? 0) * 0.85) * Math.sqrt(k * m * shares[i]), N = clamp(k * x * (x > S0 * 1.7 ? 1 + (x - S0 * 1.7) * 3 : 1) - damp * vp[1] * (was ? 1 : 0.6), 0, Math.max(5 / n, shares[i] * 4) * Math.max(1, w.stiff) * m * g)
       push([0, N, 0], at)
-      const [mu0, drag] = grip(ground), wide = 0.7 + w.R * 0.3, mu = (w.track ? Math.max(0.95, mu0) : mu0 * Math.min(1.15, wide)) * 1.05, max = mu * N, vl = dot(vp, f0), vs = dot(vp, side)
+      const [mu0, drag] = grip(ground), wide = 0.7 + w.R * 0.3, mu = (w.track ? Math.max(0.95, mu0) : mu0 * Math.min(1.15, wide) * (w.hold ?? 1)) * 1.05, max = mu * N, vl = dot(vp, f0), vs = dot(vp, side)
       let F = 0
       const s = this.sig(w.k), gas = s !== undefined ? s : c.gas, pw = (this.wants.get(w.k) ?? 0) * this.got(w.k) * UNIT * 0.85
-      const go = w.track ? clamp(gas + c.steer * w.left * (gas < 0 ? -1 : 1) * 0.9, -1, 1) : gas
-      if (w.drives && pw > 1 && !w.rail) { const top = w.track ? (gas < 0 ? 7 : 13) : gas < 0 ? 9 : 60; F += Math.sign(go) * Math.min(pw / Math.max(3.5, Math.abs(vl)), max) * (Math.abs(vl) > top && Math.sign(vl) === Math.sign(go) ? 0 : 1) * (w.track ? Math.abs(go) : 1) }
+      const both = w.track || w.skid, go = both ? clamp(gas + c.steer * w.left * (gas < 0 ? -1 : 1) * 0.9, -1, 1) : gas
+      if (w.drives && pw > 1 && !w.rail) { const top = w.track ? (gas < 0 ? 7 : 13) : gas < 0 ? 9 : 60; F += Math.sign(go) * Math.min(pw / Math.max(3.5, Math.abs(vl)), max) * (Math.abs(vl) > top && Math.sign(vl) === Math.sign(go) ? 0 : 1) * (both ? Math.abs(go) : 1) }
       if (w.rail) F -= clamp(vl * (m / n) * 9, -N * 0.45, N * 0.45) // off the rails it only scrapes along
       F -= clamp(vl * (m / n) * 3, -N * (0.012 + drag * 0.11 * (w.track ? 0.3 : 1 / wide)), N * (0.012 + drag * 0.11 * (w.track ? 0.3 : 1 / wide)))
       if (brake && w.cfg.brake !== 'no') F -= clamp(vl * (m / n) * 14, -max * brake, max * brake)
-      let L = -vs * (m / n) * Math.min(0.55 / dt, 16) * (w.track && c.steer ? 0.25 : 1)
+      let L = -vs * (m / n) * Math.min(0.55 / dt, 16) * (both && c.steer ? 0.25 : 1)
       const t = Math.hypot(F, L); w.slip = 0; if (t > max * 1.12) { w.slip = Math.min(1, t / max / 1.12 - 1); F *= (max * 1.12) / t; L *= (max * 1.12) / t }
       // Felt a good way up, or every bend would tip the cart over.
       const low: V3 = [at[0], E, at[2]], lever = dot(sub(h.cw, low), up); push(mul(f0, F), mad(low, up, lever * 0.72)); push(mul(side, L), mad(low, up, lever * 0.85))
       w.roll += (vl * dt) / w.R + (F && w.slip > 0.2 ? Math.sign(go || 0) * dt * 6 * w.slip : 0)
-      if (w.track) { tracks++; hold += max }
+      if (both) { tracks++; hold += max }
     }
     if (tracks && c.driver) { const want = -c.steer * 1.15 * (c.gas < 0 ? -1 : 1), I = q.spinUp(up), now = dot(r.w, up); q.twist(mul(up, clamp((want - now) * I * 6, -hold * this.size[0] * 0.5, hold * this.size[0] * 0.5) * (this.got(this.wheels[0].k) || 0))) }
   }

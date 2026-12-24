@@ -58,6 +58,24 @@ describe('floating', () => {
     const q = k.launch(x, y, z); expect(k.key(x, y, z - 1)).toBe('water'); expect(k.key(x, y, z)).toBe('water')
     k.fleet.remove(q); expect(k.rigs.size).toBe(0)
   })
+  it('wheels made of blocks roll, steer one side against the other, and grip like what they are made of', async () => {
+    const run = async (rim: number) => {
+      const k = await kit(); k.load(0, -60, 5)
+      k.build((p) => { k.box(p, 0, 66, 0, 4, 66, 9, B.aluminum); p(2, 67, 3, S('helm', 2)); p(2, 67, 4, S('seat', 2)); p(1, 67, 1, S('combustion_engine', 2)); p(3, 67, 1, S('combustion_engine', 2)); p(1, 67, 8, S('combustion_engine', 2)); p(3, 67, 8, S('combustion_engine', 2)); for (const z of [1, 8]) for (const [x, d, o] of [[-1, 1, -2], [5, 0, 6]]) { p(x, 66, z, S('hub', d)); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) p(o, 66 + a, z + b, rim) } })
+      const r = k.launch(2, 67, 3), d = drive(k, r); k.run(1.5); expect(d.wheels.map((w) => [w.skid, w.on, w.R])).toEqual(new Array(4).fill([true, true, expect.any(Number)]))
+      const go = { ...REST, gas: 1, brake: 0, driver: true }; d.ctl = { ...go }; k.run(5); const v = d.speed; expect(v).toBeGreaterThan(9); d.ctl = { ...REST, brake: 1, driver: true }; k.run(0.4); const slows = v - d.speed
+      d.ctl = { ...go }; k.run(2); d.ctl.gas = 0.6; d.ctl.steer = 1; const h = yawOf(r.O); k.run(1.5); expect(Math.sin(yawOf(r.O) - h)).toBeLessThan(-0.2); expect(upright(r)).toBeGreaterThan(0.9); return { v, slows, hold: d.wheels[0].hold! }
+    }
+    const rubber = await run(B.rubber), steel = await run(B.steel); expect(rubber.hold).toBeGreaterThan(steel.hold * 1.5); expect(rubber.slows).toBeGreaterThan(steel.slows * 1.2)
+  })
+  it('a boat lies deeper with full chests, and higher again when they are emptied', async () => {
+    const k = await kit(); pool(k); const chest = (n: number) => ({ items: new Array(27).fill(['cobble', n]) as [string, number][] })
+    k.build((p) => { k.box(p, 0, 62, 0, 4, 65, 10, B.oak_planks, true); k.box(p, 1, 65, 1, 3, 65, 9, 0); p(2, 63, 4, S('helm', 2)); for (const z of [2, 6, 8]) p(2, 63, z, S('chest', 2)) })
+    const r = k.launch(2, 63, 4), c = k.rigs.of(r), box = c.list('chest').map((i) => posKey(...c.pos(i))); drive(k, r); k.run(5); const y = r.P[1], m = c.mass; expect(box.length).toBe(3)
+    const fill = (n: number) => { k.setMeta(box.map((q) => [q, n ? chest(n) : {}] as [number, any])); r.packed++; r.still = 0 }
+    fill(64); k.run(8); expect(k.rigs.of(r).mass - m).toBeCloseTo(3 * 27 * 64 * 1.5, 0); expect(r.P[1]).toBeLessThan(y - 0.08); expect(upright(r)).toBeGreaterThan(0.98)
+    fill(0); k.run(8); expect(Math.abs(r.P[1] - y)).toBeLessThan(0.05)
+  })
   it('a hole lets the water in, a bulkhead keeps it out of the other half', async () => {
     const k = await kit(); pool(k)
     k.build((p) => { k.box(p, 0, 63, -8, 6, 67, 8, B.oak_planks, true); k.box(p, 0, 67, -8, 6, 67, 8, B.oak_planks); k.box(p, 1, 64, 0, 5, 66, 0, B.oak_planks); p(3, 68, 3, S('helm', 2)) })

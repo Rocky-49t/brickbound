@@ -1,6 +1,7 @@
 import { blocks, boxesOf, connectMask, defOf, SOLID } from '../content/blocks'
 import { isBits, mainOf, type Fine } from '../engine/fine'
 import type { World } from '../engine/world'
+import type { Meta } from '../net/codec'
 
 // How heavy things are, in kilograms. A "solid" block of a building material counts as a hollow plate of it,
 // or no steel ship could ever float. A block of water weighs 1,000.
@@ -29,6 +30,9 @@ export function volumeOf(s: number): number {
   return v
 }
 const fineShare = (f: Fine) => { let n = 0; for (const v of f.vox) if (v) n++; return n / 4096 }
+const LIQUID = new Set(['fuel', 'water', 'lava', 'milk', 'oil'])
+/** What is inside a block that holds things: a full chest weighs 2.6 tons, a full tank 320 kg. */
+export function cargo(m?: Meta | null): number { let n = 0; for (const e of m?.items ?? []) if (e) n += e[1] * 1.5; return n + (m?.tank && LIQUID.has(m.tank[0]) ? m.tank[1] * 20 : 0) }
 /** What stands in a cell weighs this much, and pushes this much water aside (0–1). */
 export function weigh(w: World, x: number, y: number, z: number, s: number): [number, number] {
   if (isBits(s)) { const f = w.fineAt(x, y, z); if (!f) return [100, 0.1]; const k = fineShare(f); return [FULL[mainOf(f) >> 6] * k, k] }

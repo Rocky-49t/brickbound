@@ -43,6 +43,8 @@ export class Rig implements RigSave {
   owner = 0
   /** Bumped when a block of it changes. */
   rev = 0
+  /** Counts up when only what is inside its chests and tanks has changed. */
+  packed = 0
   /** What came in from whoever moves it, for smoothing. */
   heard: { at: number; p: V3; q: Quat; t: number }[] = []
   still = 0
@@ -98,14 +100,13 @@ export class Rig implements RigSave {
 /** Everything that moves in a world. */
 export class Rigs {
   map = new Map<number, Rig>()
-  constructor(private world: World) {}
-  /** Weight of what is inside a block that holds things. */
-  load: (x: number, y: number, z: number) => number = () => 0
-  private known = new Map<number, { rev: number; c: Census }>()
+  /** `load` tells the weight of what is inside a block that holds things. */
+  constructor(private world: World, private load: (x: number, y: number, z: number) => number = () => 0) {}
+  private known = new Map<number, { rev: number; packed: number; c: Census }>()
   /** What a rig is made of, counted anew after a change. */
   of(r: Rig): Census {
     let k = this.known.get(r.id)
-    if (!k || k.rev !== r.rev) { k = { rev: r.rev, c: takeCensus(this.world, r, this.load) }; this.known.set(r.id, k); r.count = k.c.n; if (r.count) r.measure(k.c.box) }
+    if (!k || k.rev !== r.rev || k.packed !== r.packed) { k = { rev: r.rev, packed: r.packed, c: takeCensus(this.world, r, this.load) }; this.known.set(r.id, k); r.count = k.c.n; if (r.count) r.measure(k.c.box) }
     return k.c
   }
   /** Notes which rigs a change of blocks touches. */

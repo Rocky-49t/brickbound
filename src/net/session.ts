@@ -11,6 +11,7 @@ import { Fleet } from '../motion/fleet'
 import { hear, Rigs, type Live, type Rig, type RigSave } from '../motion/rigs'
 import { Ties } from '../motion/ties'
 import { Crashes } from '../motion/crash'
+import { cargo } from '../motion/weights'
 import type { Shift } from '../motion/gather'
 import { REST, type Ctl } from '../motion/drive'
 import { Works } from '../works/works'
@@ -93,7 +94,7 @@ export class Session {
   mobs: MobSave[] = []
   pop: string[] = []
   /** Everything that moves: vehicles, groups on movers, wreckage. */
-  rigs = new Rigs(this.world)
+  rigs = new Rigs(this.world, (x, y, z) => cargo(this.meta.get(posKey(x, y, z))))
   /** Launching, setting down and movers. Only the host has one. */
   fleet: Fleet | null = null
   /** Signals, power, machines and everything that makes vehicles go. */
@@ -610,11 +611,19 @@ export class Session {
     }
   }
   private allMeta(meta: MetaMap) { const old = this.meta, all = new Set([...old.keys(), ...meta.keys()]); this.meta = meta; this.on.fine([...all].filter((k) => old.get(k)?.bits !== meta.get(k)?.bits)); this.on.meta() }
+  /** Did only the contents of something aboard change? Then nothing but its weight does. */
+  private repacked(k: number, a: Meta | undefined, b: Meta | null): boolean {
+    if (!b || (!b.items && !b.tank && !a?.items && !a?.tank)) return false
+    const p = keyPos(k), r = inYard(p[0]) ? this.rigs.at(p[0], p[2]) : null; if (!r) return false
+    if (Math.abs(cargo(a) - cargo(b)) > 2) { r.packed++; this.rigs.root(r).still = 0 }
+    return JSON.stringify(a?.cfg) === JSON.stringify(b.cfg)
+  }
   private setMeta(list: [number, Meta | null][]) {
     const fine: number[] = []
     let other = false
-    for (const [k, v] of list) { if (v?.bits !== this.meta.get(k)?.bits) fine.push(k); else other = true; if (v) this.meta.set(k, v); else this.meta.delete(k) }
-    for (const [k, v] of list) if (v?.cfg || this.works.finds.at.has(k)) { const p = keyPos(k); if (inYard(p[0])) { const r = this.rigs.at(p[0], p[2]); if (r) { r.rev++; this.rigs.root(r).still = 0 } } }
+    const same = new Set<number>()
+    for (const [k, v] of list) { const was = this.meta.get(k); if (v?.bits !== was?.bits) fine.push(k); else other = true; if (this.repacked(k, was, v)) same.add(k); if (v) this.meta.set(k, v); else this.meta.delete(k) }
+    for (const [k, v] of list) if (!same.has(k) && (v?.cfg || this.works.finds.at.has(k))) { const p = keyPos(k); if (inYard(p[0])) { const r = this.rigs.at(p[0], p[2]); if (r) { r.rev++; this.rigs.root(r).still = 0 } } }
     this.works.meta(list)
     if (fine.length) this.on.fine(fine)
     if (other || fine.length !== list.length) this.on.meta()
