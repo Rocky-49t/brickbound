@@ -32,7 +32,7 @@ describe('planes', () => {
     // Land comes in at a third of that speed, and then not at all for a while.
     k.w.has = (x, z) => z > edge && has(x, z); let low = 1e9, jolt = 0, last = d.speed; const watch = () => { low = Math.min(low, r.P[1]); jolt = Math.max(jolt, last - d.speed); last = d.speed }
     k.go(8, () => { edge -= V / 3 / 60; watch() }); expect(d.speed).toBeLessThan(V * 0.6); expect(d.speed).toBeGreaterThan(V * 0.2); k.go(6, watch); expect(low).toBeGreaterThan(y - 8); expect(jolt).toBeLessThan(5); expect(r.P[2]).toBeGreaterThan(edge)
-    k.w.has = has; k.go(4, () => { low = Math.min(low, r.P[1]) }); expect(d.speed).toBeGreaterThan(V * 0.85); expect(low).toBeGreaterThan(y - 9); expect(upright(r)).toBeGreaterThan(0.95)
+    k.w.has = has; k.go(4, () => { low = Math.min(low, r.P[1]) }); expect(d.speed).toBeGreaterThan(V * 0.85); expect(low).toBeGreaterThan(y - 8); expect(upright(r)).toBeGreaterThan(0.95)
   })
   it('the seaplane starts from the water', T, async () => {
     const g = await garage('seaplane', { at: [0, 64, -10], before: lake(-200) }), { k, r } = g; const d = g.drive(r); g.ctl(); k.go(3); whole(g); expect(d.afloat).toBe(true); const { d: e } = fly(g, 160); expect(e.afloat).toBe(false)

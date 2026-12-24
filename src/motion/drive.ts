@@ -189,7 +189,7 @@ export class Drive {
     const fly = this.airborne && this.hull.hot <= 0; this.ease = was
     if (short) push(mul(u, -clamp((V - Math.max(4, D / T)) * 3, 0, 25) * m), h.cw)
     else if (!fly || V > was * 0.96 || this.ctl.gas < 0) { this.ease = 0; return } else push(mul(u, clamp((was - V) * 1.2, 1, 12) * m), h.cw)
-    if (fly) push([0, m * clamp(1 - (V / was) ** 2, 0, 1) * (GRAVITY + clamp(-v[1], 0, 5) * 2), 0], h.cw)
+    if (fly) push([0, m * clamp(1 - (V / was) ** 2, 0, 1) * (GRAVITY + clamp(-v[1], 0, 5) * 7), 0], h.cw)
   }
 
   /** What the outside of a wheel made of blocks is like to roll on: rubber grips, metal slips, cloth bounces. */
