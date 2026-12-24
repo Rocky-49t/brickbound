@@ -396,6 +396,8 @@ const mountBox = (b: Box, dir: number): Box => {
 
 const half = (d: number, y0: number, y1: number): Box => d === 0 ? [8, y0, 0, 16, y1, 16] : d === 1 ? [0, y0, 0, 8, y1, 16] : d === 4 ? [0, y0, 8, 16, y1, 16] : [0, y0, 0, 16, y1, 8]
 const cut = (a: Box, b: Box): Box => [Math.max(a[0], b[0]), a[1], Math.max(a[2], b[2]), Math.min(a[3], b[3]), a[4], Math.min(a[5], b[5])]
+/** In a neighbour mask: leave out what is drawn moving. */
+export const BARE = 64
 /** Boxes of a machine that faces `v`, each with the pictures it wears: seventh the sides, eighth top and bottom. */
 const built = new Map<number, Box[]>()
 function machBoxes(d: BlockDef, v: number, mask: number): Box[] {
@@ -406,10 +408,10 @@ function machBoxes(d: BlockDef, v: number, mask: number): Box[] {
     for (let i = 0; i < 6; i++) if (mask & (1 << i)) { const b = [a, a, a, e, e, e, t, t], n = i >> 1; if (straight) { b[n] = 0; b[n + 3] = 16 } else if (i & 1) { b[n] = 0; b[n + 3] = a } else { b[n] = e; b[n + 3] = 16 } out.push(b as unknown as Box); if (straight) break }
     return out
   }
-  const key = (d.id << 6) | v, had = built.get(key)
+  const bare = !!(mask & BARE) && !!m.loose, key = (d.id << 6) | v | (bare ? 1 << 20 : 0), had = built.get(key)
   if (had) return had
   const swap = m.key === 'hinge' && !!(v & 8)
-  const on = !!(v & ON[m.turns]), out = (on && m.lit ? m.lit : m.parts!).map((q) => {
+  const on = !!(v & ON[m.turns]), out = [...(on && m.lit ? m.lit : m.parts!), ...(bare ? [] : m.loose ?? [])].map((q) => {
     const b = m.key === 'logic' ? rotBox(q.slice(0, 6) as unknown as Box, (v >> 4) & 3) : (swap ? [q[2], q[1], q[0], q[5], q[4], q[3]] : q.slice(0, 6)) as unknown as Box, s = tile(q[6]), t = tile(q[7] ?? q[6]), r = m.turns === 'rot' ? rotBox(b, v & 3) : m.turns === 'dir' ? mountBox(b, (v & 7) > 5 ? 2 : v & 7) : m.turns === 'axis' ? mountBox(b, [0, 2, 4][v & 3] ?? 2) : b
     return [...r, s, t] as unknown as Box
   })
@@ -539,7 +541,7 @@ export function boxesOf(state: number, mask = 0): Box[] {
     case 'seat': return ([[4, 0, 4, 12, 3, 12], [2, 3, 2, 14, 8, 14], [2, 8, 1, 14, 16, 4]] as Box[]).map((b) => rotBox(b, v & 3))
     case 'wing': if (d.key === 'wing_slope') return [0, 1, 2, 3].map((i) => rotBox([0, i * 4, i * 4, 16, Math.min(16, i * 4 + 5), i * 4 + 4], v & 3)); return [([[0, 6, 0, 16, 10, 16], [6, 0, 0, 10, 16, 16], [0, 0, 6, 16, 16, 10]] as Box[])[v & 3] ?? [0, 6, 0, 16, 10, 16]]
     // bit 2 stands it up, bit 3 leaves the panel out for the one that moves
-    case 'flap': { const l: Box[] = [[0, 6, 13, 16, 10, 16], [0, 7, 0, 16, 9, 13]]; return (v & 8 ? l.slice(0, 1) : l).map((b) => rotBox(v & 4 ? [b[1], b[0], b[2], b[4], b[3], b[5]] : b, v & 3)) }
+    case 'flap': { const l: Box[] = [[0, 6, 13, 16, 10, 16], [0, 7, 0, 16, 9, 13]]; return (v & 8 || mask & BARE ? l.slice(0, 1) : l).map((b) => rotBox(v & 4 ? [b[1], b[0], b[2], b[4], b[3], b[5]] : b, v & 3)) }
     case 'track': return [[0, 0, 0, 16, d.key === 'rail' && v > 5 ? 8 : 1, 16]]
   }
 }

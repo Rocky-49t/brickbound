@@ -93,6 +93,21 @@ export class Works {
     d.got = (k) => this.power.share(k); d.sig = (k) => { const v = this.val(k); return v === undefined ? undefined : v / 100 }
     this.drives.set(r.id, d); return d
   }
+  /** Is a real place inside something that keeps the water out? */
+  dry(x: number, y: number, z: number): boolean {
+    for (const r of this.s.rigs) { if (r.parent || r.kind === 'part') continue; const m = r.middle(); if (Math.hypot(m[0] - x, m[1] - y, m[2] - z) > r.radius) continue; const d = this.drives.get(r.id); if (d?.hull.dry(...r.local(x, y, z))) return true }
+    return false
+  }
+  /** What is left to burn on a vehicle, in percent, or null where nothing runs out. */
+  fuel(r: Rig): number | null {
+    if (this.free) return null
+    const d = this.drives.get(r.id); if (!d?.engines.length) return null
+    let have = 0, all = 0, bat = 0, cells = 0, oil = false, steam = 0, fire = 0, motor = false
+    for (const e of d.engines) { const key = defOf(this.s.world.get(...keyPos(e.k))).key; if (key === 'combustion_engine') oil = true; else if (key === 'steam_engine') { steam++; if ((this.s.meta.get(e.k)?.fire ?? 0) > 0) fire++ } else if (key === 'motor') motor = true }
+    for (const q of this.s.rigs.family(r)) { const c = this.s.rigs.of(q); for (const i of c.list('tank')) { const t = this.s.meta.get(posKey(...c.pos(i)))?.tank; all += TANK; if (t?.[0] === 'fuel') have += t[1] } for (const i of c.list('battery')) { bat += (this.s.meta.get(posKey(...c.pos(i)))?.tank?.[1] ?? 0) / CHARGE; cells++ } }
+    const l: number[] = []; if (oil) l.push(all ? (have / all) * 100 : 0); if (steam) l.push((fire / steam) * 100); if (motor && cells) l.push((bat / cells) * 100)
+    return l.length ? Math.min(...l) : null
+  }
   /** The vehicle a machine is on. */
   root(k: number): Rig | null { const p = keyPos(k), r = this.s.rigs.at(p[0], p[2]); return r ? this.s.rigs.root(r) : null }
   /** Is this hub a wheel or a propeller of a vehicle? */

@@ -1,8 +1,8 @@
-import { blocks, boxesOf, byKey, CLOTH, connectMask, CUBE, defOf, FLUID, HIDE, OPAQUE, POTTED, ROT_DIR, tile, tiles, variantOf, type BlockDef } from '../content/blocks'
+import { BARE, blocks, boxesOf, byKey, CLOTH, connectMask, CUBE, defOf, FLUID, HIDE, OPAQUE, POTTED, ROT_DIR, tile, tiles, variantOf, type BlockDef } from '../content/blocks'
 import { machineOf } from '../content/machines'
 import type { Space } from './fine'
 import { FineBuf, fineMesh } from './finemesh'
-import { chunkKey, CS, uniform, VOL } from './world'
+import { chunkKey, CS, uniform, VOL, YARD } from './world'
 import { byFacing } from './facing'
 import { PLANT } from '../content/bounds'
 
@@ -239,7 +239,7 @@ export function meshChunk(world: Map<number, Uint16Array>, light: Map<number, Ui
     if (d.shape === 'bits') { const f = space?.fineAt(cx * CS + x, cy * CS + y, cz * CS + z); if (f) fineMesh(fine, f, x, y, z, [cx * CS, cy * CS, cz * CS], space!, li[i], (dir) => li[i + STEP[dir >> 1] * (dir & 1 ? -1 : 1)]); continue }
     if (FLUID[s]) { fluid = true; if (d.shape === 'fluid') { if (variantOf(s) || !calm(i)) flowMesh(i, s, d, x, y, z); continue } }
     // Only the rim cells of the padding are missing neighbours of their own; corner stairs need none beyond it.
-    shapeMesh(bufs[d.shape === 'cross' && d.emit < 5 || d.shape === 'crop' || d.shape === 'tall' ? 3 : d.pass], s, x * 16, y * 16, z * 16, connectMask(g, x, y, z, s), li[i], (dir) => {
+    shapeMesh(bufs[d.shape === 'cross' && d.emit < 5 || d.shape === 'crop' || d.shape === 'tall' ? 3 : d.pass], s, x * 16, y * 16, z * 16, connectMask(g, x, y, z, s) | (d.shape === 'mach' || (d.shape === 'flap' && cx * 32 >= YARD) ? BARE : 0), li[i], (dir) => {
       const n = st[i + STEP[dir >> 1] * (dir & 1 ? -1 : 1)]
       return (HIDE[n] & (1 << (dir ^ 1))) !== 0 || (d.shape === 'pane' && n >> 6 === s >> 6 && dir >> 1 !== 1) || (d.pass === 2 && n === s) || (d.shape === 'layer' && dir >> 1 !== 1 && n === s) || (n >> 6 === s >> 6 && oneThing(s, n, dir))
     }, (dir) => li[i + STEP[dir >> 1] * (dir & 1 ? -1 : 1)])

@@ -415,6 +415,9 @@ in vec3 position; in vec3 normal; in vec3 color; in vec4 cell;
 #ifdef BONES
 in float part; uniform mat4 uBones[BONES];
 #endif
+#ifdef MANY
+in mat4 instanceMatrix; in vec2 lit2; flat out vec2 vLit;
+#endif
 out vec3 vC; out vec3 vN; out vec3 vWorld; out vec3 vLocal; out vec2 vCell; flat out vec4 vStuff;
 void main() {
   vCell = cell.xy; vStuff = vec4(mod(cell.z, 64.0), mod(cell.w, 64.0), floor(cell.z / 64.0), floor(cell.w / 64.0)); // size, material, seed
@@ -422,6 +425,9 @@ void main() {
   vec4 p = vec4(position, 1.0); vec3 nn = normal;
   #ifdef BONES
   mat4 bone = uBones[int(part + 0.5)]; p = bone * p; nn = mat3(bone) * nn; vLocal += part * 3.1;
+  #endif
+  #ifdef MANY
+  vLit = lit2; p = instanceMatrix * p; nn = mat3(instanceMatrix) * (nn / vec3(dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz), dot(instanceMatrix[1].xyz, instanceMatrix[1].xyz), dot(instanceMatrix[2].xyz, instanceMatrix[2].xyz)));
   #endif
   vN = normalize(mat3(modelMatrix) * nn);
   vWorld = (modelMatrix * p).xyz;
@@ -440,7 +446,13 @@ void main() { gl_Position = projectionMatrix * modelViewMatrix * uBones[int(part
 export const BONE_DEPTH_FS = /* glsl */ `precision highp float; out vec4 o; void main() { o = vec4(1.0); }`
 export const MODEL_FS = /* glsl */ `
 ${COMMON}
-uniform vec2 uLight; uniform float uFlash, uGrain;
+#ifdef MANY
+flat in vec2 vLit;
+#define uLight vLit
+#else
+uniform vec2 uLight;
+#endif
+uniform float uFlash, uGrain;
 ${SKYFN}${LIGHTFN}
 in vec3 vC; in vec3 vN; in vec3 vWorld; in vec3 vLocal; in vec2 vCell; flat in vec4 vStuff; out vec4 outColor;
 #ifdef HD
@@ -533,6 +545,16 @@ void main() {
   c = mix(c, vec3(c.r * 0.6 + 0.55, c.g * 0.3, c.b * 0.3), uFlash);
   outColor = vec4(applyFog(c, vWorld, uLight.x), 1.0);
 }`
+/** A beam of light in the dark: brightest at the lamp, fading along its way and towards its rim. */
+export const BEAM_VS = /* glsl */ `
+precision highp float;
+uniform mat4 modelViewMatrix, projectionMatrix;
+in vec3 position; in mat4 instanceMatrix; in vec2 lit2; out float vD; out float vK; out vec3 vE; out vec3 vN;
+void main() { vD = position.y; vK = lit2.x; mat4 m = modelViewMatrix * instanceMatrix; vec4 e = m * vec4(position, 1.0); vE = e.xyz; vN = normalize(mat3(m) * vec3(position.x, 0.0, position.z)); gl_Position = projectionMatrix * e; }`
+export const BEAM_FS = /* glsl */ `
+precision highp float;
+in float vD; in float vK; in vec3 vE; in vec3 vN; out vec4 o;
+void main() { float f = 1.0 - vD, side = abs(dot(normalize(vN), normalize(vE))); o = vec4(vec3(1.0, 0.94, 0.78) * f * f * smoothstep(0.0, 0.9, side) * vK, 1.0); }`
 /** Flags in the wind: held at the pole, at the top, or lying still. */
 export const FLAG_VS = /* glsl */ `
 ${COMMON}

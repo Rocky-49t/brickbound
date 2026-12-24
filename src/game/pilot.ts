@@ -1,0 +1,140 @@
+import * as THREE from 'three'
+import { defOf, DIR6, ROT_DIR } from '../content/blocks'
+import { keyPos, posKey } from '../engine/world'
+import { REST } from '../motion/drive'
+import { len, spin, yawOf } from '../motion/math'
+import type { Rig } from '../motion/rigs'
+import { KEYS } from '../works/signals'
+import type { Game } from './game'
+import { hud, toast } from './hud.svelte'
+import { keyName, type Action } from './settings'
+
+/** What a seat's panel shows. */
+export interface Panel {
+  name: string; kind: 'land' | 'water' | 'air' | 'ship' | 'none'; lead: boolean; view: number
+  speed: number; climb: number; height: number; heading: number
+  /** How far the lever or the pedal is, −1 to 1. */
+  gas: number
+  /** In percent, or null where nothing runs out. */
+  fuel: number | null
+  /** Share of the power it wants that arrives. */
+  power: number
+  /** Water aboard, in percent of what fits inside. */
+  wet: number
+  /** Blocks lost since it was launched, in percent. */
+  worn: number
+}
+const LOOKS = ['From the seat', 'From behind', 'Look around']
+
+/** The local player in a seat: takes keys to the helm, and the camera to where one sees something. */
+export class Pilot {
+  /** 0 from the seat, 1 behind, 2 behind and free to look around. */
+  view = 0
+  /** The seat I am in, 0 for none. */
+  at = 0
+  private lever = 0
+  private mask = 0
+  private zoom = 1
+  private aim: [number, number] = [0, 0]
+  /** Heading and height the camera has caught up with. */
+  private turn = 0; private y = 0; private eased = false
+  private liked = 1
+  constructor(private g: Game) {}
+  private get s() { return this.g.session }
+  /** The vehicle my seat is on. */
+  get rig(): Rig | null { if (!this.at) return null; const p = keyPos(this.at), r = this.s.rigs.at(p[0], p[2]); return r ? this.s.rigs.root(r) : null }
+  /** Do my keys steer? */
+  get leads() { const r = this.rig; return !!r && r.kind !== 'part' && r.owner === this.s.pid }
+  /** Whether I look at the vehicle from outside. */
+  get outside() { return this.at > 0 && this.view > 0 && !!this.rig }
+
+  sit(x: number, y: number, z: number) { const p = this.g.p; if (p.ride) this.g.dismount(); this.s.send({ t: 'sit', x, y, z }) }
+  leave() { if (this.at || this.g.p.seat) this.s.send({ t: 'stand' }) }
+  /** The host said who sits where. */
+  heard() {
+    const k = this.s.seats.get(this.s.pid) ?? 0, P = this.g.p, was = this.at
+    if (k === was) return
+    this.at = k
+    if (!k) { this.rest(); if (P.seat) P.rise(); hud.drive = null; return }
+    const [x, y, z] = keyPos(k), f = DIR6[ROT_DIR[this.s.world.get(x, y, z) & 3]], yaw = Math.atan2(-f[0], -f[2])
+    P.seat = { x, y, z, yaw }; P.rest = 0
+    if (was) return
+    const r = this.rig, key = (a: Action) => keyName(this.g.settings.keys[a])
+    P.yaw = yaw + (r ? yawOf(r.O) : 0); P.pitch = 0; this.lever = 0; this.zoom = 1; this.eased = false; this.aim = [P.yaw, 0]
+    toast(`Press ${key('swap')} to get up${r ? `, ${key('camera')} to change the view` : ''}`)
+    // Whoever drives sees the vehicle first; passengers look out of the window.
+    this.view = 0; setTimeout(() => { if (this.at === this.s.seats.get(this.s.pid) && this.leads) this.look(this.liked) }, 60)
+  }
+  private rest() { Object.assign(this.s.ctl, REST); if (this.mask) { this.mask = 0; this.s.send({ t: 'keys', m: 0 }) } this.view = 0 }
+  private look(v: number) { this.view = v; this.eased = false; const P = this.g.p; if (v && P.pitch === 0) P.pitch = -0.16 }
+  /** Another way to look. False when nobody sits. */
+  cycle(): boolean { if (!this.rig) return false; this.look((this.view + 1) % 3); if (this.leads) this.liked = this.view; toast(LOOKS[this.view]); return true }
+  /** Nearer or farther. False when the wheel is free for something else. */
+  wheel(d: number): boolean { if (!this.outside) return false; this.zoom = Math.max(0.45, Math.min(2.6, this.zoom * 1.12 ** d)); return true }
+  /** Do clicks belong to the vehicle? */
+  get busy() { return this.leads || (this.at > 0 && this.role === 'gunner') }
+  private get role() { return String(this.s.meta.get(this.at)?.cfg?.role ?? '') }
+
+  /** Before anything moves: what the keys say. */
+  update(dt: number) {
+    const g = this.g, P = g.p, s = this.s, C = s.ctl
+    if (!this.at) return
+    if (!P.seat || g.editing || g.survive.dead) { P.seat = null; this.at = 0; this.rest(); hud.drive = null; s.send({ t: 'stand' }); return }
+    if (defOf(s.world.get(P.seat.x, P.seat.y, P.seat.z)).key !== 'seat' && s.world.has(P.seat.x, P.seat.z)) { const k = s.seats.get(s.pid); if (k === this.at) { this.leave(); return } }
+    const on = hud.screen === 'none' && !hud.loading, K = g.settings.keys, down = (a: Action) => on && g.keys.has(K[a]), lead = this.leads, r = this.rig
+    let m = 0
+    KEYS.forEach((k, i) => { if (on && (k === 'w' ? down('forward') : k === 's' ? down('back') : k === 'a' ? down('left') : k === 'd' ? down('right') : k === 'up' ? down('jump') : k === 'down' ? down('crouch') : k === 'fire' ? g.buttons[0] : k === 'aim' ? g.buttons[1] : g.keys.has('Digit' + k))) m |= 1 << i })
+    if (m !== this.mask) { this.mask = m; s.send({ t: 'keys', m }) }
+    if (!lead || !r) { if (C.driver) Object.assign(C, REST); P.seat.loose = this.view === 2; return }
+    const d = s.works.drive(r), kind = d.kind, w = +down('forward') - +down('back'), a = +down('right') - +down('left'), up = +down('jump') - +down('crouch'), plane = kind === 'air', fly = plane && !d.grounded && !d.afloat
+    C.driver = true
+    if (plane) { this.lever = Math.max(0, Math.min(1, this.lever + (w > 0 ? 0.65 : w < 0 ? -0.9 : 0) * dt)); C.gas = this.lever } else { this.lever = 0; C.gas = w }
+    // The wheel turns a little faster back than away, like a real one that is let go.
+    const k = dt * (a ? (kind === 'land' ? 3.4 : 2.6) : 5); C.steer += Math.max(-k, Math.min(k, a - C.steer))
+    C.roll = plane ? C.steer : 0; C.up = plane || kind === 'land' ? 0 : up
+    C.brake = kind === 'land' ? (up ? 1 : 0) : plane && !fly ? (down('jump') || (w < 0 && !this.lever) ? 1 : 0) : 0
+    P.seat.loose = this.view === 2 || fly
+    if (this.view !== 2) this.aim = [P.yaw, P.pitch]
+    C.aim = plane ? this.aim : null
+  }
+
+  /** Places the camera. False when it is up to the game. */
+  camera(cam: THREE.PerspectiveCamera, dt: number): boolean {
+    const P = this.g.p, q = P.seat, r = this.rig, calm = this.g.settings.reducedMotion; if (!q || !r) return false
+    const S = P.S
+    if (this.view === 0) {
+      const own = this.s.rigs.at(q.x, q.z) ?? r, e = own.real(q.x + 0.5, q.y + 0.36 + P.eyeY, q.z + 0.5); cam.position.set(...e)
+      if (calm) cam.rotation.set(P.pitch, P.yaw, 0, 'YXZ')
+      else if (q.loose) { const f = P.forward(), u = spin(own.O, [0, 1, 0]); cam.up.set(...u); cam.lookAt(e[0] + f.x, e[1] + f.y, e[2] + f.z); cam.up.set(0, 1, 0) }
+      else cam.quaternion.set(...own.O).multiply(Q.setFromEuler(E.set(P.pitch, P.yaw - yawOf(own.O), 0, 'YXZ')))
+      return true
+    }
+    const h = yawOf(r.O), m = r.middle(), lag = q.loose || calm ? 0 : Math.atan2(Math.sin(h - this.turn), Math.cos(h - this.turn))
+    if (!this.eased) { this.eased = true; this.turn = h; this.y = m[1] }
+    this.turn += Math.atan2(Math.sin(h - this.turn), Math.cos(h - this.turn)) * Math.min(1, dt * 5)
+    const lift = r.v[1] * dt; this.y += lift + (m[1] - this.y - lift) * Math.min(1, dt * 9); this.y = Math.max(m[1] - 1.2, Math.min(m[1] + 1.2, this.y))
+    const R = Math.max(2.4, r.radius), far = (R * 1.45 + 3.2 * S) * this.zoom, yaw = P.yaw - lag, c = Math.cos(P.pitch), f: [number, number, number] = [-Math.sin(yaw) * c, Math.sin(P.pitch), -Math.cos(yaw) * c]
+    const top = Math.min(r.box[4] - r.box[1], R) * 0.32 + 0.6 * S, o: [number, number, number] = [m[0], this.y + top, m[2]], back: [number, number, number] = [-f[0], -f[1], -f[2]]
+    const hit = this.g.motion.aim(o, back, far + 0.4, (s) => !defOf(s).solid, r), d = Math.max(0.5, Math.min(far, (hit ? hit.dist : far + 0.4) - 0.4))
+    cam.position.set(o[0] + back[0] * d, o[1] + back[1] * d, o[2] + back[2] * d); cam.rotation.set(P.pitch, yaw, 0, 'YXZ')
+    return true
+  }
+
+  private tick = 0
+  /** The panel, and the mark that shows where a plane's nose points. */
+  panel(dt: number) {
+    const r = this.rig
+    if (!r || r.kind === 'part') { if (hud.drive) hud.drive = null; hud.nose = null; return }
+    const d = this.s.works.drive(r)
+    if (this.leads && d.kind === 'air') { const m = r.middle(), f = spin(r.O, d.fwd), p = this.g.onScreen(m[0] + f[0] * 220, m[1] + f[1] * 220, m[2] + f[2] * 220); hud.nose = p ? [p[0], p[1]] : null } else hud.nose = null
+    if ((this.tick -= dt) > 0) return; this.tick = 0.1
+    const f = spin(r.O, d.fwd), cap = d.hull.rooms.reduce((a, q) => a + q.cells.length / 3, 0), whole = Number(r.cfg.whole ?? 0), n = this.s.rigs.family(r).reduce((a, q) => a + q.count, 0), wants = [...d.wants.keys()]
+    hud.drive = {
+      name: r.name ?? '', kind: d.kind, lead: this.leads, view: this.view, speed: len(r.v), climb: r.v[1], height: r.middle()[1], heading: ((Math.atan2(f[0], -f[2]) * 180) / Math.PI + 360) % 360,
+      gas: r.live.gas, fuel: this.s.works.fuel(r), power: wants.length ? wants.reduce((a, k) => a + d.got(k), 0) / wants.length : 1, wet: cap ? Math.min(100, (r.live.wet / cap) * 100) : 0, worn: whole ? Math.max(0, Math.round((1 - n / whole) * 100)) : 0,
+    }
+  }
+  /** Where the hand is on a seat's cell, for a click on it. */
+  static key(h: { x: number; y: number; z: number }) { return posKey(h.x, h.y, h.z) }
+}
+const Q = new THREE.Quaternion(), E = new THREE.Euler()

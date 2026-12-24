@@ -1,0 +1,227 @@
+import * as THREE from 'three'
+import { MAT, type ABox } from '../content/avatar'
+import { B, defOf, DIR6, variantOf } from '../content/blocks'
+import { machineOf, ON } from '../content/machines'
+import { keyPos } from '../engine/world'
+import type { Renderer } from '../engine/render/renderer'
+import * as S from '../engine/render/shaders'
+import { about, add, clamp, cross, dot, len, mad, mul, norm, NOTURN, qmul, spin, sub, type Quat, type V3 } from '../motion/math'
+import { moverAxis, moverDir } from '../motion/groups'
+import type { Rig } from '../motion/rigs'
+import type { Drive } from '../motion/drive'
+import type { PNet } from '../works/power'
+import type { Game } from './game'
+
+const X: V3 = [1, 0, 0], Y: V3 = [0, 1, 0]
+// ---------------------------------------------------------------- shapes, in sixteenths of a block around their middle
+type Shape = { pos: number[]; nor: number[]; col: number[]; cell: number[] }
+const shape = (): Shape => ({ pos: [], nor: [], col: [], cell: [] })
+let seed = 3
+const colour = (c: string) => { const g = c[0] === '!', t = new THREE.Color(g ? c.slice(1) : c), k = g ? 2 : 0; return [t.r + k, t.g + k, t.b + k] }
+function face(o: Shape, n: number[], ps: number[][], uv: number[][], w: number, h: number, c: number[], mat: number) {
+  for (let i = 1; i + 1 < ps.length; i++) for (const j of [0, i, i + 1]) { o.pos.push(ps[j][0] / 16, ps[j][1] / 16, ps[j][2] / 16); o.nor.push(...n); o.col.push(...c); o.cell.push(uv[j][0], uv[j][1], w + 64 * mat, h + 64 * seed) }
+  seed = (seed + 7) % 61
+}
+/** Boxes: two corners, a colour ('!' glows) and what they are made of. */
+function boxes(o: Shape, l: ABox[]) {
+  for (const b of l) {
+    const c = colour(b[6]), m = b[7] ?? 0, [x0, y0, z0, x1, y1, z1] = b, s = [x1 - x0, y1 - y0, z1 - z0].map((v) => Math.max(1, Math.round(v)))
+    const f = (n: number[], w: number, h: number, ...p: number[][]) => face(o, n, p, [[0, 0], [w, 0], [w, h], [0, h]], w, h, c, m)
+    f([1, 0, 0], s[2], s[1], [x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]); f([-1, 0, 0], s[2], s[1], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0])
+    f([0, 1, 0], s[0], s[2], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]); f([0, -1, 0], s[0], s[2], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1])
+    f([0, 0, 1], s[0], s[1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]); f([0, 0, -1], s[0], s[1], [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0])
+  }
+  return o
+}
+/** A drum lying along x, with `n` sides. */
+function drum(o: Shape, r: number, x0: number, x1: number, c0: string, m: number, n = 16, cap = true) {
+  const c = colour(c0), at = (i: number, k = r): [number, number] => { const a = (i / n) * Math.PI * 2; return [Math.cos(a) * k, Math.sin(a) * k] }, w = Math.max(1, Math.round(x1 - x0)), h = Math.max(1, Math.round((Math.PI * 2 * r) / n))
+  for (let i = 0; i < n; i++) { const [a, b] = at(i), [e, f] = at(i + 1), q = at(i + 0.5, 1); face(o, [0, q[0], q[1]], [[x1, a, b], [x1, e, f], [x0, e, f], [x0, a, b]], [[0, 0], [0, h], [w, h], [w, 0]], w, h, c, m) }
+  if (cap) for (const s of [1, -1]) { const ps: number[][] = [], uv: number[][] = [], d = Math.min(60, Math.round(r * 2)); for (let i = 0; i < n; i++) { const [a, b] = at(s > 0 ? i : n - i); ps.push([s > 0 ? x1 : x0, a, b]); uv.push([a + r, b + r]) } face(o, [s, 0, 0], ps, uv, d, d, c, m) }
+  return o
+}
+const ring = (o: Shape, n: number, r0: number, r1: number, w: number, x0: number, x1: number, c: string, m: number, off = 0) => { // teeth or lugs around x
+  for (let i = 0; i < n; i++) { const t = shape(); boxes(t, [[x0, r0, -w / 2, x1, r1, w / 2, c, m]]); const a = ((i + off) / n) * Math.PI * 2, k = Math.cos(a), s = Math.sin(a), rot = (l: number[]) => { for (let j = 0; j < l.length; j += 3) { const y = l[j + 1], z = l[j + 2]; l[j + 1] = y * k - z * s; l[j + 2] = y * s + z * k } }; rot(t.pos); rot(t.nor); o.pos.push(...t.pos); o.nor.push(...t.nor); o.col.push(...t.col); o.cell.push(...t.cell) }
+  return o
+}
+const RUB = '#2c2d31', LUG = '#212226', STEEL = '#9aa4ae', DARK = '#434a54', BRASS = '#c9a04a', WOOD = '#8a6842', M = MAT.metal, L = MAT.leather
+const SHAPES: Record<string, () => Shape> = {
+  // One block across, five sixteenths wide.
+  tire: () => { const o = shape(); drum(o, 7.5, -3, 3, RUB, 0, 18); ring(o, 18, 7.2, 8.1, 1.5, -3.2, -0.3, LUG, 0); ring(o, 18, 7.2, 8.1, 1.5, 0.3, 3.2, LUG, 0, 0.5); drum(o, 5, -3.25, 3.25, STEEL, M, 14); drum(o, 3.8, -3.4, 3.4, DARK, M, 12); drum(o, 1.6, -4, 4, BRASS, M, 8); return ring(o, 5, 2.2, 3.2, 1, -3.7, 3.7, STEEL, M) },
+  roller: () => { const o = shape(); drum(o, 6.4, -3, 3, DARK, M, 16); drum(o, 4.2, -3.3, 3.3, STEEL, M, 12); drum(o, 1.6, -3.8, 3.8, BRASS, M, 8); return ring(o, 6, 2, 3.8, 1, -3.5, 3.5, DARK, M) },
+  link: () => boxes(shape(), [[-3.6, 0, -1.8, 3.6, 0.9, 1.8, '#3a3f47', M], [-3.6, 0.9, -0.5, 3.6, 1.7, 0.5, '#565e69', M]]),
+  rail: () => { const o = shape(); drum(o, 5, -1, 1, STEEL, M, 16); drum(o, 5.8, 0.6, 1.2, STEEL, M, 16); drum(o, 1.4, -1.5, 1.6, DARK, M, 8); return ring(o, 4, 1.4, 4.6, 0.9, -1.2, 1.3, DARK, M) },
+  collar: () => { const o = shape(); drum(o, 3.1, -5.5, -3.5, BRASS, M, 8); drum(o, 3.1, 3.5, 5.5, BRASS, M, 8); return ring(o, 4, 2.8, 3.8, 1, -5, 5, STEEL, M) },
+  cog: () => { const o = shape(); drum(o, 4.2, -0.6, 0.6, BRASS, M, 14); ring(o, 10, 4, 5.3, 1.3, -0.6, 0.6, BRASS, M); drum(o, 1.5, -1, 1, DARK, M, 8); return ring(o, 5, 2, 3.4, 0.9, -0.8, 0.8, '#8d6f34', M) },
+  handle: () => boxes(shape(), [[-1, 1, -7, 1, 3, 1, WOOD], [-1, 3, -7, 1, 8, -5, WOOD]]),
+  roll: () => { const o = shape(); drum(o, 1.9, -5, 5, '#b9914a', M, 8); return ring(o, 6, 1.6, 2.6, 0.9, -5, 5, '#8d6f34', M) },
+  blade: () => { const o = shape(); drum(o, 5.6, -0.4, 0.4, '#c3cbd2', M, 18); ring(o, 18, 5.2, 6.4, 1.1, -0.35, 0.35, '#e2e8ec', M); return drum(o, 1.4, -1, 1, DARK, M, 8) },
+  ram: () => boxes(shape(), [[-2, 1, -2, 2, 5, 2, STEEL, M], [-4, -1, -4, 4, 1, 4, STEEL, M]]),
+  drill: () => { const o = shape(); boxes(o, [[-5, -3, -5, 5, 0.5, 5, '#8e98a3', M], [-3, 0.5, -3, 3, 4.5, 3, '#a9b3bd', M], [-1, 4.5, -1, 1, 8, 1, '#c6ced6', M]]); return boxes(o, [[-6, -2, -1, 6, -0.5, 1, BRASS, M], [-1, 1, -4, 1, 2.4, 4, BRASS, M]]) },
+  rod: () => boxes(shape(), [[-2, 0, -2, 2, 16, 2, STEEL, M]]),
+  thin: () => boxes(shape(), [[-1, 0, -1, 1, 16, 1, STEEL, M]]),
+  plate: () => boxes(shape(), [[-8, -3, -8, 8, 0, 8, WOOD, MAT.cloth]]),
+  needle: () => boxes(shape(), [[-0.5, 0, -0.6, 0.5, 0.5, 5.6, '#cf3a33'], [-1.2, 0, -1.2, 1.2, 0.8, 1.2, DARK, M]]),
+  flap: () => boxes(shape(), [[-8, -1, -13, 8, 1, 0, '#d5dce3', M]]),
+  rope: () => boxes(shape(), [[-0.8, 0, -0.8, 0.8, 16, 0.8, '#b69a66', MAT.cloth]]),
+  reel: () => { const o = shape(); drum(o, 5, -4, 4, '#b69a66', MAT.cloth, 12); drum(o, 6, -4.3, -3.6, DARK, M, 12); return drum(o, 6, 3.6, 4.3, DARK, M, 12) },
+  flame: () => boxes(shape(), [[-2.6, 0, -2.6, 2.6, 5, 2.6, '!#ff9a2e'], [-1.6, 5, -1.6, 1.6, 9, 1.6, '!#ffc95a'], [-0.7, 9, -0.7, 0.7, 12, 0.7, '!#fff0b0']]),
+}
+const geometry = (o: Shape) => { const g = new THREE.BufferGeometry(); for (const [n, l, k] of [['position', o.pos, 3], ['normal', o.nor, 3], ['color', o.col, 3], ['cell', o.cell, 4]] as const) g.setAttribute(n, new THREE.Float32BufferAttribute(l, k)); return g }
+
+/** Many copies of one shape, drawn together. */
+class Many {
+  mesh: THREE.InstancedMesh; n = 0
+  private lit: THREE.InstancedBufferAttribute; private room = 32
+  constructor(private g: THREE.BufferGeometry, private mat: THREE.Material, private into: THREE.Object3D, private plain = false) { this.mesh = this.make(); this.lit = this.g.getAttribute('lit2') as THREE.InstancedBufferAttribute }
+  private make() {
+    this.g.setAttribute('lit2', new THREE.InstancedBufferAttribute(new Float32Array(this.room * 2), 2).setUsage(THREE.DynamicDrawUsage)); this.lit = this.g.getAttribute('lit2') as THREE.InstancedBufferAttribute
+    const m = new THREE.InstancedMesh(this.g, this.mat, this.room); m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (this.plain) { m.userData.noShadow = true; m.renderOrder = 12 } this.into.add(m); return m
+  }
+  put(p: V3, q: Quat, sx: number, sy: number, sz: number, a: number, b: number) {
+    if (this.n >= this.room) { const old = this.mesh.instanceMatrix.array as Float32Array, l = this.lit.array as Float32Array; this.into.remove(this.mesh); this.mesh.dispose(); this.room *= 2; this.mesh = this.make(); (this.mesh.instanceMatrix.array as Float32Array).set(old); (this.lit.array as Float32Array).set(l) }
+    const m = this.mesh.instanceMatrix.array as Float32Array, i = this.n++ * 16, [x, y, z, w] = q, x2 = x + x, y2 = y + y, z2 = z + z, xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2
+    m[i] = (1 - yy - zz) * sx; m[i + 1] = (xy + wz) * sx; m[i + 2] = (xz - wy) * sx; m[i + 3] = 0; m[i + 4] = (xy - wz) * sy; m[i + 5] = (1 - xx - zz) * sy; m[i + 6] = (yz + wx) * sy; m[i + 7] = 0
+    m[i + 8] = (xz + wy) * sz; m[i + 9] = (yz - wx) * sz; m[i + 10] = (1 - xx - yy) * sz; m[i + 11] = 0; m[i + 12] = p[0]; m[i + 13] = p[1]; m[i + 14] = p[2]; m[i + 15] = 1
+    const l = this.lit.array as Float32Array; l[(i >> 4) * 2] = a; l[(i >> 4) * 2 + 1] = b
+  }
+  done() { this.mesh.count = this.n; this.mesh.visible = this.n > 0; if (this.n) { this.mesh.instanceMatrix.needsUpdate = true; this.lit.needsUpdate = true } this.n = 0 }
+  dispose() { this.into.remove(this.mesh); this.mesh.dispose(); this.g.dispose() }
+}
+
+/** The turn that takes a model standing on the floor to one mounted in a direction, as blocks are turned. */
+const MOUNT: Quat[] = DIR6.map((d, i) => { const z: V3 = i < 2 ? Y : i < 4 ? [0, 0, 1] : Y, y = d as V3, x = cross(y, z), q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...x), new THREE.Vector3(...y), new THREE.Vector3(...z))); return [q.x, q.y, q.z, q.w] })
+const ROT: Quat[] = [0, 1, 2, 3].map((r) => about(Y, (-Math.PI / 2) * r))
+/** A turn that brings +y to a direction. */
+export const upTo = (d: V3): Quat => { const c = cross(Y, d), l = len(c); if (l < 1e-6) return d[1] > 0 ? [...NOTURN] : about(X, Math.PI); return about(mul(c, 1 / l), Math.atan2(l, d[1])) }
+
+const ROUND = new Set(['shaft', 'gearbox', 'crank', 'crusher', 'saw', 'mixer', 'press', 'drill_head', 'steam_engine', 'combustion_engine', 'motor', 'generator', 'winch', 'gauge', 'piston', 'slider', 'burner', 'headlight', 'rail_truck'])
+interface Spot { k: number; key: string; s: number; r: Rig | null; p: V3; a: number; at: number; lit: [number, number]; d: number }
+
+/** Everything on machines and vehicles that moves by itself: tires, tracks, shafts, rods, needles, flaps and beams of light. */
+export class Gadgets {
+  group = new THREE.Group(); private glow = new THREE.Group()
+  private many = new Map<string, Many>()
+  private mat: THREE.RawShaderMaterial; private beamMat: THREE.RawShaderMaterial
+  private spots: Spot[] = []; private t = 0; private clock = 0
+  private phase = new WeakMap<PNet, number>()
+  private origin: V3 = [0, 0, 0]
+  /** Lights at the front of vehicles, for the few lamps that the shaders know. */
+  lights: [number, number, number, number][] = []
+  constructor(private g: Game, private r: Renderer) {
+    this.mat = r.raw(S.MODEL_VS, S.MODEL_FS, { defines: { MANY: 1 }, side: THREE.DoubleSide }, { uFlash: { value: 0 }, uGrain: { value: 0 } })
+    this.beamMat = r.raw(S.BEAM_VS, S.BEAM_FS, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
+    r.models.add(this.group); r.models.add(this.glow)
+  }
+  private of(name: string): Many { let m = this.many.get(name); if (!m) { if (name === 'beam') { const c = new THREE.CylinderGeometry(1, 0.03, 1, 20, 6, true); c.translate(0, 0.5, 0); m = new Many(c, this.beamMat, this.glow, true) } else m = new Many(geometry(SHAPES[name]()), this.mat, this.group); this.many.set(name, m) } return m }
+  private put(name: string, p: V3, q: Quat, lit: [number, number], sx = 1, sy = sx, sz = sx) { const o = this.origin; this.of(name).put([p[0] - o[0], p[1] - o[1], p[2] - o[2]], q, sx, sy, sz, lit[0], lit[1]) }
+
+  /** Looks for machines close by, now and then. */
+  private look() {
+    const g = this.g, F = g.session.works.finds, e = this.eye, near = 52, old = new Map(this.spots.map((s) => [s.k, s])), l: Spot[] = [], R = g.session.rigs, w = g.session.world
+    for (const key of ROUND) for (const k of F.of(key)) {
+      const p = keyPos(k), r = R.at(p[0], p[2]) ?? null, c: V3 = [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5], q = r ? r.real(...c) : c, d = Math.hypot(q[0] - e[0], q[1] - e[1], q[2] - e[2]); if (d > near * (key === 'headlight' ? 4 : 1)) continue
+      const had = old.get(k), s = w.get(...p); l.push({ k, key, s, r, p: c, a: had?.a ?? 0, at: had?.at ?? 0, lit: r ? had?.lit ?? [1, 0] : g.lightAt(c[0], c[1], c[2]), d })
+    }
+    l.sort((a, b) => a.d - b.d); this.spots = l.slice(0, 500)
+  }
+  private eye: V3 = [0, 0, 0]
+  /** The time a net has been turning for: everything in it turns together. */
+  private turn(k: number, dt: number): number {
+    const P = this.g.session.works.power, n = P.net(k, 0); if (!n) return 0
+    let a = this.phase.get(n); if (a === undefined) this.phase.set(n, (a = 0)); void dt
+    return a * (n.cells.get(k) ?? 1)
+  }
+  update(dt: number) {
+    const g = this.g, W = g.session.works, R = g.session.rigs, cam = g.r.camera.position; this.clock += dt; this.eye = [cam.x, cam.y, cam.z]
+    const o = this.origin; if (Math.hypot(cam.x - o[0], cam.z - o[2]) > 64) { o[0] = Math.round(cam.x); o[1] = 0; o[2] = Math.round(cam.z); this.group.position.set(...o); this.glow.position.set(...o) }
+    if ((this.t -= dt) <= 0) { this.t = 0.4; this.look() }
+    this.lights = []
+    // Nets turn on.
+    const seen = new Set<PNet>(); for (const s of this.spots) { const n = W.power.net(s.k, 0); if (n && !seen.has(n)) { seen.add(n); this.phase.set(n, ((this.phase.get(n) ?? 0) + n.speed * dt * Math.PI * 2) % (Math.PI * 2000)) } }
+    const kids = new Map<number, Rig>(); for (const r of R) if (r.at) kids.set(r.at, r)
+    for (const s of this.spots) if (!s.r || g.r.bodies.views.get(s.r.id)?.group.visible) this.machine(s, dt, kids)
+    for (const [id, d] of W.drives) { const r = R.get(id), v = r && g.r.bodies.views.get(id); if (!r || !v?.group.visible) continue; this.craft(d, r, [v.light.x, v.light.y], dt) }
+    // Wheels lying about as blocks have their tires as well.
+    for (const k of W.finds.of('wheel')) { const p = keyPos(k); if (R.at(p[0], p[2]) || Math.hypot(p[0] - cam.x, p[1] - cam.y, p[2] - cam.z) > 90) continue; const s = g.session.world.get(...p), c = g.session.meta.get(k)?.cfg, size = clamp(Number(c?.size ?? 1), 1, 3), at: V3 = [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5]; this.put(c?.track ? 'roller' : 'tire', at, qmul(ROT[variantOf(s) & 3], about(Y, Math.PI / 2)), g.lightAt(...at), 0.75 + size * 0.25, size, size) }
+    for (const m of this.many.values()) m.done()
+  }
+
+  private machine(s: Spot, dt: number, kids: Map<number, Rig>) {
+    const W = this.g.session.works, r = s.r, v = variantOf(s.s), m = machineOf.get(s.key)!, rq: Quat = r ? r.O : NOTURN, lit = r ? ([this.g.r.bodies.view(r.id).light.x, this.g.r.bodies.view(r.id).light.y] as [number, number]) : s.lit
+    const on = !!(v & ON[m.turns]), q0 = m.turns === 'dir' ? MOUNT[Math.min(5, v & 7)] : m.turns === 'rot' ? ROT[v & 3] : m.turns === 'axis' ? MOUNT[[0, 2, 4][v & 3] ?? 2] : NOTURN, q = qmul(rq, q0), mid = r ? r.real(...s.p) : s.p
+    const at = (x: number, y: number, z: number): V3 => add(mid, spin(q, [(x - 8) / 16, (y - 8) / 16, (z - 8) / 16]))
+    const rate = W.power.turn(s.k), going = Math.abs(rate) > 0.005, a = going || s.a ? (s.a = this.turn(s.k, dt)) : 0, along = (ax: V3, ang: number) => qmul(q, about(ax, ang)), Z90 = about([0, 0, 1], Math.PI / 2), Y90 = about(Y, Math.PI / 2)
+    switch (s.key) {
+      case 'shaft': if (s.a) this.put('collar', mid, qmul(along(Y, a), Z90), lit); break
+      case 'gearbox': for (const [ax, t] of [[X, NOTURN], [Y, Z90], [[0, 0, 1] as V3, Y90]] as [V3, Quat][]) this.put('collar', mid, qmul(qmul(q, about(ax, a)), t), lit, 1.42, 1.05, 1.05); break
+      case 'crank': this.put('handle', at(8, 8, 8), along(Y, a), lit); break
+      case 'crusher': this.put('roll', at(8, 11.5, 5.5), along(X, a), lit); this.put('roll', at(8, 11.5, 10.5), along(X, -a + 0.4), lit); break
+      case 'saw': this.put('blade', at(8, 9.4, 8), along(X, a * 2.2), lit); break
+      case 'mixer': this.put('cog', at(8, 14, 8), qmul(along(Y, a), Z90), lit); break
+      case 'press': { const b = W.val(s.k + 0.625) ?? 0; if (b > 0) s.at += dt * 1.2; const c = b > 0 ? Math.max(0, Math.sin(s.at * 5)) ** 3 : 0; this.put('ram', at(8, 8 - c * 3, 8), q, lit); break }
+      case 'drill_head': this.put('drill', at(8, 8, 8), along(Y, a * 1.5), lit); break
+      case 'steam_engine': this.put('cog', at(15.4, 8.5, 8), along(X, a), lit, 1.2); break
+      case 'combustion_engine': this.put('cog', at(8, 6, 15.6), qmul(along([0, 0, 1], a), Y90), lit, 0.85); break
+      case 'motor': case 'generator': this.put('cog', at(8, 9, 15.3), qmul(along([0, 0, 1], a), Y90), lit, 0.7); break
+      case 'rail_truck': { const d = r && this.g.session.works.drives.get(this.g.session.rigs.root(r).id); if (d) s.a += (d.speed * dt) / 0.31; for (const x of [1.4, 14.6]) for (const z of [4, 12]) this.put('rail', at(x, 5, z), along(X, s.a), lit); break }
+      case 'gauge': { const x = clamp(W.val(s.k) ?? 0, -100, 100) / 100; s.a += (x - s.a) * Math.min(1, dt * 6); this.put('needle', at(8, 3, 8), along(Y, -s.a * 2.1), lit); break }
+      case 'burner': if (on) { const f = 0.9 + Math.sin(this.clock * 17 + s.k % 7) * 0.12 + Math.sin(this.clock * 31) * 0.08; this.put('flame', at(8, 9, 8), q, lit, 1, f * 1.1, 1) } break
+      case 'winch': { const t = Number(this.g.session.meta.get(s.k)?.cfg?.out ?? 0); this.put('reel', at(8, 8, 8), along(X, t * 3), lit); break }
+      case 'headlight': {
+        if (!on) break
+        const d = spin(q, Y), p = at(8, 13, 8), dark = clamp(0.1 + this.r.u.uNight.value + (1 - lit[0]) * 0.8, 0.1, 1); this.put('beam', p, q, [dark * 0.34, 0], 3.4, 15, 3.4)
+        if (s.d < 120) this.lights.push([p[0] + d[0] * 5, p[1] + d[1] * 5, p[2] + d[2] * 5, 1.05]); break
+      }
+      case 'piston': case 'slider': {
+        const kid = kids.get(s.k), t = kid ? kid.t : Number(this.g.session.meta.get(s.k)?.cfg?.t ?? 0); if (t < 0.01 && !kid) break
+        if (s.key === 'piston') { this.put('rod', at(8, 12, 8), q, lit, 1, t + 0.1, 1); this.put('plate', at(8, 16 + t * 16, 8), q, lit) } else for (const x of [3.5, 12.5]) this.put('thin', at(x, 14, 8), q, lit, 1.2, t + 0.14, 1.2)
+      }
+    }
+  }
+
+  /** Tires, tracks and flaps of one vehicle. */
+  private craft(d: Drive, root: Rig, lit: [number, number], dt: number) {
+    void dt
+    const rows = new Map<string, typeof d.wheels>()
+    for (const w of d.wheels) {
+      if (w.kid) continue
+      const up = spin(w.r.O, Y), side = spin(root.O, d.side), at = mad(w.r.real(...w.p), up, -w.drop), thick = 0.75 + w.R * 0.5
+      if (w.track) { const k = Math.round(dot(sub(w.r === root ? w.p : root.local(...w.r.real(...w.p)), root.pv), d.side) * 2) + ''; let l = rows.get(k); if (!l) rows.set(k, (l = [])); l.push(w) }
+      // The axle points to the vehicle's side; the tire turns around it after it was steered.
+      const base = qmul(root.O, frame(d.side, d.fwd)); void side
+      this.put(w.track ? 'roller' : 'tire', at, qmul(qmul(base, about(Y, -w.angle)), about(X, -w.roll)), lit, thick, w.R * 2, w.R * 2)
+    }
+    for (const l of rows.values()) this.belt(d, root, l, lit)
+    for (const f of d.flaps) {
+      const i = f.r === root ? 0 : 1, c = this.g.session.world.get(...keyPos(f.k)), v = variantOf(c), up = v & 4, rot = v & 3; void i
+      if (defOf(c).key !== 'flap') continue
+      const flip = up && rot > 1 ? -1 : 1, q = qmul(qmul(f.r.O, ROT[rot]), up ? qmul(about(Y, f.d * 0.48 * flip), about([0, 0, 1], Math.PI / 2)) : about(X, -f.d * 0.48)), hinge = spin(ROT[rot], [0, 0, 5 / 16])
+      this.put('flap', f.r.real(f.p[0] + hinge[0], f.p[1] + hinge[1], f.p[2] + hinge[2]), q, lit)
+    }
+  }
+  /** The chain of links around the rollers on one side. */
+  private belt(d: Drive, root: Rig, l: Drive['wheels'], lit: [number, number]) {
+    const at = l.map((w) => { const p = w.r === root ? w.p : root.local(...w.r.real(...w.p)); return { f: dot(sub(p, root.pv), d.fwd), y: p[1] - root.pv[1] - w.drop, s: dot(sub(p, root.pv), d.side), R: w.R * 0.82 } }).sort((a, b) => b.f - a.f), n = at.length, a = at[0], z = at[n - 1]
+    // Around the front, along the ground, up at the back and home over the top.
+    const pts: [number, number][] = [], arc = (c: typeof a, from: number, to: number) => { for (let i = 0; i <= 6; i++) { const t = from + ((to - from) * i) / 6; pts.push([c.f + Math.sin(t) * c.R, c.y + Math.cos(t) * c.R]) } }
+    arc(a, 0, Math.PI); for (const c of at.slice(1, -1)) pts.push([c.f, c.y - c.R]); arc(z, Math.PI, Math.PI * 2); pts.push([pts[0][0], pts[0][1]])
+    let all = 0; const len1: number[] = []; for (let i = 1; i < pts.length; i++) { const q = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); len1.push(q); all += q }
+    const count = Math.max(6, Math.round(all / 0.26)), step = all / count, run = l[0].roll * l[0].R, off = (((run % step) + step) % step), base = qmul(root.O, frame(d.side, d.fwd)); let i = 0, gone = 0
+    for (let j = 0; j < count; j++) {
+      const t = j * step + off; while (i < len1.length - 1 && t > gone + len1[i]) gone += len1[i++]
+      const u = len1[i] ? (t - gone) / len1[i] : 0, p = pts[i], e = pts[i + 1], f = p[0] + (e[0] - p[0]) * u, y = p[1] + (e[1] - p[1]) * u, ang = Math.atan2(e[1] - p[1], e[0] - p[0])
+      const c = add(root.pv, add(mul(d.fwd, f), add(mul(d.side, a.s), [0, y, 0]))); this.put('link', root.real(...c), qmul(base, about(X, ang + Math.PI)), lit, 0.75 + l[0].R * 0.5, 1, 1.12)
+    }
+  }
+  /** A line between two real places: a rope, a tow bar. */
+  line(a: V3, b: V3, sag: number, lit: [number, number], name = 'rope') {
+    const d = sub(b, a), l = len(d), n = Math.min(24, Math.max(1, Math.round(sag > 0.02 ? l * 0.8 : 1))); let p = a
+    for (let i = 1; i <= n; i++) { const t = i / n, q = mad(a, d, t); q[1] -= sag * 4 * t * (1 - t); const e = sub(q, p); this.put(name, p, upTo(norm(e)), lit, 1, len(e), 1); p = q }
+  }
+  clear() { this.spots = []; for (const m of this.many.values()) { m.n = 0; m.done() } }
+  dispose() { for (const m of this.many.values()) m.dispose(); this.many.clear(); this.mat.dispose(); this.beamMat.dispose(); this.r.models.remove(this.group); this.r.models.remove(this.glow) }
+}
+/** A turn that lays x along the side of a vehicle and −z towards its front. */
+export function frame(side: V3, fwd: V3): Quat { const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...side), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-fwd[0], -fwd[1], -fwd[2]))); return [q.x, q.y, q.z, q.w] }
+export { B, moverAxis, moverDir, L }

@@ -23,8 +23,9 @@ export class Motion {
   before: ((dt: number, free: Rig[]) => void)[] = []
   after: ((dt: number, free: Rig[]) => void)[] = []
   /** Something is being done to it, so it may not rest. */
-  busy: (r: Rig) => boolean = () => false
+  busy: (r: Rig) => boolean = (r) => { const d = this.s.works.drives.get(r.id); return !!d && (d.ctl.driver || d.wants.size > 0 || d.hull.inflow > 0.05 || this.rigs.kids(r.id).some((k) => !k.cfg.own && k.still < 0.3)) }
   constructor(private s: Session, private g: Around) {
+    s.works.eye = () => { const e = g.eye(); return [e.x, e.y, e.z] }
     s.rigs.onChange = (r, gone) => { if (gone) { this.g.bodies?.drop(r.id); this.phys?.drop(r.id) } }
   }
   get rigs() { return this.s.rigs }
@@ -35,7 +36,7 @@ export class Motion {
     if (performance.now() - this.failed > 5000) { this.failed = performance.now(); void loadRapier().catch(() => { this.failed = performance.now() }) }
     return false
   }
-  forces: Physics['forces'] = () => {}
+  forces: Physics['forces'] = (h, dt) => this.s.works.drive(h.r).forces(h, dt, this.phys!)
   crash: Physics['onCrash'] = () => {}
   /** Blocks changed: land is made anew, and whatever stands or floats there wakes up. */
   touched(b: Batch) {
@@ -50,6 +51,7 @@ export class Motion {
 
   update(dt: number) {
     const R = this.rigs
+    this.s.works.update(dt)
     if (!R.size) { if (this.phys?.held.size) this.phys.step(1 / 60, [], []); return }
     const now = performance.now(), late = this.s.relayed ? 420 : 110, mine: Rig[] = [], rest: Rig[] = []
     for (const r of R) {
@@ -75,8 +77,9 @@ export class Motion {
     } else if (this.phys?.held.size) this.phys.step(1 / 60, [], [])
   }
   /** Puts the pictures where the things are. */
-  draw() {
+  draw(dt = 0) {
     const B = this.g.bodies; if (!B) return
+    for (const d of this.s.works.drives.values()) if (d.props.length || d.wheels.some((w) => w.kid)) { for (const q of this.rigs.family(d.r)) if (q.cfg.own) this.rigs.place(q); d.whirl(dt) }
     const e = this.g.eye()
     for (const r of this.rigs) {
       this.rigs.of(r); const m = r.middle()
@@ -87,11 +90,11 @@ export class Motion {
   }
 
   /** The nearest thing along a line, in the land or on something that moves. Cells and points on a rig are given in the yard. */
-  aim(o: V3, d: V3, max: number, skip?: (s: number) => boolean): Hit | null {
+  aim(o: V3, d: V3, max: number, skip?: (s: number) => boolean, but?: Rig): Hit | null {
     let best = raycast(this.s.world, ...o, ...d, max, skip)
     if (!this.rigs.size) return best
     for (const r of this.rigs) {
-      if (!this.rigs.of(r).n) continue
+      if (!this.rigs.of(r).n || (but && this.rigs.root(r) === but)) continue
       const m = r.middle(), t = Math.max(0, Math.min(max, (m[0] - o[0]) * d[0] + (m[1] - o[1]) * d[1] + (m[2] - o[2]) * d[2]))
       if (Math.hypot(o[0] + d[0] * t - m[0], o[1] + d[1] * t - m[1], o[2] + d[2] * t - m[2]) > r.radius + 0.1) continue
       const h = raycast(this.s.world, ...r.local(...o), ...unspin(r.O, d), Math.min(max, best?.dist ?? max), skip)

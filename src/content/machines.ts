@@ -10,6 +10,8 @@ export interface Machine {
   turns: Turns
   /** Boxes, or none for a plain block. The second list is for when it is switched on. */
   parts?: Part[]; lit?: Part[]
+  /** Boxes that move while it works. In the world they are drawn one by one, everywhere else along with the rest. */
+  loose?: Part[]
   tile?: string; top?: string; bottom?: string; front?: string
   sound?: 'metal' | 'wood' | 'cloth' | 'stone' | 'glass'
   /** Light when on, 0–31. */
@@ -38,7 +40,7 @@ export const MACHINES: Machine[] = [
   // power
   { key: 'shaft', name: 'Shaft', cat: 'Machines', turns: 'axis', parts: [[6, 0, 6, 10, 16, 10, S]], solid: true },
   { key: 'gearbox', name: 'Gearbox', cat: 'Machines', turns: '', parts: [[1, 1, 1, 15, 15, 15, 'gearbox'], [5, 0, 5, 11, 16, 11, S], [0, 5, 5, 16, 11, 11, S], [5, 5, 0, 11, 11, 16, S]] },
-  { key: 'crank', name: 'Hand Crank', cat: 'Machines', turns: 'dir', sound: 'wood', parts: [[4, 0, 4, 12, 5, 12, W], [7, 5, 7, 9, 9, 9, S], [7, 9, 1, 9, 11, 9, W], [7, 11, 1, 9, 16, 3, W]] },
+  { key: 'crank', name: 'Hand Crank', cat: 'Machines', turns: 'dir', sound: 'wood', parts: [[4, 0, 4, 12, 5, 12, W], [7, 5, 7, 9, 9, 9, S]], loose: [[7, 9, 1, 9, 11, 9, W], [7, 11, 1, 9, 16, 3, W]] },
   { key: 'steam_engine', name: 'Steam Engine', cat: 'Machines', turns: 'rot', emit: 14, parts: [[0, 0, 0, 16, 4, 16, 'brick'], [1, 4, 1, 15, 13, 15, 'boiler', C], [3, 4, 15, 13, 11, 16, 'engine_door'], [11, 13, 3, 14, 16, 6, D]], lit: [[0, 0, 0, 16, 4, 16, 'brick'], [1, 4, 1, 15, 13, 15, 'boiler', C], [3, 4, 15, 13, 11, 16, 'engine_fire'], [11, 13, 3, 14, 16, 6, D]] },
   { key: 'combustion_engine', name: 'Combustion Engine', cat: 'Machines', turns: 'rot', parts: [[1, 0, 1, 15, 9, 15, 'engine_side', 'engine_top'], [3, 9, 2, 6, 14, 14, D, 'cylinder'], [10, 9, 2, 13, 14, 14, D, 'cylinder'], [6, 9, 5, 10, 12, 11, R], [5, 3, 15, 11, 9, 16, G]] },
   { key: 'motor', name: 'Electric Motor', cat: 'Machines', turns: 'rot', parts: [[1, 0, 2, 15, 3, 14, D], [2, 3, 1, 14, 14, 15, 'motor'], [6, 7, 15, 10, 11, 16, S], [5, 14, 5, 11, 16, 11, 'cable_red']] },
@@ -51,17 +53,17 @@ export const MACHINES: Machine[] = [
   { key: 'pump', name: 'Pump', cat: 'Machines', turns: 'dir', parts: [[1, 0, 1, 15, 9, 15, C, V], [4, 9, 4, 12, 13, 12, 'pipe'], [2, 13, 2, 14, 16, 14, 'grate']] },
   // vehicles
   { key: 'helm', name: 'Helm', cat: 'Vehicles', turns: 'rot', sound: 'wood', parts: [[3, 0, 5, 13, 10, 12, 'walnut_planks'], [2, 10, 4, 14, 13, 13, 'helm_side', 'helm_top'], [5, 11, 2, 11, 16, 4, B]] },
-  { key: 'wheel', name: 'Wheel', cat: 'Vehicles', turns: 'rot', parts: [[5, 5, 0, 11, 11, 16, D], [3, 11, 5, 13, 16, 11, S]] },
+  { key: 'wheel', name: 'Wheel', cat: 'Vehicles', turns: 'rot', parts: [[6, 6, 0, 10, 10, 6, D], [5, 10, 0, 11, 13, 4, S]], loose: [[2, 0, 5, 14, 16, 11, R], [0, 2, 5, 16, 14, 11, R], [4, 4, 11, 12, 12, 12, S], [7, 7, 12, 9, 9, 13, B]] },
   { key: 'rail_truck', name: 'Rail Truck', cat: 'Vehicles', turns: 'rot', parts: [[1, 8, 0, 15, 14, 16, D], [5, 14, 5, 11, 16, 11, S], [0, 0, 1, 2, 7, 7, S], [14, 0, 1, 16, 7, 7, S], [0, 0, 9, 2, 7, 15, S], [14, 0, 9, 16, 7, 15, S], [2, 3, 3, 14, 5, 5, S], [2, 3, 11, 14, 5, 13, S]] },
   { key: 'burner', name: 'Burner', cat: 'Vehicles', turns: '', emit: 26, parts: [[2, 0, 2, 14, 5, 14, B, V], [4, 5, 4, 12, 9, 12, D, 'grate']], lit: [[2, 0, 2, 14, 5, 14, B, V], [4, 5, 4, 12, 9, 12, D, 'glow']] },
   { key: 'headlight', name: 'Headlight', cat: 'Vehicles', turns: 'dir', emit: 31, parts: [[3, 0, 3, 13, 5, 13, D, 'headlight']], lit: [[3, 0, 3, 13, 5, 13, D, 'headlight_on']] },
   // machines
-  { key: 'crusher', name: 'Crusher', cat: 'Machines', turns: 'rot', parts: [[0, 0, 0, 16, 9, 16, 'machine_side'], [0, 9, 0, 16, 16, 3, D], [0, 9, 13, 16, 16, 16, D], [0, 9, 3, 3, 16, 13, D], [13, 9, 3, 16, 16, 13, D], [3, 9, 4, 13, 14, 7, G], [3, 9, 9, 13, 14, 12, G]] },
-  { key: 'press', name: 'Press', cat: 'Machines', turns: 'rot', parts: [[0, 0, 0, 16, 4, 16, 'machine_side', S], [0, 4, 1, 3, 13, 15, D], [13, 4, 1, 16, 13, 15, D], [0, 13, 0, 16, 16, 16, 'machine_side', D], [6, 9, 6, 10, 13, 10, S], [4, 7, 4, 12, 9, 12, S]] },
-  { key: 'saw', name: 'Saw', cat: 'Machines', turns: 'rot', parts: [[0, 0, 0, 16, 9, 16, 'machine_side', W], [7, 9, 2, 9, 15, 14, 'saw_blade']] },
+  { key: 'crusher', name: 'Crusher', cat: 'Machines', turns: 'rot', parts: [[0, 0, 0, 16, 9, 16, 'machine_side'], [0, 9, 0, 16, 16, 3, D], [0, 9, 13, 16, 16, 16, D], [0, 9, 3, 3, 16, 13, D], [13, 9, 3, 16, 16, 13, D]], loose: [[3, 9, 4, 13, 14, 7, G], [3, 9, 9, 13, 14, 12, G]] },
+  { key: 'press', name: 'Press', cat: 'Machines', turns: 'rot', parts: [[0, 0, 0, 16, 4, 16, 'machine_side', S], [0, 4, 1, 3, 13, 15, D], [13, 4, 1, 16, 13, 15, D], [0, 13, 0, 16, 16, 16, 'machine_side', D]], loose: [[6, 9, 6, 10, 13, 10, S], [4, 7, 4, 12, 9, 12, S]] },
+  { key: 'saw', name: 'Saw', cat: 'Machines', turns: 'rot', parts: [[0, 0, 0, 16, 9, 16, 'machine_side', W]], loose: [[7, 9, 2, 9, 15, 14, 'saw_blade']] },
   { key: 'mixer', name: 'Mixer', cat: 'Machines', turns: 'rot', parts: [[1, 0, 1, 15, 2, 15, D], [2, 2, 2, 14, 11, 14, C, D], [0, 11, 5, 16, 13, 11, B], [6, 13, 6, 10, 16, 10, S]] },
   { key: 'refinery', name: 'Refinery', cat: 'Machines', turns: 'rot', parts: [[0, 0, 0, 16, 5, 16, 'machine_side', S], [1, 5, 2, 8, 16, 9, 'pipe', D], [9, 5, 6, 15, 13, 12, C, B], [8, 9, 5, 9, 11, 7, B], [2, 5, 11, 6, 9, 15, 'gauge']] },
-  { key: 'drill_head', name: 'Drill Head', cat: 'Machines', turns: 'dir', parts: [[1, 0, 1, 15, 5, 15, 'machine_side', D], [3, 5, 3, 13, 9, 13, 'drill'], [5, 9, 5, 11, 13, 11, 'drill'], [7, 13, 7, 9, 16, 9, 'drill']] },
+  { key: 'drill_head', name: 'Drill Head', cat: 'Machines', turns: 'dir', parts: [[1, 0, 1, 15, 5, 15, 'machine_side', D]], loose: [[3, 5, 3, 13, 9, 13, 'drill'], [5, 9, 5, 11, 13, 11, 'drill'], [7, 13, 7, 9, 16, 9, 'drill']] },
   { key: 'plow', name: 'Plow Blade', cat: 'Machines', turns: 'rot', parts: [[0, 0, 11, 16, 3, 16, S], [0, 3, 9, 16, 9, 12, 'riveted'], [0, 9, 8, 16, 16, 11, 'riveted'], [4, 5, 0, 7, 11, 9, D], [9, 5, 0, 12, 11, 9, D]] },
   { key: 'blueprint_table', name: 'Blueprint Table', cat: 'Machines', turns: 'rot', sound: 'wood', parts: [[1, 0, 1, 3, 12, 3, W], [13, 0, 1, 15, 12, 3, W], [1, 0, 13, 3, 12, 15, W], [13, 0, 13, 15, 12, 15, W], [0, 12, 0, 16, 15, 16, W, 'blueprint_top']] },
 ]

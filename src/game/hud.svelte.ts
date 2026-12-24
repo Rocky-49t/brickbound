@@ -4,6 +4,7 @@ import type { TradeView } from '../content/trades'
 import type { Stack } from './inventory'
 import type { Clip, Mask, Region } from './editor/ops'
 import type { Meta, Waypoint } from '../net/codec'
+import type { Panel } from './pilot'
 
 export type Screen = 'none' | 'pause' | 'inventory' | 'chat' | 'emotes' | 'players' | 'map' | 'sign' | 'options' | 'game' | 'prefabs' | 'dead' | 'sleep' | 'feedback' | 'trade' | 'loom'
 export type Bench = '' | 'table' | 'chest' | 'chest2' | 'barrel' | 'furnace' | 'grave'
@@ -30,6 +31,8 @@ const START = {
   trade: null as null | TradeView, charge: 0,
   /** The animal being ridden: its health, and speed and jump from 0 to 1. */
   mount: null as null | { hp: number; full: number; speed: number; jump: number; pace: number; leap: number; tame: boolean; hurt: number },
+  /** The vehicle one sits in, and where on the screen its nose points. */
+  drive: null as null | Panel, nose: null as null | [number, number],
   ways: [] as Waypoint[], points: [] as { name: string; color: string; dist: number; angle: number }[],
   icons: null as null | { url: string; index: Map<string, number>; rows: number; pack?: number },
   packing: 0, // how much of the texture pack is still to be drawn: 0 when there is nothing to do

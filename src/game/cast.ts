@@ -1,14 +1,14 @@
 import * as THREE from 'three'
-import { AIR, B, defOf } from '../content/blocks'
+import { AIR, B, defOf, DIR6, ROT_DIR } from '../content/blocks'
 import { M, MOB, SEATS } from '../content/mobs'
 import { blockMesh } from '../engine/mesher'
 import { fallBody, fluidAt } from '../engine/physics'
 import { Creature } from '../engine/render/creature'
 import { Figure, GUARD } from '../engine/render/figure'
 import { quadGeometry } from '../engine/render/renderer'
-import { batchSize, BatchBuilder, forBatch, posKey, type Batch } from '../engine/world'
+import { batchSize, BatchBuilder, forBatch, keyPos, posKey, type Batch } from '../engine/world'
 import { F, type Player, type Pose } from '../net/session'
-import { yawOf } from '../motion/math'
+import { qmul, yawOf, type Quat, type V3 } from '../motion/math'
 import { GRAV } from '../sim/sim'
 import { unpackMobs, type Seen } from '../sim/creatures'
 import { sound } from './audio'
@@ -90,6 +90,13 @@ export class Cast {
     const s = a && SEATS[a.c.kind]?.[seat]
     return a && s ? { ...q, x: a.x + Math.sin(a.yaw) * s[0] * this.S, y: a.y + s[1] * this.S, z: a.z + Math.cos(a.yaw) * s[0] * this.S } : q
   }
+  /** Whoever sits is exactly where their seat is, and leans with it. */
+  private chair(pid: number): { at: V3; q: Quat; yaw: number } | null {
+    const s = this.g.session, k = s.seats.get(pid); if (k === undefined) return null
+    const [x, y, z] = keyPos(k), st = s.world.get(x, y, z), r = s.rigs.at(x, z); if (defOf(st).key !== 'seat') return null
+    const f = DIR6[ROT_DIR[st & 3]], yaw = Math.atan2(-f[0], -f[2]), a = yaw + Math.PI, q: Quat = [0, Math.sin(a / 2), 0, Math.cos(a / 2)]
+    return { at: s.rigs.real(x + 0.5, y + 0.36, z + 0.5), q: r ? qmul(r.O, q) : q, yaw: yaw + (r ? yawOf(r.O) : 0) }
+  }
   private pose(p: Player, now: number): Pose {
     const b = p.buf, t = now - (this.g.session.relayed || p.relayed ? 480 : 140)
     if (b.length < 2) return p
@@ -137,12 +144,12 @@ export class Cast {
       const p = g.session.players.get(pid)!, mine = pid === g.session.pid, me = g.p
       if (mine) o.size = me.size; else if (o.size !== p.size) { o.size *= (p.size / o.size) ** Math.min(1, dt * 7); if (Math.abs(o.size / p.size - 1) < 0.01) o.size = p.size }
       const S = this.S * o.size, tall = 1.8 * S; o.fig.root.scale.setScalar(S / 2)
-      const q = mine ? { x: me.body.x, y: me.smoothY, z: me.body.z, yaw: me.yaw, pitch: me.pitch, flags: g.session.pose.flags } : p.flags & F.raft ? this.seated(pid, this.pose(p, now)) : this.pose(p, now), fl = q.flags
+      const q = mine ? { x: me.body.x, y: me.smoothY, z: me.body.z, yaw: me.yaw, pitch: me.pitch, flags: g.session.pose.flags } : g.session.seats.has(pid) ? this.pose(p, now) : p.flags & F.raft ? this.seated(pid, this.pose(p, now)) : this.pose(p, now), fl = q.flags, chair = this.chair(pid); if (chair) { q.x = chair.at[0]; q.y = chair.at[1]; q.z = chair.at[2] }
       const sp = Math.hypot(q.x - o.x, q.z - o.z, fl & F.swim ? q.y - o.y : 0) / Math.max(dt, 0.001) / S; o.speed += (Math.min(sp, 16) - o.speed) * Math.min(1, dt * 14)
       o.x = q.x; o.y = q.y; o.z = q.z
       o.dead = fl & F.dead ? o.dead + dt : 0
       const away = Math.hypot(q.x - cam.x, q.y + tall / 2 - cam.y, q.z - cam.z), low = !!(fl & (F.swim | F.sleep))
-      const show = !(fl & F.hidden) && o.dead < 1.1 && (mine ? g.view !== 0 && !g.editing : away > (low ? 0.6 : 1.05) * S && away < g.r.q.viewDistance * 1.1) // never look out from inside someone
+      const show = !(fl & F.hidden) && o.dead < 1.1 && (mine ? (g.pilot.at ? g.pilot.outside : g.view !== 0) && !g.editing : away > (low ? 0.6 : 1.05) * S && away < g.r.q.viewDistance * 1.1) // never look out from inside someone
       if (o.dead >= 1.1 && o.dead - dt < 1.1 && !mine) g.parts.smoke(q.x, q.y + 0.4 * S, q.z, 14, 0.4 * S, 0.95, 0.24 * S)
       if (o.bubble && (o.bubbleT -= dt) <= 0) { freeSprite(o.bubble); o.bubble = null } // also while nobody can see it
       o.fig.root.visible = show; o.tag.visible = !mine && show && !hud.hidden && !(fl & F.dead)
@@ -155,11 +162,11 @@ export class Cast {
       const root = o.fig.root
       // Riders face the way their horse goes and turn only their heads.
       const mount = !(fl & F.raft) ? null : mine ? me.ride : this.mount === 'horse' ? this.saddle : null, on = mount?.kind === 'horse' ? mount : null
-      root.position.set(q.x, q.y, q.z); root.rotation.y = on ? on.yaw + Math.PI : turn(root.rotation.y, q.yaw + Math.PI, Math.min(1, dt * 16))
+      root.position.set(q.x, q.y, q.z); if (chair) root.quaternion.set(...chair.q); else { if (root.rotation.x || root.rotation.z) root.rotation.set(0, q.yaw + Math.PI, 0); root.rotation.y = on ? on.yaw + Math.PI : turn(root.rotation.y, q.yaw + Math.PI, Math.min(1, dt * 16)) }
       const L = g.lightAt(q.x, q.y + tall / 2, q.z); (o.mat.uniforms.uLight.value as THREE.Vector2).set(L[0], L[1]); (o.item.uniforms.uHeldLight.value as THREE.Vector2).set(L[0], L[1])
       o.red = Math.max(0, o.red - dt * 3); o.mat.uniforms.uFlash.value = o.red * 0.7
       const kind = itemInfo(p.held)?.kind, guard = fl & F.guard ? (kind === 'shield' ? 2 : itemInfo(p.gear[4] ?? '')?.kind === 'shield' ? 1 : 3) : 0, use = fl & F.using ? (kind === 'bow' ? 2 : 1) : 0
-      o.fig.update(dt, { speed: o.speed, pitch: q.pitch, crouch: !!(fl & F.crouch), fly: !!(fl & (F.fly | F.editor)), ground: !!(fl & F.ground), holding: !!p.held, swim: !!(fl & F.swim), wet: !(fl & (F.swim | F.ground | F.raft | F.fly)) && !!fluidAt(g.session.world, q.x, q.y + 0.7 * S, q.z), lie: !!(fl & F.sleep), sit: !!(fl & F.raft), astride: !!on, turn: on ? Math.max(-1.2, Math.min(1.2, Math.atan2(Math.sin(q.yaw - on.yaw), Math.cos(q.yaw - on.yaw)))) : 0, glide: !!(fl & F.glide), guard: guard as 0 | 1 | 2 | 3, use: use as 0 | 1 | 2, dead: !!(fl & F.dead) })
+      o.fig.update(dt, { speed: o.speed, pitch: q.pitch, crouch: !!(fl & F.crouch), fly: !!(fl & (F.fly | F.editor)), ground: !!(fl & F.ground), holding: !!p.held, swim: !!(fl & F.swim), wet: !(fl & (F.swim | F.ground | F.raft | F.fly)) && !!fluidAt(g.session.world, q.x, q.y + 0.7 * S, q.z), lie: !!(fl & F.sleep), sit: !!(fl & F.raft), astride: !!on, turn: on || chair ? Math.max(-1.2, Math.min(1.2, Math.atan2(Math.sin(q.yaw - (on ?? chair!).yaw), Math.cos(q.yaw - (on ?? chair!).yaw)))) : 0, glide: !!(fl & F.glide), guard: guard as 0 | 1 | 2 | 3, use: use as 0 | 1 | 2, dead: !!(fl & F.dead) })
       if (!mine && fl & F.ground && !(fl & (F.fly | F.crouch | F.raft))) { o.step += sp * dt; if (o.step > 2.1) { o.step = 0; g.footstep(q.x, q.y, q.z, o.size) } }
       if (fl & F.fire && this.dust <= 0) g.parts.flame(q.x, q.y + Math.random() * tall * 0.8, q.z, 0.3 * S)
       const top = q.y + (low ? 0.8 : fl & F.crouch ? 1.55 : fl & F.raft ? 1.35 : 1.8) * S + 0.2 * S, d = cam.distanceTo(root.position), k = Math.max(1, d / (6 * S)) * Math.min(1, d / (3 * S))

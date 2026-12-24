@@ -17,9 +17,9 @@ export const REST: Ctl = { gas: 0, steer: 0, up: 0, brake: 1, roll: 0, aim: null
 export const UNIT = 20000
 const AIR = 215, DENSE = 10
 
-interface Part { r: Rig; p: V3; k: number; cfg: Cfg }
+interface Part { r: Rig; p: V3; k: number; cfg: Cfg; /** What turns on it, where it is made of blocks. */ kid?: Rig }
 export interface Wheel extends Part { R: number; front: boolean; left: number; steers: number; drives: boolean; auto?: boolean; track: boolean; /** How far it hangs below its middle, how far it has turned, where it steers. */ drop: number; roll: number; angle: number; on: boolean; slip: number; ground: number; at: V3 }
-export interface Prop extends Part { axis: V3; blades: number; R: number; kind: 'prop' | 'paddle' | 'rotor'; wet: number; push: number; want: number }
+export interface Prop extends Part { axis: V3; blades: number; R: number; kind: 'prop' | 'paddle' | 'rotor'; wet: number; push: number; want: number; /** How far it has turned, and how fast it turns. */ roll: number; rate: number }
 export interface Flap extends Part { n: V3; pitch: number; roll: number; yaw: number; d: number; wet: boolean }
 interface Wing { r: Rig; p: V3; n: V3 }
 
@@ -57,7 +57,7 @@ export class Drive {
     this.hull.build(this.w, this.r, this.rigs.of(this.r))
     if (rev === this.revs) return
     this.revs = rev
-    const root = this.r, C = this.rigs.of(root), old = new Map(this.wheels.map((w) => [w.k, w]))
+    const root = this.r, C = this.rigs.of(root), old = new Map(this.wheels.map((w) => [w.k, w])), oldP = new Map(this.props.map((w) => [w.k, w])), kid = (k: number) => fam.find((q) => q.at === k)
     this.wheels = []; this.props = []; this.flaps = []; this.wings = []; this.burners = []; this.engines = []; this.helm = null
     const part = (r: Rig, i: number): Part => { const c = this.rigs.of(r), p = c.pos(i), k = posKey(...p); return { r, p: c.mid(i), k, cfg: this.cfgAt(k) ?? {} } }
     const facing = (i: number) => DIR6[ROT_DIR[C.st[i] & 3]] as V3
@@ -78,9 +78,9 @@ export class Drive {
       for (const i of c.list('hub')) {
         const p = part(r, i), axis = DIR6[c.st[i] & 7] as V3, a = dir(axis), role = p.cfg.role as string | undefined, b = this.bladesOf(r, c.pos(i), axis); if (b) for (const q of b.cells) spun.add(q); if (!b || role === 'aim' || role === 'spin') continue
         const along = Math.abs(dot(a, this.fwd)), across = Math.abs(dot(a, this.side)), d = sub(to(p.p), com)
-        if (role === 'wheel' || (!role && across > 0.7 && b.round && dot(d, [0, 1, 0]) <= 0.5 && b.radius >= 1 && !b.blades)) { const o = old.get(p.k); this.wheels.push({ ...p, R: b.radius, front: dot(d, this.fwd) > 0, left: dot(d, this.side) < 0 ? 1 : -1, steers: 0, drives: true, track: false, drop: o?.drop ?? 0, roll: o?.roll ?? 0, angle: 0, on: false, slip: 0, ground: 0, at: p.p }); continue }
+        if (role === 'wheel' || (!role && across > 0.7 && b.round && dot(d, [0, 1, 0]) <= 0.5 && b.radius >= 1 && !b.blades)) { const o = old.get(p.k); this.wheels.push({ ...p, kid: kid(p.k), R: b.radius, front: dot(d, this.fwd) > 0, left: dot(d, this.side) < 0 ? 1 : -1, steers: 0, drives: true, track: false, drop: o?.drop ?? 0, roll: o?.roll ?? 0, angle: 0, on: false, slip: 0, ground: 0, at: p.p }); continue }
         if (!b.blades) continue
-        this.props.push({ ...p, axis, blades: b.blades, R: b.radius, kind: Math.abs(a[1]) > 0.7 ? 'rotor' : across > along ? 'paddle' : 'prop', wet: 0, push: 0, want: 0 })
+        const o = oldP.get(p.k); this.props.push({ ...p, kid: kid(p.k), roll: o?.roll ?? 0, rate: o?.rate ?? 0, axis, blades: b.blades, R: b.radius, kind: Math.abs(a[1]) > 0.7 ? 'rotor' : across > along ? 'paddle' : 'prop', wet: 0, push: 0, want: 0 })
       }
       for (const i of c.list('burner')) this.burners.push(part(r, i))
       for (const i of c.list('steam_engine', 'combustion_engine', 'motor', 'crank')) this.engines.push(part(r, i))
@@ -99,6 +99,11 @@ export class Drive {
     // A plane rolls; its propellers do the pulling.
     if (this.wings.length > 3 && this.props.length) for (const w of this.wheels) if (w.auto) w.drives = false
     this.face = [seen[0].size, seen[1].size, seen[2].size]
+  }
+  /** Turns propellers and block-built wheels, as a picture only. */
+  whirl(dt: number) {
+    for (const p of this.props) { const go = p.want * Math.min(1, this.got(p.k) * 1.4) * (this.wants.get(p.k) ? 1 : 0), top = (p.kind === 'paddle' ? 5 : 26) / (1 + p.R * 0.22); p.rate += (go * top - p.rate) * Math.min(1, dt * (go ? 1.6 : 0.7)); p.roll = (p.roll + p.rate * dt) % (Math.PI * 2); if (p.kid && Math.abs(p.rate) > 0.01) p.kid.O = qmul(p.kid.O, about(p.axis, p.roll)) }
+    const up = spin(this.r.O, [0, 1, 0]); for (const w of this.wheels) if (w.kid) { const a = DIR6[this.w.get(...cell(w.p)) & 7] as V3; w.kid.O = qmul(w.kid.O, about(a, -w.roll * (dot(a, this.side) < 0 ? -1 : 1))); w.kid.P = mad(w.kid.P, up, -w.drop) }
   }
   /** What kind of vehicle this is, by what it has. */
   get kind(): 'land' | 'water' | 'air' | 'ship' | 'none' { return this.wings.length >= 4 && this.props.length ? 'air' : this.hull.hot > 8 ? 'ship' : this.wheels.length && !this.afloat ? 'land' : this.props.length || this.hull.rooms.length ? 'water' : this.wheels.length ? 'land' : 'none' }
@@ -259,5 +264,6 @@ T(rt, (q1 - wr) * 3.2, 3.2); T(up, -(r1 + wu) * 2.4, 2); T(fw, (p1 - wf) * 3, 4)
     if (ship) { const side = dot(r.v, q.rt); h.f[0] -= q.rt[0] * side * m * 0.5; h.f[2] -= q.rt[2] * side * m * 0.5 }
   }
 }
+const cell = (p: V3): V3 => [Math.floor(p[0]), Math.floor(p[1]), Math.floor(p[2])]
 export const quarterOf = (r: Rig) => qmul(r.O, [0, 0, 0, 1])
 export const nameOf = (s: number) => defOf(s).key
