@@ -114,8 +114,9 @@ export class Physics {
       let s = h.shapes.get(r.id)
       if (!s || s.rev !== r.rev) {
         for (const l of s?.list ?? []) this.room.removeCollider(l.c, true)
-        s = { rev: r.rev, list: this.build(h, r, c), p: [1e9, 0, 0], q }; h.shapes.set(r.id, s); h.stale = true
+        s = { rev: r.rev, list: r.cfg.own ? [] : this.build(h, r, c), p: r.cfg.own ? p : [1e9, 0, 0], q }; h.shapes.set(r.id, s); h.stale = true
       }
+      if (r.cfg.own) continue // propellers and wheels made of blocks turn freely and bump into nothing
       if (len(sub(s.p, p)) > 1e-4 || Math.abs(s.q[0] - q[0]) + Math.abs(s.q[1] - q[1]) + Math.abs(s.q[2] - q[2]) + Math.abs(s.q[3] - q[3]) > 1e-5) {
         for (const l of s.list) { const t = add(p, spin(q, l.at)); l.c.setTranslationWrtParent({ x: t[0], y: t[1], z: t[2] }); l.c.setRotationWrtParent({ x: q[0], y: q[1], z: q[2], w: q[3] }) }
         if (fam.length > 1) h.stale = true

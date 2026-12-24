@@ -19,7 +19,7 @@ export class Carried {
   /** After it moved from `from`: against the things nearby. */
   land(b: Body, from: V3, dt: number, step: number) {
     if (!this.rigs.size) return
-    let o = this.on.get(b); const near = this.rigs.near(b.x, b.y + b.h / 2, b.z, 1.5 + b.h)
+    let o = this.on.get(b); const near = this.rigs.near(b.x, b.y + b.h / 2, b.z, 1.5 + b.h).filter((r) => !r.cfg.own)
     if (!near.length) { if (o) this.on.delete(b); return }
     if (!o) this.on.set(b, (o = { r: null, at: [0, 0, 0], rel: new Map() }))
     let on: Rig | null = null

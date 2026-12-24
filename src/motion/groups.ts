@@ -14,10 +14,12 @@ export const moverDir = (s: number): V3 => [...DIR6[Math.min(5, s & 7)]] as V3
 export const moverAxis = (s: number): V3 => (defOf(s).key === 'hinge' ? ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as V3[])[pinOf(s & 63)] : moverDir(s))
 
 /** The blocks a mover would take along: what is glued together with the block on its plate or, when that would drag the mover's own base along, only that block. */
-export function groupOf(w: World, meta: MetaMap, x: number, y: number, z: number, s: number): { cells: number[]; over: boolean; box: [number, number, number, number, number, number] } {
-  const d = moverDir(s), p: V3 = [x + d[0], y + d[1], z + d[2]], me = posKey(x, y, z), none = { cells: [], over: false, box: [0, 0, 0, 0, 0, 0] as [number, number, number, number, number, number] }
+export function groupOf(w: World, meta: MetaMap, x: number, y: number, z: number, s: number, plate?: V3, alone = 0): { cells: number[]; over: boolean; box: [number, number, number, number, number, number] } {
+  const d = moverDir(s), p: V3 = plate ?? [x + d[0], y + d[1], z + d[2]], me = posKey(x, y, z), none = { cells: [], over: false, box: [0, 0, 0, 0, 0, 0] as [number, number, number, number, number, number] }
   if (!w.get(...p) || w.get(...p) >> 6 === 0) return none
   const base = posKey(x - d[0], y - d[1], z - d[2])
+  // Moved before, and all by itself.
+  if (alone === 1) return { cells: [posKey(...p)], over: false, box: [p[0], p[1], p[2], p[0] + 1, p[1] + 1, p[2] + 1] }
   let hit = false
   // Glue first: whoever has painted some means exactly that.
   const g = meta.get(posKey(...p))?.g, stop = (a: number, b: number, c: number) => { const k = posKey(a, b, c); if (k === base) hit = true; return k === me }

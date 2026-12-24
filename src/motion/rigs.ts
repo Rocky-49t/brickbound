@@ -21,11 +21,14 @@ export interface RigSave {
   by?: string
   /** Settings of the helm. */
   cfg?: RigCfg
+  /** Water inside, and how hot its balloon is. */
+  wet?: number; heat?: number
 }
 export interface RigCfg { steady?: 0 | 1 | 2; /** Lies still until someone drives it. */ parked?: boolean; [k: string]: unknown }
 /** Where in its slot a rig is built, so that it uses few chunks and has room to grow. */
 export const CORNER = 96, FLOOR = 132
 
+export interface Live { gas: number; steer: number; up: number; roll: number; pitch: number; yaw: number; brake: number; driver: boolean; heat: number; wet: number }
 export class Rig implements RigSave {
   id: number; kind: RigKind; pv: V3; p: V3; q: Quat; v: V3 = [0, 0, 0]; w: V3 = [0, 0, 0]; parent = 0; at = 0; t = 0; name?: string; by?: string; cfg: RigCfg = {}
   /** Position and turn in the real world, whatever it sits on. Kept up by `place`. */
@@ -43,6 +46,10 @@ export class Rig implements RigSave {
   /** What came in from whoever moves it, for smoothing. */
   heard: { at: number; p: V3; q: Quat; t: number }[] = []
   still = 0
+  /** What whoever moves it is doing with it, and the water aboard. Sent along with its place. */
+  live: Live = { gas: 0, steer: 0, up: 0, roll: 0, pitch: 0, yaw: 0, brake: 1, driver: false, heat: 0, wet: 0 }
+  /** Hangs on something that pulls it. */
+  towed = 0
 
   constructor(s: RigSave) {
     this.id = s.id; this.kind = s.kind; this.pv = [...s.pv]; this.p = [...s.p]; this.q = [...s.q]; this.P = [...s.p]; this.O = [...s.q]
@@ -53,6 +60,7 @@ export class Rig implements RigSave {
     if (s.p) this.p = [...s.p]; if (s.q) this.q = [...s.q]; if (s.pv) this.pv = [...s.pv]
     this.parent = s.parent ?? this.parent; this.at = s.at ?? this.at; this.t = s.t ?? this.t; this.name = s.name ?? this.name; this.by = s.by ?? this.by
     if (s.cfg) this.cfg = s.cfg
+    if (s.wet !== undefined) this.live.wet = s.wet; if (s.heat !== undefined) this.live.heat = s.heat
     if (s.kind) this.kind = s.kind
   }
   save(): RigSave {
@@ -65,6 +73,8 @@ export class Rig implements RigSave {
     if (this.name) o.name = this.name
     if (this.by) o.by = this.by
     if (Object.keys(this.cfg).length) o.cfg = this.cfg
+    if (this.live.wet > 0.1) o.wet = Math.round(this.live.wet * 10) / 10
+    if (this.live.heat > 0.01) o.heat = Math.round(this.live.heat * 100) / 100
     return o
   }
   /** From the yard to where it really is. */

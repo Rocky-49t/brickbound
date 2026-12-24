@@ -1,4 +1,4 @@
-import { pinState } from '../content/blocks'
+import { noseState, pinState, ROT_DIR } from '../content/blocks'
 import { machineOf } from '../content/machines'
 import { AIR, aquatic, B, blockId, byKey, hanging, connectMask, defOf, DIR6, DIR_ROT, SOLID, stateOf, variantOf, boxesOf } from '../content/blocks'
 import type { Hit } from '../engine/physics'
@@ -45,6 +45,7 @@ export function placeCells(w: World, state: number, h: Hit, yaw: number, vertica
     case 'mach': {
       const t = machineOf.get(d.key)!.turns
       v = t === 'dir' ? h.dir : t === 'axis' ? h.dir >> 1 : t === 'rot' ? (AHEAD.has(d.key) ? f : (f + 2) & 3) : 0
+      if (d.key === 'logic') v = noseState(h.dir, vertical ? ROT_DIR[f] : 2)
       if (d.key === 'hinge') v = pinState(h.dir, h.dir >> 1 === 1 ? (f & 1 ? 2 : 0) : vertical ? (h.dir >> 1 ? 0 : 2) : 1)
       break
     }

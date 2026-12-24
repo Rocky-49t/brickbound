@@ -6,8 +6,10 @@ import { BOXES, defOf, type BlockDef } from '../content/blocks'
 import { BatchBuilder, batchSize, forBatch, inYard, keyPos, LEGACY, Mod, posKey, World, type Batch, type WorldDef } from '../engine/world'
 import { Sim } from '../sim/sim'
 import { Fleet } from '../motion/fleet'
-import { hear, Rigs, type Rig, type RigSave } from '../motion/rigs'
+import { hear, Rigs, type Live, type Rig, type RigSave } from '../motion/rigs'
 import type { Shift } from '../motion/gather'
+import { REST, type Ctl } from '../motion/drive'
+import { Works } from '../works/works'
 import { yawOf, type Quat, type V3 } from '../motion/math'
 import type { Spawn } from '../engine/gen/structures'
 import { b64, decodeBatch, decodeWorld, diffWorld, encodeBatch, encodeWorld, unb64, type Extras, type Meta, type MetaMap, type MobSave, type Person, type Said } from './codec'
@@ -51,23 +53,26 @@ const json = (m: unknown) => { const s = strToU8(JSON.stringify(m)), d = new Uin
 const bin = (type: number, head: number[], d: Uint8Array) => { const r = new Uint8Array(1 + head.length * 4 + d.length), v = new DataView(r.buffer); r[0] = type; head.forEach((h, i) => v.setUint32(1 + i * 4, h)); r.set(d, 1 + head.length * 4); return r }
 /** Things with settings of their own. */
 const MACHINE = new Set(['mach', 'seat', 'flap', 'wing', 'track'])
+const NOLINKS: MetaMap = new Map()
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const PB = 19 // bytes per pose
 /** Positions go out in 1/1024 of a block. Aboard something that moves they are places in the yard, so that nobody slides about on deck. */
 function putPose(v: DataView, o: number, p: Pose) { const l = p.rig ? [p.lx!, p.ly!, p.lz!] : [p.x, p.y, p.z]; l.forEach((q, i) => v.setInt32(o + i * 4, Math.round(q * 1024))); v.setInt16(o + 12, wrap(p.rig ? p.lyaw ?? p.yaw : p.yaw) * 10000); v.setInt16(o + 14, p.pitch * 10000); v.setUint16(o + 16, p.flags); v.setUint8(o + 18, Math.max(0, Math.min(255, p.hp))) }
 const getPose = (v: DataView, o: number): Pose => { const p = { x: v.getInt32(o) / 1024, y: v.getInt32(o + 4) / 1024, z: v.getInt32(o + 8) / 1024, yaw: v.getInt16(o + 12) / 10000, pitch: v.getInt16(o + 14) / 10000, flags: v.getUint16(o + 16), hp: v.getUint8(o + 18) }; if (!Number.isFinite(p.x + p.y + p.z)) throw new Error('Bad position'); return p }
 /** Bytes per moving thing: number, flags, place, turn, speed, spin, setting of its mover. */
-const RB = 42
+const RB = 53
 function putRig(v: DataView, o: number, r: Rig, mine: boolean) {
   const h = mine ? undefined : r.heard[r.heard.length - 1], p = h?.p ?? r.p, q = h?.q ?? r.q
   v.setUint16(o, r.id); v.setUint8(o + 2, (r.still > 1 ? 1 : 0) | (r.parent ? 2 : 0)); v.setUint8(o + 3, r.owner)
   for (let i = 0; i < 3; i++) { v.setInt32(o + 4 + i * 4, Math.round(p[i] * 1024)); v.setInt16(o + 24 + i * 2, clamp16(r.v[i] * 256)); v.setInt16(o + 30 + i * 2, clamp16(r.w[i] * 1024)) }
   for (let i = 0; i < 4; i++) v.setInt16(o + 16 + i * 2, clamp16(q[i] * 32767))
   v.setFloat32(o + 36, h?.t ?? r.t)
+  const l = r.live; [l.gas, l.steer, l.up, l.roll, l.pitch, l.yaw, l.brake, l.heat].forEach((q, i) => v.setInt8(o + 40 + i, Math.round(Math.max(-1, Math.min(1, q || 0)) * 100))); v.setUint8(o + 48, l.driver ? 1 : 0); v.setUint16(o + 49, Math.min(65535, Math.round(l.wet * 10))); v.setUint16(o + 51, r.towed)
 }
 const clamp16 = (v: number) => Math.max(-32767, Math.min(32767, Math.round(v)))
-export interface RigPose { id: number; still: boolean; owner: number; p: V3; q: Quat; v: V3; w: V3; t: number }
-const getRig = (v: DataView, o: number): RigPose => ({ id: v.getUint16(o), still: !!(v.getUint8(o + 2) & 1), owner: v.getUint8(o + 3), p: [0, 1, 2].map((i) => v.getInt32(o + 4 + i * 4) / 1024) as V3, q: [0, 1, 2, 3].map((i) => v.getInt16(o + 16 + i * 2) / 32767) as Quat, v: [0, 1, 2].map((i) => v.getInt16(o + 24 + i * 2) / 256) as V3, w: [0, 1, 2].map((i) => v.getInt16(o + 30 + i * 2) / 1024) as V3, t: v.getFloat32(o + 36) })
+export interface RigPose { id: number; still: boolean; owner: number; p: V3; q: Quat; v: V3; w: V3; t: number; live: Live; towed: number }
+const live = (v: DataView, o: number): Live => { const q = (i: number) => v.getInt8(o + i) / 100; return { gas: q(0), steer: q(1), up: q(2), roll: q(3), pitch: q(4), yaw: q(5), brake: q(6), heat: q(7), driver: !!v.getUint8(o + 8), wet: v.getUint16(o + 9) / 10 } }
+const getRig = (v: DataView, o: number): RigPose => ({ id: v.getUint16(o), still: !!(v.getUint8(o + 2) & 1), owner: v.getUint8(o + 3), p: [0, 1, 2].map((i) => v.getInt32(o + 4 + i * 4) / 1024) as V3, q: [0, 1, 2, 3].map((i) => v.getInt16(o + 16 + i * 2) / 32767) as Quat, v: [0, 1, 2].map((i) => v.getInt16(o + 24 + i * 2) / 256) as V3, w: [0, 1, 2].map((i) => v.getInt16(o + 30 + i * 2) / 1024) as V3, t: v.getFloat32(o + 36), live: live(v, o + 40), towed: v.getUint16(o + 51) })
 /** The world a game's settings describe. Games from the first version have none. */
 export const worldOf = (rules: any): WorldDef => (rules?.world?.type ? { ...rules.world, scale: rules.world.scale === 2 ? 2 : 1, size: rules.world.size || 0, seed: rules.world.seed | 0 } : LEGACY)
 export const spawnOf = (g: Game): [number, number, number, number] => g.rules.spawn ?? (g.rules.world?.type ? [0.5, g.rules.world.type === 'flat' ? 64 : 300, 0.5, 0] : [256.5, 64, 256.5, 0])
@@ -87,6 +92,12 @@ export class Session {
   rigs = new Rigs(this.world)
   /** Launching, setting down and movers. Only the host has one. */
   fleet: Fleet | null = null
+  /** Signals, power, machines and everything that makes vehicles go. */
+  works = new Works(this)
+  /** Who sits where: a player's number, and the cell of the seat. */
+  seats = new Map<number, number>()
+  /** What I do with the vehicle I drive. */
+  ctl: Ctl = { ...REST }
   def: WorldDef = LEGACY
   /** Creatures, fluids, growth and furnaces. Only the host has one. */
   sim: Sim | null = null
@@ -198,7 +209,9 @@ export class Session {
     this.pid = this.nextPid++
     this.players.set(this.pid, this.mk({ pid: this.pid, id: this.me.id, name: this.me.name, role: this.role, admin: this.me.admin, avatar: this.me.avatar }))
     this.sim = new Sim(this); this.sim.load(this.mobs, this.pop); this.fleet = new Fleet(this)
-    for (const r of this.rigs) if (!this.players.has(r.owner)) r.owner = 0
+    this.seats.clear(); this.on.act({ t: 'seats' })
+    for (const r of this.rigs) if (!this.players.has(r.owner)) { this.fleet.back(r); r.owner = 0 }
+    this.works.start()
     this.link.onconn = (c) => this.accept(c)
     this.set('live'); this.on.players(); this.on.env()
   }
@@ -233,6 +246,7 @@ export class Session {
     if (m.rec) this.people[p.id] = cleanPerson(m.rec, p.name)
     r.conn.send(json({ t: 'welcome', pid: p.pid, role: p.role, env: this.env, game: this.game, players: [...this.players.values()].map(this.pub), drops: [...this.drops.values()], log: this.log }))
     r.conn.send(bin(4, [], encodeWorld(this.world, this.extras())))
+    r.conn.send(json({ t: 'sig', l: this.works.all() })); r.conn.send(json({ t: 'seats', l: [...this.seats] }))
     this.players.set(p.pid, p); this.remotes.set(p.pid, r)
     this.cast({ t: 'joined', p: this.pub(p) }, p.pid); this.on.players()
     if (!m.again) this.info(`${p.name} joined`)
@@ -270,10 +284,12 @@ export class Session {
   shift(o: { add?: RigSave[]; gone?: number[]; [k: string]: unknown }, x: Shift) {
     const b = x.cells.build(this.world), head = strToU8(JSON.stringify({ ...o, meta: x.meta }))
     const before = batchSize(b) <= 4000 ? this.world.capture(b) : null
+    this.works.moved(x.to)
     this.applyShift(o, x.meta, b)
     const d = bin(7, [head.length], encodeBatch(b)), all = new Uint8Array(d.length + head.length)
     all.set(d.subarray(0, 5)); all.set(head, 5); all.set(d.subarray(5), 5 + head.length)
     for (const r of this.remotes.values()) r.conn.send(all)
+    this.works.arrived()
     this.sim?.edited(b, before, true)
     this.touchDirty()
   }
@@ -291,14 +307,14 @@ export class Session {
     for (let i = 0; i < d[1]; i++) {
       const m = getRig(v, 2 + i * RB), r = this.rigs.get(m.id)
       if (!r || !Number.isFinite(m.p[0] + m.p[1] + m.p[2] + m.q[0] + m.t)) continue
-      if (this.hosting ? this.rigs.root(r).owner !== from : this.mine(r)) continue
+      if (this.hosting ? r.parent || r.owner !== from : this.mine(r)) continue
       if (!this.hosting) r.owner = m.owner
-      r.v = m.v; r.w = m.w; r.still = m.still ? 9 : 0
+      r.v = m.v; r.w = m.w; r.still = m.still ? 9 : 0; r.live = m.live; if (!this.hosting) r.towed = m.towed
       hear(r, now, m.p, m.q, m.t)
     }
   }
   /** Is this thing moved by my computer? */
-  mine(r: Rig) { const o = this.rigs.root(r).owner; return o ? o === this.pid : this.hosting }
+  mine(r: Rig) { return r.parent || !r.owner ? this.hosting : r.owner === this.pid }
   /** Takes in where someone is; aboard something, their place in the world follows from where that is. */
   private aboard(p: Player, q: Pose) {
     if (inYard(q.x)) { const r = this.rigs.at(q.x, q.z); if (!r) return; p.rig = r.id; p.lx = q.x; p.ly = q.y; p.lz = q.z; const w = r.real(q.x, q.y, q.z); Object.assign(p, q, { x: w[0], y: w[1], z: w[2], rig: r.id, yaw: q.yaw + yawOf(r.O), lyaw: q.yaw }) }
@@ -324,6 +340,8 @@ export class Session {
   all(x: any, except = 0) { this.cast(x, except); if (except !== this.pid) this.handle(x) }
   /** Host only: hands the host's own game what others get over the network. */
   local(d: Uint8Array) { this.on.act({ t: 'mobs', d }) }
+  /** Host only: who sits where has changed. */
+  tellSeats() { this.all({ t: 'seats', l: [...this.seats] }) }
   /** Filled in by the game: light and climate at a place, and who lives in a column. */
   lightAt: (x: number, y: number, z: number) => number = () => 0xf0
   biomeAt: (x: number, z: number) => number = () => -1
@@ -361,11 +379,10 @@ export class Session {
         const [x, y, z] = [m.x | 0, m.y | 0, m.z | 0]
         if (!this.world.inside(x, y, z)) return
         if (Array.isArray(m.v)) return this.tap(x, y, z, m.v.map((q: unknown) => Math.max(0, Math.min(15, Number(q) | 0))))
-        const s = this.world.get(x, y, z), b = useBlock(this.world, this.meta, x, y, z)?.build(this.world)
+        const s = this.world.get(x, y, z), b = useBlock(this.world, NOLINKS, x, y, z)?.build(this.world) // what is wired to it hears of it through the signals
         if (!b?.size) return
         this.commit(b, 0)
-        if (['button', 'lever'].includes(defOf(s).shape)) for (const k of this.meta.get(posKey(x, y, z))?.links ?? []) { const q = keyPos(k); if (defOf(this.world.get(...q)).key === 'tnt') this.sim?.prime(...q, 4, p.name) }
-        if (defOf(s).shape === 'button') setTimeout(() => { if (this.hosting && this.world.get(x, y, z) === (s | 8)) this.commit(useBlock(this.world, this.meta, x, y, z, true)!.build(this.world), 0) }, 2500)
+        if (defOf(s).shape === 'button') setTimeout(() => { if (this.hosting && this.world.get(x, y, z) === (s | 8)) this.commit(useBlock(this.world, NOLINKS, x, y, z, true)!.build(this.world), 0) }, 2500)
         return
       }
       case 'env': if (rank < 2) return sys('Only owners can do that'); this.env = { ...this.env, ...pickEnv(m.env) }; return all({ t: 'env', env: this.env })
@@ -398,6 +415,9 @@ export class Session {
       case 'day': if (rank < 2) return sys('Only owners can do that'); this.env.off += (((+m.hour - hourOf(this.env)) % 24) + 24) % 24; return all({ t: 'env', env: this.env })
       case 'ping': r?.conn.send(json({ t: 'pong', at: m.at })); if (m.rtt) p.ping = m.rtt; return
       case 'rig': return this.fleet?.request(p, m, rank)
+      case 'sit': return this.fleet?.sit(p, m.x | 0, m.y | 0, m.z | 0)
+      case 'stand': return this.fleet?.stand(p)
+      case 'keys': { const k = this.seats.get(p.pid); if (k !== undefined) this.works.signals?.press(k, m.m | 0); return }
       default: this.sim?.request(p, m, rank)
     }
   }
@@ -469,7 +489,7 @@ export class Session {
     if (!leaving) { this.set('moving'); await wait(1200); void this.seek(false) }
   }
 
-  private stopSim(x = this.extras()) { if (!this.sim) return; this.mobs = x.mobs; this.pop = x.pop; this.sim = null; this.fleet = null }
+  private stopSim(x = this.extras()) { if (!this.sim) return; this.mobs = x.mobs; this.pop = x.pop; this.sim = null; this.fleet = null; this.works.stop() }
 
   // ------------------------------------------------------------ joining
   private async join(peer: string) {
@@ -502,11 +522,12 @@ export class Session {
     const mine = this.people[this.me.id], w = d ? decodeWorld(d) : null
     if (this.loaded) this.allMeta(w?.meta ?? new Map()); else this.meta = w?.meta ?? new Map()
     this.rigs.clear(); for (const r of w?.rigs ?? []) this.rigs.add(r)
-    if (this.loaded) { this.on.yard(); const b = diffWorld(this.world, w?.mods ?? new Map()); if (b.size) { this.world.apply(b); this.on.edited(b, -1, null) } }
+    if (this.loaded) { this.on.yard(); const b = diffWorld(this.world, w?.mods ?? new Map()); if (b.size) this.world.apply(b); this.works.load(); if (b.size) this.on.edited(b, -1, null) }
     else {
       this.world.mods.clear()
       if (w) for (const [k, c] of w.mods) { const m = new Mod(); for (let i = 0; i < c.idx.length; i++) m.set(c.idx[i], c.val[i]); this.world.mods.set(k, m) }
       this.people = w?.people ?? {}
+      this.works.load()
       this.on.world(this.def)
     }
     this.people = w?.people ?? {}; this.mobs = w?.mobs ?? []; this.pop = w?.pop ?? []
@@ -559,6 +580,8 @@ export class Session {
       case 'env': this.env = m.env; return this.on.env()
       case 'meta': this.setMeta(m.list); return
       case 'rig': { const r = this.rigs.add(m.r); if (m.own !== undefined) r.owner = m.own; if (m.r.p && !this.mine(r)) { r.heard = []; hear(r, performance.now(), r.p, r.q, r.t) } this.on.yard(); return this.on.act(m) }
+      case 'sig': return this.works.hear(m.l)
+      case 'seats': this.seats = new Map(m.l); return this.on.act(m)
       case 'unrig': this.rigs.remove(m.id); this.on.yard(); return
       case 'rigall': this.rigs.clear(); for (const r of m.list) this.rigs.add(r); return this.on.yard()
       case 'metaall': return this.allMeta(new Map(m.list))
@@ -576,12 +599,15 @@ export class Session {
     const fine: number[] = []
     let other = false
     for (const [k, v] of list) { if (v?.bits !== this.meta.get(k)?.bits) fine.push(k); else other = true; if (v) this.meta.set(k, v); else this.meta.delete(k) }
+    for (const [k, v] of list) if (v?.cfg || this.works.finds.at.has(k)) { const p = keyPos(k); if (inYard(p[0])) { const r = this.rigs.at(p[0], p[2]); if (r) { r.rev++; this.rigs.root(r).still = 0 } } }
+    this.works.meta(list)
     if (fine.length) this.on.fine(fine)
     if (other || fine.length !== list.length) this.on.meta()
   }
   private applyBatch(b: Batch, by: number) {
     const before = batchSize(b) <= 64 && this.world.loaded(b) ? this.world.capture(b) : null
     this.world.apply(b); if (this.rigs.size) this.rigs.touched(b)
+    this.works.change(b)
     let gone = false
     if (this.meta.size) forBatch(b, (x, y, z, s) => {
       const k = posKey(x, y, z), m = this.meta.get(k), d = defOf(s)

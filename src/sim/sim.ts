@@ -335,6 +335,10 @@ export class Sim {
     this.s.worldMeta([[k, m]])
     return m
   }
+  /** What a container holds, for machines. Nothing while somebody has it open. */
+  stock(x: number, y: number, z: number): Slots | null { const s = this.s.world.get(x, y, z), key = defOf(s).key; if (!BOXES.has(key) || key === 'grave') return null; const o = this.main(x, y, z); if (this.locks.has(posKey(...o)) && this.s.players.has(this.locks.get(posKey(...o))!)) return null; return this.box(x, y, z)?.items ?? null }
+  /** Puts back what a machine has changed in there. */
+  restock(x: number, y: number, z: number, items: Slots) { const k = posKey(x, y, z), m = this.s.meta.get(k), q = { ...m, items }; this.s.worldMeta([[k, q]]); if (defOf(this.s.world.get(x, y, z)).key.startsWith('furnace') && !idle(q)) this.fires.add(k) }
   /** The half of a double chest that speaks for both. */
   private main(x: number, y: number, z: number): [number, number, number] { const w = this.s.world, t = chestTwin(w.get, x, y, z); return t && w.get(x, y, z) & 4 ? t : [x, y, z] }
   private open(p: Player, x: number, y: number, z: number) {

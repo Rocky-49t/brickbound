@@ -43,6 +43,8 @@ export class Drive {
   towed = false
   level = 1
   lift = 0
+  /** What the flaps are told: nose up, roll, turn. */
+  cmd: V3 = [0, 0, 0]
   private revs = ''
   size: V3 = [1, 1, 1]
   /** How much of it the wind meets, seen from the side, from above and from ahead, in blocks. */
@@ -215,6 +217,7 @@ export class Drive {
       if (air) { this.trim = clamp(this.trim + (q1 - wr) * dt * 1.2, -0.7, 0.7); pitch = clamp(this.trim + (q1 - wr) * 1.4, -1, 1); yaw = clamp((r1 + wu) * 1.5, -1, 1); roll = clamp((p1 - wf) * 0.9, -1, 1) }
       else { this.trim *= 0.98; pitch = clamp(climb * 1.6 - wr * 0.9, -0.15, 1); yaw = clamp(c.steer + wu * 0.4, -1, 1); roll = clamp(-bank * 1.5, -1, 1) }
     } else { yaw = c.steer; pitch = c.up * (this.hull.hot ? 0 : 1); roll = c.roll }
+    this.cmd = [pitch, roll, yaw]
     let hand = 0
     for (const f of this.flaps) {
       const s = this.sig(f.k), want = s !== undefined ? s : clamp(f.pitch * pitch + f.roll * roll + f.yaw * yaw, -1, 1); f.d += clamp(want - f.d, -dt * 5, dt * 5)

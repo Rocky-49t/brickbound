@@ -410,12 +410,16 @@ function machBoxes(d: BlockDef, v: number, mask: number): Box[] {
   if (had) return had
   const swap = m.key === 'hinge' && !!(v & 8)
   const on = !!(v & ON[m.turns]), out = (on && m.lit ? m.lit : m.parts!).map((q) => {
-    const b = (swap ? [q[2], q[1], q[0], q[5], q[4], q[3]] : q.slice(0, 6)) as unknown as Box, s = tile(q[6]), t = tile(q[7] ?? q[6]), r = m.turns === 'rot' ? rotBox(b, v & 3) : m.turns === 'dir' ? mountBox(b, (v & 7) > 5 ? 2 : v & 7) : m.turns === 'axis' ? mountBox(b, [0, 2, 4][v & 3] ?? 2) : b
+    const b = m.key === 'logic' ? rotBox(q.slice(0, 6) as unknown as Box, (v >> 4) & 3) : (swap ? [q[2], q[1], q[0], q[5], q[4], q[3]] : q.slice(0, 6)) as unknown as Box, s = tile(q[6]), t = tile(q[7] ?? q[6]), r = m.turns === 'rot' ? rotBox(b, v & 3) : m.turns === 'dir' ? mountBox(b, (v & 7) > 5 ? 2 : v & 7) : m.turns === 'axis' ? mountBox(b, [0, 2, 4][v & 3] ?? 2) : b
     return [...r, s, t] as unknown as Box
   })
   built.set(key, out)
   return out
 }
+/** The side of a logic block that its answer comes out of: where the brass nose points. */
+export function noseOf(v: number) { const b = mountBox(rotBox([7, 7, 0, 9, 9, 6], (v >> 4) & 3), (v & 7) > 5 ? 2 : v & 7); for (let i = 0; i < 3; i++) { if (b[i] < 1) return i * 2 + 1; if (b[i + 3] > 15) return i * 2 } return 5 }
+/** A logic block that stands on something in the direction opposite `dir` and points its nose at `nose`. */
+export const noseState = (v: number, nose: number) => { for (let i = 0; i < 4; i++) if (noseOf((v & 15) | (i << 4)) === nose) return (v & 15) | (i << 4); return v }
 /** The axis (0 x, 1 y, 2 z) a hinge turns around. */
 export function pinOf(v: number) { const b = mountBox(v & 8 ? [7, 7, 0, 9, 9, 16] : [0, 7, 7, 16, 9, 9], (v & 7) > 5 ? 2 : v & 7); return b[3] - b[0] > 9 ? 0 : b[4] - b[1] > 9 ? 1 : 2 }
 /** A hinge that faces `dir` and turns around `axis`. */
@@ -601,14 +605,18 @@ export function connects(self: number, n: number) {
 }
 type Get = (x: number, y: number, z: number) => number
 /** Blocks that signal cables, power cables, pipes and shafts reach out to, by block id. */
+/** Which of the 16 colors a signal cable has, or −1. */
+export const HUE = new Int8Array(1024).fill(-1)
+CLOTH.forEach(([k], i) => { HUE[byKey.get(`cable_${k}`)!.id] = i })
+export const HUES: [string, string][] = CLOTH.map(([k, n]) => [k, n])
 export const SIGNAL = new Uint8Array(1024), CURRENT = new Uint8Array(1024), LIQUID = new Uint8Array(1024), TURNS = new Uint8Array(1024)
 {
   const set = (t: Uint8Array, l: string) => { for (const k of l.split(' ')) t[byKey.get(k)!.id] = 1 }
   for (const b of blocks) if (['button', 'lever', 'door', 'door1', 'trapdoor', 'trapdoor1', 'gate'].includes(b.shape)) SIGNAL[b.id] = 1
-  set(SIGNAL, 'lamp lamp_off tnt logic sensor gauge radio sounder piston slider hinge hub coupling winch pump steam_engine combustion_engine motor crusher press saw mixer refinery drill_head helm seat burner headlight rail_switch')
-  set(CURRENT, 'power_cable motor generator battery solar_panel crusher press saw mixer refinery drill_head pump winch')
-  set(LIQUID, 'pipe tank pump combustion_engine steam_engine refinery burner')
-  set(TURNS, 'shaft gearbox crank steam_engine combustion_engine motor generator hub crusher press saw mixer drill_head')
+  set(SIGNAL, 'lamp lamp_off tnt logic sensor gauge radio sounder piston slider hinge hub coupling winch wheel flap gearbox pump steam_engine combustion_engine motor crusher press saw mixer refinery drill_head helm seat burner headlight rail_switch')
+  set(CURRENT, 'power_cable motor generator battery solar_panel crusher press saw mixer refinery drill_head pump winch hinge hub piston slider')
+  set(LIQUID, 'pipe tank pump combustion_engine steam_engine refinery burner hinge hub')
+  set(TURNS, 'shaft gearbox crank steam_engine combustion_engine motor generator hub wheel rail_truck crusher press saw mixer drill_head pump winch')
 }
 const PIPE = byKey.get('pipe')!.id, WIRE = byKey.get('power_cable')!.id, BUNDLE = byKey.get('cable_bundle')!.id
 /** Does the cable lying on face `f` of a cell carry on in direction `d`? Says where to: 0 no, 1 the same cell, 2 next door, 3 around the outer edge. */
@@ -669,13 +677,36 @@ export function rotateState(s: number): number {
     case 'stairs': case 'slope': case 'door': case 'trapdoor': case 'sign': case 'door1': case 'trapdoor1': case 'gate': case 'chest': case 'front': case 'bed': case 'bed2': case 'ladder': case 'grave': return stateOf(id, (v & ~3) | ((v + 1) & 3))
     case 'pane': return stateOf(id, v ^ 1)
     case 'track': return stateOf(id, d.key === 'rail_switch' ? (v & ~3) | ((v + 1) & 3) : v < 2 ? v ^ 1 : v < 6 ? 2 + ((v - 1) & 3) : 6 + ((v - 5) & 3))
-    case 'mach': { if (d.key === 'hinge') return stateOf(id, pinState(turnDir(v & 7), 2 - pinOf(v))); const t = machineOf.get(d.key)!.turns; return t === 'rot' ? stateOf(id, (v & ~3) | ((v + 1) & 3)) : t === 'dir' ? stateOf(id, (v & ~7) | turnDir(v & 7)) : t === 'axis' ? stateOf(id, (v & ~3) | [2, 1, 0, 3][v & 3]) : s }
+    case 'mach': { if (d.key === 'hinge') return stateOf(id, pinState(turnDir(v & 7), 2 - pinOf(v))); if (d.key === 'logic') return stateOf(id, noseState((v & 8) | turnDir(v & 7), turnDir(noseOf(v)))); const t = machineOf.get(d.key)!.turns; return t === 'rot' ? stateOf(id, (v & ~3) | ((v + 1) & 3)) : t === 'dir' ? stateOf(id, (v & ~7) | turnDir(v & 7)) : t === 'axis' ? stateOf(id, (v & ~3) | [2, 1, 0, 3][v & 3]) : s }
     case 'cable': { let m = 0; for (let i = 0; i < 6; i++) if (v & (1 << i)) m |= 1 << turnDir(i); return stateOf(id, m) }
     case 'seat': case 'flap': return stateOf(id, (v & ~3) | ((v + 1) & 3))
     case 'wing': return stateOf(id, d.key === 'wing_slope' ? (v & ~3) | ((v + 1) & 3) : (v & ~3) | [0, 2, 1, 3][v & 3])
     case 'button': case 'lever': return stateOf(id, (v & 8) | turnDir(v & 7))
     case 'torch': return v ? stateOf(id, 1 + (v & 3)) : s
     default: return s
+  }
+}
+/** Where a direction points after a quarter turn around an axis: y to z, z to x, x to y. */
+export const tipDir = (d: number, axis: number) => { const n = d >> 1, a = (axis + 1) % 3, b = (axis + 2) % 3; return n === axis ? d : n === a ? b * 2 + (d & 1) : a * 2 + (1 - (d & 1)) }
+/** Turns a state a quarter around any axis, the way tipDir does. Gives −1 for blocks that cannot lie like that. */
+export function tipState(s: number, axis: number): number {
+  if (axis === 1) return rotateState(rotateState(rotateState(s))) // z to x is the other way around
+  const d = defOf(s), v = variantOf(s), id = d.id, T = (k: number) => tipDir(k, axis)
+  switch (d.shape) {
+    case 'cube': return s
+    case 'log': case 'chain': { const n = T([2, 0, 4][v] ?? 2) >> 1; return stateOf(id, [1, 0, 2][n]) }
+    case 'slab': return stateOf(id, SLAB_DIR.indexOf(T(SLAB_DIR[v] ?? 3)))
+    case 'cable': { let m = 0; for (let i = 0; i < 6; i++) if (v & (1 << i)) m |= 1 << T(i); return stateOf(id, m) }
+    case 'button': case 'lever': return stateOf(id, (v & 8) | T(v & 7))
+    case 'balloon': return s
+    case 'wing': { if (d.key !== 'wing' || (v & 3) > 2) return -1; const n = T([2, 0, 4][v & 3]) >> 1; return stateOf(id, (v & ~3) | [1, 0, 2][n]) }
+    case 'mach': {
+      if (d.key === 'hinge') return stateOf(id, pinState(T(v & 7), T(pinOf(v) * 2) >> 1))
+      if (d.key === 'logic') return stateOf(id, noseState((v & 8) | T(v & 7), T(noseOf(v))))
+      const t = machineOf.get(d.key)!.turns
+      return t === 'dir' ? stateOf(id, (v & ~7) | T(v & 7)) : t === 'axis' ? stateOf(id, (v & ~3) | (T([0, 2, 4][v & 3] ?? 2) >> 1)) : t === '' ? s : -1
+    }
+    default: return -1
   }
 }
 /** Mirrors a state along axis 0 (x), 1 (y) or 2 (z). */
@@ -695,7 +726,7 @@ export function mirrorState(s: number, axis: 0 | 1 | 2): number {
     case 'sign': case 'gate': case 'front': case 'bed': case 'ladder': case 'grave': return axis === 1 ? s : stateOf(id, (v & ~3) | flipRot(v))
     case 'button': case 'lever': return stateOf(id, (v & 8) | flipDir(v & 7))
     case 'track': { if (axis === 1) return s; if (d.key === 'rail_switch') return stateOf(id, ((v & ~3) | flipRot(v)) ^ 8); if (v < 2) return s; return stateOf(id, v < 6 ? 2 + (axis === 0 ? [1, 0, 3, 2] : [3, 2, 1, 0])[v - 2] : 6 + flipRot(v - 6)) }
-    case 'mach': { if (d.key === 'hinge') return stateOf(id, pinState(flipDir(v & 7), pinOf(v))); const t = machineOf.get(d.key)!.turns; return t === 'rot' ? (axis === 1 ? s : stateOf(id, (v & ~3) | flipRot(v))) : t === 'dir' ? stateOf(id, (v & ~7) | flipDir(v & 7)) : s }
+    case 'mach': { if (d.key === 'hinge') return stateOf(id, pinState(flipDir(v & 7), pinOf(v))); if (d.key === 'logic') return stateOf(id, noseState((v & 8) | flipDir(v & 7), flipDir(noseOf(v)))); const t = machineOf.get(d.key)!.turns; return t === 'rot' ? (axis === 1 ? s : stateOf(id, (v & ~3) | flipRot(v))) : t === 'dir' ? stateOf(id, (v & ~7) | flipDir(v & 7)) : s }
     case 'cable': { let m = 0; for (let i = 0; i < 6; i++) if (v & (1 << i)) m |= 1 << flipDir(i); return stateOf(id, m) }
     case 'seat': case 'flap': return axis === 1 ? s : stateOf(id, (v & ~3) | flipRot(v))
     case 'wing': return d.key === 'wing_slope' && axis !== 1 ? stateOf(id, (v & ~3) | flipRot(v)) : s

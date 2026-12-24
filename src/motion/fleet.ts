@@ -29,7 +29,34 @@ export class Fleet {
       case 'cfg': { const r = this.rigs.get(m.id | 0); if (r && m.cfg && typeof m.cfg === 'object' && JSON.stringify(m.cfg).length < 4000) { r.cfg = { ...r.cfg, ...m.cfg }; this.tell(r) } return }
     }
   }
-  left(p: Player) { for (const r of this.rigs) if (r.owner === p.pid) { r.owner = 0; this.tell(r) } }
+  left(p: Player) { this.stand(p); for (const r of this.rigs) if (r.owner === p.pid) this.give(r, 0) }
+  /** Goes on from where its driver last said it was. */
+  back(r: Rig) { const h = r.heard[r.heard.length - 1]; if (h) { r.p = [...h.p]; r.q = [...h.q]; r.heard = []; this.rigs.place(r) } }
+  /** Hands a vehicle to someone else's computer, or back to the host's. */
+  give(r: Rig, pid: number) { if (r.owner === pid) return; if (r.owner && r.owner !== this.s.pid) this.back(r); r.owner = pid; r.still = 0; this.tell(r) }
+
+  // ------------------------------------------------------------ seats
+  sit(p: Player, x: number, y: number, z: number) {
+    const k = posKey(x, y, z), S = this.s, s = this.w.get(x, y, z); if (defOf(s).key !== 'seat') return
+    const at = this.rigs.real(x + 0.5, y + 0.5, z + 0.5); if (Math.hypot(at[0] - p.x, at[1] - p.y - 0.9, at[2] - p.z) > 12) return
+    for (const [q, e] of S.seats) if (e === k && q !== p.pid) return this.no(p, 'Someone is sitting there')
+    this.stand(p, true); S.seats.set(p.pid, k); S.tellSeats()
+    const r = this.rigs.at(x, z); if (r) this.lead(this.rigs.root(r))
+    S.works.signals?.touch(k)
+  }
+  stand(p: Player, quiet = false) {
+    const S = this.s, k = S.seats.get(p.pid); if (k === undefined) return
+    S.seats.delete(p.pid); S.works.signals?.press(k, 0); S.works.signals?.touch(k); if (!quiet) S.tellSeats()
+    const o = keyPos(k), r = this.rigs.at(o[0], o[2]); if (r) this.lead(this.rigs.root(r))
+  }
+  /** Finds out who drives: whoever sits in the driver's seat, or else the first one aboard whose seat allows it. */
+  lead(r: Rig) {
+    if (r.kind === 'part') return
+    const S = this.s, l: [number, string][] = []
+    for (const [pid, k] of S.seats) { const o = keyPos(k), q = this.rigs.at(o[0], o[2]); if (q && this.rigs.root(q) === r) l.push([pid, String(S.meta.get(k)?.cfg?.role ?? '')]) }
+    const d = l.find((e) => e[1] === 'driver') ?? l.find((e) => e[0] === r.owner && !e[1]) ?? l.find((e) => !e[1])
+    this.give(r, d?.[0] ?? 0)
+  }
   /** Tells everyone what is written about a rig. */
   tell(r: Rig) { this.s.all({ t: 'rig', r: r.save(), own: r.owner }) }
 
@@ -59,7 +86,7 @@ export class Fleet {
   /** Lines a vehicle up with the grid and turns it back into ordinary blocks. */
   dock(p: Player | null, r: Rig): boolean {
     const no = (t: string) => { if (p) this.no(p, t); return false }
-    if (this.rigs.kids(r.id).length) return no('Something on it is still moving')
+    if (this.rigs.kids(r.id).length && !this.s.works.movers?.fold(r)) return no('Something on it is still moving')
     if (len(r.v) > 1.5 || len(r.w) > 0.6) return no('It has to stand still first')
     if (spin(r.O, [0, 1, 0])[1] < 0.93) return no('It lies too crooked. Right it first.')
     const c = this.rigs.of(r); if (!c.n) return false

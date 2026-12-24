@@ -128,6 +128,8 @@ export class Hull {
   roomAt(x: number, y: number, z: number) { const [a, b, c] = [x - this.o[0], y - this.o[1], z - this.o[2]]; return a < 0 || b < 0 || c < 0 || a >= this.n[0] || b >= this.n[1] || c >= this.n[2] ? 0 : this.inside.get((b * this.n[2] + c) * this.n[0] + a) ?? 0 }
   /** Is a place, given in the yard, inside and out of the water? */
   dry(x: number, y: number, z: number) { const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z), id = this.roomAt(X, Y, Z); return id > 0 && !this.rooms[id - 1].wet.has(this.key(X, Y, Z)) }
+  /** Puts an amount of water into the rooms, as evenly as they are large. */
+  fill(all: number, r: Rig) { let n = 0; for (const q of this.rooms) n += q.cells.length / 3; for (const q of this.rooms) { q.water = n ? Math.min(q.cells.length / 3, (all * q.cells.length) / 3 / n) : 0; q.wet.clear(); q.level = -1e9; if (q.water >= 0.01) this.drain(q, r, 0, () => -1e9, () => {}, true) } }
   get water() { let n = 0; for (const r of this.rooms) n += r.water; return n }
 
   /** One step of floating: adds the push of the water, lets it in and out. `level` tells how high water stands at a real place. */

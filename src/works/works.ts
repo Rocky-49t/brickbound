@@ -1,0 +1,198 @@
+import { B, chestTwin, defOf, DIR6, SOLID, variantOf } from '../content/blocks'
+import { inYard, keyPos, posKey, type Batch } from '../engine/world'
+import { Drive, REST } from '../motion/drive'
+import { floorAt } from '../motion/land'
+import { moverAxis, MOVERS, spunOn } from '../motion/groups'
+import { clamp, dot, spin, type V3 } from '../motion/math'
+import type { Rig } from '../motion/rigs'
+import type { Meta } from '../net/codec'
+import { hourOf, type Session } from '../net/session'
+import { Finds } from './finds'
+import { Movers, trackOf } from './movers'
+import { BURNS, CHARGE, NEEDS, Power, SMALL, stream, TANK, type Host, type PNet } from './power'
+import { Shop } from './shop'
+import { HELM, Signals } from './signals'
+
+/** Numbers told next to a block's own value: what it is busy with, and whether somebody turns it by hand. */
+export const BUSY = 0.625, HAND = 0.75
+const POWERED = ['steam_engine', 'combustion_engine', 'motor', 'crank', 'generator', 'battery', 'solar_panel', 'hub', 'wheel', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'drill_head', 'pump', 'winch', 'burner']
+
+/**
+ * Everything in a world that works by itself. Everyone knows where machines stand, who drives what and who gets how much power;
+ * only the host has signals, movers and the machines that make things.
+ */
+export class Works {
+  finds: Finds
+  power: Power
+  drives = new Map<number, Drive>()
+  /** What the host said about machines. On the host itself the signals keep the list. */
+  heard = new Map<number, number>()
+  signals: Signals | null = null
+  movers: Movers | null = null
+  shop: Shop | null = null
+  private mine = new Set<number>()
+  private near: number[] = []
+  private nearT = 0; private powerT = 0
+  private mills = new Map<number, { at: number; v: number }>()
+  /** Where to look from, for things that only matter close by. */
+  eye: () => V3 = () => [0, 0, 0]
+  constructor(private s: Session) {
+    this.finds = new Finds(() => s.world)
+    const me = this
+    const host: Host = {
+      get world() { return s.world }, get meta() { return s.meta }, get rigs() { return s.rigs },
+      sig: (k) => me.val(k), free: () => me.free,
+      get store() { return s.hosting ? (k: number, m: Meta | null) => s.worldMeta([[k, m]]) : undefined },
+      want: (k, key) => me.want(k, key), cranked: (k) => (me.val(k + HAND) ?? 0) > 0, mill: (k) => me.mill(k), day: () => me.day(),
+      coal: (k, n) => me.coal(k, n),
+    }
+    this.power = new Power(host)
+  }
+  /** Is fuel endless here? */
+  get free() { const r = this.s.game?.rules; return r?.freefuel ?? r?.mode !== 'survival' }
+  /** The signal at a machine, −100 to 100, or nothing if none leads there. */
+  val(k: number): number | undefined { return this.signals ? this.signals.vals.get(k) : this.heard.get(k) }
+
+  // ------------------------------------------------------------ taking part
+  /** This computer looks after the world now. */
+  start() {
+    const old = this.heard
+    this.signals = new Signals(this.s); this.movers = new Movers(this.s); this.shop = new Shop(this.s, this); const g = this.signals, m = this.movers
+    g.onValue = (k, key, v) => { if (MOVERS.has(key)) m.value(k, key, v); this.shop?.value(k, key, v) }
+    g.aboard = (id) => this.s.rigs.get(id)?.live.wet ?? 0; g.fill = (x, y, z) => this.fill(x, y, z)
+    const said = new Map<number, string>()
+    m.say = (k, o) => { const t = Object.values(o).join(); if (said.get(k) === t) return; said.set(k, t); g.give(k, o.end ?? 0, o) }
+    m.drive = (k) => { const v = g.vals.get(k); if (v !== undefined) return null; const t = this.power.turn(k); if (Math.abs(t) > 0.01) return t; const w = this.mill(k); return w > 0 ? clamp(0.12 + w / 300, 0, 0.35) : 0 }
+    m.own = (k) => this.isOwn(k)
+    this.load(); void old
+  }
+  stop() { if (this.signals) this.heard = new Map(this.signals.vals); this.signals = null; this.movers = null; this.shop = null }
+  /** After the world was read. */
+  load() { this.finds.load(); this.power.clear(); this.drives.clear(); this.mine.clear(); this.mills.clear(); this.near = []; this.nearT = 0; this.movers?.load(); this.signals?.load(); this.shop?.load() }
+  change(b: Batch) { this.finds.change(b); this.power.change(b); this.signals?.change(b); this.mills.clear() }
+  meta(list: [number, Meta | null][]) {
+    this.signals?.meta(list)
+    for (const [k] of list) if (this.finds.at.has(k)) {
+      const p = keyPos(k), key = defOf(this.s.world.get(...p)).key
+      if (this.movers && MOVERS.has(key)) this.movers.value(k, key, this.signals!.vals.get(k))
+      if (key === 'gearbox') this.power.touch(k)
+    }
+  }
+  /** Blocks are about to go somewhere else with everything they are. */
+  moved(to: Map<number, number>) { this.signals?.moved(to); this.going = to }
+  private going: Map<number, number> | null = null
+  arrived() { const to = this.going; this.going = null; this.signals?.arrived(); if (to) { this.movers?.moved(to); this.shop?.moved(to); let any = false; for (const [p, k] of this.s.seats) { const n = to.get(k); if (n) { this.s.seats.set(p, n); any = true } } if (any) this.s.tellSeats() } }
+  hear(l: (number | null)[]) { for (let i = 0; i < l.length; i += 2) { const k = l[i]!, v = l[i + 1]; if (v === null || !Number.isFinite(v)) this.heard.delete(k); else this.heard.set(k, v) } }
+  /** Everything a newcomer needs to know. */
+  all(): number[] { const l: number[] = []; for (const [k, v] of this.signals?.vals ?? []) l.push(k, v); return l }
+
+  // ------------------------------------------------------------ vehicles
+  drive(r: Rig): Drive {
+    let d = this.drives.get(r.id); if (d && d.r === r) return d
+    d = new Drive(r, this.s.world, this.s.rigs, (k) => this.s.meta.get(k)?.cfg, (q, p, axis) => spunOn(this.s.world, this.s.meta, this.s.rigs, q, p, axis))
+    d.got = (k) => this.power.share(k); d.sig = (k) => { const v = this.val(k); return v === undefined ? undefined : v / 100 }
+    this.drives.set(r.id, d); return d
+  }
+  /** The vehicle a machine is on. */
+  root(k: number): Rig | null { const p = keyPos(k), r = this.s.rigs.at(p[0], p[2]); return r ? this.s.rigs.root(r) : null }
+  /** Is this hub a wheel or a propeller of a vehicle? */
+  isOwn(k: number): boolean { const r = this.root(k); if (!r || r.kind === 'part') return false; const d = this.drives.get(r.id); return !!d && (d.props.some((p) => p.k === k) || d.wheels.some((w) => w.k === k)) }
+  /** Called every frame, before anything moves. */
+  update(dt: number) {
+    const S = this.s, R = S.rigs, e = this.eye()
+    for (const id of this.drives.keys()) if (!R.get(id) || R.get(id)!.parent) { this.drives.delete(id); this.mine.delete(id) }
+    if ((this.nearT -= dt) <= 0) {
+      this.nearT = 0.7; this.near = []
+      for (const key of POWERED) for (const k of this.finds.of(key)) { if (S.hosting) this.near.push(k); else { const p = keyPos(k), q = R.real(p[0], p[1], p[2]); if (Math.hypot(q[0] - e[0], q[2] - e[2]) < 140) this.near.push(k) } }
+      this.power.gather(this.near)
+    }
+    for (const r of R) {
+      if (r.parent || r.kind === 'part' || !R.of(r).n) continue
+      const m = r.middle(), own = S.mine(r); if (!own && !S.hosting && Math.hypot(m[0] - e[0], m[2] - e[2]) > 260 + r.radius) continue
+      const d = this.drive(r), L = r.live; d.scan(); d.towed = !!r.towed
+      if (own && !this.mine.has(r.id)) { this.mine.add(r.id); d.hull.fill(L.wet, r); d.heat = L.heat } else if (!own) this.mine.delete(r.id)
+      if (own) {
+        d.ctl = r.owner === S.pid && r.owner ? S.ctl : { ...REST }
+        // Signals at the helm steer it, with or without somebody in it.
+        const h = d.helm; if (h) { const at = (q: string) => this.val(h.k + HELM[q]), g = at('gas'), st = at('steer'), li = at('lift'), br = at('brake'); if (g !== undefined || st !== undefined || li !== undefined || br !== undefined) { const c = d.ctl; d.ctl = { ...c, driver: c.driver || g !== undefined, gas: g !== undefined ? g / 100 : c.gas, steer: st !== undefined ? st / 100 : c.steer, up: li !== undefined ? li / 100 : c.up, brake: br !== undefined ? Math.max(0, br / 100) : c.driver ? c.brake : 0 } } }
+        const c = d.ctl; L.gas = c.gas; L.steer = c.steer; L.up = c.up; L.brake = c.brake; L.driver = c.driver; L.roll = d.cmd[1]; L.pitch = d.cmd[0]; L.yaw = d.cmd[2]; L.heat = d.heat; L.wet = d.hull.water
+      } else { d.ctl = { gas: L.gas, steer: L.steer, up: L.up, roll: 0, brake: L.brake, aim: null, driver: L.driver }; d.heat = L.heat; if (Math.abs(d.hull.water - L.wet) > 0.4) d.hull.fill(L.wet, r) }
+      d.demand()
+      if (!own || r.still >= 1.5) this.guess(d, dt, Math.hypot(m[0] - e[0], m[1] - e[1], m[2] - e[2]) < 90)
+      this.shopOf(d)
+    }
+    this.powerT += dt; if (this.powerT >= 0.05) { this.power.step(Math.min(0.25, this.powerT)); this.powerT = 0 }
+    if (this.signals) { this.signals.step(dt); this.shop!.step(dt); this.hubs(dt); this.movers!.step(Math.min(dt, 0.1)) }
+  }
+  private hubT = 0
+  /** Hubs that something makes turn are taken off the grid: wheels and propellers, windmills, and whatever hangs on a shaft. */
+  private hubs(dt: number) {
+    if ((this.hubT += dt) < 0.4) return; this.hubT = 0
+    const M = this.movers!
+    for (const k of this.finds.of('hub')) {
+      if (M.moves(k)) continue
+      const p = keyPos(k); if (!this.s.world.has(p[0], p[2]) || trackOf('hub', this.s.meta.get(k)?.cfg ?? {}).mode !== 'spin') continue
+      const r = this.root(k), own = r ? this.isOwn(k) : false
+      if (own ? r!.live.driver : Math.abs(M.drive(k) ?? 0) > 0.01) M.start(k)
+    }
+  }
+  /** What a vehicle that somebody else moves looks like: wheels roll, flaps follow the stick. */
+  private guess(d: Drive, dt: number, near: boolean) {
+    const r = d.r, L = r.live, up = spin(r.O, [0, 1, 0]); d.speed = dot(r.v, spin(r.O, d.fwd))
+    for (const f of d.flaps) { const s = d.sig(f.k), w = s ?? clamp(f.pitch * L.pitch + f.roll * L.roll + f.yaw * L.yaw, -1, 1); f.d += clamp(w - f.d, -dt * 5, dt * 5) }
+    for (const w of d.wheels) {
+      const lim = Math.min(0.62, Math.atan((Math.max(2, d.size[2]) * 0.7 * 9) / Math.max(4, d.speed * d.speed)) + 0.015), want = L.steer * w.steers * (w.track ? 0 : lim); w.angle += clamp(want - w.angle, -dt * 2.6, dt * 2.6); w.roll += (d.speed * dt) / w.R
+      if (near && up[1] > 0.35) { const at = w.r.real(...w.p), h = floorAt(this.s.world, at[0], at[1] + 0.4, at[2], w.R + 1.6), S0 = (0.2 + 0.14 * w.R) * (0.6 + clamp(Number(w.cfg.soft ?? 1), 0, 2) * 0.4), dist = h ? at[1] - h[0] - w.R : S0; w.on = dist < S0; w.ground = h ? h[1] : 0; w.drop += (clamp(dist, -0.6, S0) - w.drop) * Math.min(1, dt * 14) }
+    }
+    if (near) d.grounded = d.wheels.some((w) => w.on)
+    const l = d.hull.total ? d.hull.level : -1e9; void l
+  }
+  /** Cells that a vehicle's machines want power for, besides its wheels and propellers. */
+  private shopOf(d: Drive) { void d }
+
+  // ------------------------------------------------------------ power
+  private want(k: number, key: string): number {
+    if (key === 'wheel' || key === 'hub' || key === 'rail_truck') { const r = this.root(k), d = r && this.drives.get(r.id); return d?.wants.get(k) ?? 0 }
+    const b = this.val(k + BUSY); return b ? (NEEDS[key] ?? 0) * Math.min(1, b / 100) : 0
+  }
+  private day() { const h = hourOf(this.s.env), s = Math.max(0, Math.sin(((h - 6) / 12.6) * Math.PI)); return Math.min(1, s * 1.5) * (this.s.env.weather === 'clear' ? 1 : 0.35) }
+  /** Units a windmill or a water wheel gives. Larger ones give more, and those that stand high up in the open. */
+  mill(k: number): number {
+    const now = performance.now(), had = this.mills.get(k); if (had && now - had.at < 3000) return had.v
+    const p = keyPos(k), w = this.s.world, s = w.get(...p); let v = 0
+    const r = this.root(k), role = this.s.meta.get(k)?.cfg?.role
+    if (defOf(s).key === 'hub' && (!r || r.kind === 'part') && role !== 'aim' && trackOf('hub', this.s.meta.get(k)?.cfg ?? {}).mode === 'spin') {
+      const axis = moverAxis(s), on = this.s.rigs.at(p[0], p[2]) ?? null, b = spunOn(w, this.s.meta, this.s.rigs, on, p, axis)
+      if (b && b.cells.length > 2) {
+        let wet = 0
+        const mid = this.s.rigs.real(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5), R = Math.ceil(b.radius) + 1
+        // Looked at in rings around the axle, so that it does not matter how the wheel stands right now.
+        const n = axis.findIndex((q) => q !== 0), a = (n + 1) % 3, c = (n + 2) % 3, X = Math.floor(mid[0] + axis[0]), Y = Math.floor(mid[1] + axis[1]), Z = Math.floor(mid[2] + axis[2])
+        if (n !== 1) for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { if (Math.hypot(i, j) > b.radius + 0.7) continue; const q: V3 = [X, Y, Z]; q[a] += i; q[c] += j; wet += stream(w, ...q) }
+        if (wet > 0.3) v = Math.min(80, wet * b.radius * 1.1)
+        else if (b.blades >= 3) {
+          let open = 0; for (const t of [1, 2, 3, 4, 5, 6]) { const q: V3 = [Math.floor(mid[0] + axis[0] * (t + 1)), Math.floor(mid[1] + axis[1] * (t + 1)), Math.floor(mid[2] + axis[2] * (t + 1))]; if (!SOLID[w.get(...q)]) open++ }
+          v = open >= 4 ? Math.min(80, b.blades * b.radius * 0.36 * clamp(0.8 + (mid[1] - 64) / 80, 0.7, 1.4)) : 0
+        }
+      }
+    }
+    this.mills.set(k, { at: now + Math.random() * 500, v }); return v
+  }
+  /** One piece of coal for a steam engine, from beside it or from anywhere on a small vehicle. */
+  private coal(k: number, _n: PNet): string | null {
+    const S = this.s, r = this.root(k), spots: V3[] = [], [x, y, z] = keyPos(k)
+    for (const [i, j, l] of DIR6) spots.push([x + i, y + j, z + l])
+    if (r) { let n = 0; const fam = S.rigs.family(r); for (const q of fam) n += S.rigs.of(q).n; if (n <= SMALL) for (const q of fam) { const c = S.rigs.of(q); for (let i = 0; i < c.n; i++) { const key = defOf(c.st[i]).key; if (key === 'chest' || key === 'chest2' || key === 'barrel') spots.push(c.pos(i)) } } }
+    for (const p of spots) { const l = S.sim?.stock(...p); if (!l) continue; for (let i = 0; i < l.length; i++) { const e = l[i]; if (e && BURNS[e[0]]) { const id = e[0], q = l.slice(); q[i] = e[1] > 1 ? [e[0], e[1] - 1] : null; S.sim!.restock(...p, q); return id } } }
+    return null
+  }
+  /** How full a container, a tank or a battery is, in percent. */
+  fill(x: number, y: number, z: number): number {
+    const s = this.s.world.get(x, y, z), key = defOf(s).key, m = this.s.meta.get(posKey(x, y, z))
+    if (key === 'tank') return ((m?.tank?.[1] ?? 0) / TANK) * 100
+    if (key === 'battery') return this.free ? 100 : ((m?.tank?.[1] ?? 0) / CHARGE) * 100
+    if (m?.items) { const t = chestTwin(this.s.world.get, x, y, z), l = [...m.items, ...(t ? this.s.meta.get(posKey(...t))?.items ?? [] : [])]; return l.length ? (l.reduce((a, e) => a + (e ? Math.min(1, e[1] / 64) : 0), 0) / l.length) * 100 : 0 }
+    return 0
+  }
+}
+export { B, inYard, variantOf }
