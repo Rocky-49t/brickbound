@@ -1,6 +1,7 @@
-import { B, BOXES, defOf } from '../../src/content/blocks'
+import { B, BOXES, defOf, ROOM } from '../../src/content/blocks'
 import { readFine } from '../../src/engine/fine'
 import { BatchBuilder, posKey, World, type WorldDef } from '../../src/engine/world'
+import { Crashes } from '../../src/motion/crash'
 import { Fleet } from '../../src/motion/fleet'
 import type { Shift } from '../../src/motion/gather'
 import { Physics, loadRapier } from '../../src/motion/physics'
@@ -31,8 +32,9 @@ export async function kit(def: Partial<WorldDef> = {}) {
   }
   // Signals, power and movers, for tests that ask for them.
   const works: Works = (s.works = new Works(s)); s.ties = new Ties(s); s.seats = new Map(); s.ctl = { ...REST }; s.drops = new Map(); s.lightAt = () => 0xf0; s.hosting = true; s.tellSeats = () => {}; s.mine = () => true
+  s.crashes = new Crashes(s); s.shove = (r: Rig, v: number[], q: number[]) => { r = rigs.root(r); for (let i = 0; i < 3; i++) { r.v[i] += v[i]; r.w[i] += q[i] } r.still = 0; const h = phys.held.get(r.id); if (h) phys.throw(h) }
   { const e = s.worldEdit, m = s.worldMeta, h = s.shift; s.worldEdit = (b: any) => { e(b); works.change(b) }; s.worldMeta = (l: any) => { m(l); works.meta(l) }; s.shift = (o: any, x: Shift) => { const b = x.cells.build(w); works.moved(x.to); h(o, x); works.change(b); works.meta(x.meta); works.arrived() } }
-  const fleet = (s.fleet = new Fleet(s)), who: any = { pid: 1, name: 'Test', role: 'owner', admin: false }
+  const fleet = (s.fleet = new Fleet(s)), who: any = { pid: 1, name: 'Test', role: 'owner', admin: false, x: 0, y: 900, z: 0, flags: 0 }
   s.players.set(1, who); s.pid = 1; s.hosting = true
   const build = (f: (put: (x: number, y: number, z: number, s: number) => void) => void) => { const b = new BatchBuilder(w); f((x, y, z, q) => b.set(x, y, z, q)); s.worldEdit(b.build(w)) }
   const box = (put: (x: number, y: number, z: number, s: number) => void, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, q: number, hollow = false) => { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (!hollow || x === x0 || x === x1 || y === y0 || z === z0 || z === z1) put(x, y, z, q) }
@@ -43,11 +45,13 @@ export async function kit(def: Partial<WorldDef> = {}) {
   return { w, meta, rigs, fleet, phys, s, who, build, box, launch, run, go, works, load, yard, setMeta, B, key: (x: number, y: number, z: number) => defOf(w.get(x, y, z)).key }
 }
 /** The same, with somebody who looks after what is in chests, as the host does. */
-export async function shop() {
-  const k = await kit(), M = k.meta
+export async function shop(k0?: Awaited<ReturnType<typeof kit>>) {
+  const k = k0 ?? (await kit()), M = k.meta
   k.s.sim = {
-    stock: (x: number, y: number, z: number) => { const d = defOf(k.w.get(x, y, z)); if (!BOXES.has(d.key)) return null; const q = posKey(x, y, z), m = M.get(q); if (!m?.items) M.set(q, { ...m, items: new Array(MAKES[d.key] ? MILL : 27).fill(null) }); return M.get(q)!.items },
-    restock: (x: number, y: number, z: number, items: Slots) => k.s.worldMeta([[posKey(x, y, z), { ...M.get(posKey(x, y, z)), items }]]), busy: () => false, squash: () => {},
+    stock: (x: number, y: number, z: number) => { const d = defOf(k.w.get(x, y, z)); if (!BOXES.has(d.key)) return null; const q = posKey(x, y, z), m = M.get(q); if (!m?.items) M.set(q, { ...m, items: new Array(ROOM[d.key] ?? (MAKES[d.key] ? MILL : 27)).fill(null) }); return M.get(q)!.items },
+    restock: (x: number, y: number, z: number, items: Slots) => k.s.worldMeta([[posKey(x, y, z), { ...M.get(posKey(x, y, z)), items }]]), busy: () => false, squash: () => {}, pvp: true, flush: () => {}, blaze: { light: (x: number, y: number, z: number) => { k.s.log.push({ t: 'lit', x, y, z }); return true } },
+    mobs: { list: new Map(), noise: () => {}, strike: (m: any, n: number) => { m.hp = (m.hp ?? 20) - n; return true } },
+    wreck: (l: [number, number, number, number][]) => k.build((p) => { for (const [x, y, z] of l) p(x, y, z, 0) }),
   }
   return k
 }

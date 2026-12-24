@@ -34,7 +34,7 @@ function work(d: BlockDef): Mine {
   if (d.shape === 'fire') return { hard: 0, level: 0 }
   // Machines come off by hand as well, so that nobody loses one for want of a pickaxe.
   if (d.shape === 'cable') return { hard: 0.05, level: -1 }
-  if (d.cat === 'Machines' || d.cat === 'Vehicles') return { hard: s === 'cloth' ? 0.5 : 1.6, tool: s === 'wood' ? 'axe' : s === 'cloth' ? 'shears' : 'pick', level: -1 }
+  if (d.cat === 'Machines' || d.cat === 'Vehicles' || d.cat === 'Weapons') return { hard: s === 'cloth' ? 0.5 : 1.6, tool: s === 'wood' ? 'axe' : s === 'cloth' ? 'shears' : 'pick', level: -1 }
   if (d.shape.startsWith('door') || d.shape.startsWith('trapdoor')) return s === 'metal' ? { hard: 5, tool: 'pick', level: 0 } : { hard: 3, tool: 'axe', level: -1 }
   if (d.shape === 'bed' || d.shape === 'bed2') hard = 0.2
   if (d.shape === 'flat' && s === 'cloth') hard = 0.1

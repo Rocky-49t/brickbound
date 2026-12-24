@@ -637,10 +637,10 @@ Raiders and other enemies, new villager jobs, factory ruins, wrecks and other wo
 ### Alpha v0.3
 
 **Step 7, damage and cannons**
-- [ ] W1 Damage by hits, cracks, fuel fires; explosions push
-- [ ] W2 Breech, recognizing tubes, powder, bursting, recoil
-- [ ] W3 Weapon Workbench: shells, fuses, fillings
-- [ ] W4 Hardpoints, bombs, mines, rockets, missiles, torpedoes, flares, smoke
+- [x] W1 Damage by hits, cracks, fuel fires; explosions push
+- [x] W2 Breech, recognizing tubes, powder, bursting, recoil
+- [x] W3 Weapon Workbench: shells, fuses, fillings
+- [x] W4 Hardpoints, bombs, mines, rockets, missiles, torpedoes, flares, smoke
 
 **Step 8, guns and turrets**
 - [ ] G1 Gun parts, templates, models, looks in the hand

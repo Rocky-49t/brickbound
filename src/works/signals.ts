@@ -18,7 +18,7 @@ export const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'w', 's', 'a',
 /** Outputs of a seat besides the single keys: between −100 and 100. */
 export const LEVERS: Record<string, [string, string]> = { gas: ['w', 's'], steer: ['d', 'a'], lift: ['up', 'down'] }
 /** Kinds of machines that answer to a number others need to know as well: how they look, sound or push depends on it. */
-const SHOWN = new Set(['gauge', 'sounder', 'hub', 'wheel', 'flap', 'burner', 'pump', 'winch', 'hinge', 'piston', 'slider', 'helm', 'coupling', 'radio', 'steam_engine', 'combustion_engine', 'motor', 'gearbox', 'drill_head', 'plow', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'rail_switch', 'logic', 'sensor'])
+const SHOWN = new Set(['gauge', 'sounder', 'hub', 'wheel', 'flap', 'burner', 'pump', 'winch', 'hinge', 'piston', 'slider', 'helm', 'coupling', 'radio', 'steam_engine', 'combustion_engine', 'motor', 'gearbox', 'drill_head', 'plow', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'rail_switch', 'logic', 'sensor', 'breech', 'hardpoint', 'shell', 'gun_mount', 'targeting', 'radar', 'sonar', 'camera', 'screen', 'ballast', 'jet_engine', 'belt', 'chute', 'arm', 'keeper'])
 /** Machines that are switched on and off by a signal and show it. */
 const LIT = new Set(['headlight'])
 
@@ -233,6 +233,7 @@ export class Signals {
     if (LIT.has(d.key)) { if (x !== undefined) this.lit(p, s, isOn(x)); return }
     if (SHOWN.has(d.key)) {
       if (d.key === 'hub' || d.key === 'slider' || d.key === 'piston' || d.key === 'hinge') { const y = this.read(k, 'stop'); this.node(k).mem.on = y !== undefined && isOn(y) }
+      for (const [q, o] of MORE[d.key] ?? []) { const y = this.read(k, q); if (y === undefined) this.hide(k + o); else this.show(k + o, y) }
       if (x === undefined) { if (this.vals.delete(k)) { this.news.set(k, NaN); this.onValue(k, d.key, 0) } } else { const was = this.vals.get(k); this.show(k, x); if (was !== x) this.onValue(k, d.key, x) }
     }
   }
@@ -284,9 +285,11 @@ export class Signals {
 const NOCFG: Cfg = {}
 const TWO = new Set(['compare', 'hold', 'count', 'add', 'sub'])
 /** Machines that say something themselves. */
-const GIVES = new Set(['sensor', 'radio', 'seat', 'piston', 'slider', 'hinge', 'hub', 'winch', 'coupling', 'helm'])
+const GIVES = new Set(['sensor', 'radio', 'seat', 'piston', 'slider', 'hinge', 'hub', 'winch', 'coupling', 'helm', 'breech', 'hardpoint', 'gun_mount', 'targeting', 'radar', 'sonar', 'camera', 'ballast', 'arm', 'belt'])
 /** Those that only speak at the outputs chosen for it, because their cables usually lead in. */
-const ONLYNAMED = new Set(['piston', 'slider', 'hinge', 'hub', 'winch', 'coupling', 'helm'])
+const ONLYNAMED = new Set(['piston', 'slider', 'hinge', 'hub', 'winch', 'coupling', 'helm', 'breech', 'hardpoint', 'gun_mount', 'targeting', 'radar', 'sonar', 'camera', 'ballast', 'arm', 'belt'])
+/** Second inputs that others need to know as well, kept a little above the block's own number. */
+const MORE: Record<string, [string, number][]> = { hardpoint: [['all', 0.125]] }
 const NAMED = new Set(['seat', 'flap', 'rail_switch'])
 /** The helm has several inputs; each gets a number of its own next to the block's. */
 export const HELM: Record<string, number> = { gas: 0.125, steer: 0.25, lift: 0.375, brake: 0.5 }

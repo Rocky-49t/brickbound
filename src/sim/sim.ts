@@ -1,17 +1,20 @@
-import { aquatic, B, BOXES, MILLS, byKey, chestTwin, defOf, FLUID, hanging, isWater, OPAQUE, S, SOLID, stateOf, variantOf, WOODS } from '../content/blocks'
+import { aquatic, B, BOXES, MILLS, byKey, chestTwin, defOf, FLUID, hanging, isWater, ROOM, OPAQUE, S, SOLID, stateOf, variantOf, WOODS } from '../content/blocks'
 import { dropsOf, FALLS, mineOf } from '../content/survival'
 import { MOB } from '../content/mobs'
 import { biomes, type TreeKind } from '../engine/gen/biomes'
 
 import { grow, isLeaf } from '../engine/gen/flora'
 import { CAGED, type Spawn } from '../engine/gen/structures'
-import { fallBody, raycast } from '../engine/physics'
+import { fallBody } from '../engine/physics'
 import { batchSize, chunkKey, colKey, colPos, CS, CY, forBatch, inYard, isShared, keyPos, posKey, WY, type Batch } from '../engine/world'
 import { itemInfo } from '../game/items'
 import { breakCells, facing, soft } from '../game/placing'
 import { leafCells } from '../net/use'
 import type { Meta, MobSave, Slots } from '../net/codec'
 import { F, hourOf, type Player, type Session } from '../net/session'
+import { probe } from '../motion/ties'
+import type { V3 } from '../motion/math'
+import { takes } from '../factory/stock'
 import { Blaze } from './blaze'
 import { Carried } from '../motion/carry'
 import { Creatures, raftItem, type Mob } from './creatures'
@@ -32,6 +35,8 @@ const HOLD: Record<string, number> = { oak_leaves: 4, birch_leaves: 2, walnut_le
 const DRY = new Set(['desert', 'badlands', 'ashlands', 'oasis'])
 const SOIL = new Set(['grass', 'dirt', 'coarse', 'podzol', 'snowy_grass', 'moss', 'mud', 'farmland'])
 
+/** Machines that hold a few things of their own. */
+const HOLDS = new Set(['breech', 'hardpoint', 'gun_mount'])
 /** A list of item piles from another player's game, with everything odd taken out. */
 const clean = (l: any[], n: number): Slots => Array.from({ length: n }, (_, i) => { const e = l[i]; return Array.isArray(e) && itemInfo(e[0]) && e[1] > 0 ? (e[2] ? [e[0], Math.min(64, e[1] | 0), e[2] | 0] : [e[0], Math.min(64, e[1] | 0)]) : null })
 interface Shot { id: number; k: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; n: number; by: Player | null; m: Mob | null; keep: boolean; t: number }
@@ -160,7 +165,7 @@ export class Sim {
     this.flush()
   }
   /** Sends what has piled up in the draft. */
-  private flush() { const b = this.draft.flush(); if (b) { this.s.worldEdit(b) } }
+  flush() { const b = this.draft.flush(); if (b) { this.s.worldEdit(b) } }
   private later(t: number, f: () => void) { this.soon.push({ t: this.t + t, f }) }
   /** Neighbours that may have lost what held them up. */
   private after(x: number, y: number, z: number, s: number) {
@@ -330,7 +335,7 @@ export class Sim {
     if (m?.items) return m
     if (d.key === 'grave') return null // only to look at
     const v = variantOf(s), loot = d.key === 'chest' ? v >> 2 : MILLS.has(d.key) ? 0 : d.key === 'barrel' ? v >> 2 : 0, furnace = d.key.startsWith('furnace')
-    m = { ...m, items: loot && !furnace && d.key !== 'chest2' ? rollLoot(loot, w.def.seed, x, y, z) : new Array(furnace ? 3 : MILLS.has(d.key) ? 6 : 27).fill(null) }
+    m = { ...m, items: loot && !furnace && d.key !== 'chest2' ? rollLoot(loot, w.def.seed, x, y, z) : new Array(ROOM[d.key] ?? 27).fill(null) }
     if (loot && !furnace) { this.quiet = true; this.draft.set(x, y, z, stateOf(d.id, v & 3)); this.flush(); this.quiet = false }
     this.s.worldMeta([[k, m]])
     return m
@@ -365,6 +370,7 @@ export class Sim {
     this.locks.set(k, p.pid)
     const key = defOf(this.s.world.get(x, y, z)).key
     if (MILLS.has(key)) { this.s.tell(p, { t: 'box', x, y, z, kind: 'mill', key, items: m.items, heat: m.heat ?? 0, cook: m.cook ?? 0 }); return }
+    if (HOLDS.has(key)) { this.s.tell(p, { t: 'box', x, y, z, kind: 'hold', key, items: m.items }); return }
     this.s.tell(p, { t: 'box', x, y, z, kind: other ? 'chest2' : defOf(this.s.world.get(x, y, z)).key.replace('_lit', '').replace('chest2', 'chest'), items: other ? [...m.items!, ...other.items!] : m.items, fire: m.fire ?? 0, heat: m.heat ?? 0, cook: m.cook ?? 0, who: m.text })
     this.s.all({ t: 'lid', x, y, z, on: true })
   }
@@ -373,6 +379,7 @@ export class Sim {
     if (this.locks.get(k) !== p.pid) return
     const key = defOf(this.s.world.get(x, y, z)).key
     if (Array.isArray(m.items) && MILLS.has(key)) this.s.worldMeta([[k, { ...this.s.meta.get(k), items: clean(m.items, 6), heat: +m.heat || 0, cook: +m.cook || 0 }]])
+    else if (Array.isArray(m.items) && HOLDS.has(key)) { const items = clean(m.items, ROOM[key]), had = items.map((e, i) => (e && !takes(key, i, e[0], items) ? e : null)); had.forEach((e, i) => { if (e) { items[i] = null; this.s.spill(e[0], e[1], p.x, p.y + 1, p.z) } }); this.s.worldMeta([[k, { ...this.s.meta.get(k), items }]]) }
     else if (Array.isArray(m.items) && BOXES.has(key)) {
       const n = key.startsWith('furnace') ? 3 : key === 'grave' ? 41 : m.items.length > 27 ? 54 : 27, items = clean(m.items, n), q: Meta = { items }
       if (n === 41) {
@@ -389,7 +396,7 @@ export class Sim {
       if (twin) this.s.worldMeta([[k, { items: items.slice(0, 27) }], [posKey(...twin), { items: items.slice(27) }]])
       else this.s.worldMeta([[k, n === 54 ? { items: items.slice(0, 27) } : q]])
     }
-    if (shut) { this.locks.delete(k); if (!MILLS.has(key)) this.s.all({ t: 'lid', x, y, z, on: false }) }
+    if (shut) { this.locks.delete(k); if (!MILLS.has(key) && !HOLDS.has(key)) this.s.all({ t: 'lid', x, y, z, on: false }) }
   }
   private glow(x: number, y: number, z: number, on: boolean) { const s = this.s.world.get(x, y, z), key = defOf(s).key, want = on ? 'furnace_lit' : 'furnace'; if (key.startsWith('furnace') && key !== want) { this.quiet = true; this.draft.set(x, y, z, S(want, variantOf(s))); this.flush(); this.quiet = false } }
   private furnaces(dt: number) {
@@ -458,7 +465,7 @@ export class Sim {
       s.vy -= GRAV[s.k] * w.scale * dt; s.vx *= drag; s.vy *= drag; s.vz *= drag
       const l = Math.hypot(s.vx, s.vy, s.vz) * dt, d = [s.vx * dt / l, s.vy * dt / l, s.vz * dt / l]
       if (s.t > 30 || s.y < -10 || !w.has(Math.floor(s.x), Math.floor(s.z)) || !(l > 0)) { this.shots.delete(s.id); this.s.all({ t: 'land', id: s.id }); continue }
-      const h = raycast(w, s.x, s.y, s.z, d[0], d[1], d[2], l, (q) => !SOLID[q])
+      const h = probe(w, this.s.rigs, [s.x, s.y, s.z], d as V3, l, (q) => !SOLID[q])
       let best = h ? h.dist : l, who: Player | Mob | null = null
       const test = (o: { x: number; y: number; z: number }, r: number, tall: number) => { // slab test against an upright box
         let a = 0, b = best
@@ -494,29 +501,19 @@ export class Sim {
     if (this.s.env.weather === 'clear' || this.s.lightAt(x, y, z) >> 4 < 15) return false
     return this.s.world.def.type !== 'standard' || !DRY.has(biomes[this.s.biomeAt(x, z)]?.key ?? '')
   }
-  /** Rays outwards from the middle, each losing strength to what it passes through. */
-  explode(x: number, y: number, z: number, power: number, by: string, grief: boolean, all = false) {
-    const w = this.s.world, gone = new Map<number, [number, number, number, number]>()
-    if (grief && !FLUID[w.get(Math.floor(x), Math.floor(y), Math.floor(z))]) for (let a = 0; a < 12; a++) for (let b = 0; b < 12; b++) for (let c = 0; c < 12; c++) {
-      if (a && a < 11 && b && b < 11 && c && c < 11) continue
-      let dx = a / 5.5 - 1, dy = b / 5.5 - 1, dz = c / 5.5 - 1, f = power * (0.7 + R() * 0.6)
-      const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l
-      for (let X = x, Y = y, Z = z; f > 0; f -= 0.225, X += dx * 0.3, Y += dy * 0.3, Z += dz * 0.3) {
-        const i = Math.floor(X), j = Math.floor(Y), k = Math.floor(Z), s = w.get(i, j, k)
-        if (!s || !w.inside(i, j, k)) continue
-        const h = defOf(s).key === 'grave' && this.s.meta.get(posKey(i, j, k))?.items ? -1 : mineOf(defOf(s)).hard, res = FLUID[s] ? 100 : h < 0 ? 1e9 : h >= 50 ? 1200 : h >= 1.5 ? 6 : h
-        f -= (res + 0.3) * 0.3
-        if (f > 0 && FLUID[s] === 0) gone.set(posKey(i, j, k), [i, j, k, s])
-      }
-    }
-    this.s.all({ t: 'boom', x, y, z, p: power })
-    const cover = (o: { x: number; y: number; z: number }, h: number) => { let n = 0; for (const q of [0.1, 0.5, 0.95]) { const d = Math.hypot(o.x - x, o.y + h * q - y, o.z - z); if (!raycast(w, x, y, z, (o.x - x) / d, (o.y + h * q - y) / d, (o.z - z) / d, d, (s) => !SOLID[s])) n++ } return n / 3 }
-    const dmg = (d: number, c: number) => { const i = Math.max(0, 1 - d / (power * 2)) * c; return Math.floor(((i * i + i) / 2) * 7 * power * 2 + (i > 0 ? 1 : 0)) }
-    for (const p of this.players) { const d = Math.hypot(p.x - x, p.y + 0.9 - y, p.z - z); if (d < power * 2) { const n = dmg(d, cover(p, 1.8)), h = Math.hypot(p.x - x, p.z - z) || 1; if (n) this.s.tell(p, { t: 'hurt', n, kind: 'blast', by: by || undefined, kx: (p.x - x) / h, kz: (p.z - z) / h, kb: 1 + (1 - d / (power * 2)), from: [x, z] }) } }
-    for (const m of [...this.mobs.list.values()]) { const d = Math.hypot(m.x - x, m.y + m.h / 2 - y, m.z - z); if (d < power * 2) { const n = dmg(d, cover(m, m.h)), h = Math.hypot(m.x - x, m.z - z) || 1; m.hurtT = 0; if (n) this.mobs.strike(m, n, { kx: (m.x - x) / h, kz: (m.z - z) / h, kb: 1.3, kind: 'blast' }) } }
-    this.mobs.noise(x, y, z, 32, true)
+  /** A blast, in the land and in everything that moves near it. */
+  explode(x: number, y: number, z: number, power: number, by: string, grief: boolean, all = false) { this.s.works.arms?.harm.blast(x, y, z, power, { by, breaks: grief && !this.s.env.locked, share: all ? 1 : 1 / power }) }
+  /** Blocks of the land that something broke. Some of them can be picked up, chests spill, TNT goes off as well. */
+  wreck(l: [number, number, number, number][], by: string, share: number) {
     let n = 0
-    for (const [i, j, k, s] of gone.values()) { if (defOf(s).key === 'tnt') { this.prime(i, j, k, 0.5 + R(), by); continue } this.draft.set(i, j, k, 0); if (defOf(s).key === 'flag') { const id = this.s.meta.get(posKey(i, j, k))?.flag; if (id && n++ < 90) this.s.spill(id, 1, i + 0.5, j + 0.4, k + 0.5) } if (BOXES.has(defOf(s).key)) { const m = this.box(i, j, k); for (const e of m?.items ?? []) if (e) this.s.spill(e[0], e[1], i + 0.5, j + 0.4, k + 0.5, 0, 2, 0, 0, e[2]); this.s.worldMeta([[posKey(i, j, k), null]]) } if ((all || R() < 1 / power) && n++ < 90) for (const [id, c] of dropsOf(s, { kind: mineOf(defOf(s)).tool, tier: 'diamond' })) this.s.spill(id, c, i + 0.5, j + 0.4, k + 0.5, (R() - 0.5) * 3, 2, (R() - 0.5) * 3) }
+    for (const [i, j, k, s] of l) {
+      const d = defOf(s); if (d.key === 'tnt') { this.prime(i, j, k, 0.5 + R(), by); continue }
+      if (d.shape === 'fluid') continue
+      this.draft.set(i, j, k, 0)
+      if (d.key === 'flag') { const id = this.s.meta.get(posKey(i, j, k))?.flag; if (id && n++ < 90) this.s.spill(id, 1, i + 0.5, j + 0.4, k + 0.5) }
+      if (BOXES.has(d.key)) { const m = this.box(i, j, k); for (const e of m?.items ?? []) if (e) this.s.spill(e[0], e[1], i + 0.5, j + 0.4, k + 0.5, 0, 2, 0, 0, e[2]); this.s.worldMeta([[posKey(i, j, k), null]]) }
+      if (R() < share && n++ < 90) for (const [id, c] of dropsOf(s, { kind: mineOf(d).tool, tier: 'diamond' })) this.s.spill(id, c, i + 0.5, j + 0.4, k + 0.5, (R() - 0.5) * 3, 2, (R() - 0.5) * 3)
+    }
     this.flush()
   }
 

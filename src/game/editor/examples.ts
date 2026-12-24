@@ -1,4 +1,5 @@
 import { pinState } from '../../content/blocks'
+import { shellId, type Shell } from '../../weapons/design'
 import type { At, Bench, Preset } from './bench'
 import { dye } from './flyers'
 
@@ -15,7 +16,30 @@ function works(b: Bench, key: string, items: [string, number][]) {
 /** Four wheels under a floor. */
 const wheels = (b: Bench, x: number, y: number, z0: number, z1: number) => { for (const z of [z0, z1]) { b.put(-x, y, z, 'wheel', 1); b.put(x, y, z, 'wheel', 3) } }
 
+/** A shell by the parts that matter. */
+export const round = (size: 0 | 1 | 2, fill: Shell['fill'], o: Partial<Shell> = {}) => shellId({ size, fill, fuse: 'i', at: 0, drive: 'n', guide: 'n', ...o })
+/** The tube of a cannon that points north, with its breech at the back. `n` rings of `wall` around a hole of one block, and one more around the breech, which holds it all together. */
+export function gunTube(b: Bench, x: number, y: number, z: number, n: number, wall: string | ((ring: number) => string)) { b.put(x, y, z, 'breech', NORTH); for (let i = 0; i <= n; i++) { const w = typeof wall === 'string' ? wall : wall(i); for (const [u, v] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) b.put(x + u, y + v, z - i, w) } }
+
 export const EXAMPLES: Preset[] = [
+  // ------------------------------------------------------------ weapons
+  { id: 'ex_breech', name: 'A cannon on a turntable', group: G, text: 'Sit down in the gunner\'s seat and look where the shell should go. The hub turns the platform, the hinge raises the barrel, and a click fires.', draw(b) {
+    b.box(-2, 0, -2, 2, 0, 2, (x, _y, z) => (Math.abs(x) === 2 && Math.abs(z) === 2 ? 'stone_brick_slab' : 'stone_brick')); b.put(0, 0, 0, 'hub', UP, { mode: 'aim', speed: 60 })
+    b.box(-2, 1, -1, 2, 1, 3, 'oak_planks'); b.box(0, 2, 3, 0, 3, 3, 'steel'); b.put(0, 3, 2, 'hinge', pinState(NORTH, 0), { mode: 'aim', from: 0, to: 45, speed: 45 }); b.put(2, 2, 2, 'seat', 2, { role: 'gunner' })
+    gunTube(b, 0, 3, 1, 5, (i) => (i === 5 ? 'brass' : 'steel')); b.chest(-1, 3, 1, WEST, [[round(1, 'b'), 16], ['blast_powder', 64], ['blast_powder', 32]], 'barrel')
+    b.glue([-2, 1, -1, 2, 1, 3], [0, 2, 3, 0, 3, 3], [0, 3, 2, 0, 3, 2], [2, 2, 2, 2, 2, 2]); b.glue([-1, 2, -4, 1, 4, 1])
+  } },
+  { id: 'ex_shell', name: 'A charge and a lever', group: G, text: 'A shell stands in front of a wall. Step back, and throw the lever. Behind the wall lies a mine: do not go there.', draw(b) {
+    b.box(-4, 0, -1, 4, 3, -1, (x, y) => (y === 3 && x & 1 ? null : 'cobble')); const s = b.put(0, 0, 0, 'shell', UP); b.note(s, { shell: round(1, 'b') }); b.box(-1, 0, 8, 1, 1, 8, 'stone_brick'); b.link(b.put(0, 0, 9, 'lever', UP), s)
+    b.note(b.put(0, 0, -10, 'shell', UP), { shell: round(1, 'b', { fuse: 'n' }) })
+  } },
+  { id: 'ex_hardpoint', name: 'A rack with rockets', group: G, text: 'The button lets one rocket go, the lever all of them. They fly into the planks over there.', draw(b) {
+    for (const x of [-1, 2]) b.box(x, 0, 0, x, 2, 0, 'steel'); b.box(-1, 3, 0, 2, 3, 0, 'steel'); const l = [0, 1].map((x) => { const h = b.put(x, 2, 0, 'hardpoint', DOWN); b.note(h, { items: Array.from({ length: 4 }, () => [round(0, 'b', { drive: 'r' }), 1]) }); return h })
+    b.box(-3, 0, 5, 3, 0, 5, 'stone_brick'); b.link(b.put(-1, 1, 5, 'button', UP), l); b.link(b.put(2, 1, 5, 'lever', UP), l, '', 'all'); b.box(-3, 0, -24, 4, 5, -24, 'oak_planks')
+  } },
+  { id: 'ex_weapon_bench', name: 'A corner for making shells', group: G, text: 'Take what you need out of the barrels, and choose what to make at the bench.', draw(b) {
+    b.box(-2, 0, -1, 2, 2, -1, 'stone_brick'); b.put(0, 0, 0, 'weapon_bench', 1); b.chest(-1, 0, 0, SOUTH, [['plate', 64], ['blast_powder', 64], ['steel', 32], ['gear', 32], ['circuit', 32], ['aluminum_ingot', 32], ['copper_ingot', 32]], 'barrel'); b.chest(1, 0, 0, SOUTH, [['ember_dust', 32], ['charcoal', 32], ['sulfur', 32], ['iron_nugget', 64], ['azurite', 16]], 'barrel'); b.put(0, 2, 0, 'lantern')
+  } },
   // ------------------------------------------------------------ signals
   { id: 'ex_cable', name: 'A lever, a cable, a lamp', group: G, text: 'Throw the lever: the signal runs along the cable.', draw(b) { b.put(0, 0, 0, 'lever', UP); b.cable('red', DOWN, [1, 0, 0], [4, 0, 0], [4, 0, 2]); b.put(4, 0, 3, 'lamp_off') } },
   { id: 'ex_cable_bundle', name: 'Two colors through one wall', group: G, text: 'The bundle carries red and blue side by side. Each lamp listens to its own color.', draw(b) {

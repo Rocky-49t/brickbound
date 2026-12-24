@@ -12,6 +12,10 @@ import type { Drive } from '../motion/drive'
 import type { PNet } from '../works/power'
 import type { Game } from './game'
 import { HUES } from './workshop'
+import { hungAt, noseAt } from '../weapons/arms'
+import { isMine, readShell } from '../weapons/design'
+import { looksOf } from '../weapons/look'
+import { BUSY } from '../works/works'
 
 const X: V3 = [1, 0, 0], Y: V3 = [0, 1, 0]
 // ---------------------------------------------------------------- shapes, in sixteenths of a block around their middle
@@ -57,6 +61,24 @@ const hoop = (o: Shape, r1: number, r0: number, x0: number, x1: number, c: strin
   }
   return o
 }
+/** Something turned on a lathe, standing up: height, radius, and the color from there to the next ring. */
+function turned(o: Shape, l: [number, number, string][], n = 14, up = 0) {
+  const at = (i: number, r: number, y: number) => { const a = (i / n) * Math.PI * 2; return [Math.cos(a) * r, y + up, Math.sin(a) * r] }
+  for (let j = 0; j + 1 < l.length; j++) {
+    const [y0, r0, c0] = l[j], [y1, r1] = l[j + 1], c = colour(c0), h = Math.max(1, Math.round(y1 - y0)), w = Math.max(1, Math.round((Math.PI * 2 * Math.max(r0, r1)) / n)), k = Math.hypot(y1 - y0, r0 - r1) || 1
+    for (let i = 0; i < n; i++) { const a = ((i + 0.5) / n) * Math.PI * 2; face(o, [(Math.cos(a) * (y1 - y0)) / k, (r0 - r1) / k, (Math.sin(a) * (y1 - y0)) / k], [at(i, r0, y0), at(i, r1, y1), at(i + 1, r1, y1), at(i + 1, r0, y0)], [[0, 0], [0, h], [w, h], [w, 0]], w, h, c, M) }
+  }
+  for (const e of [0, 1]) { const [y, r, c] = l[e ? l.length - 1 : 0], ps: number[][] = [], uv: number[][] = [], d = Math.max(1, Math.round(r * 2)); for (let i = 0; i < n; i++) { const p = at(e ? n - i : i, r, y); ps.push(p); uv.push([p[0] + r, p[2] + r]) } face(o, [0, e ? 1 : -1, 0], ps, uv, d, d, colour(e ? l[l.length - 2][2] : c), M) }
+  return o
+}
+/** A shell of any design, nose up, around its middle. What is dropped has fins. */
+function shellShape(id: string, falls: boolean): Shape {
+  const d = readShell(id), o = shape(); if (!d) return o
+  const L = looksOf(d, falls), h = L.long / 2; turned(o, L.rings.map(([y, r, c]) => [y * L.long, r * L.r, c]), d.size ? 16 : 12, -h)
+  boxes(o, L.fins.map((f) => [f[0], f[1] - h, f[2], f[3], f[4] - h, f[5], f[6], f[7]] as ABox))
+  if (L.horns) for (const [x, y, z] of [[1, 0.35, 0], [-1, 0.35, 0], [0, 0.35, 1], [0, 0.35, -1], [0.7, 0.8, 0.7], [-0.7, 0.8, 0.7], [0.7, 0.8, -0.7], [-0.7, 0.8, -0.7]]) { const k = L.r / Math.hypot(x, y, z), w = Math.max(0.5, L.r * 0.13), c = [x * k, y * k, z * k]; boxes(o, [[c[0] - w, c[1] - w, c[2] - w, c[0] + w, c[1] + w, c[2] + w, L.horns, M]]) }
+  return o
+}
 const RED = '#a8322a', RUB = '#2c2d31', LUG = '#212226', STEEL = '#9aa4ae', DARK = '#434a54', BRASS = '#c9a04a', WOOD = '#8a6842', M = MAT.metal, L = MAT.leather
 const SHAPES: Record<string, () => Shape> = {
   // One block across, five sixteenths wide.
@@ -80,7 +102,9 @@ const SHAPES: Record<string, () => Shape> = {
   thin: () => boxes(shape(), [[-1, 0, -1, 1, 16, 1, STEEL, M]]),
   plate: () => boxes(shape(), [[-8, -3, -8, 8, 0, 8, WOOD, MAT.cloth]]),
   dark: () => boxes(shape(), [[-6, 0, -4, 6, 0.4, 4, '#10151c']]),
-  fill: () => boxes(shape(), [[-10, 0, -2.6, 0, 0.3, 2.6, '!#5fe08a']]), fillr: () => boxes(shape(), [[-10, 0, -2.6, 0, 0.3, 2.6, '!#f07a52']]),
+  fill: () => boxes(shape(), [[-10, 0, -2.6, 0, 0.3, 2.6, '!#5fe08a']]), fillr: () => boxes(shape(), [[-10, 0, -2.6, 0, 0.3, 2.6, '!#f07a52']]), filly: () => boxes(shape(), [[-10, 0, -2.6, 0, 0.3, 2.6, '!#e9b44a']]),
+  spark: () => boxes(shape(), [[-1.2, -1.2, -1.2, 1.2, 1.2, 1.2, '!#fff3cf']]),
+  screw: () => { const o = shape(); turned(o, [[-0.8, 0.9, BRASS], [0.8, 0.9, BRASS], [1.6, 0.3, BRASS]]); for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), n = o.pos.length; boxes(o, [[0.4, -0.3, -0.9, 4.2, 0.3, 0.9, BRASS, M]]); for (let j = n; j < o.pos.length; j += 3) { const x = o.pos[j], z = o.pos[j + 2]; o.pos[j] = x * c - z * s; o.pos[j + 2] = x * s + z * c; const u = o.nor[j], w = o.nor[j + 2]; o.nor[j] = u * c - w * s; o.nor[j + 2] = u * s + w * c } } return o },
   segh: () => boxes(shape(), [[-0.85, 0, -0.28, 0.85, 0.3, 0.28, '!#ffb84d']]), segv: () => boxes(shape(), [[-0.28, 0, -1.02, 0.28, 0.3, 1.02, '!#ffb84d']]),
   needle: () => boxes(shape(), [[-0.5, 0, -0.6, 0.5, 0.5, 5.6, '#cf3a33'], [-1.2, 0, -1.2, 1.2, 0.8, 1.2, DARK, M]]),
   flap: () => boxes(shape(), [[-8, -1, -13, 8, 1, 0, '#d5dce3', M]]),
@@ -134,7 +158,7 @@ export const upTo = (d: V3): Quat => { const c = cross(Y, d), l = len(c); if (l 
 /** Which strokes of a figure are lit: top, upper right, lower right, bottom, lower left, upper left, middle. */
 const SEVEN: Record<string, number[]> = { 0: [0, 1, 2, 3, 4, 5], 1: [1, 2], 2: [0, 1, 6, 4, 3], 3: [0, 1, 6, 2, 3], 4: [5, 6, 1, 2], 5: [0, 5, 6, 2, 3], 6: [0, 5, 4, 3, 2, 6], 7: [0, 1, 2], 8: [0, 1, 2, 3, 4, 5, 6], 9: [6, 5, 0, 1, 2, 3], '-': [6] }
 const TREAD = (c: { track?: unknown; look?: unknown } | undefined) => (c?.track ? 'roller' : c?.look === 'spoke' ? 'spoke' : c?.look === 'wood' ? 'cart' : 'tire')
-const ROUND = new Set(['shaft', 'gearbox', 'crank', 'crusher', 'saw', 'mixer', 'press', 'drill_head', 'steam_engine', 'combustion_engine', 'motor', 'generator', 'winch', 'gauge', 'piston', 'slider', 'burner', 'headlight', 'rail_truck', 'hinge'])
+const SEEN = 52, ROUND = new Set(['breech', 'hardpoint', 'shell', 'shaft', 'gearbox', 'crank', 'crusher', 'saw', 'mixer', 'press', 'drill_head', 'steam_engine', 'combustion_engine', 'motor', 'generator', 'winch', 'gauge', 'piston', 'slider', 'burner', 'headlight', 'rail_truck', 'hinge'])
 interface Spot { k: number; key: string; s: number; r: Rig | null; p: V3; a: number; at: number; lit: [number, number]; d: number }
 
 /** Everything on machines and vehicles that moves by itself: tires, tracks, shafts, rods, needles, flaps and beams of light. */
@@ -154,14 +178,17 @@ export class Gadgets {
     this.beamMat = r.raw(S.BEAM_VS, S.BEAM_FS, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
     r.models.add(this.group); r.models.add(this.glow)
   }
-  private of(name: string): Many { let m = this.many.get(name); if (!m) { if (name === 'beam') { const c = new THREE.CylinderGeometry(1, 0.03, 1, 20, 6, true); c.translate(0, 0.5, 0); m = new Many(c, this.beamMat, this.glow, true) } else if (name === 'pool') m = new Many(geometry(SHAPES.pool()), this.poolMat, this.glow, true); else m = name.startsWith('glow') ? new Many(geometry(boxes(shape(), [[-8, -8, -8, 8, 8, 8, '!' + HUES[+name.slice(4)]]])), this.mat, this.glow, true) : new Many(geometry(SHAPES[name]()), this.mat, this.group); this.many.set(name, m) } return m }
+  private of(name: string): Many { let m = this.many.get(name); if (!m) { if (name === 'beam') { const c = new THREE.CylinderGeometry(1, 0.03, 1, 20, 6, true); c.translate(0, 0.5, 0); m = new Many(c, this.beamMat, this.glow, true) } else if (name === 'pool') m = new Many(geometry(SHAPES.pool()), this.poolMat, this.glow, true); else m = name.startsWith('glow') ? new Many(geometry(boxes(shape(), [[-8, -8, -8, 8, 8, 8, '!' + HUES[+name.slice(4)]]])), this.mat, this.glow, true) : new Many(geometry(name.startsWith('shell:') ? shellShape(name, false) : name.startsWith('bomb:') ? shellShape(name.slice(5), true) : name.startsWith('rock:') ? boxes(shape(), [[-5, -5, -5, 5, 5, 5, '#' + name.slice(5)]]) : SHAPES[name]()), this.mat, this.group); this.many.set(name, m) } return m }
   private put(name: string, p: V3, q: Quat, lit: [number, number], sx = 1, sy = sx, sz = sx) { const o = this.origin; this.of(name).put([p[0] - o[0], p[1] - o[1], p[2] - o[2]], q, sx, sy, sz, lit[0], lit[1]) }
+
+  /** Draws a shape for somebody else, before the frame is done. */
+  show(name: string, p: V3, q: Quat, lit: [number, number], sx = 1, sy = sx, sz = sx) { this.put(name, p, q, lit, sx, sy, sz) }
 
   /** Looks for machines close by, now and then. */
   private look() {
-    const g = this.g, F = g.session.works.finds, e = this.eye, near = 52, old = new Map(this.spots.map((s) => [s.k, s])), l: Spot[] = [], R = g.session.rigs, w = g.session.world
+    const g = this.g, F = g.session.works.finds, e = this.eye, near = SEEN, old = new Map(this.spots.map((s) => [s.k, s])), l: Spot[] = [], R = g.session.rigs, w = g.session.world
     for (const key of ROUND) for (const k of F.of(key)) {
-      const p = keyPos(k), r = R.at(p[0], p[2]) ?? null, c: V3 = [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5], q = r ? r.real(...c) : c, d = Math.hypot(q[0] - e[0], q[1] - e[1], q[2] - e[2]); if (d > near * (key === 'headlight' ? 4 : 1)) continue
+      const p = keyPos(k), r = R.at(p[0], p[2]) ?? null, c: V3 = [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5], q = r ? r.real(...c) : c, d = Math.hypot(q[0] - e[0], q[1] - e[1], q[2] - e[2]); if (d > near * (key === 'headlight' ? 4 : key === 'hardpoint' ? 3 : 1)) continue
       const had = old.get(k), s = w.get(...p); l.push({ k, key, s, r, p: c, a: had?.a ?? 0, at: had?.at ?? 0, lit: r ? had?.lit ?? [1, 0] : g.lightAt(c[0], c[1], c[2]), d })
     }
     l.sort((a, b) => a.d - b.d); this.spots = l.slice(0, 500)
@@ -199,6 +226,7 @@ export class Gadgets {
     for (const c of g.grapple.chutes(dt)) { const o = c.open, w = Math.sin(this.clock * 1.7) * 0.06, q = qmul(about(Y, c.yaw), about(X, w)); this.put('canopy', c.p, q, g.lightAt(...c.p), c.size * (0.25 + 0.75 * o), c.size * (0.55 + 0.45 * o), c.size * (0.25 + 0.75 * o)) }
     // Cables glow with their signal.
     if (this.g.workshop) for (const q of this.g.workshop.glowing) this.put('glow' + q.hue, q.r ? q.r.real(...q.at) : q.at, q.r ? q.r.O : NOTURN, [1, 0], q.size[0] + 0.012, q.size[1] + 0.012, q.size[2] + 0.012)
+    g.arms.draw(this)
     for (const m of this.many.values()) m.done()
   }
 
@@ -225,6 +253,12 @@ export class Gadgets {
         this.put('cog', at(8, 6, 15.6), qmul(along([0, 0, 1], a), Y90), lit, 0.85); const t = this.clock * (17 + Math.min(12, Math.abs(rate) * 2)) + s.k % 5
         for (const [x, o] of [[4.5, 0], [11.5, Math.PI]]) this.put('valve', at(x, 14.05 + (going ? Math.max(0, Math.sin(t + o)) * 0.75 : 0), 8), going ? along([0, 0, 1], Math.sin(t * 1.3 + o) * 0.05) : q, lit); break
       }
+      case 'breech': { // a lamp that fills while it is loaded
+        const x = W.val(s.k + BUSY); if (x === undefined) break; const f = x < 0 ? 1 : x / 100; this.put('dark', at(8, -0.15, 3.4), q, lit, 0.72, 1, 0.42); if (f > 0) this.put(x < 0 ? 'fillr' : x >= 100 ? 'fill' : 'filly', at(12.2, -0.3, 3.4), q, [1, 1], f * 0.84, 1, 0.5); break }
+      case 'hardpoint': case 'shell': {
+        const S = this.g.session, m1 = S.meta.get(s.k)
+        if (s.key === 'shell') { const d = readShell(m1?.shell); if (d) { const L = looksOf(d), h = isMine(d) ? L.long * 0.36 : L.long / 2; this.put(m1!.shell!, at(8, 1 + h, 8), q, lit) } break }
+        const nose = spin(rq, noseAt(S, W, s.k)); m1?.items?.forEach((e, i) => { const d = readShell(e?.[0]); if (!d) return; const c = hungAt(S, W, s.k, i, d.size), p = r ? r.real(...c) : c; this.put(d.drive === 'n' ? 'bomb:' + e![0] : e![0], p, upTo(nose), lit); if (d.drive === 'p') this.put('screw', mad(p, nose, -looksOf(d).long / 32 - 0.03), upTo(nose), lit, 0.6 + d.size * 0.45) }); break }
       case 'motor': case 'generator': this.put('cog', at(8, 9, 15.3), qmul(along([0, 0, 1], a), Y90), lit, 0.7); break
       case 'rail_truck': { const d = r && this.g.session.works.drives.get(this.g.session.rigs.root(r).id); const w = d?.wheels.find((e) => e.k === s.k), roll = w?.roll ?? 0, sw = w && d ? qmul(r!.O, qmul(frame(d.side, d.fwd), about(Y, w.angle))) : q; for (const x of [-0.41, 0.41]) for (const z of [-0.25, 0.25]) this.put('rail', add(mid, spin(sw, [x, -3 / 16, z])), qmul(sw, about(X, -roll)), lit); break }
       case 'gauge': {

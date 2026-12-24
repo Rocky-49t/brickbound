@@ -44,7 +44,7 @@ export const hiBits = (n: number, t: number, light: number, d: BlockDef, turn = 
 
 const T = { planks: tile('oak_planks'), pillow: tile('enamel_white'), cobble: tile('cobble'), latch: tile('gold'), ash: tile('ember'), flame: tile('wick'), cactus: tile('cactus_side'), dark: tile('iron_dark'), curve: tile('rail_curve_0'), hue: { wool: CLOTH.map((c) => tile('wool_' + c[0])), wing: CLOTH.map((c) => tile('wing_' + c[0])), balloon: CLOTH.map((c) => tile('balloon_' + c[0])) } }
 /** Pictures on machines that shine by themselves. */
-const SHINES = new Set([...LAMPS.map((c) => 'headlight_on' + c), 'engine_fire', 'glow', 'logic_top_on', 'sensor_eye_on'].map(tile))
+const SHINES = new Set([...LAMPS.map((c) => 'headlight_on' + c), 'engine_fire', 'glow', 'logic_top_on', 'sensor_eye_on', 'target_eye_on', 'jet_hot_on', 'keeper_on'].map(tile))
 /** Tile and quarter-turn flag for one face of a block. */
 export function faceTile(s: number, dir: number, box = 0): [number, number] {
   const d = defOf(s), v = variantOf(s)

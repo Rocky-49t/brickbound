@@ -1,11 +1,13 @@
 import type { Slots } from '../net/codec'
 import { fuelOf, itemInfo, SMELT, STACK } from './items'
 import { MILL, MILL_IN } from '../works/makes'
+import { mostIn, takes } from '../factory/slots'
+import { ROOM } from '../content/blocks'
 import { craft, leftover, type Recipe, options, type Ing } from './recipes'
 
 /** `w` is wear: uses already spent on a tool. */
 export type Stack = { id: string; n: number; w?: number } | null
-export type BoxKind = 'chest' | 'chest2' | 'barrel' | 'furnace' | 'grave' | 'mill'
+export type BoxKind = 'chest' | 'chest2' | 'barrel' | 'furnace' | 'grave' | 'mill' | 'hold'
 export const HOTBAR = 9
 export const SLOTS = 36 // 0–8 hotbar, 9–35 backpack
 export const ARMOR0 = 36, OFF = 40, GRID = 41, OUT = 50, BOX = 60, ALL = BOX + 54
@@ -22,6 +24,8 @@ export class Inventory {
   /** 2 in the inventory, 3 at a crafting table. */
   grid = 2
   box: BoxKind | null = null
+  /** Which machine is open, for those that take only certain things. */
+  key = ''
   /** Called after any change. */
   changed: () => void = () => {}
   /** Called when the open container changed, or something was crafted. */
@@ -41,12 +45,13 @@ export class Inventory {
     if (i === OUT) return false
     if (this.box === 'grave' && i >= BOX) return false // things only come out of it
     if (this.box === 'mill' && i >= BOX) return i < BOX + MILL_IN
+    if (this.box === 'hold' && i >= BOX) return i < BOX + this.room0 && takes(this.key, i - BOX, id, this.boxItems())
     if (this.box === 'furnace' && i >= BOX) return i === BOX ? true : i === BOX + 1 ? fuelOf(id) > 0 : false
     return true
   }
   /** Slots that things only come out of. */
   private outAt(i: number) { return this.box === 'furnace' ? i === BOX + 2 : this.box === 'mill' ? i >= BOX + MILL_IN && i < BOX + MILL : false }
-  private room(i: number, id: string) { return i >= ARMOR0 && i < OFF ? 1 : maxOf(id) }
+  private room(i: number, id: string) { return i >= ARMOR0 && i < OFF ? 1 : this.box === 'hold' && i >= BOX ? mostIn(this.key, id) : maxOf(id) }
 
   // ------------------------------------------------------------ crafting
   private made: ReturnType<typeof craft> = null
@@ -108,10 +113,10 @@ export class Inventory {
     const s = this.slots[i], c = this.cursor
     if (this.outAt(i)) { if (s && (!c || (same(c, s) && c.n + s.n <= maxOf(s.id)))) { this.cursor = st(s.id, (c?.n ?? 0) + s.n); this.slots[i] = null; this.done(i) } return }
     if (c && !this.takes(i, c.id)) return
-    if (c && s && same(s, c) && maxOf(s.id) > 1) {
+    if (c && s && same(s, c) && this.room(i, s.id) > 1) {
       const move = Math.min(c.n, this.room(i, s.id) - s.n)
       this.slots[i] = st(s.id, s.n + move); this.cursor = st(c.id, c.n - move)
-    } else if (c && this.room(i, c.id) < c.n) { if (!s) { this.slots[i] = st(c.id, 1, c.w); this.cursor = st(c.id, c.n - 1) } } else { this.slots[i] = c; this.cursor = s }
+    } else if (c && this.room(i, c.id) < c.n) { if (!s) { const n = this.room(i, c.id); this.slots[i] = st(c.id, n, c.w); this.cursor = st(c.id, c.n - n) } } else { this.slots[i] = c; this.cursor = s }
     this.done(i)
   }
   right(i: number) {
@@ -146,8 +151,8 @@ export class Inventory {
     if (!s) return null
     let n = s.n
     const max = maxOf(s.id)
-    if (!s.w) for (let i = from; i < to && n; i++) { const t = this.slots[i]; if (t && same(t, s) && t.n < max) { const m = Math.min(n, max - t.n); this.slots[i] = st(s.id, t.n + m); n -= m } }
-    for (let i = from; i < to && n; i++) if (!this.slots[i] && this.takes(i, s.id)) { const m = Math.min(n, max); this.slots[i] = st(s.id, m, s.w); n -= m }
+    if (!s.w) for (let i = from; i < to && n; i++) { const t = this.slots[i]; if (t && same(t, s) && t.n < Math.min(max, this.room(i, s.id))) { const m = Math.min(n, this.room(i, s.id) - t.n); this.slots[i] = st(s.id, t.n + m); n -= m } }
+    for (let i = from; i < to && n; i++) if (!this.slots[i] && this.takes(i, s.id)) { const m = Math.min(n, max, this.room(i, s.id)); this.slots[i] = st(s.id, m, s.w); n -= m }
     return st(s.id, n, s.w)
   }
   private insertAny(s: Stack) { return this.insert(s, 0, SLOTS) }
@@ -165,7 +170,7 @@ export class Inventory {
   spreadTargets(over: number[]) {
     const c = this.cursor
     if (!c) return []
-    return over.filter((i) => { const s = this.slots[i]; return i !== OUT && !this.outAt(i) && this.takes(i, c.id) && (!s || (same(s, c) && s.n < maxOf(c.id))) }).slice(0, c.n)
+    return over.filter((i) => { const s = this.slots[i]; return i !== OUT && !this.outAt(i) && this.takes(i, c.id) && (!s || (same(s, c) && s.n < this.room(i, c.id))) }).slice(0, c.n)
   }
   /** Preview or apply a drag. Left spreads evenly, right places one each. */
   spread(over: number[], button: 0 | 2, apply = true): Map<number, number> {
@@ -271,13 +276,13 @@ export class Inventory {
   swapOff() { [this.slots[this.selected], this.slots[OFF]] = [this.slots[OFF], this.slots[this.selected]]; this.changed() }
 
   // ------------------------------------------------------------ opening and closing
-  open(o: { grid?: number; box?: BoxKind | null; items?: Slots }) {
-    this.grid = o.grid ?? 2; this.box = o.box ?? null
+  open(o: { grid?: number; box?: BoxKind | null; items?: Slots; key?: string }) {
+    this.grid = o.grid ?? 2; this.box = o.box ?? null; this.key = o.key ?? ''
     for (let i = BOX; i < ALL; i++) { const e = o.items?.[i - BOX]; this.slots[i] = e && itemInfo(e[0]) ? st(e[0], e[1], e[2]) : null }
     this.result(); this.changed()
   }
   /** How many slots the open container has. */
-  private get room0() { return this.box === 'furnace' ? 3 : this.box === 'chest2' ? 54 : this.box === 'grave' ? GRID : this.box === 'mill' ? MILL : 27 }
+  private get room0() { return this.box === 'furnace' ? 3 : this.box === 'chest2' ? 54 : this.box === 'grave' ? GRID : this.box === 'mill' ? MILL : this.box === 'hold' ? ROOM[this.key] ?? 1 : 27 }
   /** Contents of the open container, for saving. */
   boxItems(): Slots { return this.slots.slice(BOX, BOX + this.room0).map(pack) }
   /** Closing the window returns the cursor stack and the grid; whatever does not fit is returned for dropping. */

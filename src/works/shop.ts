@@ -1,3 +1,4 @@
+import { store } from '../factory/stock'
 import { B, defOf, DIR6, FLUID, isWater, ROT_DIR, SOLID, variantOf } from '../content/blocks'
 import { breakTime, dropsOf, mineOf } from '../content/survival'
 import { BatchBuilder, keyPos, posKey } from '../engine/world'
@@ -108,12 +109,7 @@ export class Shop {
   }
   /** Puts things into the first containers with room. Returns what is left over. */
   store(boxes: V3[], id: string, n: number): number {
-    for (const fresh of [false, true]) for (const b of boxes) {
-      const l = this.s.sim?.stock(...b); if (!l || !n) continue; const s = l.slice(); let any = false, len = s.length; if (defOf(this.w.get(...b)).key.startsWith('furnace')) { if (id !== s[0]?.[0] && s[0]) continue; len = 1 } if (isMill(defOf(this.w.get(...b)).key)) len = MILL_IN
-      for (let i = 0; i < len && n; i++) { const e = s[i]; if (e ? e[0] !== id || e[2] || e[1] >= maxOf(id) : !fresh) continue; const g = Math.min(n, maxOf(id) - (e?.[1] ?? 0)); s[i] = [id, (e?.[1] ?? 0) + g]; n -= g; any = true }
-      if (any) this.s.sim!.restock(...b, s)
-    }
-    return n
+    return store(this.s, boxes, id, n)
   }
   private crush(p: V3) { const q = this.s.rigs.real(p[0] + 0.5, p[1] - 0.6, p[2] + 0.5); if (SOLID[this.w.get(p[0], p[1] - 1, p[2])]) return; this.s.sim?.squash(q[0], q[1], q[2], 0.8, 6) }
 

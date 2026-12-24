@@ -70,9 +70,27 @@ describe('the examples of the handbook work: vehicles', () => {
     tried.add('ex_rail'); for (const on of [false, true]) { const g = await garage('ex_rail', { before: field(-60) }); if (on) g.lever(-2, 0, -4, true); g.k.go(1); const [x, , z] = g.r.P; g.drive(); g.ctl({ gas: 0.5 }); g.k.go(on ? 5 : 3.5); expect(g.r.P[2]).toBeLessThan(z - 3); if (on) expect(Math.abs(g.r.P[0] - x)).toBeGreaterThan(1.5); else expect(Math.abs(g.r.P[0] - x)).toBeLessThan(0.3) }
   })
 })
+describe('the examples of the handbook work: weapons', () => {
+  it('the cannon goes where its gunner looks, and hits', async () => {
+    const q = await ex('ex_breech'), wall = [[-6, 0], [6, 9]], A = q.k.works.arms!, seat = q.real(2, 2, 2); q.k.load(...far(q.real(0, 0, -40)), 2); q.k.build((put) => { for (let x = wall[0][0]; x <= wall[1][0]; x++) for (let y = wall[0][1]; y <= wall[1][1]; y++) put(...q.real(x, y, -40), q.B.brick) }); q.k.go(3); expect(q.k.works.signals!.vals.get(q.id(0, 3, 1) + 0.625)).toBe(100)
+    q.stand(2, 2, 2); q.k.fleet.sit(q.k.who, ...seat); q.k.go(0.3); const p = q.k.who, look = () => { const o: [number, number, number] = [p.x, p.y + 1.2, p.z], to = q.real(3, 5, -40), d = [to[0] - o[0], to[1] - o[1], to[2] - o[2]] as [number, number, number], l = Math.hypot(...d); A.aim(p, { o, d: d.map((v) => v / l), n: l }) }
+    for (let i = 0; i < 25; i++) { look(); q.k.go(0.1) } A.press(p.pid, 1 << KEY('fire')); q.k.go(0.2); A.press(p.pid, 0); q.k.go(2.5)
+    const gone: [number, number][] = []; for (let x = -6; x <= 6; x++) for (let y = 0; y <= 9; y++) if (!q.get(x, y, -40)) gone.push([x, y]); expect(gone.length).toBeGreaterThan(5); const mid = gone.reduce((a, g) => [a[0] + g[0] / gone.length, a[1] + g[1] / gone.length], [0, 0]); expect(Math.hypot(mid[0] - 3, mid[1] - 5)).toBeLessThan(1.6)
+  })
+  it('a lever sets off the charge, and somebody the mine', async () => {
+    const q = await ex('ex_shell'); q.k.go(1); expect(q.key(0, 0, 0)).toBe('shell'); q.lever(0, 0, 9, true); q.k.go(0.5); expect([q.key(0, 0, 0), q.key(0, 0, -1), q.key(0, 0, -10)]).toEqual(['air', 'air', 'shell'])
+    q.stand(0, 0, -8); q.k.go(1.5); expect(q.key(0, 0, -10)).toBe('air')
+  })
+  it('rockets fly from the rack into the planks', async () => {
+    const q = await ex('ex_hardpoint'), n = () => [0, 1].map((x) => items(q, x, 2, 0).filter(Boolean).length); q.k.go(0.5); expect(n()).toEqual([4, 4]); q.press(-1, 1, 5); q.k.go(0.3); expect(n()).toEqual([3, 3]); q.k.go(2); let gone = 0; for (let x = -3; x <= 4; x++) for (let y = 0; y <= 5; y++) if (q.key(x, y, -24) === 'air') gone++; expect(gone).toBeGreaterThan(4)
+    q.lever(2, 1, 5, true); q.k.go(4); expect(n()).toEqual([0, 0])
+  })
+  it('the bench stands ready', async () => { const q = await ex('ex_weapon_bench'); expect(q.key(0, 0, 0)).toBe('weapon_bench'); expect(count(q, [-1, 0, 0], 'blast_powder')).toBe(64) })
+})
 it('each example was tried', () => expect(EXAMPLES.map((e) => e.id).filter((e) => !tried.has(e!))).toEqual([]))
 
 import { KEYS } from '../../src/works/signals'
+const far = (p: number[]): [number, number] => [p[0], p[2]]
 const KEY = (k: string) => KEYS.indexOf(k as (typeof KEYS)[number])
 async function garageLike(id: string) { return { q: await ex(id) } }
 void posKey

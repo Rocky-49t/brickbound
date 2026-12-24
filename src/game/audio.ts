@@ -2,7 +2,7 @@ import type { SoundKind } from '../content/blocks'
 import type { Settings } from './settings'
 type Bus = 'effects' | 'ambience' | 'music' | 'ui'
 
-export type Fx = 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'crash' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'chute' | 'eject' | 'clank' | 'ratchet' | 'page' | 'chew' | 'hoof' | 'clop'
+export type Fx = 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'crash' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'chute' | 'eject' | 'clank' | 'ratchet' | 'page' | 'chew' | 'hoof' | 'clop' | 'gun1' | 'gun2' | 'gun3' | 'launch' | 'jet' | 'hit' | 'crack' | 'whizz' | 'seek' | 'locked' | 'deep'
 
 /** Sounds that go on for as long as something keeps asking for them. */
 export type Hum = 'horn' | 'whistle' | 'siren' | 'beep' | 'note' | 'diesel' | 'steam' | 'motor' | 'prop' | 'drill' | 'wind' | 'skid' | 'winch' | 'rails' | 'water' | 'road' | 'loose' | 'planks' | 'tracks'
@@ -203,6 +203,17 @@ class Sound {
       case 'boing': T('sine', 150, 420, 0.13, 0.35); T('sine', 420, 230, 0.2, 0.22, 0.12); T('triangle', 90, 60, 0.12, 0.3); break
       case 'fuse': B('highpass', 4000, 0.5, 1.4, 0.4); B('bandpass', 6000, 1, 1.4, 0.2); break
       case 'boom': T('sine', 95, 24, 1.1, 1.1); T('triangle', 60, 22, 1.4, 0.8); B('lowpass', 900, 0.5, 0.9, 1.4); B('lowpass', 260, 0.7, 1.6, 1.2, 0.05); this.grains(to, 9, 900, 1.2, 0.08, 0.4 * g, 0.9); break
+      case 'gun1': T('sine', 170, 46, 0.22, 0.9); B('lowpass', 2400, 0.6, 0.14, 1.2); B('bandpass', 900, 0.8, 0.3, 0.6, 0.02); B('highpass', 3200, 0.7, 0.05, 0.5); break
+      case 'gun2': T('sine', 120, 30, 0.6, 1.1); T('triangle', 78, 28, 0.7, 0.5); B('lowpass', 1600, 0.6, 0.3, 1.4); B('lowpass', 420, 0.7, 0.9, 0.9, 0.04); B('highpass', 2600, 0.7, 0.06, 0.4); break
+      case 'gun3': T('sine', 84, 20, 1.3, 1.3); T('triangle', 52, 19, 1.5, 0.9); B('lowpass', 1100, 0.5, 0.5, 1.6); B('lowpass', 240, 0.7, 1.9, 1.4, 0.05); B('bandpass', 1700, 0.9, 0.09, 0.5); this.grains(to, 6, 700, 1.2, 0.09, 0.3 * g, 1.2); break
+      case 'launch': B('bandpass', 700, 0.6, 1.1, 1); B('lowpass', 500, 0.7, 1.4, 0.9); B('highpass', 2400, 0.6, 0.5, 0.35, 0.04); T('sawtooth', 130, 70, 0.6, 0.14); break
+      case 'jet': B('bandpass', 620, 0.5, 0.22, 0.5); B('lowpass', 300, 0.8, 0.26, 0.5); break
+      case 'hit': T('sine', 150, 48, 0.16, 0.7); B('bandpass', 1500, 1, 0.1, 0.8); T('square', 420, 180, 0.05, 0.14); this.grains(to, 5, 2100, 0.6, 0.03, 0.4 * g, 0.3); break
+      case 'crack': B('highpass', 1900, 0.6, 0.12, 1.1); T('square', 260, 70, 0.1, 0.24); B('lowpass', 1200, 0.7, 0.3, 0.9, 0.01); this.grains(to, 9, 3600, 1.4, 0.025, 0.3 * g, 0.5); break
+      case 'whizz': T('sine', 1250, 620, 0.42, 0.13); B('bandpass', 1900, 3.5, 0.4, 0.34); break
+      case 'deep': T('sine', 70, 26, 1.2, 1.2); B('lowpass', 260, 0.8, 1.1, 1.3); B('lowpass', 900, 0.6, 1.4, 0.35, 0.12); break
+      case 'seek': T('square', 740, 740, 0.05, 0.05); break
+      case 'locked': T('square', 1180, 1180, 0.1, 0.05); break
       case 'chest': T('triangle', 150, 230, 0.2, 0.3); B('bandpass', 520, 3, 0.16, 0.4); break
       case 'chestshut': T('triangle', 210, 90, 0.13, 0.45); B('lowpass', 700, 0.8, 0.09, 0.6, 0.03); break
       case 'puff': B('lowpass', 1500, 0.4, 0.3, 0.4); break

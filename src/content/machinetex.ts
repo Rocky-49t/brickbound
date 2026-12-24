@@ -68,6 +68,32 @@ export function machineTiles(R: Record<string, Recipe | ((t: Tex) => void)>, { h
   R.saw_blade = (t) => { t.each(() => [hex('#c3ccd4'), 255]); disc(t, 7.5, 7.5, 12, (d, a) => mul(hex('#c3ccd4'), d < 2 ? 0.4 : 0.8 + Math.abs(Math.sin(a * 8)) * 0.25)) }
   R.drill = (t) => t.each((x, y) => mul(hex('#aeb7c0'), (x + y * 2) % 8 < 3 ? 0.55 : 0.95 + t.r() * 0.12))
   R.blueprint_top = on(planks(['#8a6a40', '#9a784a', '#a98554', '#b8925e']), (t) => { rect(t, 1, 2, 14, 13, hex('#2456a0')); const w = hex('#dcecff'); for (const [x0, y0, x1, y1] of [[3, 5, 10, 5], [3, 5, 3, 10], [3, 10, 12, 10], [10, 5, 12, 8], [12, 8, 12, 10], [6, 5, 6, 10]]) { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)); for (let i = 0; i <= n; i++) t.set(Math.round(x0 + ((x1 - x0) * i) / n), Math.round(y0 + ((y1 - y0) * i) / n), w) } })
+  // weapons
+  const GUN = '#4b545f', bolts = (t: Tex, r: number, n: number, c: RGB) => { for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + 0.3; t.set(Math.round(7.5 + Math.cos(a) * r), Math.round(7.5 + Math.sin(a) * r), c) } }
+  R.gunmetal = on(plate(GUN, false), (t) => { for (let x = 0; x < 16; x++) { t.shade(x, 5, 0.8); t.shade(x, 6, 1.14) } rivets(t, [[2, 2], [13, 2], [2, 12], [13, 12]], hex('#7d8894')) })
+  const door = (lit: boolean) => on(plate(GUN, false), (t: Tex) => { disc(t, 7.5, 7.5, 6.6, (d) => mul(hex(d > 5.4 ? DARK : STEEL), 1.1 - d * 0.05)); bolts(t, 5, 8, hex('#e2e8ec')); rect(t, 6, 3, 9, 12, hex(BRASS)); rect(t, 3, 7, 12, 8, hex(BRASS)); disc(t, 7.5, 7.5, 1.6, () => hex(lit ? '#7dff9a' : '#5b3a1a')) })
+  R.breech_door = door(false); R.breech_ready = door(true)
+  R.gun_bore = on(plate(GUN, false), (t) => disc(t, 7.5, 7.5, 7, (d) => (d > 5.6 ? mul(hex(STEEL), 1.05) : d > 4.6 ? hex('#2c3138') : hex('#0d0f12'))))
+  R.hardpoint = on(plate('#6f7a86', false), (t) => { for (let x = 0; x < 16; x++) for (const y of [12, 13]) t.set(x, y, hex((x + y) % 6 < 3 ? '#e9bd49' : '#2a2c31')); rivets(t, [[3, 3], [12, 3], [7, 6]], hex(STEEL)) })
+  R.weapon_top = on(plate('#59616c', false), (t) => { rect(t, 1, 2, 9, 13, hex('#39664a')); const c = hex('#c9a04a'); rect(t, 2, 4, 6, 5, c); t.set(7, 4, hex('#cf3a33')); t.set(7, 5, hex('#cf3a33')); rect(t, 2, 8, 5, 9, hex(STEEL)); t.set(6, 8, hex(STEEL)); t.set(6, 9, hex(STEEL)); rect(t, 2, 12, 8, 12, hex('#8a6a40')); rect(t, 11, 3, 13, 12, hex('#3d434c')); rivets(t, [[12, 4], [12, 10]], hex(STEEL)) })
+  const aimed = (lit: boolean) => on(plate(DARK, false), (t: Tex) => { disc(t, 7.5, 7.5, 6, (d) => (d > 5 ? hex(BRASS) : mix(hex(lit ? '#ffd9c8' : '#7d8f9c'), hex(lit ? '#ff3a1e' : '#22303a'), d / 5))); for (let i = 2; i < 14; i++) if (i < 6 || i > 9) { t.set(i, 7, hex('#14171c')); t.set(7, i, hex('#14171c')) } })
+  R.target_eye = aimed(false); R.target_eye_on = aimed(true)
+  R.radar_mesh = on(plate('#b9c2ca', false), (t) => { for (let y = 1; y < 15; y++) for (let x = 1; x < 15; x++) if (x % 3 && y % 3) t.set(x, y, hex('#59616c')) })
+  R.sonar = on(speckle(['#c9a21e', '#d9b32c', '#e8c43c'], 5, 0.3), (t) => { for (let x = 0; x < 16; x++) { t.set(x, 13, hex('#2a2c31')); t.set(x, 2, mul(hex('#e8c43c'), 1.15)) } })
+  R.camera_lens = on(plate(DARK, false), (t) => { disc(t, 7.5, 7.5, 6, (d) => (d > 4.8 ? hex(STEEL) : mix(hex('#5b7ec0'), hex('#0d1424'), d / 5))); t.set(5, 5, hex('#dcecff')); t.set(6, 5, hex('#a9c4ee')) })
+  R.screen = on(plate('#2d323a', false), (t) => { rect(t, 1, 1, 14, 14, hex('#0e1a1c'), 0.1); for (let i = 2; i < 6; i++) t.set(i, 8 - i, hex('#24403f')) })
+  R.ballast = on(plate('#8f98a3', false), (t) => { rect(t, 0, 6, 15, 10, hex('#2f7fc4')); for (let x = 0; x < 16; x++) { t.set(x, 7 + Math.round(Math.sin(x / 2.5)), hex('#bfe0ff')) } rivets(t, [[2, 2], [13, 2], [2, 13], [13, 13]], hex('#c8d0d9')) })
+  R.jet_side = on(plate('#a9b3bd', false), (t) => { for (const y of [3, 9, 14]) for (let x = 0; x < 16; x++) t.shade(x, y, 0.68); rect(t, 5, 5, 10, 7, hex('#3d434c')); rivets(t, [[2, 11], [7, 11], [13, 11]], hex('#c8d0d9')) })
+  R.jet_fan = (t) => { t.each(() => [hex('#7d8894'), 255]); disc(t, 7.5, 7.5, 7.6, (d, a) => (d > 6.8 ? hex('#c8d0d9') : d < 1.8 ? hex('#c9a04a') : mul(hex('#59616c'), 0.55 + 0.6 * (((a / (Math.PI * 2)) * 14 + d * 0.16 + 28) % 1)))) }
+  const nozzle = (lit: boolean) => (t: Tex) => { t.each(() => [hex('#59616c'), 255]); disc(t, 7.5, 7.5, 7.6, (d, a) => (d > 6.6 ? hex('#8b929c') : lit ? mix(hex('#fff4c8'), hex('#ff7a1e'), d / 6.6) : mul(hex('#2a2c31'), 0.7 + 0.5 * Math.abs(Math.sin(a * 6))))) }
+  R.jet_hot = nozzle(false); R.jet_hot_on = nozzle(true)
+  // moving things about
+  R.belt_side = on(plate('#5d6670', false), (t) => { for (let x = 1; x < 16; x += 4) { t.set(x, 11, hex(STEEL)); t.set(x + 1, 11, hex(STEEL)); t.set(x, 12, hex(DARK)); t.set(x + 1, 12, hex(DARK)) } })
+  R.belt = (t) => t.each((x, y) => mul(hex((y + Math.abs(x - 7.5)) % 8 < 2 ? '#8b8f98' : '#33363c'), 0.88 + t.r() * 0.16))
+  R.chute = on(plate('#7d8894', false), (t) => { for (let i = 0; i < 4; i++) for (let k = -i; k <= i; k++) t.set(7 + k, 11 - i, hex('#e9bd49')); rect(t, 6, 3, 8, 7, hex('#e9bd49')) })
+  R.chute_in = on(plate('#7d8894', false), (t) => { rect(t, 2, 2, 13, 13, hex('#1d2026')); frame(t, 1, 1, 14, 14, hex(STEEL)) })
+  const heart = (lit: boolean) => on(plate('#3d434c', false), (t: Tex) => { rect(t, 2, 2, 13, 13, hex(lit ? '#1b5a63' : '#20353a')); disc(t, 7.5, 7.5, 5, (d) => (d > 4 ? hex(lit ? '#5fe0d8' : '#35646a') : d > 2 ? hex(lit ? '#1b7a80' : '#24444a') : hex(lit ? '#e8fffb' : '#5b8f94'))) })
+  R.keeper = heart(false); R.keeper_on = heart(true)
   // rails: a bend from the south side to the east side, then the same turned
   const wood = pal(['#5f4526', '#74562f', '#8a683a']), iron = pal(['#7d848c', '#a5acb4', '#c9cfd5'])
   const turn = (f: (x: number, y: number) => [number, number], base: (put: (x: number, y: number, c: RGB) => void, t: Tex) => void) => (t: Tex) => { t.each(() => [hex('#8d949c'), 0]); base((x, y, c) => { const [a, b] = f(x, y); if (a >= 0 && a < 16 && b >= 0 && b < 16) t.set(a, b, c) }, t) }

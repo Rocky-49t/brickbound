@@ -11,10 +11,11 @@ import type { Session } from '../net/session'
 import { overlaps } from '../engine/physics'
 
 /** Settings of a mover with everything filled in. */
-export interface Track { kind: 'piston' | 'slider' | 'hinge' | 'hub'; /** Far end: blocks, or degrees. */ to: number; from: number; /** Blocks or degrees a second. */ speed: number; /** 'on': a signal sends it to its far end. 'set': the signal says how far. 'spin': it keeps turning. */ mode: 'on' | 'set' | 'spin' }
+export interface Track { kind: 'piston' | 'slider' | 'hinge' | 'hub'; /** Far end: blocks, or degrees. */ to: number; from: number; /** Blocks or degrees a second. */ speed: number; /** 'on': a signal sends it to its far end. 'set': the signal says how far. 'spin': it keeps turning. 'aim': it points where somebody looks. */ mode: 'on' | 'set' | 'spin' | 'aim' }
 export const LONGEST: Record<string, number> = { piston: 8, slider: 64 }
 export function trackOf(key: string, c: Cfg): Track {
   const n = (v: unknown, d: number, a: number, b: number) => clamp(Number(v ?? d) || (v === 0 ? 0 : d), a, b), kind = key as Track['kind']
+  if (c.mode === 'aim' && (kind === 'hinge' || kind === 'hub')) { const w = kind === 'hub' ? 180 : 60; return { kind, from: n(c.from, -w, -180, 180), to: n(c.to, w, -180, 180), speed: n(c.speed, 90, 5, 720), mode: 'aim' } }
   if (kind === 'hinge') return { kind, from: n(c.from, 0, -180, 180), to: n(c.to, 90, -180, 180), speed: n(c.speed, 90, 5, 720), mode: c.mode === 'set' ? 'set' : 'on' }
   if (kind === 'hub') return { kind, from: n(c.from, 0, -360, 360), to: n(c.to, 90, -360, 360), speed: n(c.speed, c.mode === 'spin' || !c.mode ? 60 : 90, 5, 1080), mode: c.mode === 'set' ? 'set' : c.mode === 'on' ? 'on' : 'spin' }
   return { kind, from: 0, to: n(c.to, kind === 'piston' ? 1 : 4, 1, LONGEST[kind]), speed: n(c.speed, kind === 'piston' ? 5 : 3, 0.25, 20), mode: c.mode === 'set' ? 'set' : 'on' }
@@ -26,7 +27,7 @@ export function poseAt(s: number, at: V3, t: number): { p: V3; q: Quat } {
   return key === 'hinge' || key === 'hub' ? { p: mid, q: t ? about(moverAxis(s), t * RAD) : [...NOTURN] } : { p: mad(mid, d, t), q: [...NOTURN] }
 }
 
-interface Move { k: number; t: number; goal: number; v: number; /** Hit something: how long it waits until it tries again. */ stuck: number; rig: number; spin: number }
+interface Move { k: number; t: number; goal: number; v: number; /** Hit something: how long it waits until it tries again. */ stuck: number; rig: number; spin: number; /** It is being pointed: it stays off the grid for so long. */ held?: number }
 /** Runs pistons, sliders, hinges and hubs. Only the host decides; the others see where things are. */
 export class Movers {
   private run = new Map<number, Move>()
@@ -50,6 +51,7 @@ export class Movers {
     if (!MOVERS.has(key)) return
     const c = this.s.meta.get(k)?.cfg ?? {}, tr = trackOf(key, c)
     const m = this.run.get(k) ?? { k, t: this.at(k), goal: 0, v: 0, stuck: 0, rig: this.kid(k)?.id ?? 0, spin: 0 }
+    if (tr.mode === 'aim') return
     if (tr.mode === 'spin') { m.spin = (v ?? 0) / 100; m.goal = m.t; if (m.spin || m.rig) this.run.set(k, m); return }
     m.spin = 0
     if (v === undefined && !(k in c)) { if (!this.run.has(k)) return; v = 0 }
@@ -60,6 +62,12 @@ export class Movers {
 
   /** Something other than a signal turns this hub. */
   start(k: number) { if (!this.run.has(k)) { const t = this.at(k); this.run.set(k, { k, t, goal: t, v: 0, stuck: 0, rig: this.kid(k)?.id ?? 0, spin: 0 }) } }
+  /** Points a mover: takes what is on it off the grid and turns it there. */
+  point(k: number, goal: number): boolean {
+    let m = this.run.get(k)
+    if (!m || !m.rig) { const t = this.at(k), r = this.kid(k) ?? this.lift(k, t); if (!r) return false; delete r.cfg.held; m = { k, t, goal: t, v: 0, stuck: 0, rig: r.id, spin: 0 }; this.run.set(k, m) }
+    m.goal = goal; m.held = 1.5; if (m.stuck > 0.1) m.stuck = 0.1; return true
+  }
   /** Takes the group on a mover off the grid, so that it can move. */
   lift(k: number, t: number, own = false): Rig | null {
     const at = keyPos(k), s = this.w.get(...at), key = defOf(s).key; if (!MOVERS.has(key) || !this.s.fleet) return null
@@ -183,12 +191,14 @@ export class Movers {
         this.put(r, s, at, m.t, m.t - was, dt); this.say(m.k, { moving: 100, stuck: 0 }); continue
       }
       if (m.stuck > 0) { m.stuck -= dt; if (m.stuck > 0) { if (r) this.put(r, s, at, m.t, 0, dt); continue } }
+      if (m.held && m.held > 0) m.held -= dt
       const left = m.goal - m.t
       if (Math.abs(left) < 1e-4) {
         const grid = tr.kind === 'hinge' || tr.kind === 'hub' ? Math.abs(m.t / 90 - Math.round(m.t / 90)) < 1e-4 : Math.abs(m.t - Math.round(m.t)) < 1e-4
         m.v = 0
         if (r) this.put(r, s, at, m.t, 0, dt)
         this.say(m.k, { moving: 0, stuck: 0, start: Math.abs(m.t - tr.from) < 1e-3 ? 100 : 0, end: Math.abs(m.t - tr.to) < 1e-3 ? 100 : 0 })
+        if (m.held && m.held > 0) continue
         this.run.delete(m.k)
         if (r && grid && !this.rigs.kids(r.id).length) { r.still = 9; if (!this.settle(r, m.t)) r.cfg.held = true }
         continue

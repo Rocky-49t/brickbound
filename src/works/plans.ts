@@ -53,7 +53,7 @@ export const isIt = (want: string, id: string) => (want === '#flag' ? isFlag(id)
 export const wantName = (id: string) => (id === '#flag' ? 'Any flag' : itemInfo(id)?.name ?? id)
 /** What is written on a block, without anything that has worth. */
 export function bare(m: Meta, key: string): Meta | null {
-  const { items: _, tank: _t, fire: _f, heat: _h, cook: _c, at: _a, tie: _i, hook: _o, plan: _p, ...n } = m
+  const { items: _, tank: _t, fire: _f, heat: _h, cook: _c, at: _a, tie: _i, hook: _o, plan: _p, hurt: _u, ...n } = m
   if (n.cfg && (MOVERS.has(key) || key === 'winch')) { const { t: _1, n: _2, out: _3, ...c } = n.cfg; n.cfg = c }
   if (n.cfg && !Object.keys(n.cfg).length) delete n.cfg
   return Object.keys(n).length ? n : null

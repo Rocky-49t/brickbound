@@ -7,8 +7,8 @@ import type { Meta, Waypoint } from '../net/codec'
 import type { Panel } from './pilot'
 import type { View } from './workshop'
 
-export type Screen = 'none' | 'pause' | 'inventory' | 'chat' | 'emotes' | 'players' | 'map' | 'sign' | 'options' | 'game' | 'prefabs' | 'dead' | 'sleep' | 'feedback' | 'trade' | 'loom' | 'machine' | 'blueprint' | 'handbook'
-export type Bench = '' | 'table' | 'chest' | 'chest2' | 'barrel' | 'furnace' | 'grave' | 'mill'
+export type Screen = 'none' | 'pause' | 'inventory' | 'chat' | 'emotes' | 'players' | 'map' | 'sign' | 'options' | 'game' | 'prefabs' | 'dead' | 'sleep' | 'feedback' | 'trade' | 'loom' | 'weapons' | 'machine' | 'blueprint' | 'handbook'
+export type Bench = '' | 'table' | 'chest' | 'chest2' | 'barrel' | 'furnace' | 'grave' | 'mill' | 'hold'
 export interface ChatLine { id: number; from: string; text: string; kind: 'chat' | 'info' | 'announce' | 'whisper'; role?: Role; to?: string; sent?: boolean; at: number }
 export interface Seat { pid: number; name: string; role: Role; admin: boolean; ping: number; host: boolean; me: boolean; relayed: boolean; avatar: Avatar }
 const START = {
@@ -30,6 +30,8 @@ const START = {
   sign: null as null | { x: number; y: number; z: number; meta: Meta; floating: boolean; /** Where in a split block a small sign is, 0–15 each way. */ cell?: [number, number, number] },
   link: null as null | { count: number; from: string; out: string; more: boolean }, loom: null as null | { x: number; y: number; z: number },
   trade: null as null | TradeView, charge: 0,
+  /** Where a seeker sees its target on the screen, and how sure it is of it. */
+  lock: null as null | { x: number; y: number; f: number; full: boolean }, /** Is there anything to fire on the vehicle one sits in? */ armed: false,
   /** The animal being ridden: its health, and speed and jump from 0 to 1. */
   mount: null as null | { hp: number; full: number; speed: number; jump: number; pace: number; leap: number; tame: boolean; hurt: number },
   /** The vehicle one sits in, and where on the screen its nose points. */

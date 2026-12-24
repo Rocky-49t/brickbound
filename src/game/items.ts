@@ -3,6 +3,7 @@ import { mainOf, readFine } from '../engine/fine'
 import { TIERS } from '../content/survival'
 import { EXAMPLES, flagId, readFlag, SIZES } from '../content/flags'
 import { sprite, SPRITE } from '../content/sprites'
+import { isShell, readShell, shellId, shellName, shellText, STACKS, STARTERS } from '../weapons/design'
 
 export interface ToolDef { id: string; name: string; hint: string; icon: string }
 /** Tools that only builders use. */
@@ -20,7 +21,7 @@ export const TOOLS: ToolDef[] = [
   { id: 'tool:stamp', name: 'Prefab Stamp', hint: 'Right-click to place a saved prefab', icon: 'stamp' },
 ]
 export type ItemCat = Category | 'Materials' | 'Food' | 'Gear' | 'Creatures' | 'Tools'
-export type Kind = 'pick' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'bow' | 'shears' | 'rod' | 'shield' | 'armor' | 'food' | 'bucket' | 'steel' | 'egg' | 'throw' | 'raft' | 'glider' | 'spyglass' | 'seed' | 'meal' | 'dye' | 'saddle' | 'map' | 'hook' | 'chute' | 'handbook'
+export type Kind = 'pick' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'bow' | 'shears' | 'rod' | 'shield' | 'armor' | 'food' | 'bucket' | 'steel' | 'egg' | 'throw' | 'raft' | 'glider' | 'spyglass' | 'seed' | 'meal' | 'dye' | 'saddle' | 'map' | 'hook' | 'chute' | 'handbook' | 'shell'
 export interface ItemInfo {
   id: string; name: string; cat: ItemCat; max: number
   /** Block this places, or 0. */
@@ -130,12 +131,21 @@ function carvedInfo(id: string): ItemInfo | undefined {
   carved.set(id, i)
   return i
 }
-export const itemInfo = (id: string) => info.get(id) ?? (isFlag(id) ? flags.get(id) ?? flagInfo(id) : isCarved(id) ? carvedInfo(id) : undefined)
+/** Shells carry their design in their name, too. */
+const shells = new Map<string, ItemInfo | undefined>()
+function shellInfo(id: string): ItemInfo | undefined {
+  if (shells.has(id)) return shells.get(id)
+  if (shells.size > 500) shells.clear()
+  const s = readShell(id), i: ItemInfo | undefined = s ? { id, name: shellName(s), cat: 'Weapons', max: STACKS[s.size], kind: 'shell', only: 0, hint: shellText(s), state: s.drive === 'n' && s.fill !== 's' ? byKey.get('shell')!.id << 6 : 0 } : undefined
+  shells.set(id, i); return i
+}
+for (const s of STARTERS) { const i = shellInfo(shellId(s)); if (i) info.set(i.id, i) }
+export const itemInfo = (id: string) => info.get(id) ?? (isShell(id) ? shellInfo(id) : undefined) ?? (isFlag(id) ? flags.get(id) ?? flagInfo(id) : isCarved(id) ? carvedInfo(id) : undefined)
 export const ALL_ITEMS = [...info.values()]
 /** Items that make sense in a world of this scale. */
 export const itemsFor = (scale: 1 | 2) => ALL_ITEMS.filter((i) => !i.only || i.only === scale)
-export const CATEGORIES = ['All', 'Natural', 'Wood', 'Stone', 'Building', 'Glass', 'Enamel', 'Cloth', 'Lights', 'Working', 'Machines', 'Vehicles', 'Gear', 'Food', 'Materials', 'Creatures', 'Tools'] as const
-export const CAT_ICON: Record<string, string> = { Natural: 'grass', Wood: 'oak_planks', Stone: 'stone_brick', Building: 'brick', Glass: 'glass_azure', Enamel: 'enamel_red', Cloth: 'wool_blue', Lights: 'lantern', Working: 'chest', Machines: 'gearbox', Vehicles: 'helm', Gear: 'iron_pick', Food: 'apple', Materials: 'diamond', Creatures: 'spawn_cow', Tools: 'tool:wand' }
+export const CATEGORIES = ['All', 'Natural', 'Wood', 'Stone', 'Building', 'Glass', 'Enamel', 'Cloth', 'Lights', 'Working', 'Machines', 'Vehicles', 'Weapons', 'Gear', 'Food', 'Materials', 'Creatures', 'Tools'] as const
+export const CAT_ICON: Record<string, string> = { Natural: 'grass', Wood: 'oak_planks', Stone: 'stone_brick', Building: 'brick', Glass: 'glass_azure', Enamel: 'enamel_red', Cloth: 'wool_blue', Lights: 'lantern', Working: 'chest', Machines: 'gearbox', Vehicles: 'helm', Weapons: 'breech', Gear: 'iron_pick', Food: 'apple', Materials: 'diamond', Creatures: 'spawn_cow', Tools: 'tool:wand' }
 const FROM: Record<string, string> = { chest2: 'chest', lamp_off: 'lamp', furnace_lit: 'furnace', farmland: 'dirt', wheat: 'wheat_seeds', carrots: 'carrot', potatoes: 'potato', melon_stem: 'melon_seeds', pumpkin_stem: 'pumpkin_seeds' }
 export const itemForState = (s: number) => { const k = blocks[s >> 6].key; return FROM[k] ?? k }
 /** How brightly something shines in the hand, 0–31. */
@@ -146,7 +156,7 @@ export const partName = (id: string) => (id === 'air' ? 'Air' : itemInfo(id)?.na
 /** Blocks shown as a flat picture rather than a small model. */
 const FLAT = new Set(['cross', 'tall', 'ladder', 'flat', 'crop', 'chain', 'track'])
 export const flatTile = (i: ItemInfo) => (i.state && !SPRITE[i.id] && FLAT.has(defOf(i.state).shape) && !i.id.startsWith('rug_') ? defOf(i.state).side : -1)
-export const hasArt = (id: string) => !!SPRITE[id] || isFlag(id)
+export const hasArt = (id: string) => !!SPRITE[id] || isFlag(id) || isShell(id)
 
 /** Seconds a fuel burns; one item takes ten. */
 export function fuelOf(id: string): number {

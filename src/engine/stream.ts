@@ -93,14 +93,16 @@ export class Streamer {
   }
 
   /** `eye` is what the player looks from; `others` need land around them without it being drawn here. */
-  update(eye: { x: number; y: number; z: number }, view: number, others: { x: number; z: number }[] = [], go: [number, number] = [0, 0]) {
+  update(eye: { x: number; y: number; z: number }, view: number, others: { x: number; z: number }[] = [], go: [number, number] = [0, 0], shots: [number, number, number][] = []) {
     if (Math.hypot(eye.x - this.eye[0], eye.z - this.eye[1]) > 64) { this.ready = 0; if (this.reach) this.reach = -1 } // jumped somewhere else
     this.eye = [eye.x, eye.z]
     this.post({ t: 'cam', x: eye.x, y: eye.y, z: eye.z, r: view })
     const until = performance.now() + 3
     while (this.inbox.length && performance.now() < until) { const c = this.inbox.shift()!; this.asked.delete(colKey(c.cx, c.cz)); if (c.early && this.stay && !inSquares(this.stay, c.cx, c.cz)) this.again = true; else this.install(c) }
     const R = Math.ceil(view / CS) + 1, ex = Math.floor(eye.x) >> 5, ez = Math.floor(eye.z) >> 5
-    const key = [ex, ez, R, ...others.map((o) => `${Math.floor(o.x) >> 5},${Math.floor(o.z) >> 5}`)].join('|')
+    // Shells that come down far away from everyone need land to hit.
+    const hits = new Set<number>(); for (const s of shots) { const x = Math.floor(s[0]) >> 5, z = Math.floor(s[2]) >> 5; if (Math.hypot(x - ex, z - ez) > R - 1 && hits.size < 12) hits.add(colKey(x, z)) }
+    const key = [ex, ez, R, ...hits, ...others.map((o) => `${Math.floor(o.x) >> 5},${Math.floor(o.z) >> 5}`)].join('|')
     if (key === this.last && !this.again) return
     this.again = false
     if (!this.last && !this.kept) this.seam = ex
@@ -112,6 +114,7 @@ export class Streamer {
     const V = Math.hypot(...go), f = V < 6 ? 0 : Math.min(R * 0.6, (V * 3) / CS) / V, gx = go[0] * f, gz = go[1] * f
     for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) { const d = Math.hypot(x, z); if (d <= R + 0.3) need(ex + x, ez + z, d < 1.6 ? d : Math.hypot(x - gx, z - gz)) }
     for (const o of others) { const ox = Math.floor(o.x) >> 5, oz = Math.floor(o.z) >> 5; for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) need(ox + x, oz + z, 1 + Math.hypot(x, z)) }
+    for (const k of hits) { const [x, z] = colPos(k); for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) need(x + i, z + j, 1 + Math.abs(i) + Math.abs(j)) }
     // Out of reach, with a little slack so that walking back and forth costs nothing.
     const gone: number[] = []
     for (const k of this.world.cols) if (!want.has(k)) { const [x, z] = colPos(k); if (!yardCol(x) && Math.hypot(x - ex, z - ez) > R + 2 && !others.some((o) => Math.hypot(x - (o.x >> 5), z - (o.z >> 5)) < 4.5)) gone.push(k) }

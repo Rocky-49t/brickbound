@@ -13,6 +13,8 @@ export interface Rules {
   gravity?: number; speed?: number; jump?: number; fly?: boolean; hotbar?: string[]; locked?: boolean
   /** Vehicles may be launched and driven; crashes break them; engines and guns run without fuel and ammunition. */
   vehicles?: boolean; crashdamage?: boolean; freefuel?: boolean
+  /** What weapons and turrets may hurt, and how many Area Keepers may be at work. */
+  weapons?: 'on' | 'creatures' | 'off'; turrets?: 'on' | 'creatures' | 'off'; areakeepers?: number
   waypoints?: { name: string; pos: [number, number, number] }[]
 }
 export interface Game extends Card { description: string; rules: Rules; remixable: boolean; breakdown: number[]; myreview: { stars: number; body: string } | null; played: boolean; remixes: number; players: string[]; members: { username: string; role: string }[] }

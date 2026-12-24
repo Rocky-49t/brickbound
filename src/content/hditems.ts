@@ -107,7 +107,7 @@ function drawn(id: string): HdTile | null {
 export function hdSprite(px: Uint8Array | Uint8ClampedArray, size: number, id: string): HdTile {
   sized(size)
   const own = drawn(id); if (own) return own
-  const t = new Sheet('item ' + id), main = KIND.find(([r]) => r.test(id))?.[1] ?? 'smooth'
+  const t = new Sheet('item ' + id), main = id.startsWith('shell:') ? 'metal' : KIND.find(([r]) => r.test(id))?.[1] ?? 'smooth'
   // Each colour gets a number; nought is nothing at all.
   const pal: RGB[] = [[0, 0, 0]], num = new Map<string, number>(); let lab = new Uint8Array(256)
   for (let i = 0; i < 256; i++) if (px[i * 4 + 3] > 60) { const c: RGB = [px[i * 4], px[i * 4 + 1], px[i * 4 + 2]], k = c.join(); let n = num.get(k); if (n === undefined && pal.length < 250) { n = pal.length; num.set(k, n); pal.push(c) } lab[i] = n ?? 1 }

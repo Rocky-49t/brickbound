@@ -14,6 +14,7 @@
   import Bag from './play/Bag.svelte'
   import Trade from './play/Trade.svelte'
   import Loom from './play/Loom.svelte'
+  import Weapons from './play/Weapons.svelte'
   import Chat from './play/Chat.svelte'
   import Drive from './play/Drive.svelte'
   import Machine from './play/Machine.svelte'
@@ -72,8 +73,9 @@
         {#if alive}<div class="hurt" class:low={hud.hp <= 4 && hud.hp > 0} style="opacity:{hud.hp <= 4 ? 0.55 : flash * 0.8}"></div>{#if hud.burning}<div class="burn"></div>{/if}{/if}
         {#if St.showWays && hud.screen !== 'map' && hud.screen !== 'loom'}<Ways {game} {zoom} />{/if}
         {#if !ed.on && hud.screen !== 'inventory' && hud.screen !== 'map'}
-          {#if hud.screen === 'none' && hud.locked && !(hud.drive && hud.drive.view && hud.drive.kind !== 'air')}<div class="x {St.crosshair}" class:aim={hud.aim}></div>{#if alive && hud.combat && hud.cool < 1}<div class="cool"><i style="width:{hud.cool * 100}%"></i></div>{/if}{/if}
+          {#if hud.screen === 'none' && hud.locked && !(hud.drive && hud.drive.view && hud.drive.kind !== 'air' && !hud.armed)}<div class="x {St.crosshair}" class:aim={hud.aim}></div>{#if alive && hud.combat && hud.cool < 1}<div class="cool"><i style="width:{hud.cool * 100}%"></i></div>{/if}{/if}
           {#if hud.nose && hud.drive?.lead}<i class="nose" style="left:{hud.nose[0] / zoom}px;top:{hud.nose[1] / zoom}px" aria-hidden="true"></i>{/if}
+          {#if hud.lock && hud.screen === 'none'}{@const l = hud.lock}<i class="lock" class:full={l.full} style="left:{l.x / zoom}px;top:{l.y / zoom}px;--g:{Math.round(30 - l.f * 16)}px" aria-hidden="true"></i>{/if}
           {#if hud.view && hud.screen === 'none'}<Overlay v={hud.view} />{/if}
           <div class="low">{#if hud.charge > 0}<div class="wind"><i style="width:{hud.charge * 100}%"></i></div>{/if}<div class="under">{#if hud.level || hud.size !== 1 || hud.merge}<span class="tiny">{#if hud.size !== 1}<b>You {sizeName(hud.size)}×</b>{/if}<b>Blocks {levelName(hud.level)}</b><small>{keyName(St.keys.smaller)} {keyName(St.keys.larger)}</small>{#if hud.level > 0 || hud.merge}<b class:join={hud.merge}>{hud.merge ? 'Joining' : 'Separate'}</b><small>{keyName(St.keys.merge)}</small>{/if}</span>{/if}{#if hud.hold}<span class="pr">{#if hud.hold.corner}{hud.hold.corner === 1 ? 'Click one corner of what you want to save' : 'Now the opposite corner'}.{:else}{hud.hold.name}: click where it goes. R turns it, {keyName(St.keys.smaller)} and {keyName(St.keys.larger)} lower and raise it.{/if} Left-click to stop.</span>{:else if hud.want}<span class="pr">{hud.want}</span>{/if}{#if hud.link}<span class="pr">{hud.link.from}{hud.link.out ? `, ${hud.link.out}` : ''}: {hud.link.count} {hud.link.count === 1 ? 'link' : 'links'}. {hud.link.more ? 'Click it again for another output, or click' : 'Click'} what it should work.</span>{/if}{#if hud.heldName && now - hud.heldAt < 1800}<span class="nm">{hud.heldName}</span>{/if}</div>
             {#if hud.mount}{@const m = hud.mount}<div class="mount" class:shake={now - m.hurt < 500} role="group" aria-label="Your horse: health {m.hp} of {m.full}, speed {m.pace.toFixed(1)} meters per second, jump {m.leap.toFixed(1)} blocks"><span class="pips">{#each row(m.hp, Math.ceil(m.full / 2)) as v}<img src={pip('heart', v, 'mount', app.real)} alt="" />{/each}</span>{#if m.tame}<span class="stat"><i><b style="width:{m.speed * 100}%"></b></i>Speed {m.pace.toFixed(1)}</span><span class="stat"><i><b style="width:{m.jump * 100}%"></b></i>Jump {m.leap.toFixed(1)}</span>{/if}</div>{/if}
@@ -98,6 +100,7 @@
       {#if hud.screen === 'inventory'}<Bag {game} {zoom} />{/if}
       {#if hud.screen === 'trade' && hud.trade}<Trade {game} t={hud.trade} />{/if}
       {#if hud.screen === 'loom'}<Loom {game} />{/if}
+      {#if hud.screen === 'weapons'}<Weapons {game} />{/if}
       {#if hud.screen === 'machine' && hud.machine}{#key hud.machine.k}{#if hud.machine.key === 'blueprint_table'}<Table {game} />{:else}<Machine {game} />{/if}{/key}{/if}
       {#if hud.screen === 'handbook'}<Handbook {game} />{/if}
       {#if hud.screen === 'blueprint' && hud.saving}<SaveBuild {game} />{/if}
@@ -115,6 +118,7 @@
   .x { position: absolute; left: 50%; top: 50%; pointer-events: none !important; mix-blend-mode: difference; } .cross { width: 18px; height: 18px; margin: -9px; background: linear-gradient(#fff, #fff) center / 18px 2px no-repeat, linear-gradient(#fff, #fff) center / 2px 18px no-repeat; } .dot { width: 6px; height: 6px; margin: -3px; background: #fff; border-radius: 50%; } .ring { width: 16px; height: 16px; margin: -8px; border: 2px solid #fff; border-radius: 50%; }
   .nose { position: absolute; width: 22px; height: 22px; margin: -11px; border: 2px solid #fff; border-radius: 50%; mix-blend-mode: difference; pointer-events: none !important; }
   .wind { width: 180px; height: 9px; background: rgba(0, 0, 0, 0.5); border: 2px solid rgba(255, 255, 255, 0.85); border-radius: var(--r-s); } .wind i { display: block; height: 100%; background: linear-gradient(90deg, #6fd35c, #ffd34a 70%, #ff7a3a); background-size: 176px 100%; }
+  .lock { position: absolute; width: calc(var(--g) * 2); height: calc(var(--g) * 2); margin: calc(var(--g) * -1); pointer-events: none !important; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8)); --c: #ffd75a; background: linear-gradient(var(--c) 0 0) 0 0 / 9px 2px, linear-gradient(var(--c) 0 0) 0 0 / 2px 9px, linear-gradient(var(--c) 0 0) 100% 0 / 9px 2px, linear-gradient(var(--c) 0 0) 100% 0 / 2px 9px, linear-gradient(var(--c) 0 0) 0 100% / 9px 2px, linear-gradient(var(--c) 0 0) 0 100% / 2px 9px, linear-gradient(var(--c) 0 0) 100% 100% / 9px 2px, linear-gradient(var(--c) 0 0) 100% 100% / 2px 9px; background-repeat: no-repeat; } .lock.full { --c: #ff5648; }
   .cool { position: absolute; left: 50%; top: calc(50% + 17px); width: 26px; margin-left: -13px; height: 4px; background: rgba(0, 0, 0, 0.45); border-radius: 2px; } .cool i { display: block; height: 100%; background: #fff; border-radius: 2px; } .x.aim { filter: drop-shadow(0 0 2px #f44); }
   .tiny { display: flex; gap: 10px; align-items: center; padding: 3px 10px; background: rgb(12 14 20 / 0.55); color: #fff; font-size: 13px; border-radius: var(--r-s, 6px); } .tiny b { font-weight: 650; } .tiny small { opacity: 0.7; } .tiny .join { color: #7df29a; }
   .low { position: absolute; left: 0; right: 0; bottom: 12px; display: grid; justify-items: center; gap: 6px; pointer-events: none !important; } .under { display: grid; justify-items: center; gap: 6px; min-height: 22px; } .nm, .pr { color: #fff; font-weight: 650; text-shadow: 0 1px 3px #000, 0 0 2px #000; } .pr { background: rgba(13, 15, 21, 0.7); padding: 4px 12px; border-radius: var(--r-s); font-weight: 500; font-size: 0.92rem; text-shadow: none; }

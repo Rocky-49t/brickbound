@@ -81,7 +81,7 @@ export function gather(w: World, meta: MetaMap, start: V3[], o: { most?: number;
 export function swapSides(m: Meta, dir: (d: number) => number): Meta {
   const o = { ...m }
   if (m.g) { let g = 0; for (let d = 0; d < 6; d++) { if (m.g & (1 << d)) g |= 1 << dir(d); if (m.g & (64 << d)) g |= 64 << dir(d) } o.g = g }
-  if (m.cfg) { const c = { ...m.cfg }; for (const k of ['in', 'out']) if (Array.isArray(c[k])) c[k] = (c[k] as [number, number][]).map(([d, h]) => [dir(d), h]); if (c.ports) c.ports = Object.fromEntries(Object.entries(c.ports as Record<string, [number, number]>).map(([q, [d, h]]) => [q, [d < 0 ? d : dir(d), h]])); if (typeof c.fast === 'string' && c.fast) c.fast = String(dir(+c.fast)); o.cfg = c }
+  if (m.cfg) { const c = { ...m.cfg }; for (const k of ['in', 'out']) if (Array.isArray(c[k])) c[k] = (c[k] as [number, number][]).map(([d, h]) => [dir(d), h]); if (c.ports) c.ports = Object.fromEntries(Object.entries(c.ports as Record<string, [number, number]>).map(([q, [d, h]]) => [q, [d < 0 ? d : dir(d), h]])); if (typeof c.fast === 'string' && c.fast) c.fast = String(dir(+c.fast)); if (typeof c.nose === 'string' && c.nose) c.nose = String(dir(+c.nose)); o.cfg = c }
   return o
 }
 /** Turns what is written about a block along with it. Links are left as they are. */

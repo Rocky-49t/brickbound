@@ -1,9 +1,10 @@
 import * as THREE from 'three'
-import { defOf, DIR6, ROT_DIR } from '../content/blocks'
+import { defOf, DIR6, FLUID, ROT_DIR, SOLID } from '../content/blocks'
 import { keyPos, posKey } from '../engine/world'
 import { REST } from '../motion/drive'
 import { len, spin, yawOf } from '../motion/math'
 import type { Rig } from '../motion/rigs'
+import { probe } from '../motion/ties'
 import { KEYS } from '../works/signals'
 import type { Game } from './game'
 import { above } from './grapple'
@@ -83,7 +84,7 @@ export class Pilot {
     P.seat = { x, y, z, yaw }; P.rest = 0
     if (was) return
     const r = this.rig, key = (a: Action) => keyName(this.g.settings.keys[a])
-    P.yaw = yaw + (r ? yawOf(r.O) : 0); P.pitch = 0; this.lever = 0; this.zoom = 1; this.eased = false; this.aim = [P.yaw, 0]
+    const own = this.s.rigs.at(x, z); P.yaw = yaw + (own ? yawOf(own.O) : 0); P.pitch = 0; this.lever = 0; this.zoom = 1; this.eased = false; this.aim = [P.yaw, 0]
     toast(`Press ${key('swap')} to get up${r ? `, ${key('camera')} to change the view` : ''}`)
     // Whoever drives sees the vehicle first; passengers look out of the window.
     this.view = 0; setTimeout(() => { if (this.at === this.s.seats.get(this.s.pid) && this.leads) this.look(this.liked) }, 60)
@@ -99,6 +100,19 @@ export class Pilot {
   private cell(k: number): [number, number] { const p = keyPos(k); return [p[0], p[2]] }
   private get role() { return String(this.s.meta.get(this.at)?.cfg?.role ?? '') }
 
+  /** What turns my view along: not the mounts that turn because I look somewhere. */
+  private base(): Rig | null {
+    const R = this.s.rigs; let b = R.at(...this.cell(this.at)) ?? null
+    for (let q = b; q && q.at;) { const up: Rig | null = q.parent ? R.get(q.parent) ?? null : null; if (this.s.meta.get(q.at)?.cfg?.mode === 'aim') b = up; q = up }
+    return b
+  }
+  /** Where I look from, which way, and how far away what I see is, 0 for the sky. Weapons are aimed there. */
+  sight(): { o: [number, number, number]; d: [number, number, number]; n: number } | null {
+    if (!this.at) return null
+    const c = this.g.r.camera, v = c.getWorldDirection(W), o: [number, number, number] = [c.position.x, c.position.y, c.position.z], d: [number, number, number] = [v.x, v.y, v.z], p = keyPos(this.at), r = this.s.rigs.at(p[0], p[2]), h = probe(this.s.world, this.s.rigs, o, d, 420, (s) => !SOLID[s] && !FLUID[s], r && this.s.rigs.root(r))
+    return { o, d, n: h ? h.dist : 0 }
+  }
+
   /** Before anything moves: what the keys say. */
   update(dt: number) {
     const g = this.g, P = g.p, s = this.s, C = s.ctl
@@ -106,6 +120,7 @@ export class Pilot {
     if (!P.seat || g.editing || g.survive.dead) { P.seat = null; this.at = 0; this.rest(); hud.drive = null; s.send({ t: 'stand' }); return }
     if (defOf(s.world.get(P.seat.x, P.seat.y, P.seat.z)).key !== 'seat' && s.world.has(P.seat.x, P.seat.z)) { const k = s.seats.get(s.pid); if (k === this.at) { this.leave(); return } }
     const on = hud.screen === 'none' && !hud.loading, K = g.settings.keys, down = (a: Action) => on && g.keys.has(K[a]), lead = this.leads, r = this.rig
+    P.seat.base = this.base()
     let m = 0
     KEYS.forEach((k, i) => { if (on && (k === 'w' ? down('forward') : k === 's' ? down('back') : k === 'a' ? down('left') : k === 'd' ? down('right') : k === 'up' ? down('jump') : k === 'down' ? down('crouch') : k === 'fire' ? g.buttons[0] : k === 'aim' ? g.buttons[1] : g.keys.has('Digit' + k))) m |= 1 << i })
     if (m !== this.mask) { this.mask = m; s.send({ t: 'keys', m }) }
@@ -161,4 +176,4 @@ export class Pilot {
   /** Where the hand is on a seat's cell, for a click on it. */
   static key(h: { x: number; y: number; z: number }) { return posKey(h.x, h.y, h.z) }
 }
-const Q = new THREE.Quaternion(), E = new THREE.Euler()
+const Q = new THREE.Quaternion(), E = new THREE.Euler(), W = new THREE.Vector3()

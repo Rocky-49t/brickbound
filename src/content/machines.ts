@@ -6,7 +6,7 @@ export type Part = [number, number, number, number, number, number, string, stri
 /** How a machine can be turned: any of six ways, four ways around, or along one of three axes. */
 export type Turns = 'dir' | 'rot' | 'axis' | ''
 export interface Machine {
-  key: string; name: string; cat: 'Working' | 'Vehicles' | 'Machines'
+  key: string; name: string; cat: 'Working' | 'Vehicles' | 'Machines' | 'Weapons'; /** Not in the list of things one can take. */ hidden?: boolean
   turns: Turns
   /** Boxes, or none for a plain block. The second list is for when it is switched on. */
   parts?: Part[]; lit?: Part[]
@@ -67,7 +67,31 @@ export const MACHINES: Machine[] = [
   { key: 'plow', name: 'Plow Blade', cat: 'Machines', turns: 'rot', parts: [[0, 0, 11, 16, 3, 16, S], [0, 3, 9, 16, 9, 12, 'riveted'], [0, 9, 8, 16, 16, 11, 'riveted'], [4, 5, 0, 7, 11, 9, D], [9, 5, 0, 12, 11, 9, D]] },
   { key: 'blueprint_table', name: 'Blueprint Table', cat: 'Machines', turns: 'rot', sound: 'wood', parts: [[1, 0, 1, 3, 12, 3, W], [13, 0, 1, 15, 12, 3, W], [1, 0, 13, 3, 12, 15, W], [13, 0, 13, 15, 12, 15, W], [0, 12, 0, 16, 15, 16, W, 'blueprint_top']] },
 ]
-export const machineOf = new Map(MACHINES.map((m) => [m.key, m]))
+/** Those that came with v0.3. They stand in a list of their own, so that the numbers of older blocks stay what they were. */
+export const LATER: Machine[] = [
+  // weapons
+  { key: 'breech', name: 'Breech', cat: 'Weapons', turns: 'dir', parts: [[1, 0, 1, 15, 3, 15, D, 'breech_door'], [0, 3, 0, 16, 16, 16, 'gunmetal', 'gun_bore']] },
+  { key: 'hardpoint', name: 'Hardpoint', cat: 'Weapons', turns: 'dir', parts: [[3, 0, 3, 13, 2, 13, D, S], [5, 2, 5, 11, 5, 11, 'hardpoint']] },
+  { key: 'shell', name: 'Placed Shell', hidden: true, cat: 'Weapons', turns: 'dir', parts: [[4, 0, 4, 12, 1, 12, D]], loose: [[5, 1, 5, 11, 9, 11, 'gunmetal'], [6, 9, 6, 10, 12, 10, B]] },
+  { key: 'weapon_bench', name: 'Weapon Workbench', cat: 'Weapons', turns: 'rot', parts: [[0, 0, 1, 3, 11, 15, 'gunmetal'], [13, 0, 1, 16, 11, 15, 'gunmetal'], [3, 3, 2, 13, 9, 3, D], [3, 5, 3, 13, 6, 14, W], [0, 11, 0, 16, 14, 16, D, 'weapon_top'], [11, 14, 4, 14, 16, 10, 'gunmetal', S]] },
+  { key: 'gun_mount', name: 'Gun Mount', cat: 'Weapons', turns: 'dir', parts: [[2, 0, 2, 14, 3, 14, D, S], [6, 3, 6, 10, 9, 10, S]], loose: [[3, 9, 6, 5, 14, 10, D], [11, 9, 6, 13, 14, 10, D], [3, 8, 6, 13, 9, 10, D]] },
+  { key: 'targeting', name: 'Targeting Block', cat: 'Weapons', turns: 'dir', parts: [[1, 0, 1, 15, 6, 15, 'gunmetal'], [3, 6, 3, 13, 12, 13, D, 'target_eye'], [1, 6, 6, 3, 15, 8, S]], lit: [[1, 0, 1, 15, 6, 15, 'gunmetal'], [3, 6, 3, 13, 12, 13, D, 'target_eye_on'], [1, 6, 6, 3, 15, 8, S]] },
+  // eyes and ears
+  { key: 'radar', name: 'Radar', cat: 'Machines', turns: '', parts: [[3, 0, 3, 13, 4, 13, D, S], [7, 4, 7, 9, 8, 9, S]], loose: [[1, 8, 7, 15, 15, 8, 'radar_mesh'], [6, 9, 8, 10, 12, 11, D]] },
+  { key: 'sonar', name: 'Sonar', cat: 'Vehicles', turns: 'dir', parts: [[1, 0, 1, 15, 4, 15, D], [3, 4, 3, 13, 10, 13, 'sonar'], [5, 10, 5, 11, 12, 11, 'sonar']] },
+  { key: 'camera', name: 'Camera', cat: 'Machines', turns: 'dir', parts: [[5, 0, 5, 11, 3, 11, D], [3, 3, 3, 13, 11, 13, 'gunmetal'], [5, 11, 5, 11, 15, 11, D, 'camera_lens']] },
+  { key: 'screen', name: 'Screen', cat: 'Machines', turns: 'rot', parts: [[0, 0, 0, 16, 16, 2, D, D], [0, 0, 2, 16, 16, 3, 'screen']] },
+  // boats and aircraft
+  { key: 'ballast', name: 'Ballast Tank', cat: 'Vehicles', turns: '', parts: [[0, 0, 0, 16, 2, 16, D], [1, 2, 1, 15, 14, 15, 'ballast'], [0, 14, 0, 16, 16, 16, D, 'grate']] },
+  { key: 'jet_engine', name: 'Jet Engine', cat: 'Vehicles', turns: 'dir', emit: 12, parts: [[2, 0, 2, 14, 3, 14, D, 'jet_hot'], [0, 3, 0, 16, 14, 16, 'jet_side'], [1, 14, 1, 15, 16, 15, S, 'jet_fan']], lit: [[2, 0, 2, 14, 3, 14, D, 'jet_hot_on'], [0, 3, 0, 16, 14, 16, 'jet_side'], [1, 14, 1, 15, 16, 15, S, 'jet_fan']] },
+  // moving things about
+  { key: 'belt', name: 'Belt', cat: 'Machines', turns: 'rot', parts: [[0, 0, 0, 2, 6, 16, 'belt_side'], [14, 0, 0, 16, 6, 16, 'belt_side'], [2, 1, 0, 14, 5, 16, D, 'belt']] },
+  { key: 'chute', name: 'Chute', cat: 'Machines', turns: 'dir', parts: [[1, 0, 1, 15, 6, 15, 'chute', 'chute_in'], [4, 6, 4, 12, 16, 12, 'chute', 'chute_in']] },
+  { key: 'arm', name: 'Mechanical Arm', cat: 'Machines', turns: '', parts: [[1, 0, 1, 15, 3, 15, D, S], [4, 3, 4, 12, 7, 12, B, G]], loose: [[7, 7, 7, 9, 15, 9, S], [6, 13, 6, 10, 16, 14, B]] },
+  { key: 'keeper', name: 'Area Keeper', cat: 'Machines', turns: '', emit: 14, parts: [[1, 0, 1, 15, 4, 15, D], [3, 4, 3, 13, 13, 13, 'keeper'], [1, 13, 1, 15, 16, 15, D, B]], lit: [[1, 0, 1, 15, 4, 15, D], [3, 4, 3, 13, 13, 13, 'keeper_on'], [1, 13, 1, 15, 16, 15, D, B]] },
+]
+export const ALL_MACHINES = [...MACHINES, ...LATER]
+export const machineOf = new Map(ALL_MACHINES.map((m) => [m.key, m]))
 /** The bit that says a machine is switched on. */
 export const ON: Record<Turns, number> = { dir: 8, rot: 4, axis: 4, '': 1 }
 /** Ways a wing or flap can lie: flat, upright facing east or south, and rising towards one of the four sides. */

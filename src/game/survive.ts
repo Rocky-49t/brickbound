@@ -208,7 +208,7 @@ export class Survive {
       if (cells.length > 1) one = true
     }
     if (BOXES.has(d.key)) g.session.send({ t: 'spillbox', x: h.x, y: h.y, z: h.z })
-    const flag = g.session.metaAt(h.x, h.y, h.z)?.flag; if (flag) add(flag, 1, h.x, h.y, h.z)
+    const own = g.session.metaAt(h.x, h.y, h.z), flag = own?.flag ?? own?.shell; if (flag) add(flag, 1, h.x, h.y, h.z)
     if (!g.session.edit(q.build(w))) return
     if (list.length) g.session.send({ t: 'drop', list })
     const m = mineOf(d)
@@ -217,6 +217,8 @@ export class Survive {
 
   }
   /** Draws the cracks anew, after the texture pack changed. */
+  /** Ten pictures of cracks, from a scratch to nearly through. */
+  get crackMaps() { return this.crackTex }
   redo() { this.crackTex.forEach((t) => t.dispose()); this.crackTex = cracks(!!this.g.r.pack) }
   /** The cracks on the block being dug. */
   private crackShow() {

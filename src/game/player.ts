@@ -73,7 +73,7 @@ export class Player {
   /** What the feet are on, if that moves. The body itself always stays in real coordinates. */
   deck: Rig | null = null
   /** The seat someone is in: its cell, in the yard or in the world. */
-  seat: { x: number; y: number; z: number; yaw: number; /** Looks at one place in the world instead of turning along. */ loose?: boolean } | null = null
+  seat: { x: number; y: number; z: number; yaw: number; /** Looks at one place in the world instead of turning along. */ loose?: boolean; /** What turns the view along, when that is not the seat itself. */ base?: Rig | null; was?: Rig | null } | null = null
   /** Whether a real place is inside a hull that keeps the water out. */
   dry: (x: number, y: number, z: number) => boolean = () => false
   /** Hit by something that moves, at a speed. */
@@ -160,8 +160,11 @@ export class Player {
   /** Fixed to a seat, which may itself be on the move. */
   private sitting(dt: number) {
     const q = this.seat!, b = this.body, r = this.rigs?.at(q.x, q.z) ?? null, [x, y, z] = [q.x + 0.5, q.y + 0.36, q.z + 0.5], T: V3 = r ? r.real(x, y, z) : [x, y, z], c: V3 = r ? r.speedAt(...T) : [0, 0, 0]
-    if (this.deck !== r) { this.deck = r; this.heading = r ? yawOf(r.O) : 0 }
-    if (r) { const h = yawOf(r.O); if (!q.loose) this.yaw += Math.atan2(Math.sin(h - this.heading), Math.cos(h - this.heading)); this.heading = h; this.at = [x, y, z] }
+    // The view turns with whatever carries one, but not with a turret that one turns by looking.
+    const t = q.base === undefined ? r : q.base, h = t ? yawOf(t.O) : 0
+    if (this.deck !== r || q.was !== t) { this.deck = r; q.was = t; this.heading = h }
+    if (!q.loose) this.yaw += Math.atan2(Math.sin(h - this.heading), Math.cos(h - this.heading))
+    this.heading = h; if (r) this.at = [x, y, z]
     b.x = T[0]; b.y = T[1]; b.z = T[2]; b.vx = c[0]; b.vy = c[1]; b.vz = c[2]; this.lent = c; this.lv = [0, 0, 0]; b.ground = true; b.h = 1.3 * this.S
     this.crouch = this.swim = this.glide = this.flying = this.sprint = this.climb = false; const f = this.fluid(b.x, b.y + 0.9 * this.S, b.z); this.wet = f === 1 ? 3 : 0; this.lava = f === 2 ? 1 : 0; this.smoothY = this.peak = b.y; this.eyeY += (1.02 * this.S - this.eyeY) * Math.min(1, dt * 10)
   }

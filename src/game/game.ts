@@ -41,6 +41,8 @@ import { EFFECTS } from './survive'
 import { WorldMap, type Mark } from './map'
 import { breakCells, hitsBody, placeCells, repaint, type Cell } from './placing'
 import { Bilge } from './bilge'
+import { ArmsView } from './arms'
+import { isShell } from '../weapons/design'
 import { Gadgets } from './gadgets'
 import { Grapple } from './grapple'
 import { Hearing } from './hearing'
@@ -66,7 +68,7 @@ const eased = (q: Quality, [p, d]: [number, number]): Quality => ({
 interface OpenBox { x: number; y: number; z: number; kind: BoxKind; m: Meta; dirty: boolean; sent: number }
 
 /** Windows that hide the world almost entirely. */
-const COVERS = new Set(['loom', 'map'])
+const COVERS = new Set(['loom', 'weapons', 'map'])
 export class Game {
   r: Renderer
   session: Session
@@ -107,6 +109,7 @@ export class Game {
   grapple = new Grapple(this)
   hearing = new Hearing(this)
   gadgets!: Gadgets
+  arms!: ArmsView
   trails: Trails
   bilge!: Bilge
   workshop!: Workshop
@@ -176,7 +179,7 @@ export class Game {
     this.motion = new Motion(this.session, { bodies: this.r.bodies, light: (x, y, z) => this.landLight(x, y, z), eye: () => ({ ...this.r.camera.position, far: this.r.q.viewDistance }) })
     this.p.rigs = this.session.rigs; this.p.dry = (x, y, z) => this.session.works.dry(x, y, z); this.p.onRam = (v) => this.survive.landed(3 + (v - 6) * 0.6); this.dropsView.carried = new Carried(w, this.session.rigs)
     sound.where = this.parts.where = this.session.rigs.real
-    this.gadgets = new Gadgets(this, this.r); this.bilge = new Bilge(this, this.r); this.workshop = new Workshop(this); this.trails = new Trails(this)
+    this.arms = new ArmsView(this); this.gadgets = new Gadgets(this, this.r); this.bilge = new Bilge(this, this.r); this.workshop = new Workshop(this); this.trails = new Trails(this)
     this.cast = new Cast(this); this.survive = new Survive(this)
     this.editor = new Editor(this)
     this.session.lightAt = (x, y, z) => this.stream.lightAt(x, y, z)
@@ -388,8 +391,10 @@ export class Game {
   private openBox(m: any) {
     if (hud.screen === 'inventory') this.closeInv(); else if (hud.screen !== 'none') { this.session.send({ t: 'shut', x: m.x, y: m.y, z: m.z, items: m.items, fire: m.fire, heat: m.heat, cook: m.cook }); return }
     this.box = { x: m.x, y: m.y, z: m.z, kind: m.kind, m: { items: m.items, fire: m.fire, heat: m.heat, cook: m.cook }, dirty: false, sent: 0 }
-    hud.bench = m.kind; hud.owner = m.who ?? ''; hud.mill = m.key ?? ''; this.inv.open({ box: m.kind, items: m.items }); this.cookShow(); this.open('inventory')
+    hud.bench = m.kind; hud.owner = m.who ?? ''; hud.mill = m.key ?? ''; this.inv.open({ box: m.kind, items: m.items, key: m.key }); this.cookShow(); this.open('inventory')
   }
+  /** Which container's window is open. */
+  get boxKey() { const b = this.box; return b ? posKey(b.x, b.y, b.z) : 0 }
   openTable(x: number, y: number, z: number) { this.bench = [x, y, z]; hud.bench = 'table'; this.inv.open({ grid: 3 }); this.open('inventory') }
   private cookShow() { const b = this.box!, m = b.m; if (b.kind === 'mill') { hud.cook = { fire: this.session.works.power.share(posKey(b.x, b.y, b.z)), heat: 1, at: m.heat ? (m.cook ?? 0) / m.heat : 0 }; return } hud.cook = { fire: m.fire ?? 0, heat: m.heat ?? 0, at: (m.cook ?? 0) / 10 } }
   /** Whoever has a furnace open runs it. */
@@ -610,7 +615,7 @@ export class Game {
     const t = this.target, h = this.hit, make = this.mode === 'creative'
     if (t && (!h || t.dist < h.dist)) { if (t.kind === 'mob' && itemInfo('spawn_' + t.name)) this.inv.pick('spawn_' + t.name, make); return }
     if (h && isBits(h.state)) { const id = this.tiny.pick(h); if (id) this.inv.pick(id, make); return }
-    if (h) this.inv.pick(this.session.metaAt(h.x, h.y, h.z)?.flag ?? itemForState(h.state), make)
+    if (h) this.inv.pick(this.session.metaAt(h.x, h.y, h.z)?.flag ?? this.session.metaAt(h.x, h.y, h.z)?.shell ?? itemForState(h.state), make)
   }
   /** Left button: hit, dig or use a builder's tool. `fresh` is false for repeats while it is held. */
   private left(fresh: boolean) {
@@ -695,6 +700,7 @@ export class Game {
     if (this.workshop.open(h)) return true
     if (d.key === 'crank') return true
     if (d.key === 'loom') { hud.loom = { x: h.x, y: h.y, z: h.z }; this.open('loom'); return true }
+    if (d.key === 'weapon_bench') { this.open('weapons'); return true }
     if (d.key === 'pot' && this.session.can) return this.potted(h)
     if (d.key === 'flag' && this.session.can && !this.p.crouch) { const m = this.session.metaAt(h.x, h.y, h.z); if (!m?.flag) return false; this.commit(new Map(), 'turn flag', [[posKey(h.x, h.y, h.z), { ...m, turn: ((m.turn ?? 0) + 1) & 3 }]]); sound.block('cloth', 'place', at); this.swing(); return true }
     if (d.key === 'craft') { this.openTable(h.x, h.y, h.z); return true }
@@ -724,6 +730,12 @@ export class Game {
     sound.block('cloth', 'place', { x: this.p.body.x, y: this.p.body.y + 1, z: this.p.body.z })
     return true
   }
+  /** Makes a batch of something at a workbench, for what it takes. */
+  assemble(id: string, cost: [string, number][], n: number): boolean {
+    if (this.mode !== 'creative') { if (cost.some(([i, c]) => this.inv.count(i) < c)) { toast('You do not have everything this needs'); return false } for (const [i, c] of cost) this.inv.pay(i, c) }
+    const left = this.inv.give(id, n); if (left) this.throwItem(id, left)
+    return true
+  }
   /** Wool and wool blocks carried. */
   wools() { let n = this.inv.count('wool'); for (const w of flagWools) n += this.inv.count(w); return n }
   private place(slot: number, h: Hit): boolean {
@@ -732,7 +744,7 @@ export class Game {
     if (!cells) return false
     if (rig && cells.some((c) => !this.session.rigs.room(c[0], c[1], c[2]))) { toast('It cannot get any bigger'); return true }
     if (this.inWay(cells)) return false
-    const meta: [number, Meta | null][] | undefined = isFlag(it.id) ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { flag: it.id }]] : undefined
+    const meta: [number, Meta | null][] | undefined = isFlag(it.id) ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { flag: it.id }]] : isShell(it.id) ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { shell: it.id, text: this.session.me.name }]] : undefined
     if (!this.set(cells, 'place ' + (itemInfo(it.id)?.name ?? ''), meta)) return true
     this.swing()
     if (this.mode === 'survival') this.inv.use(slot)
@@ -827,6 +839,7 @@ export class Game {
   }
   filter(t: string) { return this.settings.filter ? censor(t) : t }
   private act(m: any) {
+    if (this.arms.act(m)) return
     const s = this.survive, o = this.cast.others.get(m.pid), at = { x: m.x, y: m.y, z: m.z }, name = (id: string) => itemInfo(id)?.name ?? 'something'
     switch (m.t) {
       case 'mobs': return this.cast.take(m.d)
@@ -847,7 +860,7 @@ export class Game {
       case 'emote': o?.fig.play(m.e); if (m.pid !== this.session.pid) return; this.p.rest = this.p.ride || !this.p.body.ground ? 0 : RESTING[m.e] ?? 0; if (this.view === 0 && !this.p.rest) { this.view = 2; setTimeout(() => { if (this.view === 2) this.view = 0 }, 2800) } return
       case 'ouch': if (o) { o.red = 1; sound.fx('hurt', o) } return
       case 'bob': if (o) o.bob = m.x === undefined ? null : [m.x, m.y, m.z]; return
-      case 'boom': return this.boom(m.x, m.y, m.z, m.p)
+      case 'boom': return this.boom(m.x, m.y, m.z, m.p, !!m.w)
       case 'crash': return this.pilot.crashed(m)
       case 'hiss': sound.fx('hiss', at, m.g ?? 1); this.parts.smoke(m.x, m.y, m.z, 7, 0.3, 0.9, 0.26); return
       case 'puff': if (m.k === 'clank' || m.k === 'unclank') { sound.fx(m.k === 'clank' ? 'clank' : 'snap', at); if (m.k === 'clank') this.parts.emit(m.x, m.y, m.z, [255, 200, 120], 6, 0.2, 2.2, 0.05, 1); return }
@@ -935,10 +948,11 @@ export class Game {
     else if (m.what === 'light') { sound.fx('spark'); if (on && slot >= 0) v.wear(slot) }
     else if ((m.what === 'feed' || m.what === 'spend') && on && slot >= 0) v.use(slot)
   }
-  private boom(x: number, y: number, z: number, p: number) {
+  private boom(x: number, y: number, z: number, p: number, wet = false) {
     const d = Math.hypot(x - this.p.body.x, y - this.p.body.y, z - this.p.body.z)
-    sound.fx('boom', { x, y, z }, Math.min(1.4, 0.5 + p * 0.2)); this.shake = Math.max(this.shake, Math.min(1.6, (p * 5) / Math.max(4, d)))
-    this.parts.blast(x, y + 0.3, z, p)
+    this.dropsView.push(x, y, z, p); this.arms.flash([x, y + 0.5, z], Math.min(1.2, 0.5 + p * 0.15), 0.25)
+    sound.fx(wet ? 'deep' : 'boom', { x, y, z }, Math.min(1.4, 0.5 + p * 0.2)); this.shake = Math.max(this.shake, Math.min(1.6, (p * 5) / Math.max(4, d)))
+    if (wet) this.parts.emit(x, y, z, [214, 236, 246], Math.round(10 + p * 8), p * 0.35, 3, 0.35 + p * 0.06, 1, p, 'smoke'); else this.parts.blast(x, y + 0.3, z, p)
   }
 
   // ------------------------------------------------------------ world changes
@@ -1000,8 +1014,8 @@ export class Game {
     this.tiny.update(dt); this.pilot.update(dt); this.motion.update(dt); this.move(dt); this.motion.draw(dt)
     if (this.settling && P.landed()) { this.settling = false; if (!ed.on) { this.land(); P.free() } }
     this.session.pose = { x: b.x, y: b.y, z: b.z, yaw: P.yaw, pitch: P.pitch, flags: P.flags() | this.survive.flags() | (ed.on ? F.editor : 0), hp: Math.round(this.survive.hp * 2), ...P.aboard(), lyaw: P.deck ? P.yaw - yawOf(P.deck.O) : undefined }
-    this.camera(dt); this.workshop.update(dt); this.bilge.update(dt); this.gadgets.update(dt); this.trails.update(dt); this.hearing.update(dt); this.pilot.panel(dt)
-    this.stream.update(eye, this.r.q.viewDistance, this.session.hosting ? [...this.session.players.values()].filter((p) => p.pid !== this.session.pid) : [], this.pilot.going)
+    this.camera(dt); this.workshop.update(dt); this.bilge.update(dt); this.arms.update(dt); this.gadgets.update(dt); this.trails.update(dt); this.hearing.update(dt); this.pilot.panel(dt)
+    this.stream.update(eye, this.r.q.viewDistance, this.session.hosting ? [...this.session.players.values()].filter((p) => p.pid !== this.session.pid) : [], this.pilot.going, this.session.works.arms?.rounds.far())
     if (ed.on) this.editor.update(dt)
     else this.interact(dt)
     this.survive.tick(dt); this.boxTick(dt)
@@ -1052,6 +1066,7 @@ export class Game {
   private glow() {
     const out = this.r.lamps, b = this.p.body, eye = this.r.camera.position
     out.length = 0
+    this.arms.lamps(out); if (out.length > 6) out.length = 6
     if (!this.settings.heldLight) return
     const add = (a: string | undefined, c: string | undefined, x: number, y: number, z: number, S: number) => {
       const e = Math.max(lightOf(a), lightOf(c))
@@ -1229,7 +1244,7 @@ export class Game {
     if (this.dead) return
     if (this.ready) { this.keep(true); void this.autoThumb() }
     this.dead = true; cancelAnimationFrame(this.raf); this.off.forEach((f) => f()); this.unlock(); void this.session.leave().catch(() => {})
-    this.map.dispose(); this.gadgets.dispose(); this.trails.dispose(); this.bilge.dispose(); this.workshop.dispose(); this.motion.dispose(); this.editor.dispose(); this.survive.dispose(); this.cast.dispose(); this.hand.dispose(); this.stream.stop(); this.worker.terminate(); this.r.dispose(); sound.quiet()
+    this.map.dispose(); this.arms.dispose(); this.gadgets.dispose(); this.trails.dispose(); this.bilge.dispose(); this.workshop.dispose(); this.motion.dispose(); this.editor.dispose(); this.survive.dispose(); this.cast.dispose(); this.hand.dispose(); this.stream.stop(); this.worker.terminate(); this.r.dispose(); sound.quiet()
     if (!guest) void rpc('bb_pulse', { p_game: null }).catch(() => {})
     resetHud()
   }

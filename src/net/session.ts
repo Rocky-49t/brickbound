@@ -433,7 +433,12 @@ export class Session {
       case 'crank': { const k = Number(m.k), q = this.rigs.real(...(keyPos(k) as [number, number, number])); if (Number.isSafeInteger(k) && Math.hypot(q[0] - p.x, q[1] - p.y, q[2] - p.z) < 12) this.works.hand(k, !!m.on); return }
       case 'tank': return this.works.shop?.pour(p, Number(m.k), String(m.what), Math.max(-16, Math.min(16, +m.n || 0)))
       case 'stoke': { const k = Number(m.k); if (Number.isSafeInteger(k) && defOf(this.world.get(...(keyPos(k) as [number, number, number]))).key === 'steam_engine') this.works.shop?.stoke(k, String(m.id)); return }
-      case 'keys': { const k = this.seats.get(p.pid); if (k !== undefined) this.works.signals?.press(k, m.m | 0); return }
+      case 'keys': { const k = this.seats.get(p.pid); if (k !== undefined) this.works.signals?.press(k, m.m | 0); this.works.arms?.press(p.pid, k !== undefined ? m.m | 0 : 0); return }
+      case 'aim': return this.works.arms?.aim(p, m)
+      case 'mend': { // a wrench on a cracked block
+        const k = Number(m.k), A = this.works.arms; if (!A || !Number.isSafeInteger(k)) return; const c = keyPos(k) as [number, number, number], q = this.rigs.real(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5)
+        if (Math.hypot(q[0] - p.x, q[1] - p.y - 1, q[2] - p.z) < 14 && A.harm.mend(k)) all({ t: 'puff', x: q[0], y: q[1], z: q[2], k: 'clank' }); return
+      }
       default: this.sim?.request(p, m, rank)
     }
   }
@@ -600,6 +605,7 @@ export class Session {
       case 'meta': this.setMeta(m.list); return
       case 'rig': { const r = this.rigs.add(m.r); if (m.own !== undefined) r.owner = m.own; if (m.tow !== undefined) r.towed = m.tow; if (m.r.p && !this.mine(r)) { r.heard = []; hear(r, performance.now(), r.p, r.q, r.t) } this.on.yard(); return this.on.act(m) }
       case 'sig': return this.works.hear(m.l)
+      case 'shove': { const r = this.rigs.get(m.id); if (r) this.shove(r, m.v, m.w); return }
       case 'seats': this.seats = new Map(m.l); return this.on.act(m)
       case 'unrig': this.rigs.remove(m.id); this.on.yard(); return
       case 'rigall': this.rigs.clear(); for (const r of m.list) this.rigs.add(r); return this.on.yard()
@@ -613,9 +619,13 @@ export class Session {
       default: this.on.act(m)
     }
   }
+  /** Something knocked against it. The computer that moves it takes that up. */
+  shoved: ((r: Rig) => void) | null = null
+  shove(r: Rig, v: V3, w: V3) { r = this.rigs.root(r); for (let i = 0; i < 3; i++) { r.v[i] += v[i]; r.w[i] += w[i] } r.still = 0; this.shoved?.(r) }
   private allMeta(meta: MetaMap) { const old = this.meta, all = new Set([...old.keys(), ...meta.keys()]); this.meta = meta; this.on.fine([...all].filter((k) => old.get(k)?.bits !== meta.get(k)?.bits)); this.on.meta() }
   /** Did only the contents of something aboard change? Then nothing but its weight does. */
   private repacked(k: number, a: Meta | undefined, b: Meta | null): boolean {
+    if ((a?.hurt ?? 0) !== (b?.hurt ?? 0)) return true // a crack
     if (!b || (!b.items && !b.tank && !a?.items && !a?.tank)) return false
     const p = keyPos(k), r = inYard(p[0]) ? this.rigs.at(p[0], p[2]) : null; if (!r) return false
     if (Math.abs(cargo(a) - cargo(b)) > 2) { r.packed++; this.rigs.root(r).still = 0 }
@@ -744,7 +754,7 @@ export class Session {
 }
 /** What stays written about a cell after its block has changed. */
 function staying(m: Meta, d: BlockDef, s: number): Meta | null {
-  const { g, cfg, ...own } = m, o: Meta = {}
+  const { g, cfg, hurt: _, ...own } = m, o: Meta = {}
   if (Object.keys(own).length && (m.bits ? d.shape === 'bits' : ['sign', 'text', 'button', 'lever', 'flag', 'grave'].includes(d.shape) || (m.items && BOXES.has(d.key)) || (MACHINE.has(d.shape) && !m.look))) Object.assign(o, own)
   if (g && s && d.shape !== 'fluid') o.g = g // glue holds whatever stands there
   if (cfg && MACHINE.has(d.shape)) o.cfg = cfg

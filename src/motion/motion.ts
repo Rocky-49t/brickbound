@@ -27,6 +27,7 @@ export class Motion {
   busy: (r: Rig) => boolean = (r) => { const d = this.s.works.drives.get(r.id); return !!d && (d.ctl.driver || d.wants.size > 0 || d.hull.inflow > 0.05 || this.rigs.kids(r.id).some((k) => !k.cfg.own && k.still < 0.3)) }
   constructor(private s: Session, private g: Around) {
     s.works.eye = () => { const e = g.eye(); return [e.x, e.y, e.z] }
+    s.shoved = (r) => { const h = this.phys?.held.get(r.id); if (h) this.phys!.throw(h) }
     s.rigs.onChange = (r, gone) => { if (gone) { this.g.bodies?.drop(r.id); this.phys?.drop(r.id) } }
   }
   get rigs() { return this.s.rigs }

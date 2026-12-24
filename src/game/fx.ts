@@ -246,6 +246,8 @@ export class DropsView {
       if (e.t > (d.by === pid ? 1.6 : 0.5) && dist < 1.5 * S && wants(d)) { e.t = -1; take(k) }
     }
   }
+  /** A blast sends what lies around flying, the same way for everyone. */
+  push(x: number, y: number, z: number, p: number) { for (const e of this.v.values()) { const d = e.d, a = d.x - x, b = d.y + 0.4 - y, c = d.z - z, l = Math.hypot(a, b, c), far = p * 2.4 + 1; if (l > far) continue; const k = ((1 - l / far) * (4 + p * 2.4)) / (l || 1); d.vx += a * k; d.vy += Math.abs(b) * k + (1 - l / far) * 4; d.vz += c * k; if (e.rest) { e.rest = false; e.from = [d.x, d.y, d.z] } } }
   /** One step of a thrown item. Returns whether it has come to rest. */
   private slide(q: Drop, w: World, S: number) {
     const dt = STEP, from = this.carried?.lift(q)

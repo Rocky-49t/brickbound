@@ -59,24 +59,28 @@ export class Crashes {
   }
   /** Breaks blocks around a place, the nearest first, for as long as the strength lasts, and tears it apart where it is thinnest. What then hangs on nothing falls off. */
   smash(r: Rig, at: V3, force: number, v = 20, tears = 0): number {
-    const S = this.s, w = S.world, c = S.rigs.of(r), l: [number, number][] = []
+    const c = this.s.rigs.of(r), l: [number, number][] = []
     for (let i = 0; i < c.n; i++) { const m = c.mid(i), d = len(sub(m, at)); if (d < 7 || force > 40) l.push([d + (posKey(...c.pos(i)) % 7) * 0.06, i]) }
     l.sort((a, b) => a[0] - b[0])
-    const b = new BatchBuilder(w), meta: [number, Meta | null][] = [], near: V3[] = [], gone: [V3, number][] = [], done = new Set<number>()
+    const gone: [V3, number][] = [], done = new Set<number>(), take = (i: number) => { done.add(i); gone.push([c.pos(i), c.st[i]]) }
     for (const [, i] of l) {
       if (gone.length >= MOSTLOST || force <= 0) break
-      const p = c.pos(i), s = c.st[i], h = holdOf(s); if (h > force) { force -= h * 0.25; continue } // it dents and holds
-      force -= h; take(i, p, s)
+      const h = holdOf(c.st[i]); if (h > force) { force -= h * 0.25; continue } // it dents and holds
+      force -= h; take(i)
     }
-    for (const i of tears ? this.seams(r, tears) : []) if (!done.has(i)) take(i, c.pos(i), c.st[i])
-    function take(i: number, p: V3, s: number) {
-      done.add(i); b.set(...p, 0); gone.push([p, s])
-      const k = posKey(...p), m = S.meta.get(k); if (m) { meta.push([k, null]); if (BOXES.has(defOf(s).key) && m.items) for (const e of m.items) if (e) S.spill(e[0], e[1], p[0] + 0.5, p[1] + 0.5, p[2] + 0.5, 0, 2, 0, 0, e[2]) }
+    for (const i of tears ? this.seams(r, tears) : []) if (!done.has(i)) take(i)
+    return this.pluck(r, gone, v)
+  }
+  /** Takes these blocks out of something that moves. What then hangs on nothing falls off, as wreckage. */
+  pluck(r: Rig, gone: [V3, number][], v = 20, share = 1): number {
+    if (!gone.length) return 0
+    const S = this.s, w = S.world, b = new BatchBuilder(w), meta: [number, Meta | null][] = [], near: V3[] = []
+    for (const [p, s] of gone) {
+      b.set(...p, 0); const k = posKey(...p), m = S.meta.get(k); if (m) { meta.push([k, null]); if (BOXES.has(defOf(s).key) && m.items) for (const e of m.items) if (e) S.spill(e[0], e[1], p[0] + 0.5, p[1] + 0.5, p[2] + 0.5, 0, 2, 0, 0, e[2]) }
       for (const [x, y, z] of DIR) near.push([p[0] + x, p[1] + y, p[2] + z])
     }
-    if (!gone.length) return 0
     const survival = S.game.rules.mode === 'survival', heap = new Map<string, { id: string; n: number; q: V3 }>()
-    gone.forEach(([p, s], i) => { const q = r.real(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5); if (i < 10) S.all({ t: 'puff', x: q[0], y: q[1], z: q[2], k: 'dig', s }); if (survival) for (const [id, n] of dropsOf(s, TOOL)) { const o = heap.get(id); if (o && gone.length > 30) o.n += n; else heap.set(gone.length > 30 ? id : id + ' ' + i, { id, n, q }) } })
+    gone.forEach(([p, s], i) => { const q = r.real(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5); if (i < 10) S.all({ t: 'puff', x: q[0], y: q[1], z: q[2], k: 'dig', s }); if (survival && Math.random() < share) for (const [id, n] of dropsOf(s, TOOL)) { const o = heap.get(id); if (o && gone.length > 30) o.n += n; else heap.set(gone.length > 30 ? id : id + ' ' + i, { id, n, q }) } })
     for (const { id, n, q } of heap.values()) for (let k = n; k > 0; k -= 64) S.spill(id, Math.min(64, k), ...q, Math.random() * 2 - 1, 2 + v * 0.06, Math.random() * 2 - 1)
     this.recall(r, gone)
     S.worldEdit(b.build(w)); if (meta.length) S.worldMeta(meta)

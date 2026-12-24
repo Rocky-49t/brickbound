@@ -1,11 +1,11 @@
 import { B, blocks } from '../content/blocks'
-import { MACHINES } from '../content/machines'
+import { ALL_MACHINES } from '../content/machines'
 import { chunkPos, posKey, type Batch, type World } from '../engine/world'
 import { rails } from '../motion/rails'
 
 /** Blocks that are looked after one by one: every machine, and what sets off or shows a signal. */
 export const WATCHED = new Uint8Array(1024)
-{ const keys = new Set([...MACHINES.map((m) => m.key), 'seat', 'flap', 'rail_switch', 'button', 'lever']); keys.delete('cable_bundle'); for (const b of blocks) if (keys.has(b.key) || b.shape === 'button' || b.shape === 'lever') WATCHED[b.id] = 1 }
+{ const keys = new Set([...ALL_MACHINES.map((m) => m.key), 'seat', 'flap', 'rail_switch', 'button', 'lever']); keys.delete('cable_bundle'); for (const b of blocks) if (keys.has(b.key) || b.shape === 'button' || b.shape === 'lever') WATCHED[b.id] = 1 }
 
 /** Where every machine stands, on the ground and on whatever moves. Only blocks that somebody placed can be one, so only those are looked through. */
 export class Finds {

@@ -15,6 +15,10 @@ import { trackOf } from '../works/movers'
 import { CHARGE, TANK, type Kind } from '../works/power'
 import type { Hit } from '../engine/physics'
 import { sound } from './audio'
+import { noseAt } from '../weapons/arms'
+import { about, barrelOf, FULL } from '../weapons/barrel'
+import { SIZES } from '../weapons/design'
+import { BUSY } from '../works/works'
 import type { Game } from './game'
 import { hud, toast } from './hud.svelte'
 import { Marks } from './marks'
@@ -63,9 +67,12 @@ export class Workshop {
     if (key === 'headlight' && !sure) return false
     hud.machine = { k, key, x: h.x, y: h.y, z: h.z }; this.g.open('machine'); sound.ui('click'); this.outline(); return true
   }
-  cfg(k: number): Cfg { return this.s.meta.get(k)?.cfg ?? {} }
+  cfg(k: number): Cfg { return this.s.meta.get(this.whole(k))?.cfg ?? {} }
+  /** The breech that counts of the four that close a wide tube. */
+  private whole(k: number) { const p = keyPos(k); if (defOf(this.w.get(...p)).key !== 'breech') return k; const b = barrelOf(this.w, ...p); return 'main' in b ? b.main : k }
   /** Writes settings down. Those that are left at their usual value are not kept. */
   save(k: number, c: Cfg) {
+    k = this.whole(k)
     const m = this.s.meta.get(k), n: Cfg = { ...m?.cfg }; for (const [q, v] of Object.entries(c)) if (v === undefined || v === '') delete n[q]; else n[q] = v
     const { cfg: _, ...rest } = m ?? {}, out: Meta | null = Object.keys(n).length ? { ...rest, cfg: n } : Object.keys(rest).length ? rest : null
     this.g.commit(new Map(), 'settings', [[k, out]]); this.judged = null; this.outline()
@@ -116,6 +123,15 @@ export class Workshop {
     if (key === 'combustion_engine') l.push({ name: 'Fuel', value: W.free ? 'never runs out' : W.power.find(k, 'fuel') !== null ? 'in the tank' : 'none. Join it to a tank' })
     if (key === 'tank') l.push({ name: 'Holds', value: m?.tank?.[1] ? `${Math.round(m.tank[1] * 10) / 10} of ${TANK} buckets of ${m.tank[0]}` : 'nothing', part: (m?.tank?.[1] ?? 0) / TANK })
     if (key === 'battery') l.push({ name: 'Charge', value: W.free ? 'always full' : pc(((m?.tank?.[1] ?? 0) / CHARGE) * 100), part: W.free ? 1 : (m?.tank?.[1] ?? 0) / CHARGE })
+    if (key === 'breech') {
+      const b = barrelOf(this.w, ...p); if (!('main' in b)) l.push({ name: '', value: b.why }); else {
+        const set = Number(S.meta.get(b.main)?.cfg?.n), n = set >= 1 ? Math.min(6, set) : Math.max(1, b.safe), a = about(b, n), at = W.val(b.main + BUSY), kin = SIZES[b.size]
+        l.push({ name: 'Cannon', value: `${kin}, ${b.len} blocks long` }, { name: 'Walls', value: `${a.wall}. ${b.safe ? `Stand ${b.safe} of 6 charges` : 'Too weak for any powder'}` }, { name: 'Reaches', value: `${Math.round(a.range / 5) * 5} blocks on flat ground, with ${n} ${n === 1 ? 'charge' : 'charges'}` }, { name: 'Strays', value: `${Math.round(a.stray * 100 * 10) / 10} blocks over a distance of 100` })
+        if (n > b.safe) l.push({ name: '', value: `This much powder bursts the tube` }); if (b.len < FULL[b.size]) l.push({ name: '', value: `A longer tube shoots farther and straighter, up to ${FULL[b.size]} blocks` })
+        l.push({ name: 'Loading', value: at === undefined || at >= 100 ? 'ready to fire' : at >= 90 && !W.free ? `needs a ${kin.toLowerCase()} shell and blast powder` : 'loading', part: at === undefined ? 1 : Math.max(0, at) / 100 })
+      }
+    }
+    if (key === 'hardpoint') { const n = noseAt(S, W, k), r = this.rigOf(k), dir = ['east', 'west', 'up', 'down', 'south', 'north'][DIR6.findIndex((q) => q[0] === n[0] && q[1] === n[1] && q[2] === n[2])], c0 = (m?.items ?? []).filter((e) => e).length; l.push({ name: 'Carries', value: c0 ? `${c0}` : 'nothing yet' }, { name: 'They point', value: r && !c.nose ? 'ahead' : dir }, { name: '', value: 'The driver or gunner lets go of one with the right mouse button. Joined to a signal, only the signal does.' }) }
     return { title: d.name, lines: l, notes: [] }
   }
   /** What the overlay says, with whatever is looked at or driven. */
@@ -163,7 +179,7 @@ export class Workshop {
   /** Returns whether the click was used up. */
   tool(id: string, button: number, h: Hit | null, fresh: boolean): boolean {
     if (id === 'tool:glue') { if (!fresh) return true; if (!this.s.can) return true; const at = h ?? null; if (!at) return true; if (this.g.p.crouch) { this.free(at); return true } this.glue = { a: [at.x, at.y, at.z], b: [at.x, at.y, at.z], join: button === 2 ? 1 : -1 }; return true }
-    if (id === 'tool:wrench') { if (!fresh || !h) return true; if (button === 2) { if (!this.open(h, true)) this.turn(h) } else this.turn(h); return true }
+    if (id === 'tool:wrench') { if (!fresh || !h) return true; const at = posKey(h.x, h.y, h.z); if (this.s.can && this.s.meta.get(at)?.hurt && (button !== 2 || !this.open(h, true))) { this.s.send({ t: 'mend', k: at }); this.g.swing(); return true } if (button === 2) { if (!this.open(h, true)) this.turn(h) } else this.turn(h); return true }
     if (id === 'tool:link') { if (fresh && h) this.link(h, button); return true }
     return false
   }

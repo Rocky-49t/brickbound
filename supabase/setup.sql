@@ -117,12 +117,14 @@ create table if not exists bb.feedback (
   kind text not null check (kind in ('idea','bug','other')), body text not null check (length(body) between 1 and 2000), info jsonb not null default '{}',
   game uuid references bb.games on delete set null, archived boolean not null default false, created timestamptz not null default now()
 );
--- Flag drawings and small block models that players keep and share between games.
+-- Flag drawings, small block models, shells and guns that players keep and share between games.
 create table if not exists bb.designs (
-  id uuid primary key default gen_random_uuid(), owner uuid not null references bb.profiles on delete cascade, kind text not null check (kind in ('flag','bits')),
+  id uuid primary key default gen_random_uuid(), owner uuid not null references bb.profiles on delete cascade, kind text not null check (kind in ('flag','bits','shell','gun')),
   name text not null check (length(name) between 1 and 40), visibility text not null default 'private' check (visibility in ('private','friends','public')),
   data jsonb not null, created timestamptz not null default now()
 );
+alter table bb.designs drop constraint if exists designs_kind_check;
+alter table bb.designs add constraint designs_kind_check check (kind in ('flag','bits','shell','gun'));
 create index if not exists designs_kind on bb.designs (kind, visibility, created desc);
 -- What the admin rewrote on the Changelog page, by version. Everything else on that page comes with the site itself.
 create table if not exists bb.changelog (key text primary key check (length(key) between 1 and 80), data jsonb not null, updated timestamptz not null default now());
@@ -744,7 +746,7 @@ begin
 end $$;
 
 /** Lets the site notice when this file needs to be run again. */
-create or replace function public.bb_version() returns int language sql immutable set search_path = '' as $$ select 4 $$;
+create or replace function public.bb_version() returns int language sql immutable set search_path = '' as $$ select 5 $$;
 
 -- Only signed-in players may call the API; the name check is the one exception.
 do $$ declare f record; begin

@@ -1,6 +1,6 @@
 // Block registry. A block *state* is a 16-bit number: 10 bits of block id, 6 bits of variant.
 // Saves refer to blocks by key, so entries may be added or reordered freely.
-import { machineOf, MACHINES, ON } from './machines'
+import { ALL_MACHINES, LATER, machineOf, MACHINES, ON, type Machine } from './machines'
 
 export type Shape =
   | 'cube' | 'log' | 'slab' | 'stairs' | 'slope' | 'pane' | 'fence' | 'door' | 'trapdoor'
@@ -12,7 +12,7 @@ export type Shape =
 export type Pass = 0 | 1 | 2 // solid, cut-out, translucent
 export type SoundKind = 'stone' | 'wood' | 'grass' | 'sand' | 'glass' | 'metal' | 'snow' | 'cloth'
   | 'dirt' | 'gravel' | 'plant' | 'leaves' | 'deep' | 'brick' | 'mud' | 'water' | 'crystal' | 'ceramic'
-export type Category = 'Natural' | 'Wood' | 'Stone' | 'Building' | 'Glass' | 'Enamel' | 'Cloth' | 'Lights' | 'Working' | 'Machines' | 'Vehicles'
+export type Category = 'Natural' | 'Wood' | 'Stone' | 'Building' | 'Glass' | 'Enamel' | 'Cloth' | 'Lights' | 'Working' | 'Machines' | 'Vehicles' | 'Weapons'
 
 export interface BlockDef {
   id: number
@@ -332,11 +332,12 @@ export const hanging = (key: string) => key === 'stalactite' || key === 'icicle'
 // ---------------------------------------------------------------- the machine update
 /** Cables lie on the faces of a cell; the variant says which ones, one bit for each of DIR6. */
 for (const [k, n] of CLOTH) add(`cable_${k}`, `${n} Cable`, 'Machines', { shape: 'cable', solid: false, sound: 'metal' })
-for (const m of MACHINES) add(m.key, m.name, m.cat, m.whole ? { sound: m.sound, s: m.tile } : { shape: 'mach', s: m.parts![0][6], t: m.parts![0][7] ?? m.parts![0][6], sound: m.sound ?? 'metal', solid: m.solid ?? true })
+const machine = (m: Machine) => add(m.key, m.name, m.cat, m.whole ? { sound: m.sound, s: m.tile } : { shape: 'mach', s: m.parts![0][6], t: m.parts![0][7] ?? m.parts![0][6], sound: m.sound ?? 'metal', solid: m.solid ?? true, hidden: m.hidden })
+for (const m of MACHINES) machine(m)
 /** Glass of a headlight, in the upper bits of its variant. */
 export const LAMPS = ['', '_amber', '_red', '_blue']
 for (const c of LAMPS.slice(1)) { tile('headlight' + c); tile('headlight_on' + c) }
-for (const m of MACHINES) for (const l of [m.parts, m.lit]) for (const q of l ?? []) { tile(q[6]); if (q[7]) tile(q[7]) }
+for (const m of ALL_MACHINES) for (const l of [m.parts, m.lit, m.loose]) for (const q of l ?? []) { tile(q[6]); if (q[7]) tile(q[7]) }
 add('seat', 'Seat', 'Vehicles', { shape: 'seat', s: 'wool_red', sound: 'cloth' })
 for (const [k] of CLOTH) { tile(`balloon_${k}`); tile(`wing_${k}`) }
 add('wing', 'Wing', 'Vehicles', { shape: 'wing', s: 'wing_white', sound: 'metal' })
@@ -352,9 +353,14 @@ add('riveted', 'Riveted Steel', 'Building', { sound: 'metal', shapes: ALL })
 add('aluminum', 'Aluminum Panel', 'Building', { sound: 'metal', shapes: ALL })
 for (const [k, n] of [['sulfur', 'Sulfur'], ['bauxite', 'Bauxite']]) { add(`${k}_ore`, `${n} Ore`, 'Stone'); add(`deep_${k}_ore`, `Deep ${n} Ore`, 'Stone', { sound: 'deep' }) }
 add('oil_shale', 'Oil Shale', 'Stone', { sound: 'deep' })
+for (const m of LATER) machine(m)
 
 /** Blocks with things inside them. */
-export const BOXES = new Set(['chest', 'chest2', 'barrel', 'furnace', 'furnace_lit', 'grave', 'crusher', 'press', 'saw', 'mixer', 'refinery'])
+export const BOXES = new Set(['chest', 'chest2', 'barrel', 'furnace', 'furnace_lit', 'grave', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'breech', 'hardpoint', 'gun_mount'])
+/** What just keeps things, without doing anything to them. */
+export const CHESTS = new Set(['chest', 'chest2', 'barrel'])
+/** How many piles fit into each, where it is not the usual 27. */
+export const ROOM: Record<string, number> = { furnace: 3, furnace_lit: 3, crusher: 6, press: 6, saw: 6, mixer: 6, refinery: 6, breech: 2, hardpoint: 4, gun_mount: 2 }
 /** Machines with room for what goes in and what comes out. */
 export const MILLS = new Set(['crusher', 'press', 'saw', 'mixer', 'refinery'])
 /** The other half of a double chest, or null when it stands alone. */
@@ -591,7 +597,7 @@ export const IGNITE = new Uint8Array(1024), BURN = new Uint8Array(1024)
 for (const b of blocks) {
   const k = b.key, s = b.sound
   const [i, n] = k === 'tnt' ? [15, 100] : k === 'shelf' ? [30, 20] : k === 'coal_block' ? [5, 5] : b.base === 'thatch' || k === 'hay' ? [60, 20]
-    : b.cat === 'Machines' || ['craft', 'chest', 'chest2', 'barrel', 'loom', 'sign', 'torch', 'campfire', 'lever', 'melon', 'pumpkin', 'jack', 'flag', 'fire'].includes(k) || b.shape === 'bed' || b.shape === 'bed2' || b.shape === 'sign' ? [0, 0]
+    : b.cat === 'Machines' || b.cat === 'Weapons' || ['craft', 'chest', 'chest2', 'barrel', 'loom', 'sign', 'torch', 'campfire', 'lever', 'melon', 'pumpkin', 'jack', 'flag', 'fire'].includes(k) || b.shape === 'bed' || b.shape === 'bed2' || b.shape === 'sign' ? [0, 0]
     : b.shape === 'log' && s === 'wood' ? [5, 5] : s === 'wood' ? [5, 20] : k === 'leaf_litter' || k === 'web' ? [60, 100] : s === 'leaves' ? [30, 60]
     : k === 'vine' || k === 'glow_vine' ? [15, 100] : b.shape === 'flat' && s === 'cloth' ? [60, 20] : b.base.startsWith('wool_') || b.base === 'carpet' ? [30, 60]
     : s === 'plant' && (b.shape === 'cross' || b.shape === 'tall' || k === 'berry_bush') && !aquatic(k) && !k.endsWith('_sapling') && !k.startsWith('mushroom') && k !== 'reeds' ? [60, 100] : [0, 0]

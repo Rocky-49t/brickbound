@@ -119,6 +119,12 @@ shaped('wheel', 2, 'SPS/PIP/SPS', { S: 'stick', P: '#planks', I: 'iron_ingot' },
 shaped('burner', 1, 'C C/CFC/PPP', { C: 'copper_ingot', F: '#coal', P: 'iron_ingot' }, V); shaped('headlight', 2, 'IGI/ILI', { I: 'iron_ingot', G: 'glass', L: 'lantern' }, V)
 shaped('wing', 4, 'AWA/AWA', { A: 'aluminum_ingot', W: '#wool' }, V); shaped('wing_slope', 3, 'W /WW', { W: 'wing' }, V); shaped('flap', 2, 'WHW', { W: 'wing', H: 'hinge' }, V); shaped('balloon', 4, 'WWW/WRW/WWW', { W: '#wool', R: 'rubber_item' }, V); shaped('balloon', 4, 'WWW/WLW/WWW', { W: '#wool', L: 'leather' }, V)
 shaped('rail_switch', 2, 'RCR', { R: 'rail', C: '#cable' }, V)
+shaped('breech', 1, 'SSS/SGP/SSS', { S: 'steel', G: 'gear', P: 'plate' }, V); shaped('hardpoint', 2, 'PPP/ G ', { P: 'plate', G: 'gear' }, V); shaped('weapon_bench', 1, 'PPP/SCS/S S', { P: 'plate', S: 'steel', C: 'craft' }, V)
+shaped('gun_mount', 1, ' H /PGP', { H: 'hinge', P: 'plate', G: 'gear' }, V); shaped('targeting', 1, 'GCG/CSC/PPP', { G: 'glass', C: 'circuit', S: 'sensor', P: 'plate' }, V)
+shaped('radar', 1, 'PPP/ C /PMP', { P: 'plate', C: 'circuit', M: 'motor' }, V); shaped('sonar', 1, 'RCR/PPP', { R: 'rubber_item', C: 'circuit', P: 'plate' }, V); shaped('camera', 1, 'PCG/ P ', { P: 'plate', C: 'circuit', G: 'glass' }, V); shaped('screen', 1, 'GGG/ACA/PPP', { G: 'glass', A: 'azurite', C: 'circuit', P: 'plate' }, V)
+shaped('ballast', 1, 'PIP/ITI/PIP', { P: 'plate', I: 'iron_ingot', T: 'tank' }, V); shaped('jet_engine', 1, 'SFS/PCP/SFS', { S: 'steel', F: 'emberite_ingot', P: 'plate', C: 'combustion_engine' }, V)
+shaped('belt', 6, 'RRR/SIS', { R: 'rubber_item', S: 'shaft', I: 'iron_ingot' }, V); shaped('belt', 4, 'LLL/SIS', { L: 'leather', S: 'shaft', I: 'iron_ingot' }, V); shaped('chute', 2, 'P P/ P ', { P: 'plate' }, V)
+shaped('arm', 1, 'IIG/I  /PMP', { I: 'iron_ingot', G: 'gear', P: 'plate', M: 'motor' }, V); shaped('keeper', 1, 'BDB/DCD/BDB', { B: 'brass_ingot', D: 'diamond', C: 'circuit' }, V)
 shaped('tool:wrench', 1, 'I I/ I / I ', { I: 'iron_ingot' }, 'Tools'); shaped('tool:link', 1, 'C/A/I', { C: '#cable', A: 'azurite', I: 'iron_ingot' }, 'Tools'); shaped('tool:glue', 1, 'W/S/G', { W: '#wool', S: 'stick', G: 'bog_gel' }, 'Tools'); shaped('tool:glue', 1, 'W/S/G', { W: '#wool', S: 'stick', G: 'rubber_item' }, 'Tools')
 shaped('grappling_hook', 1, 'I I/ I /SSS', { I: 'iron_ingot', S: 'string' }, 'Tools'); shaped('parachute', 1, 'WWW/S S/ L ', { W: '#wool', S: 'string', L: 'leather' }, 'Tools')
 // Food and farming

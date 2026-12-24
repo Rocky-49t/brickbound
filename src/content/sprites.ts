@@ -1,4 +1,5 @@
 // Item pictures: 16×16 pixels, drawn as text. Digits 1–5 are a material's colours from outline to highlight.
+import { shellSprite } from '../weapons/look'
 import { flagSprite } from './flags'
 import { shade, TONES } from './woods'
 
@@ -1180,6 +1181,7 @@ export function paintSprite(id: string): Uint8Array {
   let d = cache.get(id)
   if (d) return d
   if (id.startsWith('flag:')) { if (cache.size > 900) cache.clear(); cache.set(id, (d = flagSprite(id))); return d }
+  if (id.startsWith('shell:')) { if (cache.size > 900) cache.clear(); cache.set(id, (d = shellSprite(id))); return d }
   const [art, ramp, fill] = SPRITE[id] ?? ['ball', 'red'], R = RAMP[ramp] ?? RAMP.stone, F = RAMP[fill ?? ''] ?? R, src = rows(art)
   d = new Uint8Array(1024)
   for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
