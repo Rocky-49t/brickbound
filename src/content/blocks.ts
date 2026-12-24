@@ -747,3 +747,5 @@ export function mirrorState(s: number, axis: 0 | 1 | 2): number {
     default: return s
   }
 }
+// Pictures that no block has on a side of its own: burning wicks, saw blades, drills. The list of tiles is complete once this file has run.
+for (const t of ['wick', 'saw_blade', 'drill']) tile(t)

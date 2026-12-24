@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GREEN_SIDES, tileData, TS } from '../../content/textures'
 import { tiles as TILES } from '../../content/blocks'
+import type { Level } from '../../content/squeeze'
 import type { Pack } from './pack'
 import { chunkKey, chunkPos, CS, CY, WY, yardCol, type Bounds } from '../world'
 import { ALL_VIS, PAIR } from '../mesher'
@@ -8,7 +9,8 @@ import type { MeshMsg } from '../worker'
 import { seenAlong, seenFrom } from '../facing'
 import { Bearer, Land, Probe, type Job, type Probed, type Slab } from './land'
 import { PRESETS, type Quality } from './quality'
-import { Bodies } from './bodies'
+import { Ahead, type Recipe } from './ahead'
+import { Bodies, BODY_KINDS } from './bodies'
 import * as S from './shaders'
 
 export { PRESETS, type Quality } from './quality'
@@ -19,7 +21,9 @@ const col = (h: number) => { const c = new THREE.Color(h); return v3(c.r, c.g, c
 type Part = THREE.Mesh<THREE.BufferGeometry, THREE.Material>
 /** `slabs` are solid, cut-out, –, small plants, and small blocks solid and cut-out; `parts` are what can be seen through, at 2 and 6. */
 interface ChunkView extends Probed { k: number; slabs: (Slab | undefined)[]; parts: (Part | undefined)[]; sky: boolean }
-const NO_ARRAY = new Uint32Array(0)
+const NO_ARRAY = new Uint32Array(0), NO_BYTES = new Uint8Array(0)
+/** What looks different with the realistic pack. */
+const FINE_FS = new Set([S.CHUNK_FS, S.MODEL_FS, S.SKY_FS, S.POINT_FS, S.TRAIL_FS, S.DISK_FS])
 
 let sharedIndex: THREE.BufferAttribute | null = null
 function quadIndex(quads: number) {
@@ -51,12 +55,6 @@ export function fineGeometry(data: Uint32Array) {
   return g
 }
 
-/** Gives the ground blocks of a pack sides that look like their tops, and returns what puts them back. A second copy of the whole pack would take more than 60 MB. */
-function greenPack(p: Pack): () => void {
-  const c = p.color, b = p.bump, B = p.size * p.size * 4, was = GREEN_SIDES.map(([side]) => { const i = TILES.indexOf(side) * B; return [i, c.slice(i, i + B), b.slice(i, i + B)] as const })
-  for (const [side, top, k] of GREEN_SIDES) { const i = TILES.indexOf(side) * B, j = TILES.indexOf(top) * B; c.copyWithin(i, j, j + B); b.copyWithin(i, j, j + B); for (let q = i; q < i + B; q += 4) { c[q] *= k; c[q + 1] *= k; c[q + 2] *= k } }
-  return () => { for (const [i, x, y] of was) { c.set(x, i); b.set(y, i) } }
-}
 export class Renderer {
   gl: THREE.WebGLRenderer
   scene = new THREE.Scene()
@@ -103,7 +101,7 @@ export class Renderer {
   u = {
     uCam: { value: v3() }, uTime: { value: 0 }, uSunDir: { value: v3(0, 1, 0) }, uSunCol: { value: v3(1, 1, 1) }, uRealSun: { value: v3(0, 1, 0) },
     uZenith: { value: v3() }, uHorizon: { value: v3() }, uGlow: { value: v3() }, uAmb: { value: v3(1, 1, 1) }, uNight: { value: 0 }, uRain: { value: 0 },
-    uFog: { value: new THREE.Vector2(100, 256) }, uTiles: { value: null as THREE.Texture | null }, uBumps: { value: null as THREE.Texture | null },
+    uFog: { value: new THREE.Vector2(100, 256) }, uTiles: { value: null as THREE.Texture | null }, uBumps: { value: null as THREE.Texture | null }, uRelief: { value: null as THREE.Texture | null },
     uShadow: { value: null as THREE.Texture | null }, uShadowMat: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) }, uCascade: { value: new THREE.Vector4() },
     uCascades: { value: 0 }, uShadowTexel: { value: 1 / 2048 }, uBright: { value: 0.03 }, uLamps: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uLampCount: { value: 0 }, uSpotAt: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, uSpotTo: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, uSpotCount: { value: 0 }, uAlpha: { value: 1 }, uHeldLight: { value: new THREE.Vector2(1, 0) },
     uTint: { value: null as THREE.Texture | null }, uOrigin: { value: v3() }, uMedium: { value: new THREE.Vector4() }, uDeep: { value: 0 }, uDry: { value: null as THREE.Texture | null }, uDryN: { value: 0 }, uDryM: { value: [0, 1, 2].map(() => new THREE.Matrix4()) }, uDryB: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uPhase: { value: 0 }, uCloudH: { value: 230 }, uInvVP: { value: new THREE.Matrix4() }, uClouds: { value: 1 }, uScale: { value: 500 }, uSnow: { value: 0 }, uRoof: { value: null as THREE.Texture | null }, uSceneDepth: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2(1, 1) },
@@ -145,7 +143,7 @@ export class Renderer {
     this.u.uTint.value = this.tint
     this.black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); this.black.needsUpdate = true
     this.modelDepth = new THREE.MeshBasicMaterial()
-    this.makeMaterials()
+    this.makeMaterials(); this.ahead = new Ahead(this.gl, this.camera)
 
     const tri = new THREE.BufferGeometry()
     tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3))
@@ -180,34 +178,92 @@ export class Renderer {
   greenSides(on: boolean) {
     if (on === this.green) return
     this.green = on; (this.tiles.image.data as Uint8Array).set(tileData(on)); this.tiles.needsUpdate = true
-    if (this.pack) this.setPack(this.pack)
+    if (this.sides.length) this.dyeSides()
   }
   /** The realistic texture pack while it is in use. */
   pack: Pack | null = null
-  private hd: THREE.DataArrayTexture[] = []
-  /** Everything that looks different with the realistic pack. */
-  private skins = new Set<THREE.RawShaderMaterial>()
-  setPack(p: Pack | null) {
-    const was = !!this.pack; this.pack = p
-    for (const t of this.hd) t.dispose()
-    this.hd = []
-    if (p) {
-      const n = p.color.length / (p.size * p.size * 4), make = (d: Uint8Array, srgb: boolean) => {
-        const t = new THREE.DataArrayTexture(d as Uint8Array<ArrayBuffer>, p.size, p.size, n); if (srgb) t.colorSpace = THREE.SRGBColorSpace
-        t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = srgb ? this.tiles.anisotropy : 2; t.needsUpdate = true; return t
-      }
-      const back = this.green ? greenPack(p) : null
-      this.hd = [make(p.color, true), make(p.bump, false)]
-      if (back) { for (const t of this.hd) this.gl.initTexture(t); back() }
-    }
-    this.u.uTiles.value = this.hd[0] ?? this.tiles; this.u.uBumps.value = this.hd[1] ?? null; this.u.uClouds.value = this.q.clouds && p ? 3 : this.q.clouds
-    if (was !== !!p) for (const m of this.skins) { const d = { ...m.defines }; if (p) d.HD = 1; else delete d.HD; m.defines = d; m.needsUpdate = true }
+  /** Its colours, slopes, and height with shine. */
+  private hd: THREE.Texture[] = []
+  /** Both looks of the ground blocks' sides, by where they belong among the tiles. */
+  private sides: { at: number; own: Level[]; green: Level[] }[] = []
+  /** Can this graphics card read compressed pictures? They take less than half the memory and are quicker to look things up in. */
+  get packs() { const e = this.gl.extensions; return e.has('EXT_texture_compression_bptc') && e.has('EXT_texture_compression_rgtc') }
+  private packN = 0
+  /** Changes over to a pack, or back with null, once everything for it is ready. Says whether it is still the one wanted by then. */
+  async setPack(p: Pack | null): Promise<boolean> {
+    const n = ++this.packN, t = p?.levels ? await this.pour(p, () => n !== this.packN) : []
+    await this.ahead.build(this.recipes(!!p, this.q))
+    if (n !== this.packN || (p && !t.length)) { for (const x of t) x.dispose(); return false }
+    for (const x of this.hd) x.dispose()
+    this.hd = t; this.pack = p; this.sharpness()
+    if (p) { const w = TILES.length; this.sides = GREEN_SIDES.map(([side], i) => { const cut = (from: number) => p.levels!.map((l) => { const c = (d: Uint8Array) => { const z = d.length / (w + GREEN_SIDES.length); return d.slice(from * z, from * z + z) }; return { w: l.w, color: c(l.color), slope: c(l.slope), relief: c(l.relief) } }); return { at: TILES.indexOf(side), own: cut(TILES.indexOf(side)), green: cut(w + i) } }); if (this.green) this.dyeSides(); p.levels = null } else this.sides = []
+    this.u.uTiles.value = t[0] ?? this.tiles; this.u.uBumps.value = t[1] ?? null; this.u.uRelief.value = t[2] ?? null; this.u.uClouds.value = this.q.clouds && p ? 3 : this.q.clouds
+    this.dress(); return true
   }
-  raw(vs: string, fs: string, o: Partial<THREE.ShaderMaterialParameters> = {}, extra: Record<string, THREE.IUniform> = {}) {
+  private dyeSides() { for (const s of this.sides) (this.green ? s.green : s.own).forEach((l, k) => this.layers(this.pack!.packed, this.hd, k, l, s.at, 1)) }
+  /** Puts `n` tiles of one size on the graphics card, from `at` on. */
+  private layers(packed: boolean, T: THREE.Texture[], level: number, l: Level, at: number, n: number) {
+    const gl = this.gl.getContext() as WebGL2RenderingContext, A = gl.TEXTURE_2D_ARRAY
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    ;[l.color, l.slope, l.relief].forEach((d, i) => {
+      this.bind(T[i])
+      if (packed) gl.compressedTexSubImage3D(A, level, 0, 0, at, l.w, l.w, n, i ? 0x8dbd : 0x8e8d, d) // BC5 and BC7
+      else gl.texSubImage3D(A, level, 0, 0, at, l.w, l.w, n, i ? gl.RG : gl.RGBA, gl.UNSIGNED_BYTE, d)
+    })
+    this.gl.state.unbindTexture()
+  }
+  /** Brings a pack to the graphics card bit by bit, so that no picture has to wait for it. */
+  private async pour(p: Pack, off: () => boolean): Promise<THREE.Texture[]> {
+    const n = TILES.length, L = p.levels!, T = [0, 1, 2].map((i) => {
+      const o = { width: p.full, height: p.full, depth: n }, t: THREE.Texture = p.packed
+        ? new THREE.CompressedArrayTexture(L.map((l) => ({ data: NO_BYTES, width: l.w, height: l.w })) as unknown as THREE.CompressedTextureMipmap[], p.full, p.full, n, (i ? THREE.RED_GREEN_RGTC2_Format : THREE.RGBA_BPTC_Format) as THREE.CompressedPixelFormat)
+        : new THREE.DataArrayTexture(null, o.width, o.height, o.depth)
+      if (!p.packed && i) t.format = THREE.RGFormat
+      if (!i) t.colorSpace = THREE.SRGBColorSpace
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = !p.packed; t.source.dataReady = false; t.needsUpdate = true
+      this.gl.initTexture(t); return t
+    })
+    let sent = 0
+    for (let k = 0; k < L.length; k++) {
+      const l = L[k], a = l.color.length / (n + GREEN_SIDES.length), b = l.slope.length / (n + GREEN_SIDES.length), step = Math.max(1, Math.floor(2.5e6 / (a + b * 2)))
+      for (let at = 0; at < n; at += step) {
+        const m = Math.min(step, n - at)
+        this.layers(p.packed, T, k, { w: l.w, color: l.color.subarray(at * a, (at + m) * a), slope: l.slope.subarray(at * b, (at + m) * b), relief: l.relief.subarray(at * b, (at + m) * b) }, at, m)
+        if ((sent += m * (a + b * 2)) > 2.4e6) { sent = 0; await new Promise<void>((r) => (document.hidden ? setTimeout(r, 4) : requestAnimationFrame(() => r()))); if (off()) { for (const t of T) t.dispose(); return [] } }
+      }
+    }
+    return T
+  }
+  /** How well ground seen at a flat angle keeps its detail. It costs a slow graphics card a lot. */
+  private sharpness() {
+    const a = Math.min(this.gl.capabilities.getMaxAnisotropy(), this.q.shadows > 1 ? 8 : 2), gl = this.gl.getContext() as WebGL2RenderingContext
+    if (!this.hd.length || a < 2) return // told to the card directly: three.js would make the whole texture anew
+    this.bind(this.hd[0]); gl.texParameterf(gl.TEXTURE_2D_ARRAY, 0x84fe, a); this.gl.state.unbindTexture()
+  }
+  private bind(t: THREE.Texture) { this.gl.state.bindTexture((this.gl.getContext() as WebGL2RenderingContext).TEXTURE_2D_ARRAY, (this.gl.properties.get(t) as { __webglTexture: WebGLTexture }).__webglTexture) }
+
+  /** Everything drawn with a shader of the game's own. */
+  private raws = new Set<THREE.RawShaderMaterial>()
+  private ahead!: Ahead
+  raw(vs: string, fs: string, o: Partial<THREE.ShaderMaterialParameters> = {}, extra: Record<string, THREE.IUniform> = {}, land = false) {
     const m = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...this.u, ...extra }, ...o })
-    if (fs === S.CHUNK_FS || fs === S.MODEL_FS || fs === S.SKY_FS || fs === S.POINT_FS || fs === S.TRAIL_FS || fs === S.DISK_FS) { if (this.pack) m.defines = { ...m.defines, HD: 1 }; this.skins.add(m); m.addEventListener('dispose', () => this.skins.delete(m)) }
+    m.userData.land = land; m.defines = this.suit(m, !!this.pack, this.q); this.raws.add(m); m.addEventListener('dispose', () => this.raws.delete(m))
     return m
   }
+  /** What a shader is told about the look in use: the realistic pack, and for land, plants that sway and soft shadows. */
+  private suit(m: { fragmentShader: string; defines?: Record<string, unknown>; userData: Record<string, unknown> }, hd: boolean, q: Quality) {
+    const { HD, SWAY, SOFT, ...d } = (m.defines ?? {}) as Record<string, unknown>
+    if (hd && FINE_FS.has(m.fragmentShader)) d.HD = 1
+    if (m.userData.land) { if (q.sway) d.SWAY = 1; if (q.shadows > 1) d.SOFT = 1 }
+    return d
+  }
+  private recipes(hd: boolean, q: Quality): Recipe[] {
+    const l = [...this.raws].map((m): Recipe => ({ vs: m.vertexShader, fs: m.fragmentShader, defines: this.suit(m, hd, q) }))
+    for (const d of BODY_KINDS) l.push({ vs: S.CHUNK_VS, fs: S.CHUNK_FS, defines: this.suit({ fragmentShader: S.CHUNK_FS, defines: d, userData: { land: true } }, hd, q) })
+    return l
+  }
+  /** Has everything drawn with the shaders that suit the look in use. */
+  private dress() { for (const m of this.raws) { const d = this.suit(m, !!this.pack, this.q); if (Object.keys(d).sort().join() !== Object.keys(m.defines).sort().join()) { m.defines = d; m.needsUpdate = true } } }
   modelMaterial(held = false) {
     return this.raw(S.MODEL_VS, S.MODEL_FS, { defines: held ? { HELD: 1 } : {}, side: THREE.DoubleSide }, { uLight: { value: new THREE.Vector2(1, 0) }, uFlash: { value: 0 }, uGrain: { value: 0 } })
   }
@@ -220,20 +276,18 @@ export class Renderer {
     return m
   }
   private makeMaterials() {
-    const sw = { ...(this.q.sway ? { SWAY: 1 } : {}), ...(this.q.shadows > 1 ? { SOFT: 1 } : {}) }
-    const old = this.mat
+    const land = (vs: string, fs: string, defines: Record<string, unknown>, o: Partial<THREE.ShaderMaterialParameters> = {}) => this.raw(vs, fs, { ...o, defines }, {}, true)
     this.mat = {
-      solid: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: sw as Record<string, unknown> }),
-      cut: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { CUT: 1, ...sw } as Record<string, unknown> }),
-      blend: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { BLEND: 1, ...sw } as Record<string, unknown>, transparent: true, depthWrite: true }),
+      solid: land(S.CHUNK_VS, S.CHUNK_FS, {}),
+      cut: land(S.CHUNK_VS, S.CHUNK_FS, { CUT: 1 }),
+      blend: land(S.CHUNK_VS, S.CHUNK_FS, { BLEND: 1 }, { transparent: true, depthWrite: true }),
       dSolid: this.raw(S.DEPTH_VS, S.DEPTH_FS, { side: THREE.DoubleSide, colorWrite: false }),
-      dCut: this.raw(S.DEPTH_VS, S.DEPTH_FS, { defines: { CUT: 1, ...sw } as Record<string, unknown>, side: THREE.DoubleSide, colorWrite: false }),
-      fSolid: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { FINE: 1, ...sw } as Record<string, unknown> }),
-      fCut: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { FINE: 1, CUT: 1, ...sw } as Record<string, unknown> }),
-      fBlend: this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { FINE: 1, BLEND: 1, ...sw } as Record<string, unknown>, transparent: true, depthWrite: true }),
-      dFine: this.raw(S.DEPTH_VS, S.DEPTH_FS, { defines: { FINE: 1, CUT: 1, ...sw } as Record<string, unknown>, side: THREE.DoubleSide, colorWrite: false }),
+      dCut: land(S.DEPTH_VS, S.DEPTH_FS, { CUT: 1 }, { side: THREE.DoubleSide, colorWrite: false }),
+      fSolid: land(S.CHUNK_VS, S.CHUNK_FS, { FINE: 1 }),
+      fCut: land(S.CHUNK_VS, S.CHUNK_FS, { FINE: 1, CUT: 1 }),
+      fBlend: land(S.CHUNK_VS, S.CHUNK_FS, { FINE: 1, BLEND: 1 }, { transparent: true, depthWrite: true }),
+      dFine: land(S.DEPTH_VS, S.DEPTH_FS, { FINE: 1, CUT: 1 }, { side: THREE.DoubleSide, colorWrite: false }),
     }
-    if (old) { for (const c of this.chunks.values()) this.paint(c); for (const m of Object.values(old)) m.dispose(); this.bodies.repaint() }
     if (!this.bearers.length) this.bearers = [new Bearer('data', this.mat.solid, 0.1), new Bearer('data', this.mat.cut, 1), new Bearer('data', this.mat.cut, 1.5), new Bearer('fine', this.mat.fSolid, 0.5), new Bearer('fine', this.mat.fCut, 1.2)]
     this.wear(false)
     if (!this.asker) { this.asker = new Bearer('data', this.mat.dSolid, 7); this.asker.onAfterRender = () => this.probe.ask(this.view, this.viewVP, this.origin.x, this.origin.z) }
@@ -243,10 +297,12 @@ export class Renderer {
   private wear(depth: boolean) { const m = this.mat, M = depth ? [m.dSolid, m.dCut, m.dCut, m.dFine, m.dFine] : [m.solid, m.cut, m.cut, m.fSolid, m.fCut]; this.bearers.forEach((b, i) => { b.material = M[i] }) }
   private paint(c: ChunkView) { const m = this.mat; if (c.parts[2]) c.parts[2].material = m.blend; if (c.parts[6]) c.parts[6].material = m.fBlend }
 
+  private suits = 0
   setQuality(q: Quality) {
     const sway = q.sway !== this.q.sway || q.shadows > 1 !== this.q.shadows > 1
     this.q = { ...q }; this.gpuMs = 0
-    if (sway) this.makeMaterials()
+    if (sway) { const n = ++this.suits; void this.ahead.build(this.recipes(!!this.pack, q)).then(() => { if (n === this.suits) this.dress() }) }
+    this.sharpness()
     this.u.uClouds.value = q.clouds && this.pack ? 3 : q.clouds
     this.u.uBright.value = 0.006 + q.brightness * q.brightness * 0.15
     const want = q.shadows ? (q.shadows === 4 ? 4096 : 2048) : 0
@@ -487,6 +543,7 @@ export class Renderer {
   private at = v3()
   /** Has the shaders built while something else is being waited for. */
   warm() {
+    void this.ahead.build(this.recipes(!!this.pack, this.q))
     const was = this.chunkRoot.children; this.chunkRoot.children = [...this.bearers, this.asker]
     for (const depth of [true, false]) { this.wear(depth); this.gl.compile(this.scene, this.camera) }
     this.chunkRoot.children = was

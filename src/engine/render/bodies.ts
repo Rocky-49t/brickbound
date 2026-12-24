@@ -17,6 +17,10 @@ export class BodyView {
   constructor(public id: number) { this.group.visible = false; this.group.add(this.extra) }
 }
 
+/** How each of the seven kinds of faces is drawn on something that moves. */
+const kind = (i: number): Record<string, unknown> => ({ BODY: 1, ...(i > 3 ? { FINE: 1 } : {}), ...(i === 2 || i === 6 ? { BLEND: 1 } : i === 0 || i === 4 ? {} : { CUT: 1 }) })
+export const BODY_KINDS = [0, 1, 2, 4, 5, 6].map(kind)
+
 /** Draws everything that moves. Belongs to the renderer. */
 export class Bodies {
   views = new Map<number, BodyView>()
@@ -25,8 +29,7 @@ export class Bodies {
   private mat(v: BodyView, i: number) {
     let m = v.mats[i]
     if (!m) {
-      const q = this.r.q, d: Record<string, unknown> = { BODY: 1, ...(i > 3 ? { FINE: 1 } : {}), ...(i === 2 || i === 6 ? { BLEND: 1 } : i === 0 || i === 4 ? {} : { CUT: 1 }), ...(q.sway ? { SWAY: 1 } : {}), ...(q.shadows > 1 ? { SOFT: 1 } : {}) }
-      m = v.mats[i] = this.r.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: d, transparent: i === 2 || i === 6, depthWrite: true }, { uBody: { value: v.light } })
+      m = v.mats[i] = this.r.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: kind(i), transparent: i === 2 || i === 6, depthWrite: true }, { uBody: { value: v.light } }, true)
     }
     return m
   }
@@ -72,6 +75,4 @@ export class Bodies {
     this.r.models.remove(v.group); this.views.delete(id)
   }
   clear() { for (const id of [...this.views.keys()]) this.drop(id) }
-  /** The quality changed: the materials are made anew. */
-  repaint() { for (const v of this.views.values()) { for (const m of v.mats) m?.dispose(); v.mats = []; for (const l of v.pieces.values()) l.forEach((n, i) => { if (n) n.material = this.mat(v, i) }) } }
 }

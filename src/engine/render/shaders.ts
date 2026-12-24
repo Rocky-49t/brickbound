@@ -250,7 +250,7 @@ bool dryAt(vec3 w) {
 #endif
 ${SKYFN}${LIGHTFN}
 #ifdef HD
-uniform sampler2DArray uBumps; uniform float uSnow;
+uniform sampler2DArray uBumps, uRelief; uniform float uSnow;
 ${GLOSS}
 #endif
 in vec3 vUv; in vec3 vWorld; in vec3 vLight; flat in vec3 vN; flat in uint vFlag;
@@ -269,7 +269,7 @@ void main() {
   if (kind == 2u && uDryN > 0 && dryAt(vWorld - vN * 0.02)) discard;
   #endif
   #ifdef HD
-  vec4 t, bump; vec3 nn = vN; float gloss;
+  vec4 t; vec2 rel; vec3 nn = vN; float gloss, dist = distance(vWorld, uCam);
   {
     vec2 dx = dFdx(vUv.xy), dy = dFdy(vUv.xy), f = vUv.xy, sg = vec2(1.0); bool sw = false; mat3 F = frame(vN, vWorld, dx, dy);
     #if !((defined(CUT) || defined(BLEND) || defined(ITEM)) && !defined(FRESH) && !defined(FINE))
@@ -280,23 +280,22 @@ void main() {
       sg = vec2((h & 2u) != 0u ? -1.0 : 1.0, (h & 4u) != 0u ? -1.0 : 1.0); f = f * sg + 0.5; dx *= sg; dy *= sg;
     }
     #endif
-    #if !defined(CUT) && !defined(BLEND) && !defined(ITEM)
-    float dist = distance(vWorld, uCam);
-    if (dist < 12.0 && kind != 3u) { // near the camera, what stands out hides what lies behind it
+    #if defined(SWAY) && !defined(CUT) && !defined(BLEND) && !defined(ITEM)
+    if (dist < 10.0 && kind != 3u) { // near the camera, what stands out hides what lies behind it
       vec3 v = normalize(uCam - vWorld), q = vec3(dot(v, F[0]), dot(v, F[1]), max(dot(v, vN), 0.28)); if (sw) q.xy = q.yx;
-      vec2 st = q.xy * sg / q.z * 0.042 * (1.0 - smoothstep(6.0, 12.0, dist)) / 7.0; float lay = 1.0, h = 0.0, was = 0.0;
-      for (int i = 0; i < 7; i++) { h = textureGrad(uBumps, vec3(f, vUv.z), dx, dy).b; if (h >= lay) break; was = lay - h; f -= st; lay -= 1.0 / 7.0; }
+      vec2 st = q.xy * sg / q.z * 0.042 * (1.0 - smoothstep(5.0, 10.0, dist)) / 5.0; float lay = 1.0, h = 0.0, was = 0.0, lod = 0.5 * log2(max(dot(dx, dx), dot(dy, dy)) * 16384.0);
+      for (int i = 0; i < 5; i++) { h = textureLod(uRelief, vec3(f, vUv.z), lod).r; if (h >= lay) break; was = lay - h; f -= st; lay -= 0.2; }
       f += st * clamp((h - lay) / max(h - lay + was, 0.001), 0.0, 1.0);
     }
     #endif
-    t = textureGrad(uTiles, vec3(f, vUv.z), dx, dy); bump = textureGrad(uBumps, vec3(f, vUv.z), dx, dy);
-    vec2 s = (bump.xy * 2.0 - 1.004) * sg; if (sw) s = s.yx;
-    nn = normalize(F[0] * s.x + F[1] * s.y + vN * sqrt(max(1.0 - dot(s, s), 0.05))); gloss = bump.a;
+    t = textureGrad(uTiles, vec3(f, vUv.z), dx, dy); rel = textureGrad(uRelief, vec3(f, vUv.z), dx, dy).rg;
+    vec2 s = vec2(0.0); if (dist < 48.0) s = (textureGrad(uBumps, vec3(f, vUv.z), dx, dy).rg * 2.0 - 1.004) * sg * (1.0 - smoothstep(30.0, 48.0, dist)); if (sw) s = s.yx;
+    nn = normalize(F[0] * s.x + F[1] * s.y + vN * sqrt(max(1.0 - dot(s, s), 0.05))); gloss = rel.y;
     #ifndef ITEM
     vec3 wp = mod(PLACE, 3000.0); // broad stains and lighter patches, so that large areas do not repeat
     t.rgb *= 1.0 + 0.055 * (sin(wp.x * 0.83 + sin(wp.z * 0.57 + wp.y * 0.41) * 1.9) + sin(wp.z * 0.71 - wp.y * 0.93 + sin(wp.x * 0.37) * 2.3));
     float wet = uRain * (1.0 - uSnow) * step(0.5, vN.y) * smoothstep(0.85, 1.0, vLight.x) * smoothstep(0.02, 0.10, max(t.r, max(t.g, t.b)));
-    t.rgb *= 1.0 - 0.36 * wet; gloss = mix(gloss, max(gloss, 0.74 - bump.b * 0.5), wet); nn = normalize(mix(nn, vN, wet * 0.6 * (1.0 - bump.b)));
+    t.rgb *= 1.0 - 0.36 * wet; gloss = mix(gloss, max(gloss, 0.74 - rel.x * 0.5), wet); nn = normalize(mix(nn, vN, wet * 0.6 * (1.0 - rel.x)));
     #endif
   }
   #elif (defined(CUT) || defined(BLEND) || defined(ITEM)) && !defined(FRESH) && !defined(FINE)

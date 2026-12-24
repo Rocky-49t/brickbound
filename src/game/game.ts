@@ -305,17 +305,17 @@ export class Game {
     const want = s.pack === 'real' ? (s.preset === 'low' ? 64 : 128) : 0
     if (want === this.packSize) return
     const was = this.packSize; this.packSize = want
-    if (!want) { hud.packing = 0; this.wearPack(null); if (was) this.drawIcons(null); return }
+    if (!want) { hud.packing = 0; void this.wearPack(null); if (was) this.drawIcons(null); return }
     hud.packing = 0.01
-    realPack(want, (k) => { if (this.packSize === want) hud.packing = Math.max(0.01, Math.min(0.99, k)) })
-      .then((p) => { if (this.dead || this.packSize !== want) return; hud.packing = 0; this.wearPack(p); this.drawIcons(p) })
+    realPack(want, this.r.packs, (k) => { if (this.packSize === want) hud.packing = Math.max(0.01, Math.min(0.99, k)) })
+      .then(async (p) => { if (this.dead || this.packSize !== want || !(await this.wearPack(p))) return; hud.packing = 0; this.drawIcons(p) })
       .catch(() => { if (this.packSize === want) { hud.packing = 0; this.packSize = 0; toast('The realistic texture pack could not be loaded') } })
   }
-  private wearPack(p: Pack | null) { this.r.setPack(p); fineSprites(p); this.dropsView?.redo(); this.hand?.redo(); this.cast?.redo(); this.survive?.redo(); void dressMenus(p) }
+  private async wearPack(p: Pack | null) { if (!(await this.r.setPack(p)) || this.dead) return false; fineSprites(p); this.dropsView?.redo(); this.hand?.redo(); this.cast?.redo(); this.survive?.redo(); void dressMenus(p); return true }
   private drawIcons(p: Pack | null) {
     void iconSheet(p).then((s) => {
-      if (this.packSize !== (p?.size ?? 0) && !this.dead) { URL.revokeObjectURL(s.url); return }
-      const old = hud.icons; hud.icons = { ...s, pack: p?.size ?? 0 }; document.documentElement.style.setProperty('--icons', `url(${s.url})`); if (old) setTimeout(() => URL.revokeObjectURL(old.url), 2000)
+      if (this.packSize !== (p?.full ?? 0) && !this.dead) { URL.revokeObjectURL(s.url); return }
+      const old = hud.icons; hud.icons = { ...s, pack: p?.full ?? 0 }; document.documentElement.style.setProperty('--icons', `url(${s.url})`); if (old) setTimeout(() => URL.revokeObjectURL(old.url), 2000)
     })
   }
   gpu = ''

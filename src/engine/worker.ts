@@ -28,6 +28,11 @@ const dirty = new Map<number, number>() // column → chunks to rebuild
 const lit = new Set<number>()
 const queue = new Map<number, Packed[] | null>() // columns waiting for their first light
 const cam = { x: 0, y: 64, z: 0, r: 160 }
+/** Chunks no daylight reaches, as bits by column. Whoever flies or drives fast above ground only gets those close by. */
+const dim = new Map<number, number>()
+const CLOSE = 72
+let pace = 0; const last = { x: 0, z: 0, t: 0 }
+const skips = () => pace > 16 && !((dim.get(colKey(cam.x >> 5, cam.z >> 5)) ?? 0) & (1 << Math.max(0, Math.min(CY - 1, cam.y >> 5))))
 const mark = (cx: number, cy: number, cz: number) => { if (cy < 0 || cy >= CY) return; const k = colKey(cx, cz); if (world.cols.has(k)) dirty.set(k, (dirty.get(k) ?? 0) | (1 << cy)) }
 const touch = (x: number, y: number, z: number) => {
   const cx = x >> 5, cy = y >> 5, cz = z >> 5
@@ -73,21 +78,23 @@ function flush(list: MeshMsg[]) {
 }
 const far = (cx: number, cz: number) => yardCol(cx) ? 0 : Math.hypot(cx * CS + 16 - cam.x, cz * CS + 16 - cam.z)
 
+const day = (l: Uint16Array) => { if (isShared(l)) return (l[0] & 31) > 1; for (let i = VOL - 1; i >= 0; i--) if ((l[i] & 31) > 1) return true; return false }
 function install(k: number) {
   const p = queue.get(k), [cx, cz] = colPos(k)
   queue.delete(k)
   world.install(cx, cz, p ? p.map(unpack) : world.source!(cx, cz).slice())
   light.load(cx, cz)
-  for (let cy = 0; cy < CY; cy++) lit.add(chunkKey(cx, cy, cz))
-  dirty.set(k, (1 << CY) - 1)
+  let dark = 0
+  for (let cy = 0; cy < CY; cy++) { const c = chunkKey(cx, cy, cz), l = light.chunks.get(c); lit.add(c); if (!l || !day(l)) dark |= 1 << cy }
+  dirty.set(k, (1 << CY) - 1); dim.set(k, dark)
 }
 /** Next chunk worth drawing: the nearest, where depths far above or below count as further away than they are. */
 function next(): [number, number, number] | null {
   let best = -1, by = 0, bd = Infinity
-  const y = cam.y >> 5
-  for (const [k, m] of dirty) {
-    const [cx, cz] = colPos(k), d = far(cx, cz)
-    if (d >= bd || d >= cam.r + 40) continue
+  const y = cam.y >> 5, skip = skips()
+  for (const [k, all] of dirty) {
+    const [cx, cz] = colPos(k), d = far(cx, cz), m = skip && d > CLOSE ? all & ~(dim.get(k) ?? 0) : all
+    if (!m || d >= bd || d >= cam.r + 40) continue
     let cy = -1
     for (let i = 0; i < CY; i++) if (m & (1 << i) && (cy < 0 || Math.abs(i - y) < Math.abs(cy - y))) cy = i
     const s = yardCol(cx) ? 0 : d + Math.max(0, Math.abs(cy - y) - 1) * 48
@@ -121,10 +128,10 @@ chan.port1.onmessage = () => {
 function near() {
   if (told === 25 && toldReach > cam.r) return
   let done = 0, reach = 1e9
-  const cx = cam.x >> 5, cz = cam.z >> 5, y = cam.y >> 5, R = Math.ceil(cam.r / CS); let layers = 0
+  const cx = cam.x >> 5, cz = cam.z >> 5, y = cam.y >> 5, R = Math.ceil(cam.r / CS), skip = skips(); let layers = 0
   for (let i = Math.max(0, y - 1); i < CY; i++) layers |= 1 << i
   for (let x = -R; x <= R; x++) for (let z = -R; z <= R; z++) {
-    const k = colKey(cx + x, cz + z), ok = light.cols.has(k) && !((dirty.get(k) ?? 0) & layers), n = Math.max(Math.abs(x), Math.abs(z))
+    const k = colKey(cx + x, cz + z), ok = light.cols.has(k) && !((dirty.get(k) ?? 0) & layers & ~(skip ? dim.get(k) ?? 0 : 0)), n = Math.max(Math.abs(x), Math.abs(z))
     if (ok) { if (n < 3) done++ } else reach = Math.min(reach, Math.hypot(Math.max(0, (cx + x) * CS - cam.x, cam.x - (cx + x + 1) * CS), Math.max(0, (cz + z) * CS - cam.z, cam.z - (cz + z + 1) * CS)))
   }
   if (done !== told || Math.abs(reach - toldReach) > 4) { told = done; toldReach = reach; postMessage({ t: 'near', done, all: 25, reach }) }
@@ -133,7 +140,9 @@ let toldReach = -1
 
 onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data
-  if (m.t === 'cam') { if (Math.hypot(m.x - cam.x, m.z - cam.z) > 64) { told = -1; toldReach = -1 } cam.x = Math.floor(m.x); cam.y = Math.floor(m.y); cam.z = Math.floor(m.z); cam.r = m.r; if (dirty.size || queue.size || told < 0) kick() }
+  if (m.t === 'cam') {
+    const now = performance.now(), dt = now - last.t; if (dt > 200) { const v = Math.hypot(m.x - last.x, m.z - last.z) / dt * 1000; pace = last.t && v < 400 ? pace + (v - pace) * Math.min(1, dt / 900) : 0; last.t = now; last.x = m.x; last.z = m.z }
+    if (Math.hypot(m.x - cam.x, m.z - cam.z) > 64) { told = -1; toldReach = -1 } cam.x = Math.floor(m.x); cam.y = Math.floor(m.y); cam.z = Math.floor(m.z); cam.r = m.r; if (dirty.size || queue.size || told < 0) kick() }
   else if (m.t === 'init') { world.setup(m.def); light.step = m.def.scale === 2 ? 1 : 2; world.mods.clear(); world.apply(m.mods); fine.clear(); for (const [k, v] of m.fine) fine.set(k, v) }
   else if (m.t === 'fine') {
     const now = new Set<number>()
@@ -153,7 +162,7 @@ onmessage = (e: MessageEvent<ToWorker>) => {
     kick()
   }
   else if (m.t === 'col') { queue.set(colKey(m.cx, m.cz), m.chunks); kick() }
-  else if (m.t === 'drop') for (const k of m.list) { const [cx, cz] = colPos(k); queue.delete(k); dirty.delete(k); if (world.cols.has(k)) { world.unload(cx, cz); light.unload(cx, cz) } }
+  else if (m.t === 'drop') for (const k of m.list) { const [cx, cz] = colPos(k); queue.delete(k); dirty.delete(k); dim.delete(k); if (world.cols.has(k)) { world.unload(cx, cz); light.unload(cx, cz) } }
   else {
     world.apply(m.batch)
     light.update(m.batch)

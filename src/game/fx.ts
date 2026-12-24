@@ -133,7 +133,7 @@ export { Particles } from './particles'
 const pixels = new Map<string, THREE.BufferGeometry>()
 let pack: Pack | null = null
 /** Whether flat items are drawn finely, with the realistic pack. */
-export function fineSprites(p: Pack | null) { if (p?.size === pack?.size) return; pack = p; pixels.clear() }
+export function fineSprites(p: Pack | null) { if (p?.full === pack?.full) return; pack = p; pixels.clear() }
 /** The picture of a flat block out of the pack, `n` pixels a side. */
 function fromPack(p: Pack, tile: number, n: number): HdTile {
   const Z = p.size, B = tile * Z * Z * 4, k = Math.max(1, Z / n), o = { rgba: new Uint8Array(n * n * 4), bump: new Uint8Array(n * n * 4) }

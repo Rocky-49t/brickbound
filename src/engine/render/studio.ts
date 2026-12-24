@@ -3,6 +3,7 @@ import type { Avatar } from '../../content/avatar'
 import { blocks, defOf, tiles as TILES } from '../../content/blocks'
 import { paintTiles } from '../../content/textures'
 import { paintSprite } from '../../content/sprites'
+import { hdTile } from '../../content/hd'
 import { hdSprite } from '../../content/hditems'
 import { litTile, type Pack } from './pack'
 import { ALL_ITEMS, flatTile, hasArt, type ItemInfo } from '../../game/items'
@@ -74,11 +75,11 @@ export const ICON_COLS = 28
 const MENU: Record<string, [string, number]> = { wood: ['walnut_planks', 0.92], pale: ['birch_planks', 1.02], steel: ['steel', 0.9], slate: ['slate', 0.95], cloth: ['smooth_stone', 1] }
 let dressed = 0
 export async function dressMenus(p: Pack | null) {
-  if (!p || dressed === p.size) return
-  dressed = p.size
-  const c = document.createElement('canvas'), g = c.getContext('2d')!, B = p.size * p.size * 4; c.width = c.height = p.size
+  if (!p || dressed === p.full) return
+  dressed = p.full
+  const Z = p.full, c = document.createElement('canvas'), g = c.getContext('2d')!; c.width = c.height = Z
   for (const [k, [tile, light]] of Object.entries(MENU)) {
-    const i = TILES.indexOf(tile) * B; g.putImageData(new ImageData(litTile(p.color, p.bump, p.size, true, i, light), p.size, p.size), 0, 0)
+    await breath(); const d = hdTile(tile, Z); g.putImageData(new ImageData(litTile(d.rgba, d.bump, Z, false, 0, light), Z, Z), 0, 0)
     const b = await new Promise<Blob | null>((r) => c.toBlob(r)); if (b) document.documentElement.style.setProperty('--tex-' + k, `url(${URL.createObjectURL(b)})`)
   }
 }
@@ -90,7 +91,7 @@ interface Sheet { blob: Blob; index: Map<string, number>; rows: number }
 // Built files are named after what is in them, so a sheet kept from an earlier version is never taken for the current one.
 const KEEP = import.meta.env.DEV ? '' : `icons|${new URL(import.meta.url).pathname}|`
 export async function iconSheet(pack: Pack | null = null): Promise<{ url: string; index: Map<string, number>; rows: number }> {
-  const key = KEEP + (pack?.size ?? 0), use = (s: Sheet) => ({ url: URL.createObjectURL(s.blob), index: s.index, rows: s.rows })
+  const key = KEEP + (pack?.full ?? 0), use = (s: Sheet) => ({ url: URL.createObjectURL(s.blob), index: s.index, rows: s.rows })
   if (KEEP) try { const db = await open(), s = await new Promise<Sheet | undefined>((ok, no) => { const q = db.transaction('p').objectStore('p').get(key); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error) }); db.close(); if (s?.blob?.size) return use(s) } catch { /* a private window */ }
   const s = await drawSheet(pack)
   if (KEEP) try { const db = await open(), t = db.transaction('p', 'readwrite'), o = t.objectStore('p'), all = o.getAllKeys(); all.onsuccess = () => { for (const k of all.result) if (String(k).startsWith('icons|') && !String(k).startsWith(KEEP)) o.delete(k); o.put(s, key) }; t.oncomplete = () => db.close() } catch { /* drawn again next time */ }
@@ -108,7 +109,7 @@ async function drawSheet(pack: Pack | null): Promise<Sheet> {
     const x = (i % ICON_COLS) * ICON, y = Math.floor(i / ICON_COLS) * ICON, ft = flatTile(it); index.set(it.id, i)
     if (!hasArt(it.id) && ft < 0) { models.push([it, x, y]); return }
     if (pack) {
-      const Z = pack.size, B = Z * Z * 4, d = hasArt(it.id) ? hdSprite(paintSprite(it.id), Z, it.id) : null
+      const own = hasArt(it.id), Z = own ? pack.full : pack.size, B = Z * Z * 4, d = own ? hdSprite(paintSprite(it.id), Z, it.id) : null
       if (small.width !== Z) small.width = small.height = Z
       s2.putImageData(new ImageData(d ? litTile(d.rgba, d.bump, Z, false) : litTile(pack.color, pack.bump, Z, true, ft * B), Z, Z), 0, 0)
       g2.imageSmoothingEnabled = true; g2.imageSmoothingQuality = 'high'; g2.drawImage(small, x + 1, y + 1, ICON - 2, ICON - 2); return
