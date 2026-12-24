@@ -1,11 +1,12 @@
 import type Rapier from '@dimforge/rapier3d-compat'
-import type { Collider, RigidBody, World as Room } from '@dimforge/rapier3d-compat'
+import type { Collider, ImpulseJoint, RigidBody, World as Room } from '@dimforge/rapier3d-compat'
 import { CUBE, defOf, SOLID } from '../content/blocks'
 import { shapeAt } from '../engine/physics'
 import { chunkKey, forBatch, inYard, WY, type Batch, type World } from '../engine/world'
 import { combine, type Census } from './census'
-import { add, cross, len, qinv, qmul, spin, sub, type Quat, type V3 } from './math'
+import { add, cross, len, NOTURN, qinv, qmul, spin, sub, unspin, type Quat, type V3 } from './math'
 import type { Rig, Rigs } from './rigs'
+import type { Tie } from './ties'
 
 const ROUND = new Set(['wheel', 'rail_truck'])
 export const GRAVITY = 20
@@ -43,11 +44,15 @@ export class Physics {
   forces: (h: Held, dt: number) => void = () => {}
   /** Called when two things meet hard: how much speed was lost, and where. */
   onCrash: (h: Held, loss: number) => void = () => {}
+  /** Couplings and ropes between things. */
+  ties: () => Tie[] = () => []
+  private joints = new Map<number, { j: ImpulseJoint; a: RigidBody; b: RigidBody; sig: string }>()
+  private base: RigidBody | null = null
 
   constructor(private w: World, private rigs: Rigs) {
     this.room = new R!.World({ x: 0, y: -GRAVITY, z: 0 }); this.room.timestep = 1 / 60
   }
-  free() { this.room.free(); this.held.clear(); this.land.clear() }
+  free() { this.room.free(); this.held.clear(); this.land.clear(); this.joints.clear(); this.base = null }
 
   // ------------------------------------------------------------ land
   /** Blocks changed: those pieces of land are made anew. */
@@ -98,7 +103,35 @@ export class Physics {
     this.shape(h); if (fresh) this.throw(h)
     return h
   }
-  drop(id: number) { const h = this.held.get(id); if (!h) return; this.room.removeRigidBody(h.body); this.held.delete(id) }
+  drop(id: number) { const h = this.held.get(id); if (!h) return; for (const [k, j] of this.joints) if (j.a === h.body || j.b === h.body) { this.room.removeImpulseJoint(j.j, true); this.joints.delete(k) } this.room.removeRigidBody(h.body); this.held.delete(id) }
+  /** Joins couplings that hold on to each other. The land counts as a body that never moves. */
+  private couple() {
+    const O = this.origin, seen = new Set<number>()
+    for (const t of this.ties()) {
+      if (t.kind === 'rope') continue
+      const A = t.ra && this.held.get(this.rigs.root(t.ra).id), B = t.rb && this.held.get(this.rigs.root(t.rb).id); if ((t.ra && !A) || (t.rb && !B) || !(A?.free || B?.free)) continue
+      const base = (this.base ??= this.room.createRigidBody(R!.RigidBodyDesc.fixed())), on = (h: Held | null | undefined, r: Rig | null, p: V3): V3 => { const q = r ? r.real(...p) : p; return h ? unspin(h.r.O, sub(q, h.r.P)) : sub(q, O) }
+      const a = A?.body ?? base, b = B?.body ?? base, pa = on(A, t.ra, t.pa), pb = on(B, t.rb, t.pb), sig = [...pa, ...pb].map((v) => v.toFixed(2)).join() + t.kind; seen.add(t.id)
+      const old = this.joints.get(t.id); if (old && old.a === a && old.b === b && old.sig === sig) continue
+      if (old) this.room.removeImpulseJoint(old.j, true)
+      const v = (p: V3) => ({ x: p[0], y: p[1], z: p[2] }), qa: Quat = A?.r.O ?? NOTURN, qb: Quat = B?.r.O ?? NOTURN, rel = straight(qmul(qinv(qb), qa))
+      const d = t.kind === 'bar' ? R!.JointData.fixed(v(pa), { x: 0, y: 0, z: 0, w: 1 }, v(pb), { x: rel[0], y: rel[1], z: rel[2], w: rel[3] }) : R!.JointData.spherical(v(pa), v(pb))
+      this.joints.set(t.id, { j: this.room.createImpulseJoint(d, a, b, true), a, b, sig })
+    }
+    for (const [k, j] of this.joints) if (!seen.has(k)) { this.room.removeImpulseJoint(j.j, true); this.joints.delete(k) }
+    this.room.numSolverIterations = this.joints.size ? 8 : 4
+  }
+  /** Ropes pull when they are taut, a little like springs. */
+  private pull() {
+    for (const t of this.ties()) {
+      if (t.kind !== 'rope') continue
+      const A = t.ra && this.held.get(this.rigs.root(t.ra).id), B = t.rb && this.held.get(this.rigs.root(t.rb).id); if (!A?.free && !B?.free) continue
+      const a = t.ra ? t.ra.real(...t.pa) : t.pa, b = t.rb ? t.rb.real(...t.pb) : t.pb, d = sub(b, a), l = len(d); if (l <= t.len || l < 0.05) continue
+      const n: V3 = [d[0] / l, d[1] / l, d[2] / l], ma = A?.free ? A.mass : 1e9, mb = B?.free ? B.mass : 1e9, m = 1 / (1 / ma + 1 / mb), va = t.ra ? this.rigs.root(t.ra).speedAt(...a) : ([0, 0, 0] as V3), vb = t.rb ? this.rigs.root(t.rb).speedAt(...b) : ([0, 0, 0] as V3)
+      const away = (vb[0] - va[0]) * n[0] + (vb[1] - va[1]) * n[1] + (vb[2] - va[2]) * n[2], F = Math.max(0, Math.min(m * 260, m * 130 * (l - t.len) + m * 9 * away)), f: V3 = [n[0] * F, n[1] * F, n[2] * F]
+      if (A?.free && !A.waiting) this.push(A, f, a); if (B?.free && !B.waiting) this.push(B, [-f[0], -f[1], -f[2]], b)
+    }
+  }
   /** Puts a body where its rig says it is, with its speed. */
   throw(h: Held) {
     const r = h.r, O = this.origin
@@ -160,9 +193,9 @@ export class Physics {
       if (h.waiting) continue
       h.f = [0, 0, 0]; h.t = [0, 0, 0]; h.cw = add(r.P, spin(r.O, h.com)); { const v = b.linvel(); h.was = [v.x, v.y, v.z] }
       this.forces(h, dt)
-      b.resetForces(false); b.resetTorques(false)
-      b.addForce({ x: h.f[0], y: h.f[1], z: h.f[2] }, true); b.addTorque({ x: h.t[0], y: h.t[1], z: h.t[2] }, true)
     }
+    this.couple(); this.pull()
+    for (const r of free) { const h = this.held.get(r.id)!, b = h.body; if (h.waiting) continue; b.resetForces(false); b.resetTorques(false); b.addForce({ x: h.f[0], y: h.f[1], z: h.f[2] }, true); b.addTorque({ x: h.t[0], y: h.t[1], z: h.t[2] }, true) }
     this.room.step()
     for (const r of free) {
       const h = this.held.get(r.id)!; if (h.waiting) { r.v = [r.v[0] * 0.9, 0, r.v[2] * 0.9]; r.w = [0, 0, 0]; continue }
@@ -183,6 +216,8 @@ export class Physics {
   get stats() { return { bodies: this.held.size, land: this.land.size } }
 }
 
+/** A turn that is nearly a whole number of quarters becomes just that, so that stiffly joined things stand in line. */
+function straight(q: Quat): Quat { const y = 2 * Math.atan2(q[1], q[3]), n = (Math.round(y / (Math.PI / 2)) * Math.PI) / 4, s: Quat = [0, Math.sin(n), 0, Math.cos(n)]; return Math.abs(q[0] * s[0] + q[1] * s[1] + q[2] * s[2] + q[3] * s[3]) > 0.985 ? s : q }
 /** Boxes of cells that are not whole cubes, joined along x where they line up. */
 export function boxesIn(w: World, cells: [number, number, number, number][]): number[][] {
   const out: number[][] = [], open = new Map<string, number[]>()

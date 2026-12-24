@@ -41,6 +41,8 @@ import { EFFECTS } from './survive'
 import { WorldMap, type Mark } from './map'
 import { breakCells, hitsBody, placeCells, repaint, type Cell } from './placing'
 import { Gadgets } from './gadgets'
+import { Grapple } from './grapple'
+import { Hearing } from './hearing'
 import { Pilot } from './pilot'
 import { Workshop } from './workshop'
 import { Player, type Input } from './player'
@@ -100,6 +102,8 @@ export class Game {
   get buttons(): readonly boolean[] { return this.mouse }
   /** The seat one is in, and what is steered from there. */
   pilot = new Pilot(this)
+  grapple = new Grapple(this)
+  hearing = new Hearing(this)
   gadgets!: Gadgets
   workshop!: Workshop
   mouseDown(i: number) { return this.mouse[i] }
@@ -442,7 +446,7 @@ export class Game {
       case 'jump':
         if (ed.on) break
         if ((this.mode === 'creative' || this.winged) && now - this.lastSpace < 280) { this.toggleFly(); this.lastSpace = 0 } else this.lastSpace = now
-        if (!P.body.ground && !P.flying && !P.wet && !P.climb && P.body.vy < 1 && this.inv.held?.id === 'glider') { P.glide = !P.glide; if (P.glide) sound.fx('glide') }
+        if (!P.body.ground && !P.flying && !P.wet && !P.climb && P.body.vy < 1 && this.inv.held?.id === 'glider') { P.chute = false; P.glide = !P.glide; if (P.glide) sound.fx('glide') } else if (!this.grapple.on) this.grapple.chute()
         break
       case 'forward': if (now - this.lastW < 260) this.sprintOn = true; this.lastW = now; break
       case 'sprint': this.sprintOn = this.settings.toggleSprint ? !this.sprintOn : true; break
@@ -835,7 +839,8 @@ export class Game {
       case 'boom': return this.boom(m.x, m.y, m.z, m.p)
       case 'hiss': sound.fx('hiss', at, m.g ?? 1); this.parts.smoke(m.x, m.y, m.z, 7, 0.3, 0.9, 0.26); return
       case 'note': return toast(String(m.text))
-      case 'puff': if (m.k === 'dig') { this.parts.block(m.x - 0.5, m.y - 0.3, m.z - 0.5, m.s, Math.max(0.3, this.lightAt(m.x, m.y + 0.5, m.z)[0])); sound.block(defOf(m.s).sound, 'break', at); return }
+      case 'puff': if (m.k === 'clank' || m.k === 'unclank') { sound.fx(m.k === 'clank' ? 'clank' : 'snap', at); if (m.k === 'clank') this.parts.emit(m.x, m.y, m.z, [255, 200, 120], 6, 0.2, 2.2, 0.05, 1); return }
+        if (m.k === 'dig') { this.parts.block(m.x - 0.5, m.y - 0.3, m.z - 0.5, m.s, Math.max(0.3, this.lightAt(m.x, m.y + 0.5, m.z)[0])); sound.block(defOf(m.s).sound, 'break', at); return }
         sound.fx('puff', at, 0.6); if (m.k === 'ember') this.parts.emit(m.x, m.y + 0.4, m.z, [255, 150, 60], 14, 0.35, 1.6, 0.1, 2); else this.parts.smoke(m.x, m.y + 0.4, m.z, 14, 0.35, m.k === 'grave' ? 0.6 : 0.95, 0.24); return
       case 'creak': return m.k === 'button' || m.k === 'lever' ? sound.ui('click') : sound.door(m.open, at)
       case 'lid': return sound.fx(m.on ? 'chest' : 'chestshut', { x: m.x + 0.5, y: m.y + 0.5, z: m.z + 0.5 })
@@ -983,7 +988,7 @@ export class Game {
     this.tiny.update(dt); this.pilot.update(dt); this.motion.update(dt); this.move(dt); this.motion.draw(dt)
     if (this.settling && P.landed()) { this.settling = false; if (!ed.on) { this.land(); P.free() } }
     this.session.pose = { x: b.x, y: b.y, z: b.z, yaw: P.yaw, pitch: P.pitch, flags: P.flags() | this.survive.flags() | (ed.on ? F.editor : 0), hp: Math.round(this.survive.hp * 2), ...P.aboard(), lyaw: P.deck ? P.yaw - yawOf(P.deck.O) : undefined }
-    this.camera(dt); this.workshop.update(dt); this.gadgets.update(dt); this.pilot.panel(dt)
+    this.camera(dt); this.workshop.update(dt); this.gadgets.update(dt); this.hearing.update(dt); this.pilot.panel(dt)
     this.stream.update(eye, this.r.q.viewDistance, this.session.hosting ? [...this.session.players.values()].filter((p) => p.pid !== this.session.pid) : [])
     if (ed.on) this.editor.update(dt)
     else this.interact(dt)
@@ -1092,6 +1097,7 @@ export class Game {
     P.slow = (u ? (u.kind === 'spy' ? 0.3 : 0.32) : 1) * (s.effects.has('swift') ? 1.3 : 1)
     P.rule = { speed: +(R.speed ?? 1) || 1, jump: +(R.jump ?? 1) || 1, gravity: +(R.gravity ?? 1) || 1, sprint: !(on && hud.hunger && s.food <= 6), autoJump: K.autoJump, glider: this.inv.held?.id === 'glider' }
     if (P.glide && on && (this.glideT += dt) > 1) { this.glideT = 0; if (this.inv.wear(this.inv.selected)) { P.glide = false; sound.fx('snap') } }
+    P.rope = null; this.grapple.update(dt, i.jump, i.sneak)
     P.move(dt, i)
     if (!P.sprint && this.sprintOn && i.z > 0 && P.slow >= 0.9 && !P.rule.sprint) this.sprintOn = false
   }

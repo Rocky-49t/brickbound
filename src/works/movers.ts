@@ -2,7 +2,7 @@ import { B, defOf, DIR6, FLUID, pinOf, SOLID, tipState, variantOf } from '../con
 import { machineOf, ON } from '../content/machines'
 import { BatchBuilder, keyPos, posKey } from '../engine/world'
 import { soft } from '../game/placing'
-import { bond, carry, setBond, turnMeta, type Shift } from '../motion/gather'
+import { bond, carry, setBond, swapSides, turnMeta, type Shift } from '../motion/gather'
 import { groupOf, moverAxis, moverDir, MOVERS } from '../motion/groups'
 import { about, add, clamp, len, mad, mul, NOTURN, qmul, spin, sub, type Quat, type V3 } from '../motion/math'
 import type { Rig, RigSave } from '../motion/rigs'
@@ -239,8 +239,6 @@ function tipMeta(m: Meta, axis: number, n: number): Meta {
   let o = m; for (let i = 0; i < n; i++) o = one(o, axis); return o
 }
 function one(m: Meta, axis: number): Meta {
-  const T = (d: number) => { const v = [...DIR6[d]] as V3, w: V3 = [...v], a = (axis + 1) % 3, b = (axis + 2) % 3; w[a] = -v[b] || 0; w[b] = v[a]; return DIR6.findIndex((q) => q[0] === w[0] && q[1] === w[1] && q[2] === w[2]) }, o = { ...m }
-  if (m.g) { let g = 0; for (let d = 0; d < 6; d++) { if (m.g & (1 << d)) g |= 1 << T(d); if (m.g & (64 << d)) g |= 64 << T(d) } o.g = g }
-  return o
+  return swapSides(m, (d) => { const v = [...DIR6[d]] as V3, w: V3 = [...v], a = (axis + 1) % 3, b = (axis + 2) % 3; w[a] = -v[b] || 0; w[b] = v[a]; return DIR6.findIndex((q) => q[0] === w[0] && q[1] === w[1] && q[2] === w[2]) })
 }
 export { B, bond, len, pinOf, setBond, variantOf }

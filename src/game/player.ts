@@ -31,6 +31,10 @@ export class Player {
   /** Highest point since leaving the ground. */
   peak = 0
   ride: Ride | null = null
+  /** Under an open parachute. */
+  chute = false
+  /** A rope that holds the body: to where, how long, and how fast that end moves. */
+  rope: { to: V3; len: number; v: V3 } | null = null
   /** Walking speed multiplier from what is being done. */
   slow = 1
   private stepDist = 0
@@ -46,7 +50,7 @@ export class Player {
   fit() { const S = this.S; this.body.w = 0.6 * S; this.body.h = 1.8 * S; this.eyeY = 1.62 * S }
   get eye() { return this.smoothY + this.eyeY }
   get speed() { return Math.hypot(this.body.vx, this.body.vz) }
-  flags() { const b = this.body; return (this.crouch ? F.crouch : 0) | (this.flying ? F.fly : 0) | (b.ground ? F.ground : 0) | (this.sprint ? F.sprint : 0) | (this.swim ? F.swim : 0) | (this.glide ? F.glide : 0) | (this.ride || this.seat ? F.raft : 0) }
+  flags() { const b = this.body; return (this.crouch ? F.crouch : 0) | (this.flying ? F.fly : 0) | (b.ground ? F.ground : 0) | (this.sprint ? F.sprint : 0) | (this.swim ? F.swim : 0) | (this.glide ? F.glide : 0) | (this.chute ? F.chute : 0) | (this.ride || this.seat ? F.raft : 0) }
   forward() { const c = Math.cos(this.pitch); return new THREE.Vector3(-Math.sin(this.yaw) * c, Math.sin(this.pitch), -Math.cos(this.yaw) * c) }
   put(x: number, y: number, z: number) { Object.assign(this.body, { x, y, z, vx: 0, vy: 0, vz: 0 }); this.smoothY = y; this.peak = y; this.seat = null; this.leave() }
   /** Whether the land all around the body is there. Missing land counts as solid. */
@@ -175,6 +179,14 @@ export class Player {
     }
   }
 
+  /** A taut rope: the body cannot get farther away, and is drawn in when the rope gets shorter. */
+  private tether(dt: number, g: number) {
+    const b = this.body, r = b.x >= YARD ? this.deck : null, q = this.rope!, to = r ? r.local(...q.to) : q.to, c = r ? r.speedAt(...q.to) : ([0, 0, 0] as V3), u: V3 = [q.v[0] - c[0], q.v[1] - c[1], q.v[2] - c[2]], v = r ? unspin(r.O, u) : u
+    const d: V3 = [to[0] - b.x, to[1] - b.y - b.h * 0.6, to[2] - b.z], l = Math.hypot(...d); if (l <= q.len || l < 0.05) return
+    const n: V3 = [d[0] / l, d[1] / l, d[2] / l], want = Math.min(12 * this.S, (l - q.len) * 9), has = (b.vx - v[0]) * n[0] + (b.vy - v[1]) * n[1] + (b.vz - v[2]) * n[2]
+    if (has < want) { const k = want - has; b.vx += n[0] * k; b.vy += n[1] * k; b.vz += n[2] * k; if (n[1] * k > 0.5) b.ground = false }
+    const fall = Math.min(0, b.vy); this.peak = Math.min(this.peak, b.y + (fall * fall) / (2 * g)); void dt
+  }
   private walk(dt: number, i: Input) {
     const b = this.body, w = this.world, S = this.S, R = this.rule
     if (!w.has(Math.floor(b.x), Math.floor(b.z)) && w.inside(Math.floor(b.x), 1, Math.floor(b.z))) { b.vx = b.vy = b.vz = 0; return } // wait for the land to arrive
@@ -198,6 +210,7 @@ export class Player {
     if (low && !this.swim) this.swim = true // crawling
     // ---- gliding
     if (this.glide && (b.ground || fluid || this.flying || this.climb || !R.glider)) this.glide = false
+    if (this.chute && (b.ground || fluid || this.flying || this.climb)) this.chute = false
     const web = w.get(Math.floor(b.x), Math.floor(b.y + 0.4 * S), Math.floor(b.z)) >> 6 === B.web >> 6
     // Small legs are a little quicker for their length than long ones.
     const M = Math.max(0.3, Math.min(4, R.speed)) * this.world.scale * this.size ** (this.size < 1 ? 0.85 : 0.92), g = 32 * S * Math.max(0.1, Math.min(3, R.gravity)), up0 = b.vy
@@ -209,6 +222,8 @@ export class Player {
       const f = this.forward(), v = Math.min(20, Math.max(7, 9.5 - this.pitch * 11)) * S, k = Math.min(1, dt * 1.6), sink = (-1.7 - Math.max(0, -this.pitch) * 7 + Math.max(0, this.pitch) * 0.9) * S, h = Math.hypot(f.x, f.z) || 1
       b.vx += ((f.x / h) * v - b.vx) * k; b.vz += ((f.z / h) * v - b.vz) * k; b.vy += (sink - b.vy) * Math.min(1, dt * 3)
       this.peak = b.y
+    } else if (this.chute) {
+      const k = Math.min(1, dt * 1.8), v = 5.2 * S; b.vx += (dx * v * moving - b.vx) * k; b.vz += (dz * v * moving - b.vz) * k; b.vy += ((i.sneak ? -7 : -3.4) * S - b.vy) * Math.min(1, dt * 3.2); this.peak = b.y
     } else if (deep) {
       const lavaSlow = this.lava ? 0.5 : 1, cruise = (this.swim ? 4.3 : this.sprint ? 2.6 : 1.95) * M * lavaSlow * this.slow, k = Math.min(1, dt * (this.lava ? 3 : 4.2)), [fx, fz] = flowAt(w, b.x, b.y + 0.4 * S, b.z)
       let ty = i.jump ? 2.9 * S * lavaSlow : i.sneak ? -3 * S : -0.9 * S, tx = dx * cruise * moving, tz = dz * cruise * moving
@@ -224,7 +239,7 @@ export class Player {
     } else {
       const [fx, fz] = this.wet || this.lava ? flowAt(w, b.x, b.y + 0.2 * S, b.z) : [0, 0]
       const v = (bent ? (low ? 1.3 : 1.31) : this.sprint ? 5.75 : 4.32) * M * this.slow * (this.wet ? (this.sprint ? 0.45 : 0.5) : 1) * (this.lava ? 0.4 : 1) * (web ? 0.2 : 1), slip = b.ground && defOf(w.get(Math.floor(b.x), Math.floor(b.y - this.probe), Math.floor(b.z))).key.includes('ice') && this.world.def.type !== 'flat'
-      const k = Math.min(1, dt * (b.ground ? (slip ? 2.2 : 15) : 3.2))
+      const k = Math.min(1, dt * (b.ground ? (slip ? 2.2 : 15) : this.rope ? 0.7 : 3.2))
       b.vx += (dx * v * moving + fx * 1.3 * S - b.vx) * k; b.vz += (dz * v * moving + fz * 1.3 * S - b.vz) * k
       if (this.climb) {
         this.peak = b.y
@@ -242,6 +257,7 @@ export class Player {
         if (this.lava) this.peak = b.y
       }
     }
+    if (this.rope) this.tether(dt, g)
     // ---- motion, in slices so that nothing tunnels
     const vx0 = b.vx, vz0 = b.vz, hop = !b.ground && !this.flying && !this.glide && !deep && !this.climb && !!moving, y0 = b.y, stood = b.ground, px = b.x, pz = b.z, wx = b.vx * dt, wz = b.vz * dt
     const n = Math.max(1, Math.ceil((dt * Math.max(Math.abs(b.vx), Math.abs(b.vy), Math.abs(b.vz))) / (0.45 * Math.min(1, this.size)))), step = this.flying || this.glide ? 0 : Math.max(0.07, (this.world.scale === 2 ? 1.05 : 0.6) * this.size)

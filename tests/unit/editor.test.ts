@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { B, stateOf } from '../../src/content/blocks'
 import { type World, batchSize, keyPos, posKey, type Batch } from '../../src/engine/world'
 import { copyRegion, flood, History, mirrorClip, mixer, NO_SYM, Painter, pasteClip, regionOf, rotateClip, shapeCells, SKIP, trimClip, brush, type ShapeKind, type ShapeOpts, type V3 } from '../../src/game/editor/ops'
+import type { Meta } from '../../src/net/codec'
 import { land } from './land'
 const solid: ShapeOpts = { hollow: false, thickness: 1, caps: true }
 const cells = (k: ShapeKind, a: V3, b: V3, o = solid) => { const s = new Set<string>(); shapeCells(k, regionOf(a, b), o, (...p) => s.add(p.join())); return s }
@@ -44,5 +45,15 @@ describe('history', () => {
     act((p) => { p.put(10, 70, 10, B.brick); p.put(11, 70, 10, B.brick) }); run(w, (p) => p.put(11, 70, 10, B.gold))
     const go = (r: { batch: Batch } | null) => w.apply(r!.batch)
     go(h.undo(w)); expect(w.get(10, 70, 10)).toBe(0); expect(w.get(11, 70, 10)).toBe(B.gold); go(h.redo(w)); expect(w.get(10, 70, 10)).toBe(B.brick); expect(w.get(11, 70, 10)).toBe(B.gold); expect(h.redo(w)).toBeNull()
+  })
+})
+
+describe('copies of machines', () => {
+  it('turn glue and the sides of signals along with the blocks, and let go of what they held', () => {
+    const w = land(), at = posKey(0, 65, 0), meta = new Map<number, Meta>([[at, { g: 1 | (64 << 4), cfg: { ports: { a: [0, 3], out: [-1, 2] }, fast: '4' }, tie: 5, hook: [0, 0, 0] }]])
+    run(w, (p) => p.put(0, 65, 0, B.stone)); const c = copyRegion(w, meta, { min: [0, 65, 0], max: [0, 65, 1] }), m = c.meta[0][1]; expect([m.tie, m.hook]).toEqual([undefined, undefined])
+    const r = rotateClip(c).meta[0][1]; expect(r.g).toBe((1 << 4) | (64 << 1)); expect(r.cfg).toEqual({ ports: { a: [4, 3], out: [-1, 2] }, fast: '1' })
+    const f = mirrorClip(c, 0).meta[0][1]; expect(f.g).toBe((1 << 1) | (64 << 4)); expect(f.cfg!.fast).toBe('4')
+    let q = c; for (let i = 0; i < 4; i++) q = rotateClip(q); expect(q.meta).toEqual(c.meta)
   })
 })

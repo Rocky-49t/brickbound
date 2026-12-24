@@ -9,6 +9,7 @@ import { BatchBuilder, batchSize, chunkPos, colKey, forBatch, inYard, keyPos, LE
 import { Sim } from '../sim/sim'
 import { Fleet } from '../motion/fleet'
 import { hear, Rigs, type Live, type Rig, type RigSave } from '../motion/rigs'
+import { Ties } from '../motion/ties'
 import type { Shift } from '../motion/gather'
 import { REST, type Ctl } from '../motion/drive'
 import { Works } from '../works/works'
@@ -20,7 +21,7 @@ import { tapFine, useBlock } from './use'
 
 export const PROTOCOL = 5
 export const RANK: Record<Role, number> = { visitor: 0, builder: 1, coowner: 2, owner: 3 }
-export const F = { crouch: 1, fly: 2, ground: 4, sprint: 8, editor: 16, hidden: 32, swim: 64, sleep: 128, guard: 256, using: 512, raft: 1024, dead: 2048, glide: 4096, survival: 8192, fire: 16384 }
+export const F = { crouch: 1, fly: 2, ground: 4, sprint: 8, editor: 16, hidden: 32, swim: 64, sleep: 128, guard: 256, using: 512, raft: 1024, dead: 2048, glide: 4096, survival: 8192, fire: 16384, chute: 32768 }
 /** `hp` is 0–40, twice the half-hearts shown, so that it fits a byte. */
 export interface Pose { x: number; y: number; z: number; yaw: number; pitch: number; flags: number; hp: number; /** The moving thing they stand on, and where on it: a place in the yard. */ rig?: number; lx?: number; ly?: number; lz?: number; /** How they are turned on it. */ lyaw?: number }
 export interface Player extends Pose { /** How big they are; 1 is the usual size. */ size: number; pid: number; id: string; name: string; role: Role; admin: boolean; avatar: Avatar; held: string; gear: string[]; buf: { t: number; p: Pose }[]; ping: number; relayed: boolean }
@@ -96,6 +97,7 @@ export class Session {
   fleet: Fleet | null = null
   /** Signals, power, machines and everything that makes vehicles go. */
   works = new Works(this)
+  ties = new Ties(this)
   /** Who sits where: a player's number, and the cell of the seat. */
   seats = new Map<number, number>()
   /** What I do with the vehicle I drive. */
@@ -382,6 +384,7 @@ export class Session {
       case 'use': {
         const [x, y, z] = [m.x | 0, m.y | 0, m.z | 0]
         if (!this.world.inside(x, y, z)) return
+        if (/^(coupling|winch)$/.test(defOf(this.world.get(x, y, z)).key)) { const k = posKey(x, y, z), was = this.meta.get(k)?.tie; this.ties.use(k); const now = this.meta.get(k)?.tie; return this.tell(p, { t: 'note', text: was !== undefined ? 'Let go' : now !== undefined ? 'Joined' : defOf(this.world.get(x, y, z)).key === 'winch' ? 'There is nothing under the hook' : 'No other coupling is close enough' }) }
         if (Array.isArray(m.v)) return this.tap(x, y, z, m.v.map((q: unknown) => Math.max(0, Math.min(15, Number(q) | 0))))
         const s = this.world.get(x, y, z), b = useBlock(this.world, NOLINKS, x, y, z)?.build(this.world) // what is wired to it hears of it through the signals
         if (!b?.size) return
@@ -589,7 +592,7 @@ export class Session {
       case 'avatar': { const p = this.players.get(m.pid); if (p) { p.avatar = m.avatar; this.on.act(m) } return }
       case 'env': this.env = m.env; return this.on.env()
       case 'meta': this.setMeta(m.list); return
-      case 'rig': { const r = this.rigs.add(m.r); if (m.own !== undefined) r.owner = m.own; if (m.r.p && !this.mine(r)) { r.heard = []; hear(r, performance.now(), r.p, r.q, r.t) } this.on.yard(); return this.on.act(m) }
+      case 'rig': { const r = this.rigs.add(m.r); if (m.own !== undefined) r.owner = m.own; if (m.tow !== undefined) r.towed = m.tow; if (m.r.p && !this.mine(r)) { r.heard = []; hear(r, performance.now(), r.p, r.q, r.t) } this.on.yard(); return this.on.act(m) }
       case 'sig': return this.works.hear(m.l)
       case 'seats': this.seats = new Map(m.l); return this.on.act(m)
       case 'unrig': this.rigs.remove(m.id); this.on.yard(); return

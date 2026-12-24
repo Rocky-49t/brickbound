@@ -53,6 +53,7 @@ export class Workshop {
     if (!FORMS[key] && key !== 'logic' && key !== 'sensor' && key !== 'helm') return false
     if (!sure && QUIET.has(key) && this.g.inv.held) return false
     if (!sure && key === 'crank') return false
+    if (!sure && key === 'coupling') { this.s.send({ t: 'use', x: h.x, y: h.y, z: h.z }); return true }
     if (!this.s.can) { toast('Only builders can change this'); return true }
     if (key === 'headlight' && !sure) return false
     hud.machine = { k, key, x: h.x, y: h.y, z: h.z }; this.g.open('machine'); sound.ui('click'); this.outline(); return true

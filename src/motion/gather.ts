@@ -1,4 +1,4 @@
-import { B, defOf, FLUID, isWater, rotateState, SOLID } from '../content/blocks'
+import { B, defOf, FLUID, isWater, rotateState, SOLID, variantOf } from '../content/blocks'
 import { isBits, packFine, readFine, rotateFine, stateFor } from '../engine/fine'
 import { BatchBuilder, chunkKey, inYard, keyPos, posKey, type World } from '../engine/world'
 import type { Meta, MetaMap } from '../net/codec'
@@ -33,6 +33,9 @@ function soil(w: World, x: number, y: number, z: number, s: number) {
 const PLANTS = new Set(['cross', 'tall', 'crop', 'layer', 'rocks', 'fire'])
 /** Stands on the ground without being joined to it. */
 const ROLLS = new Set(['wheel', 'rail_truck'])
+/** What lies in front of these is only in front of them: another coupling, a load, a rock. */
+const NOSES = new Set(['coupling', 'winch', 'drill_head'])
+const nosed = (s: number, d: number) => NOSES.has(defOf(s).key) && Math.min(5, variantOf(s) & 7) === d
 /** May a block move at all? */
 export const loose = (s: number) => !!s && !FLUID[s] && defOf(s).shape !== 'fire' && defOf(s).key !== 'bedrock'
 
@@ -54,6 +57,7 @@ export function gather(w: World, meta: MetaMap, start: V3[], o: { most?: number;
       if (g < 0 || (o.glued && g < 1)) continue
       if (!g) {
         if (d === 3 && rolls || d === 2 && ROLLS.has(defOf(q).key)) continue
+        if (nosed(s, d) || nosed(q, d ^ 1)) continue
         if (natural(w, X, Y, Z) || soil(w, X, Y, Z, q)) continue
         if (PLANTS.has(defOf(q).shape) && d !== 2) continue
       }
@@ -65,12 +69,17 @@ export function gather(w: World, meta: MetaMap, start: V3[], o: { most?: number;
   return { cells, over: '', box }
 }
 
+/** Gives every direction that is written about a block a new one: glue, and the sides that signals and shafts use. */
+export function swapSides(m: Meta, dir: (d: number) => number): Meta {
+  const o = { ...m }
+  if (m.g) { let g = 0; for (let d = 0; d < 6; d++) { if (m.g & (1 << d)) g |= 1 << dir(d); if (m.g & (64 << d)) g |= 64 << dir(d) } o.g = g }
+  if (m.cfg) { const c = { ...m.cfg }; for (const k of ['in', 'out']) if (Array.isArray(c[k])) c[k] = (c[k] as [number, number][]).map(([d, h]) => [dir(d), h]); if (c.ports) c.ports = Object.fromEntries(Object.entries(c.ports as Record<string, [number, number]>).map(([q, [d, h]]) => [q, [d < 0 ? d : dir(d), h]])); if (typeof c.fast === 'string' && c.fast) c.fast = String(dir(+c.fast)); o.cfg = c }
+  return o
+}
 /** Turns what is written about a block along with it. Links are left as they are. */
 export function turnMeta(m: Meta, r: number): Meta {
   if (!(r & 3)) return m
-  const o = { ...m }, dir = (d: number) => turned(d, r)
-  if (m.g) { let g = 0; for (let d = 0; d < 6; d++) { if (m.g & (1 << d)) g |= 1 << dir(d); if (m.g & (64 << d)) g |= 64 << dir(d) } o.g = g }
-  if (m.cfg) { const c = { ...m.cfg }; for (const k of ['in', 'out']) if (Array.isArray(c[k])) c[k] = (c[k] as [number, number][]).map(([d, h]) => [dir(d), h]); o.cfg = c }
+  const o = swapSides(m, (d) => turned(d, r))
   if (m.bits) { let f = readFine(m.bits); if (f) { for (let i = 0; i < (r & 3); i++) f = rotateFine(f); o.bits = packFine(f) } }
   if (m.turn !== undefined && m.flag) o.turn = m.turn
   return o
@@ -81,6 +90,7 @@ export interface Shift { cells: BatchBuilder; meta: [number, Meta | null][]; /**
 /** Carries cells to where `to` says, turned by quarter turns. What they leave behind is up to `leave`. */
 export function carry(w: World, meta: MetaMap, cells: number[], to: (x: number, y: number, z: number) => V3, r = 0, leave: (x: number, y: number, z: number) => number = () => 0): Shift {
   const b = new BatchBuilder(), map = new Map<number, number>(), list = new Map<number, Meta | null>()
+  const onward = (m: Meta): Meta => { const o = m.links ? { ...m, links: m.links.map((l) => map.get(l) ?? l) } : m; return o.tie !== undefined && map.has(o.tie) ? { ...o, tie: map.get(o.tie)!, ...(o.hook && r & 3 ? { hook: [0.5, o.hook[1], 0.5] } : {}) } : o }
   for (const k of cells) map.set(k, posKey(...to(...keyPos(k))))
   for (const k of cells) b.set(...keyPos(k), leave(...keyPos(k)))
   for (const k of cells) if (meta.has(k)) list.set(k, null)
@@ -91,10 +101,10 @@ export function carry(w: World, meta: MetaMap, cells: number[], to: (x: number, 
     const q = m ? turnMeta(m, r) : undefined
     if (q?.bits && isBits(s)) { const f = readFine(q.bits); if (f) s = stateFor(f) }
     b.set(...keyPos(n), s)
-    if (q) list.set(n, q.links ? { ...q, links: q.links.map((l) => map.get(l) ?? l) } : q)
+    if (q) list.set(n, onward(q))
   }
-  // Switches elsewhere that are wired to something that moved.
-  for (const [k, m] of meta) if (m.links && !map.has(k) && m.links.some((l) => map.has(l))) list.set(k, { ...m, links: m.links.map((l) => map.get(l) ?? l) })
+  // Switches elsewhere that are wired to something that moved, and what holds on to it.
+  for (const [k, m] of meta) if (!map.has(k) && ((m.links && m.links.some((l) => map.has(l))) || (m.tie !== undefined && map.has(m.tie)))) list.set(k, onward(m))
   return { cells: b, meta: [...list], to: map }
 }
 

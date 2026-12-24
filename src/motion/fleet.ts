@@ -30,11 +30,11 @@ export class Fleet {
       case 'cfg': { const r = this.rigs.get(m.id | 0); if (r && m.cfg && typeof m.cfg === 'object' && JSON.stringify(m.cfg).length < 4000) { r.cfg = { ...r.cfg, ...m.cfg }; this.tell(r) } return }
     }
   }
-  left(p: Player) { this.stand(p); for (const r of this.rigs) if (r.owner === p.pid) this.give(r, 0) }
+  left(p: Player) { this.stand(p); for (const r of this.rigs) if (r.owner === p.pid) { r.pilot = 0; this.give(r, 0) } }
   /** Goes on from where its driver last said it was. */
   back(r: Rig) { const h = r.heard[r.heard.length - 1]; if (h) { r.p = [...h.p]; r.q = [...h.q]; r.heard = []; this.rigs.place(r) } }
   /** Hands a vehicle to someone else's computer, or back to the host's. */
-  give(r: Rig, pid: number) { if (r.owner === pid) return; if (r.owner && r.owner !== this.s.pid) this.back(r); r.owner = pid; r.still = 0; this.tell(r) }
+  give(r: Rig, pid: number, by = 0) { if (r.owner === pid && r.towed === by) return; r.towed = by; if (r.owner && r.owner !== this.s.pid) this.back(r); r.owner = pid; r.still = 0; this.tell(r) }
 
   // ------------------------------------------------------------ seats
   sit(p: Player, x: number, y: number, z: number) {
@@ -56,10 +56,13 @@ export class Fleet {
     const S = this.s, l: [number, string][] = []
     for (const [pid, k] of S.seats) { const o = keyPos(k), q = this.rigs.at(o[0], o[2]); if (q && this.rigs.root(q) === r) l.push([pid, String(S.meta.get(k)?.cfg?.role ?? '')]) }
     const d = l.find((e) => e[1] === 'driver') ?? l.find((e) => e[0] === r.owner && !e[1]) ?? l.find((e) => !e[1])
-    this.give(r, d?.[0] ?? 0)
+    r.pilot = d?.[0] ?? 0; const all = S.ties.chain(r)
+    if (all.length < 2) return this.give(r, r.pilot)
+    // Things that hang together are moved by one computer: that of whoever drove first.
+    const first = all.find((q) => q.pilot && q.owner === q.pilot && !q.towed) ?? all.find((q) => q.pilot); for (const q of all) this.give(q, first?.pilot ?? 0, first && q !== first ? first.id : 0)
   }
   /** Tells everyone what is written about a rig. */
-  tell(r: Rig) { this.s.all({ t: 'rig', r: r.save(), own: r.owner }) }
+  tell(r: Rig) { this.s.all({ t: 'rig', r: r.save(), own: r.owner, tow: r.towed }) }
 
   /** Where the first corner of a new rig goes in the yard. */
   corner(id: number, wide: number, deep: number): V3 { const [x, z] = slotAt(id); return [x + CORNER + (wide <= 24 ? 4 : 0), FLOOR, z + CORNER + (deep <= 24 ? 4 : 0)] }

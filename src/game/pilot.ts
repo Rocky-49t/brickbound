@@ -6,6 +6,7 @@ import { len, spin, yawOf } from '../motion/math'
 import type { Rig } from '../motion/rigs'
 import { KEYS } from '../works/signals'
 import type { Game } from './game'
+import { above } from './grapple'
 import { hud, toast } from './hud.svelte'
 import { keyName, type Action } from './settings'
 
@@ -44,7 +45,7 @@ export class Pilot {
   /** The vehicle my seat is on. */
   get rig(): Rig | null { if (!this.at) return null; const p = keyPos(this.at), r = this.s.rigs.at(p[0], p[2]); return r ? this.s.rigs.root(r) : null }
   /** Do my keys steer? */
-  get leads() { const r = this.rig; return !!r && r.kind !== 'part' && r.owner === this.s.pid }
+  get leads() { const r = this.rig; return !!r && r.kind !== 'part' && r.owner === this.s.pid && !r.towed }
   /** Whether I look at the vehicle from outside. */
   get outside() { return this.at > 0 && this.view > 0 && !!this.rig }
 
@@ -55,7 +56,11 @@ export class Pilot {
     const k = this.s.seats.get(this.s.pid) ?? 0, P = this.g.p, was = this.at
     if (k === was) return
     this.at = k
-    if (!k) { this.rest(); if (P.seat) P.rise(); hud.drive = null; return }
+    if (!k) {
+      const q = this.s.rigs.at(...this.cell(was)), r = q && this.s.rigs.root(q), out = r && this.s.meta.get(was)?.cfg?.role === 'eject' && !r.still && len(r.v) > 4
+      this.rest(); if (P.seat) { if (out) { const a = above(this.g, was); P.seat = null; P.fit(); P.put(...a); this.g.grapple.fling([r.v[0], Math.max(0, r.v[1]) + 26 * P.S, r.v[2]]) } else P.rise() }
+      hud.drive = null; return
+    }
     const [x, y, z] = keyPos(k), f = DIR6[ROT_DIR[this.s.world.get(x, y, z) & 3]], yaw = Math.atan2(-f[0], -f[2])
     P.seat = { x, y, z, yaw }; P.rest = 0
     if (was) return
@@ -73,6 +78,7 @@ export class Pilot {
   wheel(d: number): boolean { if (!this.outside) return false; this.zoom = Math.max(0.45, Math.min(2.6, this.zoom * 1.12 ** d)); return true }
   /** Do clicks belong to the vehicle? */
   get busy() { return this.leads || (this.at > 0 && this.role === 'gunner') }
+  private cell(k: number): [number, number] { const p = keyPos(k); return [p[0], p[2]] }
   private get role() { return String(this.s.meta.get(this.at)?.cfg?.role ?? '') }
 
   /** Before anything moves: what the keys say. */

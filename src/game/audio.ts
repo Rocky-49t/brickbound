@@ -2,7 +2,39 @@ import type { SoundKind } from '../content/blocks'
 import type { Settings } from './settings'
 type Bus = 'effects' | 'ambience' | 'music' | 'ui'
 
-export type Fx = 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'page' | 'chew' | 'hoof' | 'clop'
+export type Fx = 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'chute' | 'eject' | 'clank' | 'ratchet' | 'page' | 'chew' | 'hoof' | 'clop'
+
+/** Sounds that go on for as long as something keeps asking for them. */
+export type Hum = 'horn' | 'whistle' | 'siren' | 'beep' | 'note' | 'diesel' | 'steam' | 'motor' | 'prop' | 'drill' | 'wind' | 'skid' | 'winch' | 'rails' | 'water'
+interface Voice {
+  /** Tones: shape, times the pitch, loudness, cents off. */
+  osc?: [OscillatorType, number, number, number?][]
+  /** Hiss: filter, hertz, sharpness, loudness, and whether it follows the pitch. */
+  air?: [BiquadFilterType, number, number, number, boolean?][]
+  /** Beats in the loudness: shape, times a second, how deep, whether they follow the pitch. */
+  beat?: [OscillatorType, number, number, boolean?]
+  /** Glides up and down: times a second, cents. */
+  wail?: [number, number]
+  low?: number; slow?: number
+}
+const VOICES: Record<Hum, Voice> = {
+  horn: { osc: [['sawtooth', 1, 0.2], ['sawtooth', 1.26, 0.17, 6], ['square', 0.5, 0.05], ['sawtooth', 1.498, 0.1, -5]], low: 1500, slow: 0.035 },
+  whistle: { osc: [['triangle', 1, 0.2], ['triangle', 1.26, 0.17], ['triangle', 1.5, 0.15], ['sine', 2, 0.06]], air: [['bandpass', 1900, 1.2, 0.3], ['highpass', 4200, 0.6, 0.1]], slow: 0.12 },
+  siren: { osc: [['sawtooth', 1, 0.14], ['square', 1, 0.05, 8]], wail: [0.32, 700], low: 2600, slow: 0.1 },
+  beep: { osc: [['square', 1, 0.1], ['sine', 2, 0.05]], beat: ['square', 2.6, 1], low: 4000, slow: 0.01 },
+  note: { osc: [['triangle', 1, 0.3], ['sine', 2, 0.08], ['sine', 3, 0.03]], slow: 0.03 },
+  diesel: { osc: [['sawtooth', 1, 0.3], ['square', 0.5, 0.2, 9], ['triangle', 2, 0.14]], air: [['bandpass', 240, 0.8, 0.5]], beat: ['sawtooth', 0.5, 0.45, true], low: 420, slow: 0.15 },
+  steam: { air: [['bandpass', 520, 0.7, 0.9], ['highpass', 2600, 0.5, 0.16]], beat: ['sine', 1, 1, true], slow: 0.2 },
+  motor: { osc: [['sawtooth', 1, 0.05], ['sine', 4, 0.1], ['sine', 6.03, 0.05]], low: 2400, slow: 0.2 },
+  prop: { osc: [['sawtooth', 1, 0.16]], air: [['bandpass', 480, 0.5, 0.7]], beat: ['sine', 1, 0.6, true], low: 900, slow: 0.25 },
+  drill: { osc: [['square', 1, 0.08], ['sawtooth', 1.51, 0.08]], air: [['bandpass', 1500, 0.8, 0.45], ['lowpass', 260, 0.8, 0.5]], beat: ['triangle', 0.25, 0.5, true], low: 2200, slow: 0.1 },
+  wind: { air: [['bandpass', 520, 0.6, 0.7, true]], slow: 0.4 },
+  skid: { osc: [['sawtooth', 1, 0.05]], air: [['bandpass', 1250, 5, 0.5], ['bandpass', 2100, 7, 0.2]], slow: 0.05 },
+  winch: { osc: [['sawtooth', 1, 0.05], ['triangle', 2.5, 0.05]], air: [['bandpass', 2600, 3, 0.16]], beat: ['square', 0.12, 0.8, true], low: 3000, slow: 0.05 },
+  rails: { air: [['bandpass', 380, 0.7, 0.8, true], ['bandpass', 2900, 5, 0.06]], slow: 0.25 },
+  water: { air: [['lowpass', 620, 0.7, 0.8], ['bandpass', 1700, 0.8, 0.2]], beat: ['sine', 0.7, 0.35], slow: 0.4 },
+}
+interface Live { out: GainNode; pan: StereoPannerNode; vol: GainNode; follow: ((f: number) => void)[]; ends: AudioScheduledSourceNode[]; t: number; slow: number }
 
 /** Every sound is synthesised, so there is nothing to download or license. */
 class Sound {
@@ -46,6 +78,31 @@ class Sound {
     g.gain.value = 1 / (1 + (d / 9) ** 2); n.pan.value = d < 1.5 ? 0 : Math.max(-0.8, Math.min(0.8, (dx * Math.cos(this.ear.yaw) - dz * Math.sin(this.ear.yaw)) / d))
     g.connect(n).connect(this.bus[bus]); return g
   }
+  private live = new Map<string, Live>()
+  /** Keeps a sound going. Call it again and again; when nobody does, it fades. `f` is its pitch in hertz. */
+  hum(id: string, kind: Hum, p: [number, number, number] | null, f: number, vol: number, far = 48) {
+    const c = this.c; if (!c || c.state !== 'running') return
+    const dx = p ? p[0] - this.ear.x : 0, dy = p ? p[1] - this.ear.y : 0, dz = p ? p[2] - this.ear.z : 0, d = Math.hypot(dx, dy, dz), near = Math.max(0, 1 - d / far), v = p ? vol * near ** 1.5 / (1 + (d / (far * 0.35)) ** 2) : vol, t = c.currentTime
+    let l = this.live.get(id)
+    if (!l) {
+      if (v < 0.004 || this.live.size >= 18) return
+      const V = VOICES[kind], out = c.createGain(), pan = c.createStereoPanner(), vol = c.createGain(), low = c.createBiquadFilter(), into = c.createGain(), follow: Live['follow'] = [], ends: AudioScheduledSourceNode[] = [], slow = V.slow ?? 0.1
+      low.type = 'lowpass'; low.frequency.value = V.low ?? 12000; vol.gain.value = 0; into.connect(low).connect(out).connect(vol).connect(pan).connect(this.bus.effects)
+      for (const [type, times, g, cents] of V.osc ?? []) { const o = c.createOscillator(), a = c.createGain(); o.type = type; o.detune.value = cents ?? 0; a.gain.value = g; o.connect(a).connect(into); follow.push((f) => o.frequency.setTargetAtTime(Math.min(9000, f * times), c.currentTime, 0.06)); o.frequency.value = Math.min(9000, f * times); o.start(); ends.push(o) }
+      if (V.wail) { const w = c.createOscillator(), a = c.createGain(); w.frequency.value = V.wail[0]; a.gain.value = V.wail[1]; w.connect(a); for (const o of ends) a.connect((o as OscillatorNode).detune); w.start(); ends.push(w) }
+      for (const [type, hz, q, g, with_] of V.air ?? []) { const s = c.createBufferSource(), b = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.noise; s.loop = true; b.type = type; b.frequency.value = with_ ? f : hz; b.Q.value = q; a.gain.value = g; s.connect(b).connect(a).connect(into); if (with_) follow.push((f) => b.frequency.setTargetAtTime(Math.min(9000, f), c.currentTime, 0.1)); s.start(0, Math.random()); ends.push(s) }
+      if (V.beat) { const [type, hz, deep, with_] = V.beat, b = c.createOscillator(), a = c.createGain(); b.type = type; b.frequency.value = with_ ? f * hz : hz; a.gain.value = deep / 2; out.gain.value = 1 - deep / 2; b.connect(a).connect(out.gain); if (with_) follow.push((f) => b.frequency.setTargetAtTime(f * hz, c.currentTime, 0.06)); b.start(); ends.push(b) }
+      this.live.set(id, (l = { out, pan, vol, follow, ends, t, slow }))
+    }
+    l.t = t; for (const q of l.follow) q(f); l.vol.gain.setTargetAtTime(v, t, l.slow); l.pan.pan.setTargetAtTime(d < 1.5 ? 0 : Math.max(-0.8, Math.min(0.8, (dx * Math.cos(this.ear.yaw) - dz * Math.sin(this.ear.yaw)) / d)), t, 0.08)
+  }
+  /** Ends the sounds that nobody asks for any more. */
+  settle(all = false) {
+    const c = this.c; if (!c) return
+    for (const [id, l] of this.live) { if (!all && c.currentTime - l.t < 0.2) continue; this.live.delete(id); const t = c.currentTime; l.vol.gain.cancelScheduledValues(t); l.vol.gain.setTargetAtTime(0, t, Math.min(0.12, l.slow)); for (const e of l.ends) e.stop(t + 0.7); setTimeout(() => l.pan.disconnect(), 900) }
+  }
+  /** One stroke of a bell. */
+  bell(p: { x: number; y: number; z: number }, f: number, vol = 1) { const to = this.at('effects', p); if (to) for (const [k, g, l] of [[1, 0.3, 2.6], [2, 0.16, 1.9], [2.4, 0.12, 1.5], [3, 0.08, 1.1], [4.5, 0.05, 0.7], [0.5, 0.12, 3]]) this.tone(to, 'sine', f * k, f * k * 0.998, l, g * vol) }
   /** Small things sound higher and large ones lower. */
   private pitch = 1
   private burst(to: AudioNode, type: BiquadFilterType, f: number, q: number, len: number, vol: number, delay = 0) {
@@ -141,6 +198,10 @@ class Sound {
       case 'heart': T('sine', 660, 880, 0.12, 0.12); T('sine', 990, 1180, 0.14, 0.1, 0.1); break
       case 'bed': B('lowpass', 800, 0.4, 0.2, 0.6); break
       case 'fire': this.grains(to, 3, 2100, 1, 0.03, 0.2 * g, 0.4); B('lowpass', 300, 0.6, 0.5, 0.18); break
+      case 'chute': B('bandpass', 420, 0.6, 0.45, 0.9); B('lowpass', 260, 0.8, 0.3, 0.8, 0.12); B('bandpass', 1300, 0.7, 0.7, 0.24, 0.2); break
+      case 'eject': T('sine', 130, 40, 0.5, 0.9); B('lowpass', 1400, 0.5, 0.7, 1); B('highpass', 2400, 0.5, 0.9, 0.4, 0.05); break
+      case 'clank': T('triangle', 610, 520, 0.16, 0.34); T('sine', 1530, 1490, 0.24, 0.14); T('square', 240, 170, 0.05, 0.2); B('bandpass', 2300, 1.6, 0.06, 0.7); break
+      case 'ratchet': B('bandpass', 2900, 3, 0.03, 0.3); T('square', 520, 420, 0.025, 0.06); break
       case 'glide': B('bandpass', 700, 0.6, 0.5, 0.2); break
     }
   }
@@ -268,6 +329,6 @@ class Sound {
     setTimeout(() => mix.disconnect(), 16000); setTimeout(() => { verb.disconnect(); fb.disconnect() }, 22000)
     this.nextNote = t + at + 3
   }
-  quiet() { if (!this.c) return; const t = this.c.currentTime; this.wind?.gain.setTargetAtTime(0, t, 0.2); this.rain?.gain.setTargetAtTime(0, t, 0.2); this.nextNote = t + 5 }
+  quiet() { this.settle(true); if (!this.c) return; const t = this.c.currentTime; this.wind?.gain.setTargetAtTime(0, t, 0.2); this.rain?.gain.setTargetAtTime(0, t, 0.2); this.nextNote = t + 5 }
 }
 export const sound = new Sound()

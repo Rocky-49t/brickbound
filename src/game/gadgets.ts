@@ -62,8 +62,25 @@ const SHAPES: Record<string, () => Shape> = {
   rod: () => boxes(shape(), [[-2, 0, -2, 2, 16, 2, STEEL, M]]),
   thin: () => boxes(shape(), [[-1, 0, -1, 1, 16, 1, STEEL, M]]),
   plate: () => boxes(shape(), [[-8, -3, -8, 8, 0, 8, WOOD, MAT.cloth]]),
+  dark: () => boxes(shape(), [[-6, 0, -4, 6, 0.4, 4, '#10151c']]),
+  fill: () => boxes(shape(), [[-10, 0, -2.6, 0, 0.3, 2.6, '!#5fe08a']]), fillr: () => boxes(shape(), [[-10, 0, -2.6, 0, 0.3, 2.6, '!#f07a52']]),
+  segh: () => boxes(shape(), [[-0.85, 0, -0.28, 0.85, 0.3, 0.28, '!#ffb84d']]), segv: () => boxes(shape(), [[-0.28, 0, -1.02, 0.28, 0.3, 1.02, '!#ffb84d']]),
   needle: () => boxes(shape(), [[-0.5, 0, -0.6, 0.5, 0.5, 5.6, '#cf3a33'], [-1.2, 0, -1.2, 1.2, 0.8, 1.2, DARK, M]]),
   flap: () => boxes(shape(), [[-8, -1, -13, 8, 1, 0, '#d5dce3', M]]),
+  hook: () => boxes(shape(), [[-1.5, 3, -1.5, 1.5, 7, 1.5, STEEL, M], [-1, 0, -1, 1, 3, 1, DARK, M], [-1, -1.6, -1, 4, 0, 1, DARK, M], [2.6, 0, -1, 4, 3, 1, DARK, M]]),
+  claw: () => boxes(shape(), [[-0.8, 0, -0.8, 0.8, 5, 0.8, STEEL, M], [-3, 0, -0.6, 3, 1, 0.6, DARK, M], [-0.6, 0, -3, 0.6, 1, 3, DARK, M], [-3.4, -2.4, -0.6, -2.6, 1, 0.6, DARK, M], [2.6, -2.4, -0.6, 3.4, 1, 0.6, DARK, M], [-0.6, -2.4, -3.4, 0.6, 1, -2.6, DARK, M], [-0.6, -2.4, 2.6, 0.6, 1, 3.4, DARK, M]]),
+  /** A round parachute: strips of cloth from the crown down, and lines to the shoulders. */
+  canopy: () => {
+    const o = shape(), N = 16, rows: [number, number][] = [[0, 58], [12, 56.5], [22, 51.5], [29, 43], [32, 34]], at = (i: number, r: number, y: number): number[] => { const a = (i / N) * Math.PI * 2; return [Math.cos(a) * r, y, Math.sin(a) * r] }
+    for (let i = 0; i < N; i++) {
+      const c = colour(i % 2 ? '#efe7d6' : '#d0562f'), m = (i + 0.5) / N * Math.PI * 2
+      for (let j = 0; j < rows.length - 1; j++) { const [r0, y0] = rows[j], [r1, y1] = rows[j + 1], up = (r1 - r0), out = (y0 - y1), l = Math.hypot(up, out) || 1; face(o, [(Math.cos(m) * out) / l, up / l, (Math.sin(m) * out) / l], [at(i, r1, y1), at(i, r0, y0), at(i + 1, r0, y0), at(i + 1, r1, y1)], [[0, 0], [0, 8], [6, 8], [6, 0]], 6, 8, c, MAT.cloth) }
+      if (i % 2) continue
+      const p = at(i, 32, 34), s = [Math.cos(m) * 3, 0, Math.sin(m) * 3], w = 0.35, k = colour('#c9bda2'); face(o, [Math.cos(m), 0, Math.sin(m)], [[s[0] - Math.sin(m) * w, 0, s[2] + Math.cos(m) * w], [s[0] + Math.sin(m) * w, 0, s[2] - Math.cos(m) * w], [p[0] + Math.sin(m) * w, 34, p[2] - Math.cos(m) * w], [p[0] - Math.sin(m) * w, 34, p[2] + Math.cos(m) * w]], [[0, 0], [1, 0], [1, 34], [0, 34]], 1, 34, k, MAT.cloth)
+    }
+    return o
+  },
+  bar: () => boxes(shape(), [[-1.3, 0, -1.3, 1.3, 16, 1.3, DARK, M]]),
   rope: () => boxes(shape(), [[-0.8, 0, -0.8, 0.8, 16, 0.8, '#b69a66', MAT.cloth]]),
   reel: () => { const o = shape(); drum(o, 5, -4, 4, '#b69a66', MAT.cloth, 12); drum(o, 6, -4.3, -3.6, DARK, M, 12); return drum(o, 6, 3.6, 4.3, DARK, M, 12) },
   flame: () => boxes(shape(), [[-2.6, 0, -2.6, 2.6, 5, 2.6, '!#ff9a2e'], [-1.6, 5, -1.6, 1.6, 9, 1.6, '!#ffc95a'], [-0.7, 9, -0.7, 0.7, 12, 0.7, '!#fff0b0']]),
@@ -96,7 +113,9 @@ const ROT: Quat[] = [0, 1, 2, 3].map((r) => about(Y, (-Math.PI / 2) * r))
 /** A turn that brings +y to a direction. */
 export const upTo = (d: V3): Quat => { const c = cross(Y, d), l = len(c); if (l < 1e-6) return d[1] > 0 ? [...NOTURN] : about(X, Math.PI); return about(mul(c, 1 / l), Math.atan2(l, d[1])) }
 
-const ROUND = new Set(['shaft', 'gearbox', 'crank', 'crusher', 'saw', 'mixer', 'press', 'drill_head', 'steam_engine', 'combustion_engine', 'motor', 'generator', 'winch', 'gauge', 'piston', 'slider', 'burner', 'headlight', 'rail_truck'])
+/** Which strokes of a figure are lit: top, upper right, lower right, bottom, lower left, upper left, middle. */
+const SEVEN: Record<string, number[]> = { 0: [0, 1, 2, 3, 4, 5], 1: [1, 2], 2: [0, 1, 6, 4, 3], 3: [0, 1, 6, 2, 3], 4: [5, 6, 1, 2], 5: [0, 5, 6, 2, 3], 6: [0, 5, 4, 3, 2, 6], 7: [0, 1, 2], 8: [0, 1, 2, 3, 4, 5, 6], 9: [6, 5, 0, 1, 2, 3], '-': [6] }
+const ROUND = new Set(['shaft', 'gearbox', 'crank', 'crusher', 'saw', 'mixer', 'press', 'drill_head', 'steam_engine', 'combustion_engine', 'motor', 'generator', 'winch', 'gauge', 'piston', 'slider', 'burner', 'headlight', 'rail_truck', 'hinge'])
 interface Spot { k: number; key: string; s: number; r: Rig | null; p: V3; a: number; at: number; lit: [number, number]; d: number }
 
 /** Everything on machines and vehicles that moves by itself: tires, tracks, shafts, rods, needles, flaps and beams of light. */
@@ -104,7 +123,8 @@ export class Gadgets {
   group = new THREE.Group(); private glow = new THREE.Group()
   private many = new Map<string, Many>()
   private mat: THREE.RawShaderMaterial; private beamMat: THREE.RawShaderMaterial
-  private spots: Spot[] = []; private t = 0; private clock = 0
+  /** Machines close by, nearest first. */
+  spots: Spot[] = []; private t = 0; private clock = 0
   private phase = new WeakMap<PNet, number>()
   private origin: V3 = [0, 0, 0]
   /** Lights at the front of vehicles, for the few lamps that the shaders know. */
@@ -145,6 +165,15 @@ export class Gadgets {
     for (const [id, d] of W.drives) { const r = R.get(id), v = r && g.r.bodies.views.get(id); if (!r || !v?.group.visible) continue; this.craft(d, r, [v.light.x, v.light.y], dt) }
     // Wheels lying about as blocks have their tires as well.
     for (const k of W.finds.of('wheel')) { const p = keyPos(k); if (R.at(p[0], p[2]) || Math.hypot(p[0] - cam.x, p[1] - cam.y, p[2] - cam.z) > 90) continue; const s = g.session.world.get(...p), c = g.session.meta.get(k)?.cfg, size = clamp(Number(c?.size ?? 1), 1, 3), at: V3 = [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5]; this.put(c?.track ? 'roller' : 'tire', at, qmul(ROT[variantOf(s) & 3], about(Y, Math.PI / 2)), g.lightAt(...at), 0.75 + size * 0.25, size, size) }
+    // Couplings that hold on to each other, and ropes with something on the hook.
+    for (const t of g.session.ties.list) {
+      const a = t.ra ? t.ra.real(...t.pa) : t.pa, b = t.rb ? t.rb.real(...t.pb) : t.pb; if (Math.hypot(a[0] - cam.x, a[1] - cam.y, a[2] - cam.z) > 160) continue
+      const v = t.ra && g.r.bodies.views.get(t.ra.id), lit: [number, number] = v ? [v.light.x, v.light.y] : g.lightAt(...a)
+      if (t.kind === 'rope') { const l = len(sub(b, a)); this.line(a, b, Math.min(3, Math.sqrt(Math.max(0, t.len * t.len - l * l)) * 0.4), lit); this.put('hook', [b[0], b[1] - 0.05, b[2]], NOTURN, lit) } else { const d = norm(sub(b, a)); this.line(mad(a, d, -0.28), mad(b, d, 0.28), 0, lit, 'bar') }
+    }
+    // Grappling hooks of everyone close by.
+    for (const l of g.grapple.lines()) { this.line(l.a, l.b, l.sag, g.lightAt(...l.b), 'rope', 0.45); this.put('claw', l.b, upTo(norm(sub(l.a, l.b))), g.lightAt(...l.b)) }
+    for (const c of g.grapple.chutes(dt)) { const o = c.open, w = Math.sin(this.clock * 1.7) * 0.06, q = qmul(about(Y, c.yaw), about(X, w)); this.put('canopy', c.p, q, g.lightAt(...c.p), c.size * (0.25 + 0.75 * o), c.size * (0.55 + 0.45 * o), c.size * (0.25 + 0.75 * o)) }
     // Cables glow with their signal.
     if (this.g.workshop) for (const q of this.g.workshop.glowing) this.put('glow' + q.hue, q.r ? q.r.real(...q.at) : q.at, q.r ? q.r.O : NOTURN, [1, 0], q.size[0] + 0.012, q.size[1] + 0.012, q.size[2] + 0.012)
     for (const m of this.many.values()) m.done()
@@ -168,9 +197,19 @@ export class Gadgets {
       case 'combustion_engine': this.put('cog', at(8, 6, 15.6), qmul(along([0, 0, 1], a), Y90), lit, 0.85); break
       case 'motor': case 'generator': this.put('cog', at(8, 9, 15.3), qmul(along([0, 0, 1], a), Y90), lit, 0.7); break
       case 'rail_truck': { const d = r && this.g.session.works.drives.get(this.g.session.rigs.root(r).id); if (d) s.a += (d.speed * dt) / 0.31; for (const x of [1.4, 14.6]) for (const z of [4, 12]) this.put('rail', at(x, 5, z), along(X, s.a), lit); break }
-      case 'gauge': { const x = clamp(W.val(s.k) ?? 0, -100, 100) / 100; s.a += (x - s.a) * Math.min(1, dt * 6); this.put('needle', at(8, 3, 8), along(Y, -s.a * 2.1), lit); break }
+      case 'gauge': {
+        const c = this.g.session.meta.get(s.k)?.cfg, look = c?.look
+        if (look) {
+          const x = W.val(s.k) ?? 0, X0 = clamp(Math.abs(x), 0, 100) / 100; this.put('dark', at(8, 3.02, 8), q, lit)
+          if (look === 'bar') { s.a += (X0 - s.a) * Math.min(1, dt * 8); if (s.a > 0.01) this.put(x < 0 ? 'fillr' : 'fill', at(13, 3.45, 8), q, [1, 0], s.a, 1, 1) }
+          else { const t = String(Math.min(999, Math.round(Math.abs(x)))).slice(-3), n = t.length + (x < -0.5 ? 1 : 0), w = 3.4; for (let i = 0; i < n; i++) { const ch = x < -0.5 ? (i ? t[i - 1] : '-') : t[i]; for (const j of SEVEN[ch]) this.put(j === 0 || j === 3 || j === 6 ? 'segh' : 'segv', at(8 - (i - (n - 1) / 2) * w - [0, 1.2, 1.2, 0, -1.2, -1.2, 0][j], 3.45, 8 + [2.6, 1.3, -1.3, -2.6, -1.3, 1.3, 0][j]), q, [1, 0]) } }
+          break
+        }
+        const x = clamp(W.val(s.k) ?? 0, -100, 100) / 100; s.a += (x - s.a) * Math.min(1, dt * 6); this.put('needle', at(8, 3, 8), along(Y, -s.a * 2.1), lit); break }
       case 'burner': if (on) { const f = 0.9 + Math.sin(this.clock * 17 + s.k % 7) * 0.12 + Math.sin(this.clock * 31) * 0.08; this.put('flame', at(8, 9, 8), q, lit, 1, f * 1.1, 1) } break
-      case 'winch': { const t = Number(this.g.session.meta.get(s.k)?.cfg?.out ?? 0); this.put('reel', at(8, 8, 8), along(X, t * 3), lit); break }
+      case 'winch': { const t = this.g.session.ties.rope(s.k); this.put('reel', at(8, 8, 8), along(X, t * 3), lit)
+        const T = this.g.session.ties; if (this.g.session.meta.get(s.k)?.tie !== undefined || t < 0.45) break
+        const a = T.at(s.k), h = T.hang(s.k).p; this.line(a, h, 0, lit); this.put('hook', [h[0], h[1] - 0.42, h[2]], NOTURN, lit); break }
       case 'headlight': {
         if (!on) break
         const d = spin(q, Y), p = at(8, 13, 8), dark = clamp(0.1 + this.r.u.uNight.value + (1 - lit[0]) * 0.8, 0.1, 1); this.put('beam', p, q, [dark * 0.34, 0], 3.4, 15, 3.4)
@@ -218,9 +257,9 @@ export class Gadgets {
     }
   }
   /** A line between two real places: a rope, a tow bar. */
-  line(a: V3, b: V3, sag: number, lit: [number, number], name = 'rope') {
+  line(a: V3, b: V3, sag: number, lit: [number, number], name = 'rope', w = 1) {
     const d = sub(b, a), l = len(d), n = Math.min(24, Math.max(1, Math.round(sag > 0.02 ? l * 0.8 : 1))); let p = a
-    for (let i = 1; i <= n; i++) { const t = i / n, q = mad(a, d, t); q[1] -= sag * 4 * t * (1 - t); const e = sub(q, p); this.put(name, p, upTo(norm(e)), lit, 1, len(e), 1); p = q }
+    for (let i = 1; i <= n; i++) { const t = i / n, q = mad(a, d, t); q[1] -= sag * 4 * t * (1 - t); const e = sub(q, p); this.put(name, p, upTo(norm(e)), lit, w, len(e), w); p = q }
   }
   clear() { this.spots = []; for (const m of this.many.values()) { m.n = 0; m.done() } }
   dispose() { for (const m of this.many.values()) m.dispose(); this.many.clear(); this.mat.dispose(); this.beamMat.dispose(); this.r.models.remove(this.group); this.r.models.remove(this.glow) }

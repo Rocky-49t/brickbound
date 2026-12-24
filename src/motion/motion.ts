@@ -1,10 +1,11 @@
-import { raycast, type Hit } from '../engine/physics'
+import type { Hit } from '../engine/physics'
 import type { Bodies } from '../engine/render/bodies'
 import { forBatch, inYard, type Batch } from '../engine/world'
 import type { Session } from '../net/session'
-import { len, unspin, type V3 } from './math'
+import { len, type V3 } from './math'
 import { loadRapier, Physics, rapierReady } from './physics'
 import { follow, type Rig } from './rigs'
+import { probe } from './ties'
 
 /** What the moving things need from the game around them. */
 export interface Around {
@@ -32,7 +33,7 @@ export class Motion {
   private failed = 0
   private ready() {
     if (this.phys) return true
-    if (rapierReady()) { this.phys = new Physics(this.s.world, this.rigs); this.phys.forces = (h, dt) => this.forces(h, dt); this.phys.onCrash = (h, v) => this.crash(h, v); return true }
+    if (rapierReady()) { this.phys = new Physics(this.s.world, this.rigs); this.phys.forces = (h, dt) => this.forces(h, dt); this.phys.ties = () => this.s.ties.list; this.phys.onCrash = (h, v) => this.crash(h, v); return true }
     if (performance.now() - this.failed > 5000) { this.failed = performance.now(); void loadRapier().catch(() => { this.failed = performance.now() }) }
     return false
   }
@@ -91,16 +92,7 @@ export class Motion {
 
   /** The nearest thing along a line, in the land or on something that moves. Cells and points on a rig are given in the yard. */
   aim(o: V3, d: V3, max: number, skip?: (s: number) => boolean, but?: Rig): Hit | null {
-    let best = raycast(this.s.world, ...o, ...d, max, skip)
-    if (!this.rigs.size) return best
-    for (const r of this.rigs) {
-      if (!this.rigs.of(r).n || (but && this.rigs.root(r) === but)) continue
-      const m = r.middle(), t = Math.max(0, Math.min(max, (m[0] - o[0]) * d[0] + (m[1] - o[1]) * d[1] + (m[2] - o[2]) * d[2]))
-      if (Math.hypot(o[0] + d[0] * t - m[0], o[1] + d[1] * t - m[1], o[2] + d[2] * t - m[2]) > r.radius + 0.1) continue
-      const h = raycast(this.s.world, ...r.local(...o), ...unspin(r.O, d), Math.min(max, best?.dist ?? max), skip)
-      if (h && (!best || h.dist < best.dist)) best = h
-    }
-    return best
+    return probe(this.s.world, this.rigs, o, d, max, skip, but)
   }
   /** Light at a real place, with the shade and the lamps of whatever is around it. */
   light(x: number, y: number, z: number, at: (x: number, y: number, z: number) => [number, number]): [number, number] {

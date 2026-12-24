@@ -66,7 +66,7 @@ function within(p: number[], x: number, y: number) {
   for (let i = 0; i < n; i += 2) { const ax = p[i], ay = p[i + 1], bx = p[(i + 2) % n] - ax, by = p[(i + 3) % n] - ay, l = Math.hypot(bx, by); m = Math.min(m, ((bx * (y - ay) - by * (x - ax)) / l) * Math.sign(turn)) }
   return m
 }
-const HOLDS: Record<string, string> = { diamond: 'gem', azurite: 'gem', brick_item: 'brick', copper_ingot: 'ingot', iron_ingot: 'ingot', gold_ingot: 'ingot', emberite_ingot: 'ingot' }
+const HOLDS: Record<string, string> = { diamond: 'gem', azurite: 'gem', brick_item: 'brick', copper_ingot: 'ingot', iron_ingot: 'ingot', gold_ingot: 'ingot', emberite_ingot: 'ingot', brass_ingot: 'ingot', aluminum_ingot: 'ingot' }
 function drawn(id: string): HdTile | null {
   const m = /^(wood|stone|copper|iron|gold|diamond|emberite)_(sword|pick|axe|shovel|hoe)$/.exec(id), faces = FACES[HOLDS[id]]
   if (!m && !faces && id !== 'stick') return null

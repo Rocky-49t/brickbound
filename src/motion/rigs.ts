@@ -48,8 +48,10 @@ export class Rig implements RigSave {
   still = 0
   /** What whoever moves it is doing with it, and the water aboard. Sent along with its place. */
   live: Live = { gas: 0, steer: 0, up: 0, roll: 0, pitch: 0, yaw: 0, brake: 1, driver: false, heat: 0, wet: 0 }
-  /** Hangs on something that pulls it. */
+  /** What pulls it, if it hangs on something that is driven. */
   towed = 0
+  /** Who would drive it if it stood alone. */
+  pilot = 0
 
   constructor(s: RigSave) {
     this.id = s.id; this.kind = s.kind; this.pv = [...s.pv]; this.p = [...s.p]; this.q = [...s.q]; this.P = [...s.p]; this.O = [...s.q]

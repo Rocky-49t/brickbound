@@ -7,6 +7,7 @@ import { Physics, loadRapier } from '../../src/motion/physics'
 import { Rigs, type Rig, type RigSave } from '../../src/motion/rigs'
 import type { Meta, MetaMap } from '../../src/net/codec'
 import { REST } from '../../src/motion/drive'
+import { Ties } from '../../src/motion/ties'
 import { Works } from '../../src/works/works'
 
 /** A small flat world with everything that moves in it, without a browser or a network. */
@@ -27,7 +28,7 @@ export async function kit(def: Partial<WorldDef> = {}) {
     shift(o: { add?: RigSave[]; gone?: number[] }, x: Shift) { const b = x.cells.build(w); for (const r of o.add ?? []) rigs.add(r); yard(); w.apply(b); rigs.touched(b); phys.touched(b); setMeta(x.meta); for (const id of o.gone ?? []) rigs.remove(id); s.log.push({ t: 'shift', ...o }) },
   }
   // Signals, power and movers, for tests that ask for them.
-  const works: Works = (s.works = new Works(s)); s.seats = new Map(); s.ctl = { ...REST }; s.drops = new Map(); s.lightAt = () => 0xf0; s.hosting = true; s.tellSeats = () => {}; s.mine = () => true
+  const works: Works = (s.works = new Works(s)); s.ties = new Ties(s); s.seats = new Map(); s.ctl = { ...REST }; s.drops = new Map(); s.lightAt = () => 0xf0; s.hosting = true; s.tellSeats = () => {}; s.mine = () => true
   { const e = s.worldEdit, m = s.worldMeta, h = s.shift; s.worldEdit = (b: any) => { e(b); works.change(b) }; s.worldMeta = (l: any) => { m(l); works.meta(l) }; s.shift = (o: any, x: Shift) => { const b = x.cells.build(w); works.moved(x.to); h(o, x); works.change(b); works.meta(x.meta); works.arrived() } }
   const fleet = (s.fleet = new Fleet(s)), who: any = { pid: 1, name: 'Test', role: 'owner', admin: false }
   s.players.set(1, who); s.pid = 1; s.hosting = true
@@ -35,7 +36,7 @@ export async function kit(def: Partial<WorldDef> = {}) {
   const box = (put: (x: number, y: number, z: number, s: number) => void, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, q: number, hollow = false) => { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (!hollow || x === x0 || x === x1 || y === y0 || z === z0 || z === z1) put(x, y, z, q) }
   const free = () => [...rigs].filter((r) => !r.parent), run = (sec: number, each?: (t: number) => void) => { for (let i = 0; i < sec * 60; i++) { const l = free(); for (const r of l) load(Math.floor(r.P[0]), Math.floor(r.P[2]), 2); phys.step(1 / 60, l, []); rigs.settle(); each?.(i / 60) } }
   /** Runs everything together, as in the game. */
-  const go = (sec: number, each?: (t: number) => void) => { if (!works.signals) works.start(); phys.forces = (h, dt) => works.drive(h.r).forces(h, dt, phys); for (let i = 0; i < sec * 60; i++) { const l = free().filter((r) => r.kind !== 'part'); for (const r of l) load(Math.floor(r.P[0]), Math.floor(r.P[2]), 2); works.update(1 / 60); phys.step(1 / 60, l, free().filter((r) => r.kind === 'part')); rigs.settle(); each?.(i / 60) } }
+  const go = (sec: number, each?: (t: number) => void) => { phys.ties = () => s.ties.list; if (!works.signals) works.start(); phys.forces = (h, dt) => works.drive(h.r).forces(h, dt, phys); for (let i = 0; i < sec * 60; i++) { const l = free().filter((r) => r.kind !== 'part'); for (const r of l) load(Math.floor(r.P[0]), Math.floor(r.P[2]), 2); works.update(1 / 60); phys.step(1 / 60, l, free().filter((r) => r.kind === 'part')); rigs.settle(); each?.(i / 60) } }
   const launch = (x: number, y: number, z: number): Rig => { const r = fleet.launch(who, [x, y, z]); if (!r) throw new Error('Not launched: ' + said.at(-1)); return r }
   return { w, meta, rigs, fleet, phys, s, who, build, box, launch, run, go, works, load, yard, setMeta, B, key: (x: number, y: number, z: number) => defOf(w.get(x, y, z)).key }
 }

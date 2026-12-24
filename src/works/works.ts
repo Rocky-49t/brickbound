@@ -68,7 +68,7 @@ export class Works {
   }
   stop() { if (this.signals) this.heard = new Map(this.signals.vals); this.signals = null; this.movers = null; this.shop = null }
   /** After the world was read. */
-  load() { this.finds.load(); this.power.clear(); this.drives.clear(); this.mine.clear(); this.mills.clear(); this.near = []; this.nearT = 0; this.movers?.load(); this.signals?.load(); this.shop?.load() }
+  load() { this.finds.load(); this.s.ties.clear(); this.power.clear(); this.drives.clear(); this.mine.clear(); this.mills.clear(); this.near = []; this.nearT = 0; this.movers?.load(); this.signals?.load(); this.shop?.load() }
   change(b: Batch) { this.finds.change(b); this.power.change(b); this.signals?.change(b); this.mills.clear() }
   meta(list: [number, Meta | null][]) {
     this.signals?.meta(list)
@@ -81,7 +81,7 @@ export class Works {
   /** Blocks are about to go somewhere else with everything they are. */
   moved(to: Map<number, number>) { this.signals?.moved(to); this.going = to }
   private going: Map<number, number> | null = null
-  arrived() { const to = this.going; this.going = null; this.signals?.arrived(); if (to) { this.movers?.moved(to); this.shop?.moved(to); let any = false; for (const [p, k] of this.s.seats) { const n = to.get(k); if (n) { this.s.seats.set(p, n); any = true } } if (any) this.s.tellSeats() } }
+  arrived() { const to = this.going; this.going = null; this.signals?.arrived(); if (to) { this.s.ties.moved(to); this.movers?.moved(to); this.shop?.moved(to); let any = false; for (const [p, k] of this.s.seats) { const n = to.get(k); if (n) { this.s.seats.set(p, n); any = true } } if (any) this.s.tellSeats() } }
   hear(l: (number | null)[]) { for (let i = 0; i < l.length; i += 2) { const k = l[i]!, v = l[i + 1]; if (v === null || !Number.isFinite(v)) this.heard.delete(k); else this.heard.set(k, v) } }
   /** Everything a newcomer needs to know. */
   all(): number[] { const l: number[] = []; for (const [k, v] of this.signals?.vals ?? []) l.push(k, v); return l }
@@ -129,10 +129,10 @@ export class Works {
     for (const r of R) {
       if (r.parent || r.kind === 'part' || !R.of(r).n) continue
       const m = r.middle(), own = S.mine(r); if (!own && !S.hosting && Math.hypot(m[0] - e[0], m[2] - e[2]) > 260 + r.radius) continue
-      const d = this.drive(r), L = r.live; d.scan(); d.towed = !!r.towed
+      const d = this.drive(r), L = r.live; d.scan(); d.towed = !!r.towed && !!R.get(r.towed)?.live.driver
       if (own && !this.mine.has(r.id)) { this.mine.add(r.id); d.hull.fill(L.wet, r); d.heat = L.heat } else if (!own) this.mine.delete(r.id)
       if (own) {
-        d.ctl = r.owner === S.pid && r.owner ? S.ctl : { ...REST }
+        const by = r.towed ? R.get(r.towed) : undefined; d.ctl = by ? { ...REST, brake: by.live.driver ? Math.max(0, by.live.brake) : 1 } : r.owner === S.pid && r.owner ? S.ctl : { ...REST }
         // Signals at the helm steer it, with or without somebody in it.
         const h = d.helm; if (h) { const at = (q: string) => this.val(h.k + HELM[q]), g = at('gas'), st = at('steer'), li = at('lift'), br = at('brake'); if (g !== undefined || st !== undefined || li !== undefined || br !== undefined) { const c = d.ctl; d.ctl = { ...c, driver: c.driver || g !== undefined, gas: g !== undefined ? g / 100 : c.gas, steer: st !== undefined ? st / 100 : c.steer, up: li !== undefined ? li / 100 : c.up, brake: br !== undefined ? Math.max(0, br / 100) : c.driver ? c.brake : 0 } } }
         const c = d.ctl; L.gas = c.gas; L.steer = c.steer; L.up = c.up; L.brake = c.brake; L.driver = c.driver; L.roll = d.cmd[1]; L.pitch = d.cmd[0]; L.yaw = d.cmd[2]; L.heat = d.heat; L.wet = d.hull.water
@@ -142,6 +142,7 @@ export class Works {
       this.shopOf(d)
     }
     this.powerT += dt; if (this.powerT >= 0.05) { this.power.step(Math.min(0.25, this.powerT)); this.powerT = 0 }
+    S.ties.update(dt)
     if (this.signals) { for (const [k, t] of this.hands) if (t <= dt) this.hand(k, false); else this.hands.set(k, t - dt); this.signals.step(dt); this.shop!.step(dt); this.hubs(dt); this.movers!.step(Math.min(dt, 0.1)) }
   }
   private hubT = 0

@@ -4,6 +4,7 @@ import { cloneFine, emptyFine, fineOf, isBits, mirrorFine, packFine, readFine, r
 import { grow, isLeaf, isSoft } from '../../engine/gen/flora'
 import { Noise } from '../../engine/gen/noise'
 import { BatchBuilder, posKey, keyPos, type Batch, type World, batchSize } from '../../engine/world'
+import { swapSides, turned } from '../../motion/gather'
 import type { Meta, MetaMap } from '../../net/codec'
 
 export type V3 = [number, number, number]
@@ -209,32 +210,34 @@ export class Painter {
 export const SKIP = 0xffff
 export interface Clip { size: V3; data: Uint16Array; meta: [number, Meta][]; sink?: number; base?: boolean } // meta keys index into data
 const ci = (c: { size: V3 }, x: number, y: number, z: number) => (y * c.size[2] + z) * c.size[0] + x
+/** A copy holds on to nothing. */
+const still = (m: Meta): Meta => { if (m.tie === undefined) return m; const { tie: _, hook: __, ...rest } = m; return rest }
 export function copyRegion(w: World, meta: MetaMap, r: Region): Clip {
   const size = sizeOf(r), c: Clip = { size, data: new Uint16Array(size[0] * size[1] * size[2]), meta: [] }
   let i = 0
   for (let y = r.min[1]; y <= r.max[1]; y++) for (let z = r.min[2]; z <= r.max[2]; z++) for (let x = r.min[0]; x <= r.max[0]; x++, i++) {
     c.data[i] = w.get(x, y, z) || SKIP
     const m = meta.get(posKey(x, y, z))
-    if (m) c.meta.push([i, m.links ? { ...m, links: m.links.map((k) => { const [a, b, d] = keyPos(k); return packRel(a - x, b - y, d - z) }) } : m])
+    if (m) c.meta.push([i, m.links ? { ...still(m), links: m.links.map((k) => { const [a, b, d] = keyPos(k); return packRel(a - x, b - y, d - z) }) } : still(m)])
   }
   return c
 }
 // Links travel with a copy as offsets from the switch.
 const packRel = (x: number, y: number, z: number) => ((y + 256) * 1024 + (z + 512)) * 1024 + (x + 512)
 const unpackRel = (k: number): V3 => [(k % 1024) - 512, Math.floor(k / 1048576) - 256, (Math.floor(k / 1024) % 1024) - 512]
-function remap(c: Clip, size: V3, to: (x: number, y: number, z: number) => V3, state: (s: number) => number, rel: (v: V3) => V3, small: (f: Fine) => Fine): Clip {
+function remap(c: Clip, size: V3, to: (x: number, y: number, z: number) => V3, state: (s: number) => number, rel: (v: V3) => V3, small: (f: Fine) => Fine, dir: (d: number) => number): Clip {
   const o: Clip = { size, data: new Uint16Array(c.data.length).fill(SKIP), meta: [], sink: c.sink, base: c.base }, m = new Map(c.meta)
   let i = 0
   for (let y = 0; y < c.size[1]; y++) for (let z = 0; z < c.size[2]; z++) for (let x = 0; x < c.size[0]; x++, i++) {
-    const s = c.data[i], j = ci(o, ...to(x, y, z)), e = m.get(i), g = e?.bits && isBits(s) ? readFine(e.bits) : null
+    const s = c.data[i], j = ci(o, ...to(x, y, z)), was = m.get(i), e = was && (was.g || was.cfg) ? swapSides(was, dir) : was, g = e?.bits && isBits(s) ? readFine(e.bits) : null
     if (g) { const f = small(g); o.data[j] = stateFor(f); o.meta.push([j, { ...e, bits: packFine(f) }]); continue }
     o.data[j] = s === SKIP ? SKIP : state(s)
     if (e) o.meta.push([j, e.links ? { ...e, links: e.links.map((k) => packRel(...rel(unpackRel(k)))) } : e])
   }
   return o
 }
-export const rotateClip = (c: Clip): Clip => remap(c, [c.size[2], c.size[1], c.size[0]], (x, y, z) => [c.size[2] - 1 - z, y, x], rotateState, ([x, y, z]) => [-z, y, x], rotateFine)
-export const mirrorClip = (c: Clip, a: 0 | 1 | 2): Clip => remap(c, c.size, (x, y, z) => { const p: V3 = [x, y, z]; p[a] = c.size[a] - 1 - p[a]; return p }, (s) => mirrorState(s, a), (v) => { const p: V3 = [...v]; p[a] = -p[a]; return p }, (f) => mirrorFine(f, a))
+export const rotateClip = (c: Clip): Clip => remap(c, [c.size[2], c.size[1], c.size[0]], (x, y, z) => [c.size[2] - 1 - z, y, x], rotateState, ([x, y, z]) => [-z, y, x], rotateFine, (d) => turned(d, 1))
+export const mirrorClip = (c: Clip, a: 0 | 1 | 2): Clip => remap(c, c.size, (x, y, z) => { const p: V3 = [x, y, z]; p[a] = c.size[a] - 1 - p[a]; return p }, (s) => mirrorState(s, a), (v) => { const p: V3 = [...v]; p[a] = -p[a]; return p }, (f) => mirrorFine(f, a), (d) => (d >> 1 === a ? d ^ 1 : d))
 /** `add` keeps what is already in the cells that small blocks go into. */
 export function pasteClip(p: Painter, c: Clip, at: V3, add = false): [number, Meta][] {
   let i = 0

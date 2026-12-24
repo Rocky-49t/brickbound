@@ -108,7 +108,7 @@ import { EMOTES_LIST, RESTING } from '../../content/emotes'
 export const EMOTES = EMOTES_LIST
 export type Emote = (typeof EMOTES)[number]
 /** What a figure is doing. `wet`: afloat, but upright. `guard`: 1 shield in the other hand, 2 in the main hand, 3 with a sword. `use`: 1 at the mouth, 2 with both hands. */
-export interface Pose { speed: number; pitch?: number; crouch?: boolean; fly?: boolean; ground?: boolean; holding?: boolean; swim?: boolean; lie?: boolean; sit?: boolean; astride?: boolean; turn?: number; glide?: boolean; wet?: boolean; guard?: 0 | 1 | 2 | 3; use?: 0 | 1 | 2; dead?: boolean }
+export interface Pose { speed: number; pitch?: number; crouch?: boolean; fly?: boolean; ground?: boolean; holding?: boolean; swim?: boolean; lie?: boolean; sit?: boolean; astride?: boolean; turn?: number; glide?: boolean; /** Hanging from a rope or under a parachute. */ hang?: boolean; wet?: boolean; guard?: 0 | 1 | 2 | 3; use?: 0 | 1 | 2; dead?: boolean }
 let wings: THREE.BufferGeometry | null = null
 /** A cloth wing on a light frame, held above the shoulders. */
 function gliderGeometry() {
@@ -132,7 +132,7 @@ export class Figure {
   /** The other hand. */
   hand2 = new THREE.Group()
   private wing: THREE.Mesh | null = null
-  private pose = { swim: 0, wet: 0, lie: 0, sit: 0, glide: 0, guard: 0, use: 0, dead: 0 }
+  private pose = { swim: 0, wet: 0, lie: 0, sit: 0, glide: 0, hang: 0, guard: 0, use: 0, dead: 0 }
   private arms: [THREE.Group, THREE.Group][] = []
   private legs: [THREE.Group, THREE.Group][] = []
   private meshes: [THREE.Mesh, Limb][] = []
@@ -181,7 +181,7 @@ export class Figure {
     this.t += dt
     const v = o.speed * 2, run = Math.min(1, v / 9), damp = (a: number, b: number, k = 12) => a + (b - a) * Math.min(1, dt * k), Q = this.pose
     this.move = damp(this.move, o.fly || o.sit || o.lie || o.glide ? 0 : run); this.crouch = damp(this.crouch, o.crouch ? 1 : 0)
-    Q.swim = damp(Q.swim, o.swim ? 1 : 0, 6); Q.wet = damp(Q.wet, o.wet && !o.swim ? 1 : 0, 6); Q.lie = damp(Q.lie, o.lie ? 1 : 0, 8); Q.sit = damp(Q.sit, o.sit ? 1 : 0, 12); Q.glide = damp(Q.glide, o.glide ? 1 : 0, 8); Q.guard = damp(Q.guard, o.guard ? 1 : 0, 16); Q.use = damp(Q.use, o.use ? 1 : 0, 12); Q.dead = o.dead ? Math.min(1, Q.dead + dt * 2.4) : 0
+    Q.swim = damp(Q.swim, o.swim ? 1 : 0, 6); Q.wet = damp(Q.wet, o.wet && !o.swim ? 1 : 0, 6); Q.lie = damp(Q.lie, o.lie ? 1 : 0, 8); Q.sit = damp(Q.sit, o.sit ? 1 : 0, 12); Q.glide = damp(Q.glide, o.glide ? 1 : 0, 8); Q.hang = damp(Q.hang, o.hang ? 1 : 0, 9); Q.guard = damp(Q.guard, o.guard ? 1 : 0, 16); Q.use = damp(Q.use, o.use ? 1 : 0, 12); Q.dead = o.dead ? Math.min(1, Q.dead + dt * 2.4) : 0
     this.phase += dt * (3.4 + v * 0.72) * (this.move > 0.03 ? 1 : 0)
     if (o.speed > 0.5 || (this.resting && (o.ground === false || o.crouch || o.swim))) this.emote = null
     this.stroke += dt * (o.swim ? 2 + Math.min(o.speed, 5) * 0.55 : 2.2 + Math.min(o.speed, 3) * 0.5)
@@ -213,6 +213,7 @@ export class Figure {
       mix(rh, k, -0.35 + b * 0.38 + run * 0.4); mix(lh, k, -0.35 - b * 0.38 + run * 0.4); mix(rk, k, 0.55 - b * 0.3); mix(lk, k, 0.55 + b * 0.3)
     }
     if (Q.glide > 0.01) { const k = Q.glide; this.body.rotation.x = k * (0.95 - (o.pitch ?? 0) * 0.5); mix(ru, k, -2.75, 0, -0.42); mix(lu, k, -2.75, 0, 0.42); mix(rh, k, 0.3 + Math.sin(this.t * 2) * 0.08); mix(lh, k, 0.42 - Math.sin(this.t * 2) * 0.08); mix(this.head, k, -0.7) }
+    if (Q.hang > 0.01) { const k = Q.hang, w = Math.sin(this.t * 1.7) * 0.1; mix(ru, k, -2.7, 0, -0.3); mix(lu, k, -2.7, 0, 0.3); mix(rl, k, -0.35); mix(ll, k, -0.35); mix(rh, k, -0.25 + w); mix(lh, k, 0.1 - w); mix(rk, k, 0.4); mix(lk, k, 0.25) }
     if (Q.sit > 0.01) {
       const k = Q.sit, y = this.body.position, A = o.astride; y.y += (2.3 * PX - y.y) * k
       // On a horse the legs hang down its sides, in a raft they are stretched out.
