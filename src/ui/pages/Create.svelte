@@ -1,6 +1,6 @@
 <script lang="ts">
   import { rpc, type Card, type Game } from '../../backend'
-  import type { WorldDef } from '../../engine/world'
+  import { GEN0, type WorldDef } from '../../engine/world'
   import { ago, app, attempt, bytes, confirmAsk, go, parts } from '../app.svelte'
   import GameCard from '../GameCard.svelte'
   import Icon from '../Icon.svelte'
@@ -10,7 +10,7 @@
   const sub = $derived(parts()[1])
   let mine = $state<Card[] | null>(null), g = $state<Game | null>(null), versions = $state<{ id: number; author: string; created: string; note: string; size: number }[]>([]), who = $state(''), role = $state('builder'), busy = $state(false), changing = $state('')
   const blank = () => ({ name: '', description: '', tags: [] as string[], visibility: 'public', build: 'invited', remixable: true })
-  const newGen = () => ({ v: 2, lakes: 1, built: 1, temp: 0, humid: 0, biomeSize: 1, mountains: 1, hills: 1, drama: 1, sea: 0, rivers: 1, caves: 1, ores: 1, trees: 1, rarity: 1, biomes: {} as Record<string, number>, structures: {} as Record<string, boolean> })
+  const newGen = () => ({ ...GEN0, biomes: { ...GEN0.biomes }, structures: { ...GEN0.structures } })
   let kind = $state<'standard' | 'flat' | 'half'>('standard'), seed = $state(''), size = $state(0), gen = $state(newGen()), R = $state(blankRules()), half = $derived(g ? (g.rules.world?.scale ?? 2) === 2 : kind === 'half')
   let f = $state(blank()), tag = $state('')
   $effect(() => { const s = sub; void (async () => {

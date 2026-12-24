@@ -1,7 +1,7 @@
 <script lang="ts">
   // How new land is shaped, with a picture of it that follows every change.
   import { onMount, untrack } from 'svelte'
-  import type { GenOpts } from '../engine/world'
+  import { GEN0 as BASE, type GenOpts } from '../engine/world'
   import { LAND, biomes } from '../engine/gen/biomes'
   import { STRUCTURES } from '../engine/gen/structures'
   import { landColor } from '../game/map'
@@ -13,13 +13,12 @@
   const num = $derived(seedOf(seed))
   const SL: [string, string, keyof GenOpts, number, number, number, (v: number) => string][] = [
     ['Climate', 'Temperature', 'temp', -1, 1, 0.1, (v) => (v < -0.6 ? 'Freezing' : v < -0.15 ? 'Cool' : v <= 0.15 ? 'Mild' : v <= 0.6 ? 'Warm' : 'Scorching')], ['Climate', 'Rainfall', 'humid', -1, 1, 0.1, (v) => (v < -0.6 ? 'Parched' : v < -0.15 ? 'Dry' : v <= 0.15 ? 'Mixed' : v <= 0.6 ? 'Damp' : 'Soaked')], ['Climate', 'Biome size', 'biomeSize', 0.4, 3, 0.1, (v) => v.toFixed(1) + '×'], ['Climate', 'Rare biomes', 'rarity', 0, 3, 0.1, (v) => v.toFixed(1) + '×'],
-    ['Land', 'Mountain height', 'mountains', 0, 2, 0.1, (v) => v.toFixed(1) + '×'], ['Land', 'Hills', 'hills', 0, 2.5, 0.1, (v) => v.toFixed(1) + '×'], ['Land', 'Cliffs and overhangs', 'drama', 0, 2.5, 0.1, (v) => v.toFixed(1) + '×'], ['Land', 'Sea level', 'sea', -24, 40, 1, (v) => (v > 0 ? '+' : '') + v], ['Land', 'Rivers', 'rivers', 0, 2, 0.1, (v) => v.toFixed(1) + '×'], ['Land', 'Lakes', 'lakes', 0, 2, 0.1, (v) => v.toFixed(1) + '×'],
+    ['Land', 'Mountain height', 'mountains', 0, 2, 0.1, (v) => v.toFixed(1) + '×'], ['Land', 'Hills', 'hills', 0, 2.5, 0.1, (v) => v.toFixed(1) + '×'], ['Land', 'Rough ground', 'rough', 0, 2.5, 0.1, (v) => (v ? v.toFixed(1) + '×' : 'Smooth')], ['Land', 'Cliffs and overhangs', 'drama', 0, 2.5, 0.1, (v) => v.toFixed(1) + '×'], ['Land', 'Oceans', 'oceans', 0, 2, 0.1, (v) => (v < 0.3 ? 'None' : v.toFixed(1) + '×')], ['Land', 'Sea level', 'sea', -24, 40, 1, (v) => (v > 0 ? '+' : '') + v], ['Land', 'Rivers', 'rivers', 0, 2, 0.1, (v) => v.toFixed(1) + '×'], ['Land', 'Lakes', 'lakes', 0, 2, 0.1, (v) => v.toFixed(1) + '×'],
     ['Life', 'Trees', 'trees', 0, 2.5, 0.1, (v) => v.toFixed(1) + '×'], ['Life', 'Caves', 'caves', 0, 2, 0.1, (v) => v.toFixed(1) + '×'], ['Life', 'Ores', 'ores', 0, 3, 0.1, (v) => v.toFixed(1) + '×'],
   ]
-  const STYLES: [string, Partial<GenOpts>][] = [['Balanced', {}], ['Towering', { mountains: 1.8, drama: 2, hills: 1.5 }], ['Gentle', { mountains: 0.4, drama: 0.3, hills: 0.7 }], ['Islands', { sea: 26, rivers: 0.4, mountains: 1.3 }], ['Frozen', { temp: -0.8 }], ['Desert', { temp: 0.8, humid: -0.8 }], ['Tropics', { temp: 0.7, humid: 0.8 }]]
-  const BASE: GenOpts = { v: 2, lakes: 1, built: 1, temp: 0, humid: 0, biomeSize: 1, mountains: 1, hills: 1, drama: 1, sea: 0, rivers: 1, caves: 1, ores: 1, trees: 1, rarity: 1, biomes: {}, structures: {} }
-  const use = (o: Partial<GenOpts>) => { for (const k of ['temp', 'humid', 'biomeSize', 'mountains', 'hills', 'drama', 'sea', 'rivers', 'caves', 'ores', 'trees', 'rarity', 'lakes', 'built'] as const) (gen[k] as number) = (o[k] ?? BASE[k]) as number }
-  const isOn = (o: Partial<GenOpts>) => (['temp', 'humid', 'mountains', 'hills', 'drama', 'sea', 'rivers'] as const).every((k) => gen[k] === (o[k] ?? BASE[k]))
+  const STYLES: [string, Partial<GenOpts>][] = [['Balanced', {}], ['Towering', { mountains: 1.8, drama: 2, hills: 1.5, rough: 1.4 }], ['Gentle', { mountains: 0.4, drama: 0.3, hills: 0.7, rough: 0.2 }], ['Islands', { sea: 20, oceans: 1.5, rivers: 0.4, mountains: 1.3 }], ['Continent', { oceans: 0.2, lakes: 1.5, rivers: 1.3 }], ['Frozen', { temp: -0.8 }], ['Desert', { temp: 0.8, humid: -0.8 }], ['Tropics', { temp: 0.7, humid: 0.8 }]]
+  const use = (o: Partial<GenOpts>) => { for (const k of ['temp', 'humid', 'biomeSize', 'mountains', 'hills', 'drama', 'sea', 'rivers', 'caves', 'ores', 'trees', 'rarity', 'lakes', 'built', 'oceans', 'rough'] as const) (gen[k] as number) = (o[k] ?? BASE[k]) as number }
+  const isOn = (o: Partial<GenOpts>) => (['temp', 'humid', 'mountains', 'hills', 'drama', 'sea', 'rivers', 'oceans', 'rough'] as const).every((k) => gen[k] === (o[k] ?? BASE[k]))
   /** Coarse at first, then finer, in small slices so the sliders never stick. */
   function draw() {
     const id = ++job, c = el.getContext('2d')!

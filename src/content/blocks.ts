@@ -160,6 +160,8 @@ add('bedrock', 'Worldstone', 'Stone', { sound: 'deep' })
 add('deepslate', 'Deepslate', 'Stone', { sound: 'deep', shapes: CUT })
 add('deep_cobble', 'Deepslate Cobble', 'Stone', { sound: 'deep', shapes: ALL })
 add('deep_brick', 'Deepslate Brick', 'Stone', { sound: 'deep', shapes: ALL })
+add('duskstone', 'Duskstone', 'Stone', { sound: 'deep', shapes: ALL }) // lies between stone and deepslate
+add('dusk_brick', 'Duskstone Brick', 'Stone', { sound: 'deep', shapes: ALL })
 add('granite', 'Granite', 'Stone', { shapes: CUT })
 add('andesite', 'Andesite', 'Stone', { shapes: CUT })
 add('limestone', 'Limestone', 'Stone', { shapes: ALL })

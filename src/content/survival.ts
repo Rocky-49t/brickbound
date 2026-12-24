@@ -14,7 +14,7 @@ export const TIERS: Record<string, Tier> = {
 export interface Mine { hard: number; tool?: ToolKind; /** -1 drops by hand, otherwise the level the tool needs. */ level: number }
 
 const HARD: Record<string, number> = {
-  bedrock: -1, obsidian: 50, stone: 1.5, cobble: 2, mossy_cobble: 2, deepslate: 3, deep_cobble: 3.5, deep_brick: 3.5, steel: 5, copper: 3, gold: 3, diamond_block: 5, azurite_block: 3, emberite_block: 30, coal_block: 5,
+  bedrock: -1, obsidian: 50, stone: 1.5, cobble: 2, mossy_cobble: 2, deepslate: 3, duskstone: 2.2, dusk_brick: 2.6, deep_cobble: 3.5, deep_brick: 3.5, steel: 5, copper: 3, gold: 3, diamond_block: 5, azurite_block: 3, emberite_block: 30, coal_block: 5,
   sandstone: 0.8, red_sandstone: 0.8, marble: 1.5, brick: 2, mud_brick: 1.5, terra: 1.25, concrete: 1.8, plaster: 1, asphalt: 1.8, grate: 5, cage: 5, furnace: 3.5, furnace_lit: 3.5,
   chest2: 2.5, tnt: 0, loom: 2.5, candle: 0.1, pot: 0, chain: 5, sponge: 0.6, gel_block: 0, flag: 0.8, smooth_stone: 2, copper_old: 3,  dirt: 0.5, coarse: 0.5, podzol: 0.5, path: 0.65, farmland: 0.6, grass: 0.6, snowy_grass: 0.6, moss: 0.1, sand: 0.5, redsand: 0.5, ash: 0.4, gravel: 0.6, clay: 0.6, mud: 0.5, snow: 0.2, snow_layer: 0.1, ash_layer: 0.1,
   ice: 0.5, packed_ice: 0.5, glow: 0.3, lamp: 0.3, lamp_off: 0.3, ember: 0.5, lantern: 2, hand_lantern: 2, campfire: 2, torch: 0, craft: 2.5, chest: 2.5, barrel: 2.5, bed: 0.2, ladder: 0.4, vine: 0.2, web: 4, cactus: 0.4, melon: 1, pumpkin: 1, jack: 1,

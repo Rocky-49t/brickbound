@@ -8,7 +8,7 @@ export interface Recipe { out: string; n: number; w: number; h: number; cells: (
 export type Cell = { id: string; n: number; w?: number } | null
 
 export const TAGS: Record<string, string[]> = {
-  planks: WOODS.map((w) => w[0] + '_planks'), logs: WOODS.map((w) => w[0] + '_log'), slabs: WOODS.map((w) => w[0] + '_planks_slab'), cobble: ['cobble', 'deep_cobble', 'basalt', 'granite', 'andesite'], coal: ['coal', 'charcoal'],
+  planks: WOODS.map((w) => w[0] + '_planks'), logs: WOODS.map((w) => w[0] + '_log'), slabs: WOODS.map((w) => w[0] + '_planks_slab'), cobble: ['cobble', 'deep_cobble', 'duskstone', 'basalt', 'granite', 'andesite'], coal: ['coal', 'charcoal'],
   enamel: ENAMEL.map((e) => 'enamel_' + e[0]), sand: ['sand', 'redsand'], leaves: blocks.filter((b) => b.sound === 'leaves').map((b) => b.key), flower: ['poppy', 'bluebell', 'daisy', 'tulip', 'rose', 'lavender', 'orchid'], mushroom: ['mushroom_red', 'mushroom_brown'],
 }
 TAGS.wool = CLOTH.map((c) => woolOf(c[0])); TAGS.rug = CLOTH.map((c) => 'rug_' + c[0]); TAGS.bed = CLOTH.map((c) => bedOf(c[0]))
@@ -38,7 +38,7 @@ for (const [b, i] of [['steel', 'iron_ingot'], ['copper', 'copper_ingot'], ['gol
 for (const m of ['iron', 'gold']) { shaped(`${m}_ingot`, 1, 'NNN/NNN/NNN', { N: `${m}_nugget` }); loose(`${m}_nugget`, 9, [`${m}_ingot`]) }
 shaped('grate', 16, 'III/III', { I: 'iron_ingot' }, 'Building')
 // Stone and earth
-shaped('stone_brick', 4, 'SS/SS', { S: 'stone' }, 'Building'); shaped('deep_brick', 4, 'SS/SS', { S: 'deepslate' }, 'Building'); shaped('slate_brick', 4, 'SS/SS', { S: 'slate' }, 'Building'); shaped('chiseled', 1, 'S/S', { S: 'stone_brick_slab' }, 'Building')
+shaped('stone_brick', 4, 'SS/SS', { S: 'stone' }, 'Building'); shaped('deep_brick', 4, 'SS/SS', { S: 'deepslate' }, 'Building'); shaped('dusk_brick', 4, 'SS/SS', { S: 'duskstone' }, 'Building'); shaped('slate_brick', 4, 'SS/SS', { S: 'slate' }, 'Building'); shaped('chiseled', 1, 'S/S', { S: 'stone_brick_slab' }, 'Building')
 loose('mossy_cobble', 1, ['cobble', 'moss'], 'Building'); loose('mossy_brick', 1, ['stone_brick', 'moss'], 'Building'); loose('mossy_cobble', 1, ['cobble', 'vine'], 'Building'); loose('mossy_brick', 1, ['stone_brick', 'vine'], 'Building')
 shaped('brick', 1, 'BB/BB', { B: 'brick_item' }, 'Building'); shaped('clay', 1, 'BB/BB', { B: 'clay_ball' }, 'Building'); shaped('sandstone', 1, 'SS/SS', { S: 'sand' }, 'Building'); shaped('red_sandstone', 1, 'SS/SS', { S: 'redsand' }, 'Building')
 loose('mud_brick', 2, ['mud', 'mud', 'wheat'], 'Building'); loose('mud', 1, ['dirt', 'water_bucket'], 'Building'); loose('coarse', 2, ['dirt', 'gravel'], 'Building'); shaped('path', 4, 'DD/GG', { D: 'dirt', G: 'gravel' }, 'Building'); shaped('concrete', 8, 'SSS/GCG/SSS', { S: '#sand', G: 'gravel', C: 'clay_ball' }, 'Building'); shaped('plaster', 8, 'SSS/CBC/SSS', { S: '#sand', C: 'clay_ball', B: 'bone_meal' }, 'Building')

@@ -104,6 +104,13 @@ const cobbles = kind('cobbles', (cs: string[], gap: string) => (t: Tex) => {
     return p(0.35 + id[2] * 0.3 - dy * 0.07 + (t.r() - 0.5) * 0.15)
   })
 })
+/** Broken, overlapping sheets with short cracks between them. */
+const sheets = (cs: string[], cracks = 15, deep = 0.42) => (t: Tex) => {
+  const p = pal(cs), n = t.noise(6), v = new Float32Array(256)
+  for (let i = 0; i < 256; i++) v[i] = 0.34 + n(i & 15, i >> 4) * 0.4 + t.r() * 0.16
+  for (let k = 0; k < cracks; k++) { const y = Math.floor(t.r() * 16), x0 = Math.floor(t.r() * 16), len = 3 + Math.floor(t.r() * 5), step = t.r() < 0.5 ? 1 : -1; for (let i = 0; i < len; i++) { const Y = (y + (i > len / 2 ? step : 0) + 16) % 16, X = (x0 + i) % 16; v[Y * 16 + X] -= deep; v[((Y + 1) % 16) * 16 + X] += deep * 0.38 } }
+  t.each((x, y) => p(Math.min(0.99, Math.max(0, v[y * 16 + x]))))
+}
 const overlay = kind('overlay', (base: (t: Tex) => void, cs: string[], amount: number) => (t: Tex) => {
   base(t); const n = t.noise(4), p = pal(cs)
   for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (n(x, y) + t.r() * 0.25 > 1 - amount) t.set(x, y, p(t.r()))
@@ -180,6 +187,7 @@ const MAPLE = ['#8f5a34', '#bd8152', '#cb9161', '#d79f70', '#e1ae82']
 const CHERRY = ['#8c4a4c', '#c98382', '#d99795', '#e4aaa6', '#edbcb6']
 const PALM = ['#8f7040', '#bd9a5f', '#cba96e', '#d8b87f', '#e3c691']
 const DEEP = ['#33353c', '#3d3f47', '#484a53', '#54565f']
+const DUSK = ['#565a62', '#61656d', '#6b6f77', '#777b83']
 const LIME = ['#c9c0a8', '#d5cdb6', '#dfd8c4', '#e8e2d1']
 const REDSAND = ['#a55a2b', '#b56835', '#c27640', '#cd854f']
 /** Alpha that marks pixels coloured by the climate. */
@@ -402,12 +410,7 @@ Object.assign(R, {
   mushroom_cap: (t) => { speckle(['#b72d27', '#c93831', '#d6463d'], 8, 0.4)(t); for (const [x, y, r] of [[4, 4, 1.8], [12, 7, 1.4], [6, 12, 1.6], [13, 14, 1.1]]) for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (Math.hypot(a, b) <= r) t.set(x + a, y + b, mul([248, 238, 226], 0.95 + t.r() * 0.05)) },
   mushroom_stem: (t) => { const c = Array.from({ length: 16 }, t.r), p = pal(['#cbbf9f', '#d9ceb2', '#e6ddc6', '#efe8d6']); t.each((x) => p(c[x] * 0.7 + t.r() * 0.3)) },
   bedrock: (t) => { const p = pal(['#1f2024', '#36383e', '#55585f', '#7c7f87']), n = t.noise(3.2); t.each((x, y) => p(n(x, y) * 0.8 + t.r() * 0.3 - 0.05)) },
-  deepslate: (t) => { // broken, overlapping sheets with short cracks between them
-    const p = pal(DEEP), n = t.noise(6), v = new Float32Array(256)
-    for (let i = 0; i < 256; i++) v[i] = 0.34 + n(i & 15, i >> 4) * 0.4 + t.r() * 0.16
-    for (let k = 0; k < 15; k++) { const y = Math.floor(t.r() * 16), x0 = Math.floor(t.r() * 16), len = 3 + Math.floor(t.r() * 5), step = t.r() < 0.5 ? 1 : -1; for (let i = 0; i < len; i++) { const Y = (y + (i > len / 2 ? step : 0) + 16) % 16, X = (x0 + i) % 16; v[Y * 16 + X] -= 0.42; v[((Y + 1) % 16) * 16 + X] += 0.16 } }
-    t.each((x, y) => p(Math.min(0.99, Math.max(0, v[y * 16 + x]))))
-  },
+  deepslate: sheets(DEEP), duskstone: sheets(DUSK, 11, 0.28), dusk_brick: bricks(DUSK, '#43464d', 16, 8, 0.13),
   deep_cobble: cobbles(['#393b43', '#474952', '#555761', '#646670'], '#282a30'), deep_brick: bricks(DEEP, '#24262b', 8, 4, 0.16),
   granite: overlay(speckle(['#8a5a4a', '#996757', '#a87565', '#b58474'], 4, 0.55), ['#c79a8a', '#6d463a'], 0.14), andesite: overlay(speckle(['#7b7e7f', '#87898a', '#939595'], 4, 0.55), ['#a9aba9', '#66696b'], 0.18),
   limestone: (t) => { const p = pal(LIME), r = Array.from({ length: 16 }, t.r); t.each((_, y) => p(r[y >> 1] * 0.55 + t.r() * 0.4)); for (let x = 0; x < 16; x++) t.shade(x, 11, 0.92) },

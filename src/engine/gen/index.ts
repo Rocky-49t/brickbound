@@ -1,12 +1,12 @@
 import { B, FLUID, OPAQUE } from '../../content/blocks'
-import { colKey, CS, CY, uniform, VOL, WY, type GenOpts, type WorldDef } from '../world'
+import { colKey, CS, CY, GEN0, uniform, VOL, WY, type WorldDef } from '../world'
 import { biomes } from './biomes'
 import { dress, grow, Pen, REACH, scatter, type Plant } from './flora'
 import { hash, hash01, Rng } from './noise'
 import { Structures, type Spawn } from './structures'
 import { Terrain, type Ground } from './terrain'
 
-export const GEN0: GenOpts = { v: 2, lakes: 1, built: 1, temp: 0, humid: 0, biomeSize: 1, mountains: 1, hills: 1, drama: 1, sea: 0, rivers: 1, caves: 1, ores: 1, trees: 1, rarity: 1, biomes: {}, structures: {} }
+export { GEN0 }
 export interface Column { chunks: Uint16Array[]; tint: Uint8Array; biome: Uint8Array; spawns: Spawn[]; top: Int16Array }
 
 const rgb = (h: string) => [1, 3, 5].map((i) => (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2)

@@ -24,15 +24,18 @@ const GRIDS: [string, number, number, number][] = [ // key, spacing, chance, fur
 /** Buildings keep their distance: a later kind gives way to the earlier ones. */
 const RANK = ['villages', 'temples', 'towers', 'windmills', 'lighthouses', 'graveyards', 'henges', 'igloos', 'wells', 'huts', 'camps', 'ruins', 'fossils']
 const DEEP = ['mineshafts', 'dungeons', 'geodes']
+/** Worlds made since version 0.1.2 have a few more of everything, which also makes up for their rougher ground and wider seas. */
+const GRIDS3 = GRIDS.map(([k, sp, c, r]): (typeof GRIDS)[number] => (DEEP.includes(k) || ['fossils', 'sunken', 'shipwrecks'].includes(k) ? [k, sp, c * 1.04, r] : k === 'villages' ? [k, 488, 0.84, r] : [k, Math.round(sp * (k === 'temples' ? 0.8 : 0.91)), Math.min(1, c * 1.1), r]))
 const STYLE_OF: Record<string, string> = { plains: 'oak', flower_fields: 'birch', oak_forest: 'oak', birch_forest: 'birch', maple_forest: 'birch', meadow: 'oak', cherry_grove: 'cherry', lavender: 'cherry', moor: 'pine', pine_forest: 'pine', snowy_plains: 'pine', snowy_pines: 'pine', savanna: 'acacia', scrubland: 'acacia', desert: 'sand', oasis: 'sand', badlands: 'sand', wooded_mesa: 'acacia' }
 
 export class Structures {
   private cache = new Map<string, Structure | null>()
-  constructor(private t: Terrain) {}
+  private grids: typeof GRIDS
+  constructor(private t: Terrain) { this.grids = t.third ? GRIDS3 : GRIDS }
   /** Everything that may reach into an area. */
   around(x0: number, z0: number, x1: number, z1: number, only?: string[]): Structure[] {
     const out: Structure[] = []
-    for (const [key, sp, chance, reach] of GRIDS) {
+    for (const [key, sp, chance, reach] of this.grids) {
       if (this.t.o.structures[key] === false || (only && !only.includes(key))) continue
       for (let gx = Math.floor((x0 - reach) / sp); gx <= Math.floor((x1 + reach) / sp); gx++) for (let gz = Math.floor((z0 - reach) / sp); gz <= Math.floor((z1 + reach) / sp); gz++) {
         const s = this.get(key, gx, gz, sp, chance, reach)
@@ -43,7 +46,7 @@ export class Structures {
   }
   /** Nearest structures of a kind, for maps and tests. */
   list(key: string, x: number, z: number, rings = 3): Structure[] {
-    const g = GRIDS.find((q) => q[0] === key)!, out: Structure[] = [], cx = Math.floor(x / g[1]), cz = Math.floor(z / g[1])
+    const g = this.grids.find((q) => q[0] === key)!, out: Structure[] = [], cx = Math.floor(x / g[1]), cz = Math.floor(z / g[1])
     for (let i = -rings; i <= rings; i++) for (let j = -rings; j <= rings; j++) { const s = this.get(key, cx + i, cz + j, g[1], g[2], g[3]); if (s) out.push(s) }
     return out.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
   }

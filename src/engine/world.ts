@@ -38,9 +38,12 @@ export interface GenOpts {
   temp: number; humid: number; biomeSize: number; mountains: number; hills: number; drama: number; sea: number
   rivers: number; caves: number; ores: number; trees: number; rarity: number
   lakes?: number; built?: number // how common lakes and structures are
+  oceans?: number; rough?: number // how common and wide seas are, and how broken up the ground is; since the third edition
   biomes: Record<string, number> // frequency, 0–2
   structures: Record<string, boolean>
 }
+/** What a new world is made with. */
+export const GEN0: GenOpts = { v: 3, lakes: 1, built: 1, oceans: 1, rough: 1, temp: 0, humid: 0, biomeSize: 1, mountains: 1, hills: 1, drama: 1, sea: 0, rivers: 1, caves: 1, ores: 1, trees: 1, rarity: 1, biomes: {}, structures: {} }
 export const LEGACY: WorldDef = { type: 'flat', scale: 2, size: 512, seed: 0, legacy: true }
 export interface Bounds { x0: number; x1: number; z0: number; z1: number } // blocks, end exclusive
 export function boundsOf(d: WorldDef): Bounds {

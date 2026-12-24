@@ -1,10 +1,10 @@
-import { B, S } from '../../content/blocks'
+import { B } from '../../content/blocks'
 import { CS, SEA, WY, type GenOpts, type WorldDef } from '../world'
 import { biomes, BY, CLIMATE, RARE, type Biome } from './biomes'
 import { clamp, curve, hash, hash01, lerp, Noise, Rng, smooth } from './noise'
 
 /** Climate and shape at one point, before any detail. */
-export interface Place { biome: number; h: number; amp: number; river: number; cont: number; t: number; hum: number; mount: number; jag: number }
+export interface Place { biome: number; h: number; amp: number; river: number; cont: number; t: number; hum: number; mount: number; jag: number; /** How broken up the ground is, from a lawn at 0 to crags above 1. */ rug: number }
 /** Still water above sea level, lying in a dip of the land. */
 export interface Lake { x: number; z: number; r: number; y: number; depth: number; long: number; turn: number; frozen: boolean }
 /** A winding passage between two caves: x, y, z and radius of each step. */
@@ -12,7 +12,7 @@ interface Worm { p: Float32Array; x0: number; x1: number; z0: number; z1: number
 /** Levels the ground for a building: height `y` inside the box, easing back over `ease` blocks. */
 export interface Pad { x0: number; z0: number; x1: number; z1: number; y: number; ease: number }
 /** A column of bare ground: rock, soil, caves and water, but nothing growing on it. */
-export interface Ground { cx: number; cz: number; blocks: Uint16Array; top: Int16Array; biome: Uint8Array; steep: Uint8Array; max: number; /** Height of the water surface here, the sea or a lake. */ level: Int16Array }
+export interface Ground { cx: number; cz: number; blocks: Uint16Array; top: Int16Array; biome: Uint8Array; steep: Uint8Array; /** How far each block stands above its lowest neighbour. */ drop: Uint8Array; max: number; /** Height of the water surface here, the sea or a lake. */ level: Int16Array }
 
 const Q = 13 // climate samples per column side: a 4-block grid with a margin of two on each side
 /** Width of the squares that hold at most one lake each, and of those that hold one knot of passages. */
@@ -28,9 +28,12 @@ export class Terrain {
   /** How far inland the sea reaches: moves with the sea level. */
   private coast = -0.17
   o: GenOpts
+  /** Worlds made since version 0.1.2 have rougher land, larger biomes and wider seas. Older ones keep the shape they were made with. */
+  third: boolean
+  private bs: number
   pads: (x0: number, z0: number, x1: number, z1: number) => Pad[] = () => []
   constructor(public def: WorldDef) {
-    this.o = def.gen!
+    this.o = def.gen!; this.third = (this.o.v ?? 2) >= 3; this.bs = this.o.biomeSize * (this.third ? 1.3 : 1)
     this.sea = SEA + Math.round(this.o.sea)
     if (this.o.sea) { let c = -1.1; while (c < 1.2 && LAND_H(c) < this.o.sea - 4) c += 0.01; this.coast = c }
     const keys = ['warp', 'cont', 'ero', 'ridge', 'temp', 'hum', 'vary', 'hill', 'peak', 'rough', 'cheese', 'sa', 'sb', 'strata', 'bits', 'dune', 'isle', 'jag'] as const
@@ -42,11 +45,12 @@ export class Terrain {
 
   /** Raw climate, without the blending between neighbours. */
   private raw(x: number, z: number, out: Place) {
-    const n = this.n, o = this.o, bs = o.biomeSize
+    const n = this.n, o = this.o, bs = this.bs, third = this.third, wide = o.oceans ?? 1, C = third ? 1250 + 260 * Math.min(1.5, wide) : 1250
     const wx = n.warp.fbm(x / 210, z / 210, 2) * 46, wz = n.warp.fbm(x / 210 + 71, z / 210 - 33, 2) * 46, X = x + wx, Z = z + wz
     // Start on land: the ground around the centre is lifted out of the sea.
     const near = Math.exp(-(x * x + z * z) / (420 * 420))
-    let c = n.cont.fbm(X / 1250, Z / 1250, 4) * 1.2 + 0.03
+    let c = n.cont.fbm(X / C, Z / C, 4) * 1.2 + (third ? 0.21 - 0.245 * wide : 0.03)
+    if (third && wide < 0.3) c = Math.max(c, lerp(-0.1, -1.2, wide / 0.3)) // no seas at all, if so wished
     c = lerp(c, Math.max(c, 0.16), near)
     // Islands, alone or in chains, out in the open sea
     let isle = 0
@@ -95,12 +99,14 @@ export class Terrain {
     const land = smooth(-0.2, 0, c)
     const hilly = smooth(0.55, -0.15, e) * (1 - b.flat)
     h += (n.hill.fbm(x / 170, z / 170, 4) * (5 + 26 * hilly) * o.hills + hilly * 7) * land
+    // Hills with ridges instead of round backs
+    if (third) h += ((1 - Math.abs(n.hill.n2(x / 92 + 14, z / 92 - 3)) * 1.7) * 13 - 4) * hilly * hilly * Math.min(1.6, o.hills) * land
     if (m > 0.01) {
       const p = Math.pow(pv * 0.5 + 0.5, 1.35)
       const r1 = 1 - Math.abs(n.peak.fbm(x / 210, z / 210, 3)), r2 = 1 - Math.abs(n.peak.n2(x / 74 + 40, z / 74 - 11))
-      h += m * (24 + p * 96 + Math.max(0, r1 * r1 * 62 - 14) * (0.35 + p) + r2 * r2 * 16 * p) * (0.45 + 0.55 * o.mountains)
+      h += m * (24 + p * 96 + Math.max(0, r1 * r1 * 62 - 14) * (0.35 + p) + r2 * r2 * (third ? 25 : 16) * p) * (0.45 + 0.55 * o.mountains)
       // Some ranges are cut into blades and needles
-      const j = smooth(0.08, 0.34, n.jag.n2(x / 1300 + 9, z / 1300 - 4)) * Math.min(1.3, 0.3 + o.drama * 0.7) * m * smooth(0.28, 0.7, p)
+      const j = smooth(third ? -0.02 : 0.08, third ? 0.26 : 0.34, n.jag.n2(x / 1300 + 9, z / 1300 - 4)) * Math.min(1.3, 0.3 + o.drama * 0.7) * m * smooth(0.28, 0.7, p)
       out.jag = j
       if (j > 0.01) { const a = 1 - Math.abs(n.jag.n2(x / 58, z / 58)) * 1.5, c = 1 - Math.abs(n.jag.n2(x / 23 + 31, z / 23)) * 1.5; h += j * (Math.max(0, a) ** 3 * 66 + Math.max(0, c) ** 2 * 24 * (0.4 + Math.max(0, a) * 0.6) - 24) }
     } else out.jag = 0
@@ -116,7 +122,12 @@ export class Terrain {
     if (this.o.sea > 0 && b.id > 5 && b.key !== 'river' && h < this.o.sea - 5) { b = h < this.o.sea - 38 ? BY.deep_ocean : ti === 0 ? BY.frozen_ocean : ti > 2 ? BY.warm_ocean : BY.ocean; out.biome = b.id }
     out.h = SEA + h // the land stays where it is: a higher sea drowns more of it
     out.amp = (b.rough * 7 + m * 12 + out.jag * 5 + (b.key === 'windswept' ? 13 : 0)) * o.drama * land * (1 - out.river)
-    if (b.key === 'ashlands') { const v = this.volcano(x, z); if (v > 0) { out.h = Math.max(out.h, v); out.amp *= 0.25 } }
+    if (third) {
+      const dry = smooth(-0.1, 0.12, c) * (1 - smooth(0.05, 0.5, out.river)), calm = b.key === 'swamp' || b.key === 'oasis' ? 0.12 : b.dune ? 0.4 : b.terrace ? 0.55 : 1
+      out.rug = c < -0.3 ? 0.5 * smooth(-0.3, -0.42, c) : (0.27 + hilly * 1.05 + m * 1.25 + b.rough * 0.25) * calm * dry * (o.rough ?? 1) * (1 - b.flat * 0.55)
+      out.amp += (hilly * hilly * 4 + m * 1.5) * o.drama * dry * calm
+    } else out.rug = 0
+    if (b.key === 'ashlands') { const v = this.volcano(x, z); if (v > 0) { out.h = Math.max(out.h, v); out.amp *= 0.25; out.rug *= 0.4 } }
   }
   /** Lone rock towers of the badlands: needles, blocks and long fins of very different sizes. */
   private butte(x: number, z: number, wild: number): number {
@@ -150,23 +161,36 @@ export class Terrain {
     let p = this.grid.get(k)
     if (!p) {
       if (this.grid.size > 60000) { let n = 0; for (const q of this.grid.keys()) { this.grid.delete(q); if (++n > 20000) break } }
-      this.raw(qx * 4 + 2, qz * 4 + 2, (p = { biome: 0, h: 0, amp: 0, river: 0, cont: 0, t: 0, hum: 0, mount: 0, jag: 0 })); this.grid.set(k, p)
+      this.raw(qx * 4 + 2, qz * 4 + 2, (p = { biome: 0, h: 0, amp: 0, river: 0, cont: 0, t: 0, hum: 0, mount: 0, jag: 0, rug: 0 })); this.grid.set(k, p)
     }
     return p
   }
+  /** Breaks smooth ground up into ridges, gullies, lumps and ledges. `r` is how much of that a place gets. */
+  private rugged(x: number, z: number, h: number, r: number): number {
+    if (r < 0.04) return h
+    const n = this.n, patch = smooth(-0.3, 0.32, n.vary.n2(x / 150 + 50, z / 150 - 20)), k = r * (0.35 + 0.65 * patch), crag = Math.max(0, r - 0.75)
+    const ridge = 1 - Math.abs(n.rough.n2(x / 43 + 7, z / 43)) * 1.8, gully = Math.max(0, 1 - Math.abs(n.sa.n2(x / 61 - 9, z / 61 + 30)) * 5), lump = n.peak.n2(x / 18 - 33, z / 18 + 12), chip = n.jag.n2(x / 7.7 + 5, z / 7.7 + 90)
+    h += k * (ridge * 6.5 - 2.2 - gully * 4 + lump * (2.4 + Math.max(0, ridge) * 1.6) + chip * 1.3)
+    // Mountains also get spurs and deep cuts between them.
+    if (crag > 0) { const a = 1 - Math.abs(n.ero.n2(x / 97 + 60, z / 97 - 31)) * 2, b = 1 - Math.abs(n.jag.n2(x / 34 - 70, z / 34 + 8)) * 1.9; h += crag * (a * 13 - 5 + Math.max(0, b) ** 2 * (7 + a * 5) - 3) }
+    // Ledges: slopes that climb in steps, each with a small cliff
+    const w = Math.min(0.85, k * 1.2) * smooth(-0.2, 0.15, n.dune.n2(x / 96 - 60, z / 96 + 44))
+    if (w > 0.03) { const st = 5.5 + n.strata.n2(x / 210, z / 210) * 2.5, g = h / st, i = Math.floor(g); h = lerp(h, (i + smooth(0.34, 0.6, g - i)) * st, w) }
+    return h
+  }
   private soft = new Map<number, Float32Array>()
   /** Height and roughness at a grid point, averaged with the neighbours so that borders between places slope.
-   * After those come the shares of layered rock, basalt and ice in the ground here. */
+   * After those come the shares of layered rock, basalt and ice in the ground here, how broken up it is, and the share of sandstone. */
   private blended(qx: number, qz: number): Float32Array {
     const k = (qx + 40000) * 100000 + (qz + 40000)
     let r = this.soft.get(k)
     if (r) return r
-    let h = 0, a = 0, w = 0, mesa = 0, ash = 0, ice = 0
+    let h = 0, a = 0, w = 0, mesa = 0, ash = 0, ice = 0, rug = 0, dune = 0
     const mid = this.at4(qx, qz)
-    for (let dz = -4; dz <= 4; dz += 2) for (let dx = -4; dx <= 4; dx += 2) { const p = dx || dz ? this.at4(qx + dx, qz + dz) : mid, g = 1 / (1.6 + dx * dx * 0.5 + dz * dz * 0.5) * (p.river > 0.4 ? 1.3 : 1), b = biomes[p.biome]; h += p.h * g; a += p.amp * g; w += g; if (b.terrace) mesa += g; else if (b === BY.ashlands) ash += g; else if (b === BY.glacier) ice += g }
+    for (let dz = -4; dz <= 4; dz += 2) for (let dx = -4; dx <= 4; dx += 2) { const p = dx || dz ? this.at4(qx + dx, qz + dz) : mid, g = 1 / (1.6 + dx * dx * 0.5 + dz * dz * 0.5) * (p.river > 0.4 ? 1.3 : 1), b = biomes[p.biome]; h += p.h * g; a += p.amp * g; rug += p.rug * g; w += g; if (b.terrace) mesa += g; else if (b.dune) dune += g; else if (b === BY.ashlands) ash += g; else if (b === BY.glacier) ice += g }
     // Keep riverbeds, buttes, blades and craters crisp: blend less where the place itself is steep.
-    const crisp = Math.max(biomes[mid.biome].terrace || biomes[mid.biome].key === 'ashlands' ? 0.75 : mid.river > 0.3 ? 0.55 : 0.15, Math.min(0.85, mid.jag * 1.5))
-    r = new Float32Array([lerp(h / w, mid.h, crisp), a / w, mesa / w, ash / w, ice / w])
+    const crisp = Math.max(biomes[mid.biome].terrace || biomes[mid.biome].key === 'ashlands' ? 0.75 : mid.river > 0.3 ? 0.55 : this.third ? 0.3 : 0.15, Math.min(0.85, mid.jag * 1.5))
+    r = new Float32Array([lerp(h / w, mid.h, crisp), a / w, mesa / w, ash / w, ice / w, rug / w, this.third ? dune / w : 0])
     if (this.soft.size > 40000) { let n = 0; for (const q of this.soft.keys()) { this.soft.delete(q); if (++n > 12000) break } }
     this.soft.set(k, r)
     return r
@@ -226,12 +250,13 @@ export class Terrain {
   /** Ground height before lakes. */
   land(x: number, z: number): number {
     const fx = (x - 2) / 4, fz = (z - 2) / 4, qx = Math.floor(fx), qz = Math.floor(fz), u = fx - qx, v = fz - qz
-    const a = this.blended(qx, qz)[0], b = this.blended(qx + 1, qz)[0], c = this.blended(qx, qz + 1)[0], d = this.blended(qx + 1, qz + 1)[0]
-    return lerp(lerp(a, b, u), lerp(c, d, u), v)
+    const a = this.blended(qx, qz), b = this.blended(qx + 1, qz), c = this.blended(qx, qz + 1), d = this.blended(qx + 1, qz + 1), h = lerp(lerp(a[0], b[0], u), lerp(c[0], d[0], u), v)
+    return this.third ? this.rugged(x, z, h, lerp(lerp(a[5], b[5], u), lerp(c[5], d[5], u), v)) : h
   }
-  /** The place a block belongs to, with ragged borders. */
-  biomeAt(x: number, z: number): Biome {
+  /** The place a block belongs to, with ragged borders. On steep ground they run in curves, as single blocks of another kind would show as stripes down the cliff. */
+  biomeAt(x: number, z: number, steep = false): Biome {
     for (const l of this.lakes(x, z)) if (this.rim(l, x, z) < 1) return l.frozen ? BY.frozen_lake : BY.lake
+    if (steep) { const n = this.n.bits, p = this.at4(Math.floor((x + n.n2(x / 9 + 40, z / 9) * 3.4) / 4), Math.floor((z + n.n2(x / 9, z / 9 - 40) * 3.4) / 4)); return this.shore(biomes[p.biome], p, x, z) }
     const h = hash(x, z, 5), p = this.at4(Math.floor((x + ((h & 7) - 3.5) * 0.7) / 4), Math.floor((z + (((h >> 3) & 7) - 3.5) * 0.7) / 4))
     return this.shore(biomes[p.biome], p, x, z)
   }
@@ -243,32 +268,36 @@ export class Terrain {
   }
 
   ground(cx: number, cz: number): Ground {
-    const X0 = cx * CS, Z0 = cz * CS, blocks = new Uint16Array(CS * CS * WY), top = new Int16Array(1024), biome = new Uint8Array(1024), steep = new Uint8Array(1024)
-    const sea = this.sea, n = this.n
+    const X0 = cx * CS, Z0 = cz * CS, blocks = new Uint16Array(CS * CS * WY), top = new Int16Array(1024), biome = new Uint8Array(1024), steep = new Uint8Array(1024), drop = new Uint8Array(1024)
+    const sea = this.sea, n = this.n, third = this.third
     // heights on a 4-block grid, offset by two
     const H = new Float32Array(1024), A = new Float32Array(1024), rock = new Uint8Array(1024), level = new Int16Array(1024).fill(sea), cover = new Float32Array(1024)
     const lakes = this.pondsFor(X0, Z0)
     const hs: Float32Array[] = []
     for (let j = 0; j < Q; j++) for (let i = 0; i < Q; i++) hs.push(this.blended(cx * 8 + i - 2, cz * 8 + j - 2))
+    // Heights reach three blocks into the neighbours, so that slopes are judged alike on both sides of a border.
+    const wide = this.wide, M = third ? 3 : 1
     let lo = WY, hi = 0
     const pads = this.pads(X0 - 16, Z0 - 16, X0 + 48, Z0 + 48)
-    for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
-      const fx = (x + 6) / 4, fz = (z + 6) / 4, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, a = hs[j * Q + i], b = hs[j * Q + i + 1], c = hs[(j + 1) * Q + i], d = hs[(j + 1) * Q + i + 1], q = z * 32 + x
+    for (let z = -M; z < CS + M; z++) for (let x = -M; x < CS + M; x++) {
+      const fx = (x + 6) / 4, fz = (z + 6) / 4, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, a = hs[j * Q + i], b = hs[j * Q + i + 1], c = hs[(j + 1) * Q + i], d = hs[(j + 1) * Q + i + 1], q = z * 32 + x, inside = x >= 0 && z >= 0 && x < CS && z < CS
       const mixed = (k: number) => lerp(lerp(a[k], b[k], u), lerp(c[k], d[k], u), v)
       let h = mixed(0), m = mixed(1)
-      const line = 0.3 + n.bits.n2((X0 + x) / 11, (Z0 + z) / 11) * 0.16
-      rock[q] = mixed(2) > line ? 1 : mixed(3) > line ? 2 : mixed(4) > line + 0.1 ? 3 : 0
+      if (third) h = this.rugged(X0 + x, Z0 + z, h, mixed(5))
+      if (inside) { const line = 0.3 + n.bits.n2((X0 + x) / 11, (Z0 + z) / 11) * 0.16; rock[q] = mixed(2) > line ? 1 : mixed(3) > line ? 2 : mixed(4) > line + 0.1 ? 3 : mixed(6) > line ? 4 : 0 }
       h += n.bits.n2((X0 + x) / 13, (Z0 + z) / 13) * Math.min(1.6, 0.5 + m * 0.12)
-      for (const l of lakes) { const d = this.rim(l, X0 + x, Z0 + z); if (d < 1.9) { h = bowl(l, d, h); m *= smooth(1.25, 1.9, d); if (d < 1.2) level[q] = l.y; if (d < 1.6) cover[q] = 11 } }
+      for (const l of lakes) { const d = this.rim(l, X0 + x, Z0 + z); if (d < 1.9) { h = bowl(l, d, h); m *= smooth(1.25, 1.9, d); if (inside) { if (d < 1.2) level[q] = l.y; if (d < 1.6) cover[q] = 11 } } }
       for (const p of pads) {
         const px = X0 + x, pz = Z0 + z, dx = Math.max(p.x0 - px, 0, px - p.x1), dz = Math.max(p.z0 - pz, 0, pz - p.z1), w = 1 - smooth(0, p.ease, Math.hypot(dx, dz))
-        if (w > 0) { h = lerp(h, p.y - 0.5, w); m *= 1 - w; if (p.x1 - p.x0 > 3) cover[q] = Math.max(cover[q], 13 * w) } // solid ground under buildings
+        if (w > 0) { h = lerp(h, p.y - 0.5, w); m *= 1 - w; if (inside && p.x1 - p.x0 > 3) cover[q] = Math.max(cover[q], 13 * w) } // solid ground under buildings
       }
       if (h > 300) h = 300 + (h - 300) * 0.55
-      H[q] = Math.min(h, WY - 14); A[q] = m
+      h = Math.min(h, WY - 14); wide[(z + 3) * 38 + x + 3] = h
+      if (!inside) continue
+      H[q] = h; A[q] = m
       lo = Math.min(lo, h - m * 1.2); hi = Math.max(hi, h + m * 1.2)
-      biome[q] = this.biomeAt(X0 + x, Z0 + z).id
     }
+    for (let q = 0; q < 1024; q++) { const e = ((q >> 5) + 3) * 38 + (q & 31) + 3, h = wide[e]; biome[q] = this.biomeAt(X0 + (q & 31), Z0 + (q >> 5), third && Math.max(Math.abs(h - wide[e - 1]), Math.abs(h - wide[e + 1]), Math.abs(h - wide[e - 38]), Math.abs(h - wide[e + 38])) > 0.62).id }
     const y0 = clamp(Math.floor(lo / 8) * 8, 8, WY - 8), y1 = clamp(Math.ceil(hi / 8) * 8, 16, WY - 8)
 
     // Overhang noise: 4×8×4 lattice between the lowest and highest possible surface.
@@ -278,18 +307,20 @@ export class Terrain {
       const x = X0 + i * 4, y = y0 + k * 8, z = Z0 + j * 4
       lat[(k * 9 + j) * 9 + i] = n.rough.n3(x / 54, y / 38, z / 54) + n.rough.n3(x / 23 + 50, y / 19, z / 23) * 0.5
     }
-    const stone = B.stone, deep = B.deepslate
+    const stone = B.stone, deep = B.deepslate, dusk = B.duskstone
     for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
-      const q = z * 32 + x, h = H[q], a = A[q], dy = 64 + (hash(X0 + x, Z0 + z, 9) & 7) - 4
+      const q = z * 32 + x, h = H[q], a = A[q], r = hash(X0 + x, Z0 + z, 9)
+      // Deepslate gives way to duskstone and that to stone, along a line that rises and falls.
+      const dy = third ? 57 + Math.round(n.strata.n2((X0 + x) / 46 + 8, (Z0 + z) / 46) * 5) + (r & 1) : 64 + (r & 7) - 4, dt = third ? dy + 9 + ((r >> 1) & 1) + ((r >> 2) & 1) : dy
       const from = rough ? Math.max(1, Math.floor(h - a * 1.6)) : Math.floor(h) + 1, end = rough ? Math.min(WY - 2, Math.ceil(h + a * 1.6)) : from
-      for (let y = 0, i = q; y < Math.max(from, 1); y++, i += 1024) blocks[i] = y < dy ? deep : stone
+      for (let y = 0, i = q; y < Math.max(from, 1); y++, i += 1024) blocks[i] = y < dy ? deep : y < dt ? dusk : stone
       let t = Math.max(from, 1) - 1
       if (rough) {
         const i = x >> 2, j = z >> 2, u = (x & 3) / 4, v = (z & 3) / 4
         for (let y = from; y <= end; y++) {
           const fk = clamp((y - y0) / 8, 0, NY - 1.001), k = Math.floor(fk), w = fk - k, p = (k * 9 + j) * 9 + i, r = p + 81
           const lo4 = lerp(lerp(lat[p], lat[p + 1], u), lerp(lat[p + 9], lat[p + 10], u), v), hi4 = lerp(lerp(lat[r], lat[r + 1], u), lerp(lat[r + 9], lat[r + 10], u), v)
-          if (h - y + lerp(lo4, hi4, w) * a > 0) { blocks[(y << 10) | q] = y < dy ? deep : stone; t = y }
+          if (h - y + lerp(lo4, hi4, w) * a > 0) { blocks[(y << 10) | q] = y < dy ? deep : y < dt ? dusk : stone; t = y }
         }
       }
       top[q] = t
@@ -300,14 +331,17 @@ export class Terrain {
     // Sea and lakes
     for (let q = 0; q < 1024; q++) for (let y = level[q]; y > top[q]; y--) if (!blocks[(y << 10) | q]) blocks[(y << 10) | q] = B.water
     for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) { const q = z * 32 + x, t = top[q], a = top[z * 32 + Math.min(31, x + 1)], b = top[z * 32 + Math.max(0, x - 1)], c = top[Math.min(31, z + 1) * 32 + x], d = top[Math.max(0, z - 1) * 32 + x]; steep[q] = Math.min(255, Math.max(Math.abs(t - a), Math.abs(t - b), Math.abs(t - c), Math.abs(t - d))) }
-    this.skin(X0, Z0, blocks, top, biome, steep, rock, level)
+    // The drop beside each block; at the edge of the column the neighbours' ground is known without overhangs.
+    for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) { const q = z * 32 + x, e = (z + 3) * 38 + x + 3; drop[q] = clamp(top[q] - Math.min(x < 31 ? top[q + 1] : wide[e + 1] | 0, x > 0 ? top[q - 1] : wide[e - 1] | 0, z < 31 ? top[q + 32] : wide[e + 38] | 0, z > 0 ? top[q - 32] : wide[e - 38] | 0), 0, 255) }
+    this.skin(X0, Z0, blocks, top, biome, steep, drop, rock, level)
     this.caves(X0, Z0, blocks, top, level, cover)
     let max = 0
     for (let q = 0; q < 1024; q++) max = Math.max(max, top[q])
     this.veins(cx, cz, blocks, biome)
     for (let q = 0; q < 1024; q++) { blocks[q] = B.bedrock; for (let y = 1; y < 4; y++) if ((hash(X0 + (q & 31), Z0 + (q >> 5), y) & 3) >= y) blocks[(y << 10) | q] = B.bedrock }
-    return { cx, cz, blocks, top, biome, steep, max, level }
+    return { cx, cz, blocks, top, biome, steep, drop, max, level }
   }
+  private wide = new Float32Array(38 * 38)
 
   private pondsFor(X0: number, Z0: number) { const s = new Set<Lake>(); for (let z = 0; z < 2; z++) for (let x = 0; x < 2; x++) for (const l of this.lakes(X0 + x * 31, Z0 + z * 31)) s.add(l); return [...s] }
 
@@ -432,17 +466,19 @@ export class Terrain {
   private edgeTop(top: Int16Array, X0: number, Z0: number, i: number, j: number) { return i < 8 && j < 8 && i && j ? top[j * 128 + i * 4] : Math.round(this.height(X0 + i * 4, Z0 + j * 4)) }
 
   /** Soil, sand, snow and coloured rock over the bare stone. */
-  private skin(X0: number, Z0: number, b: Uint16Array, top: Int16Array, biome: Uint8Array, steep: Uint8Array, rock: Uint8Array, level: Int16Array) {
-    const n = this.n, soft = this.slope
+  private skin(X0: number, Z0: number, b: Uint16Array, top: Int16Array, biome: Uint8Array, steep: Uint8Array, drop: Uint8Array, rock: Uint8Array, level: Int16Array) {
+    const n = this.n, soft = this.slope, third = this.third, W = this.wide
     // Steepness of the whole slope, not of one column: cliffs come in patches of bare rock instead of single stripes.
-    for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) { let s = 0, k = 0; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (((x + i) & ~31) === 0 && ((z + j) & ~31) === 0) { s += Math.min(9, steep[(z + j) * 32 + x + i]); k++ } soft[z * 32 + x] = s / k }
+    if (third) for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) { let s = 0; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const e = (z + j + 3) * 38 + x + i + 3, h = W[e], k = Math.max(Math.abs(h - W[e - 1]), Math.abs(h - W[e + 1]), Math.abs(h - W[e - 38]), Math.abs(h - W[e + 38])); s += Math.min(9, k) } soft[z * 32 + x] = s / 25 }
+    else for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) { let s = 0, k = 0; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (((x + i) & ~31) === 0 && ((z + j) & ~31) === 0) { s += Math.min(9, steep[(z + j) * 32 + x + i]); k++ } soft[z * 32 + x] = s / k }
     for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
       const q = z * 32 + x, sea = level[q], X = X0 + x, Z = Z0 + z, m = biomes[biome[q]], t = top[q], r = hash(X, Z, 21), blob = n.bits.n2(X / 17, Z / 17)
       const cliff = soft[q] > 2.7 + blob * 0.5
-      const depth = 3 + (blob > 0.2 ? 1 : 0) + (r & 1)
+      // Loose ground only lies thinly at the top of a drop. Any deeper and it would run down the cliff in stripes.
+      const fall = Math.max(drop[q], soft[q] * 1.7), cap = fall > 4 ? 1 : fall > 2.9 ? 2 : 9, depth = Math.min(3 + (blob > 0.2 ? 1 : 0) + (r & 1), cap)
       // coloured layers reach deep into mesas
       // The rock below follows the land and not the ragged border on top, so cliffs are of one kind.
-      if (rock[q]) { const k = rock[q], low = k === 1 ? Math.max(this.sea - 22, t - 90) : t - (k === 2 ? 44 : 16); for (let y = t; y > low && y > 8; y--) { const i = (y << 10) | q; if (b[i] === B.stone) b[i] = k === 1 ? this.bands[clamp(y + Math.round(n.strata.n2(X / 130, Z / 130) * 5), 0, WY - 1)] : k === 2 ? B.basalt : B.packed_ice } }
+      if (rock[q]) { const k = rock[q], low = k === 1 ? Math.max(this.sea - 22, t - 90) : t - (k === 2 ? 44 : k === 4 ? 26 : 16); for (let y = t; y > low && y > 8; y--) { const i = (y << 10) | q; if (b[i] === B.stone) b[i] = k === 1 ? this.bands[clamp(y + Math.round(n.strata.n2(X / 130, Z / 130) * 5), 0, WY - 1)] : k === 2 ? B.basalt : k === 4 ? B.sandstone : B.packed_ice } }
       let left = 0, first = true, tops = 0
       for (let y = t; y > 40 && tops < 4; y--) {
         const i = (y << 10) | q, s = b[i]
@@ -457,7 +493,7 @@ export class Terrain {
           else if (m.terrace) {
             if (soft[q] >= 2.3) { left = 0; first = false; continue }
             if (m.key === 'badlands' && y > sea + 34 && blob > 0) { T = B.coarse; F = B.terra }
-          } else if (cliff && m.top !== B.sand && m.key !== 'glacier') { // bare rock on cliffs
+          } else if (cliff && (third || m.top !== B.sand) && m.key !== 'glacier') { // bare rock on cliffs
             T = F = m.key === 'ashlands' ? B.basalt : 0
           } else if (m.key === 'stony_peaks') { T = F = n.strata.n2(X / 60, Z / 60 + y / 30) > 0.35 ? B.limestone : 0; if (blob > 0.42) T = F = B.gravel }
           else if (m.key === 'windswept' && blob > 0.34) T = F = blob > 0.5 ? B.gravel : 0
@@ -481,13 +517,14 @@ export class Terrain {
           if (T === B.podzol && wet) T = B.dirt
           if (T) b[i] = T
           left = F ? depth : 0
-          if (F === B.sand || F === B.redsand) left += 2
+          if ((F === B.sand || F === B.redsand) && cap > 4) left += 2
+          left = Math.min(left, cap)
           first = false
           this.fillKey = F
           if (!F) left = 0
           continue
         }
-        if (left > 0) { b[i] = this.fillKey; left--; if (!left && (this.fillKey === B.sand || this.fillKey === B.redsand)) { const rockS = this.fillKey === B.sand ? B.sandstone : B.red_sandstone; for (let d = 1; d < 5 && y - d > 5; d++) if (b[((y - d) << 10) | q] === B.stone) b[((y - d) << 10) | q] = rockS } }
+        if (left > 0) { b[i] = this.fillKey; left--; if (!left && (this.fillKey === B.sand || this.fillKey === B.redsand)) { const rockS = this.fillKey === B.sand ? B.sandstone : B.red_sandstone; for (let d = 1; d < Math.min(5, cap) && y - d > 5; d++) if (b[((y - d) << 10) | q] === B.stone) b[((y - d) << 10) | q] = rockS } }
         else if (y < t - 60) break
       }
     }
@@ -505,7 +542,7 @@ export class Terrain {
         if (Y < 4 || Y > WY - 6) continue
         for (let k = 0; k < size; k++) {
           const p = (Y << 10) | (z << 5) | x, cur = b[p]
-          if (cur === B.stone || cur === B.granite || cur === B.andesite || cur === B.limestone) { if (exposed === 1 || !this.airNear(b, x, Y, z) || r.chance(exposed)) b[p] = s } else if (cur === B.deepslate) { if (exposed === 1 || !this.airNear(b, x, Y, z) || r.chance(exposed)) b[p] = d }
+          if (cur === B.stone || cur === B.granite || cur === B.andesite || cur === B.limestone) { if (exposed === 1 || !this.airNear(b, x, Y, z) || r.chance(exposed)) b[p] = s } else if (cur === B.deepslate || cur === B.duskstone) { if (exposed === 1 || !this.airNear(b, x, Y, z) || r.chance(exposed)) b[p] = d }
           const a = r.int(6); if (a === 0) x++; else if (a === 1) x--; else if (a === 2) z++; else if (a === 3) z--; else if (a === 4) Y++; else Y--
           x = clamp(x, 0, 31); z = clamp(z, 0, 31); Y = clamp(Y, 4, WY - 6)
         }
@@ -532,7 +569,6 @@ export class Terrain {
   private airNear(b: Uint16Array, x: number, y: number, z: number) { return this.near(b, x, y, z, 0) }
 }
 const SAND = B.sand
-void S
 /** Shapes the ground around a lake: a bed below the water, a bank that holds it, then back to the land. */
 function bowl(l: Lake, d: number, h: number) {
   if (d < 1) return Math.min(l.y - 0.6, l.y - l.depth * (1 - d * d) ** 0.75)

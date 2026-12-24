@@ -232,8 +232,10 @@ export function scatter(g: Ground, t: Terrain, blocked: (x: number, z: number) =
     if (!rock && kind !== 'jungleshrub' && kind !== 'bush' && out.some((o) => o.kind !== 'bush' && o.kind !== 'jungleshrub' && Math.hypot(o.x - X0 - x, o.z - Z0 - z) < (REACH[o.kind] ? Math.max(4, big) : big) * (m.density > 2 ? 0.8 : 1))) continue
     out.push({ x: X0 + x, y: y + 1, z: Z0 + z, kind, seed: hash(h, 77), mat: kind === 'log' || kind === 'stump' ? B[(WOOD[m.trees[0][0]] ?? 'oak') + '_log'] : kind === 'sandrock' && m.terrace ? B.red_sandstone : undefined })
   }
-  return out
+  return out.filter((p) => p.kind !== 'deadtree' || (p.seed & 63) < 2 || !BARE.has(biomes[g.biome[((p.z & 31) << 5) | (p.x & 31)]].key))
 }
+/** Where a dead tree is a rare sight. */
+const BARE = new Set(['desert', 'badlands'])
 
 const REEDS = B.reeds
 const CORAL = CORALS.map(([k]) => [B[`coral_${k}_block`], B[`coral_${k}`]])
@@ -296,7 +298,7 @@ export function dress(g: Ground, t: Terrain, max: number) {
   }
   underground(g, t, r)
 }
-const ROCK = new Set([B.stone, B.deepslate, B.granite, B.andesite, B.dirt, B.gravel, B.limestone, B.basalt])
+const ROCK = new Set([B.stone, B.duskstone, B.deepslate, B.granite, B.andesite, B.dirt, B.gravel, B.limestone, B.basalt])
 /** Every cave belongs to a kind of place: bare rock, dripping stone, warm and green, frozen, or glowing with crystals. */
 function underground(g: Ground, t: Terrain, r: Rng) {
   const b = g.blocks, X0 = g.cx * CS, Z0 = g.cz * CS, seed = t.def.seed | 0
@@ -339,7 +341,7 @@ function underground(g: Ground, t: Terrain, r: Rng) {
     if (!ROCK.has(f)) continue
     const k = r.next(), here = kind[q]
     if (k < 0.16) { const s = r.chance(0.7) ? B.mushroom_brown : B.mushroom_red; for (let c = 0; c < 5; c++) { const X = clamp(x + r.range(-2, 2), 0, 31), Z = clamp(z + r.range(-2, 2), 0, 31), p = (y << 10) | (Z << 5) | X; if (OPAQUE[b[p]] && !b[p + 1024]) b[p + 1024] = s } }
-    else if (k < 0.3) { for (let c = 0; c < 26; c++) { const X = clamp(x + r.range(-3, 3), 0, 31), Z = clamp(z + r.range(-3, 3), 0, 31), p = (y << 10) | (Z << 5) | X; if ((b[p] === B.stone || b[p] === B.deepslate) && !b[p + 1024]) b[p] = y > 70 ? B.moss : B.gravel } }
+    else if (k < 0.3) { for (let c = 0; c < 26; c++) { const X = clamp(x + r.range(-3, 3), 0, 31), Z = clamp(z + r.range(-3, 3), 0, 31), p = (y << 10) | (Z << 5) | X; if ((b[p] === B.stone || b[p] === B.deepslate || b[p] === B.duskstone) && !b[p + 1024]) b[p] = y > 70 ? B.moss : B.gravel } }
     else if (k < 0.42 && y < 60) { // glowing embers near the deep heat
       for (let c = 0; c < 3; c++) { const X = clamp(x + r.range(-1, 1), 0, 31), Z = clamp(z + r.range(-1, 1), 0, 31), p = (y << 10) | (Z << 5) | X; if (b[p] === B.deepslate || b[p] === B.basalt) b[p] = B.ember }
     } else if (k < 0.5) { for (let c = 0; c < 6; c++) { const X = clamp(x + r.range(-3, 3), 0, 31), Z = clamp(z + r.range(-3, 3), 0, 31), p = (y << 10) | (Z << 5) | X; if (ROCK.has(b[p]) && !b[p + 1024]) b[p + 1024] = B.pebbles | r.int(4) } }
