@@ -20,18 +20,18 @@ Notes under an item say how it was done or what to know about it.
 - [x] W7 Oceans a bit more common and larger by default
   - sea share about 32 to 38 %, slider "Oceans"
 - [ ] W8 Explored map saves properly across sessions and loads efficiently
-- [ ] W9 Entities (villagers!) must not vanish when you leave an area and come back, or after the game closes and resumes
+- [x] W9 Entities (villagers!) must not vanish when you leave an area and come back, or after the game closes and resumes
 - [ ] W10 Rain, snow etc. must not go through blocks visually
 
 ## Creatures, trading, riding
-- [ ] C1 Trading: right-click on villager must not open the browser menu
-- [ ] C2 Trading: remove the text of image 1 ("Every trade earns trust...")
-- [ ] C3 Villagers can walk through doors
-- [ ] C4 Riding: horse health and speed/jump stats above the hotbar
-- [ ] C5 Feeding heals the horse
-- [ ] C6 Better horse sounds
-- [ ] C7 Lying horse model (image 2: legs detached); check all other creatures for similar faults
-- [ ] C8 Eat, spyglass and other interactions while riding
+- [x] C1 Trading: right-click on villager must not open the browser menu
+- [x] C2 Trading: remove the text of image 1 ("Every trade earns trust...")
+- [x] C3 Villagers can walk through doors
+- [x] C4 Riding: horse health and speed/jump stats above the hotbar
+- [x] C5 Feeding heals the horse
+- [x] C6 Better horse sounds
+- [x] C7 Lying horse model (image 2: legs detached); check all other creatures for similar faults
+- [x] C8 Eat, spyglass and other interactions while riding
 
 ## Fire, plants, survival
 - [ ] F1 Fire: set flammable blocks alight (wood, leaves, wool...), burns properly, put out by rain eventually
@@ -57,9 +57,9 @@ Notes under an item say how it was done or what to know about it.
 - [ ] B1 Cut a small piece out of a block: choose whether a small block placed there is a separate small block or merges back into the big one
 - [ ] B2 Place tiny signs and other special blocks (flags...) at small sizes
 - [ ] B3 Sign types for every wood
-- [ ] B4 Signs: no browser right-click menu when the sign window opens
-- [ ] B5 Raft types for every wood; the current one becomes Oak Raft
-- [ ] B6 Raft paddles: no snapping, slower
+- [x] B4 Signs: no browser right-click menu when the sign window opens
+- [x] B5 Raft types for every wood; the current one becomes Oak Raft
+- [x] B6 Raft paddles: no snapping, slower
 - [ ] B7 Editor "Biome look": paint grass with the colour of other biomes
 - [ ] B8 Editor Replace: drag an area, and choose "All" blocks to be replaced
 

@@ -21,6 +21,7 @@ export function pip(kind: keyof typeof ART, part: 0 | 0.5 | 1, tone = '', real =
     let col = ch === 'k' ? P.k : part === 0 || (part === 0.5 && rtl) ? P[dull[kind]] : P[ch]
     if (tone === 'fire' && ch !== 'k' && col !== P[dull[kind]]) col = ch === 'w' ? P.h : ch === 'd' ? '#d0601a' : P.f
     if (tone === 'sick' && ch !== 'k' && col !== P[dull[kind]]) col = ch === 'w' ? '#dcf0a0' : ch === 'd' ? '#5c7a22' : '#86a63a'
+    if (tone === 'mount' && ch !== 'k' && col !== P[dull[kind]]) col = ch === 'w' ? '#ffe9c4' : ch === 'd' ? '#a8641c' : '#e39a3c'
     g.fillStyle = col; g.fillRect(x, y, 1, 1)
   }))
   made.set(id, (u = c.toDataURL()))
@@ -34,7 +35,7 @@ const SHAPE: Record<string, string> = {
 }
 function glossy(kind: string, part: number, tone: string): string {
   const c = document.createElement('canvas'), g = c.getContext('2d')!; c.width = c.height = 64
-  const TONES: Record<string, [string, string, string]> = { heart: ['#ff6a5e', '#c3121f', '#5c0410'], fire: ['#ffd56a', '#f0761c', '#7c2606'], sick: ['#cfe07a', '#7d9a2c', '#36450e'], armor: ['#f4f7fb', '#98a4b4', '#454f5e'], air: ['#e8f8ff', '#6fbbe8', '#1f5f92'], food: ['#e2a05c', '#a55a24', '#4c2208'] }
+  const TONES: Record<string, [string, string, string]> = { heart: ['#ff6a5e', '#c3121f', '#5c0410'], fire: ['#ffd56a', '#f0761c', '#7c2606'], mount: ['#ffd9a0', '#d98a2e', '#6b3a0c'], sick: ['#cfe07a', '#7d9a2c', '#36450e'], armor: ['#f4f7fb', '#98a4b4', '#454f5e'], air: ['#e8f8ff', '#6fbbe8', '#1f5f92'], food: ['#e2a05c', '#a55a24', '#4c2208'] }
   const paint = (path: Path2D, [a, b, d]: string[], dead: boolean) => {
     const f = g.createRadialGradient(22, 18, 2, 32, 32, 38); if (dead) { f.addColorStop(0, '#4b4443'); f.addColorStop(1, '#1d1817') } else { f.addColorStop(0, a); f.addColorStop(0.45, b); f.addColorStop(1, d) }
     g.fillStyle = f; g.fill(path); g.lineWidth = 3.4; g.strokeStyle = 'rgba(12, 7, 6, 0.9)'; g.stroke(path)
@@ -50,4 +51,4 @@ function glossy(kind: string, part: number, tone: string): string {
   if (part > 0) { g.save(); if (part < 1) { g.beginPath(); g.rect(kind === 'food' ? 32 : 0, 0, 32, 64); g.clip() } draw(false); g.restore() }
   return c.toDataURL()
 }
-export const row = (v: number) => Array.from({ length: 10 }, (_, i) => (v >= i * 2 + 2 ? 1 : v >= i * 2 + 1 ? 0.5 : 0) as 0 | 0.5 | 1)
+export const row = (v: number, n = 10) => Array.from({ length: n }, (_, i) => (v >= i * 2 + 2 ? 1 : v >= i * 2 + 1 ? 0.5 : 0) as 0 | 0.5 | 1)

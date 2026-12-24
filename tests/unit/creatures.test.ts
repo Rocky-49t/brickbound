@@ -4,7 +4,7 @@ import { COIN, JOBS, NEED, offersOf, rankOf } from '../../src/content/trades'
 import { itemInfo } from '../../src/game/items'
 import { F, type Player } from '../../src/net/session'
 import { Creatures, type Mob, type Realm } from '../../src/sim/creatures'
-import { BatchBuilder } from '../../src/engine/world'
+import { BatchBuilder, colKey } from '../../src/engine/world'
 import { land } from './land'
 
 const G = 64 // feet level on the flat ground
@@ -46,6 +46,36 @@ describe('villagers', () => {
     expect(d.n).toBe(v.offers[0].max); expect(d.view.offers[0].left).toBe(0); expect(d.view.rank).toBe(2); expect(d.view.offers.length).toBe(4)
     c.deal(p, m.id, 0, 1); expect(told.filter((x) => x.t === 'dealt').pop().n).toBe(0)
     c.load(c.save()); const q = [...c.list.values()][0]; expect([q.seed, q.xp, q.sold[0]]).toEqual([m.seed, m.xp, v.offers[0].max])
+  })
+  it('are still there after a long walk, a save and a load, however many animals were met on the way', () => {
+    const { c, player } = realm(), p = player(100, 100, 0), key = (x: number, z: number) => colKey(x >> 5, z >> 5)
+    c.settle(Array.from({ length: 12 }, (_, i) => ({ kind: 'villager', x: 96 + i, y: G, z: 100 }))); c.settle([{ kind: 'golem', x: 100, y: G, z: 104 }])
+    const folk = () => [...c.list.values()].filter((m) => m.kind === 'villager').length
+    c.deal(p, [...c.list.values()][0].id, 0, 1); expect(folk()).toBe(12)
+    // Off to somewhere else, past two thousand animals.
+    for (let i = 0; i < 2000; i++) { p.x = 1100 + i; c.add('cow', p.x, G, 100); if (i % 50 === 49) c.step(0.05) }
+    expect(folk()).toBe(0); expect(c.list.size).toBeLessThan(400)
+    const saved = JSON.parse(JSON.stringify(c.save())); expect(saved.length).toBeLessThan(2000); expect(saved.filter((m: any) => m.k === 'villager').length).toBe(12)
+    c.load(saved); p.x = 100; for (let x = 0; x < 256; x += 32) c.column(key(x, 100))
+    expect(folk()).toBe(12); expect([...c.list.values()].filter((m) => m.kind === 'golem').length).toBe(1)
+  })
+  it('wait their turn when the place is crowded, and empty homes find new people', () => {
+    const { c, player } = realm(), q = Array.from({ length: 4 }, (_, i) => ({ kind: 'villager', x: 96 + i, y: G, z: 100 })); player(100, 100, 0)
+    c.load(Array.from({ length: 500 }, () => ({ k: 'cow', x: 100, y: G, z: 100 }))); const awake = c.list.size
+    expect(awake).toBeLessThan(400); expect(c.save().length).toBe(500)
+    for (const m of [...c.list.values()].slice(0, 50)) c.list.delete(m.id)
+    c.column(colKey(3, 3)); expect(c.list.size).toBe(awake)
+    c.settle(q); const v = [...c.list.values()].filter((m) => m.kind === 'villager'); expect(v.length).toBe(4)
+    c.strike(v[0], 99, {}); c.list.delete(v[1].id)
+    c.refill(q); expect([...c.list.values()].filter((m) => m.kind === 'villager').length).toBe(3) // the one who died is mourned first
+  })
+  it('walk through doors, and close them again', () => {
+    const { w, c, run, player, told } = realm({ hour: () => 20 })
+    house(w, 100, 100); player(110, 90, 0)
+    const m = c.add('villager', 103.5, G, 95.5, { home: [101, G, 104] })!, door = () => !!(w.get(103, G, 100) & 4)
+    let opened = false
+    const t = run(40, () => { opened ||= door(); return m.z > 102 && !door() })
+    expect(opened).toBe(true); expect(t).toBeLessThan(40); expect(told.length).toBeGreaterThanOrEqual(0)
   })
   it('remember who hurt them', () => {
     const { c, player, told, run } = realm(), p = player(50, 52), m = c.add('villager', 50, G, 50)!

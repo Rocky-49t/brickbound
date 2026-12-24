@@ -27,7 +27,9 @@ const loose = (out: string, n: number, ing: Ing[], group: Recipe['group'] = 'Oth
 for (const [w] of WOODS) loose(`${w}_planks`, 4, [`${w}_log`], 'Building')
 shaped('stick', 4, 'P/P', { P: '#planks' }); shaped('craft', 1, 'PP/PP', { P: '#planks' }, 'Tools'); shaped('furnace', 1, 'CCC/C C/CCC', { C: '#cobble' }, 'Tools'); shaped('chest', 1, 'PPP/P P/PPP', { P: '#planks' }, 'Tools')
 shaped('barrel', 1, 'PSP/P P/PSP', { P: '#planks', S: '#slabs' }, 'Tools'); shaped('crate', 2, 'PSP/S S/PSP', { P: '#planks', S: 'stick' }, 'Building'); shaped('ladder', 3, 'S S/SSS/S S', { S: 'stick' }, 'Tools'); shaped('sign', 3, 'PPP/PPP/ S ', { P: '#planks', S: 'stick' }, 'Tools')
-shaped('bed', 1, 'WWW/PPP', { W: 'wool', P: '#planks' }, 'Tools'); shaped('loom', 1, 'SS/PP', { S: 'string', P: '#planks' }, 'Tools'); shaped('shelf', 1, 'PPP/BBB/PPP', { P: '#planks', B: 'book' }, 'Building'); shaped('bowl', 4, 'P P/ P ', { P: '#planks' }); shaped('raft', 1, 'LLL/SSS', { L: '#logs', S: 'string' }, 'Tools')
+shaped('bed', 1, 'WWW/PPP', { W: 'wool', P: '#planks' }, 'Tools'); shaped('loom', 1, 'SS/PP', { S: 'string', P: '#planks' }, 'Tools'); shaped('shelf', 1, 'PPP/BBB/PPP', { P: '#planks', B: 'book' }, 'Building'); shaped('bowl', 4, 'P P/ P ', { P: '#planks' })
+for (const [i, [w]] of WOODS.entries()) shaped(i ? `${w}_raft` : 'raft', 1, 'LLL/SSS', { L: `${w}_log`, S: 'string' }, 'Tools')
+shaped('raft', 1, 'LLL/SSS', { L: '#logs', S: 'string' }, 'Tools') // mixed logs
 shaped('timber_frame', 4, 'SPS/PSP/SPS', { S: 'stick', P: '#planks' }, 'Building')
 // Light
 shaped('torch', 4, 'C/S', { C: '#coal', S: 'stick' }, 'Tools'); shaped('hand_lantern', 1, 'NNN/NTN/NNN', { N: 'iron_nugget', T: 'torch' }, 'Building'); shaped('lantern', 2, 'NGN/GTG/NGN', { N: 'iron_nugget', G: 'glass', T: 'torch' }, 'Building'); shaped('campfire', 1, ' S /SCS/LLL', { S: 'stick', C: '#coal', L: '#logs' }, 'Tools')

@@ -2,7 +2,7 @@ import type { SoundKind } from '../content/blocks'
 import type { Settings } from './settings'
 type Bus = 'effects' | 'ambience' | 'music' | 'ui'
 
-export type Fx = 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'page'
+export type Fx = 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'page' | 'chew' | 'hoof' | 'clop'
 
 /** Every sound is synthesised, so there is nothing to download or license. */
 class Sound {
@@ -107,6 +107,9 @@ class Sound {
       case 'snap': T('square', 700, 180, 0.09, 0.25); B('highpass', 2800, 0.8, 0.12, 0.6); B('bandpass', 1500, 1, 0.08, 0.6, 0.05); break
       case 'hiss': B('highpass', 3600, 0.5, 0.7, 0.45); B('bandpass', 5200, 0.8, 0.45, 0.3, 0.05); break
       case 'munch': this.grains(to, 4, 1500, 0.8, 0.03, 0.4 * g, 0.09); T('triangle', 170, 100, 0.05, 0.2); break
+      case 'chew': for (let i = 0; i < 4; i++) { this.grains(to, 3, 900, 0.7, 0.035, 0.34 * g, 0.07, 'bandpass', 1.1); B('lowpass', 380, 1.2, 0.09, 0.3, i * 0.24); B('bandpass', 1250 + (i % 2) * 260, 1.4, 0.06, 0.34, i * 0.24 + 0.05) } break
+      case 'hoof': T('sine', 105, 48, 0.1, 0.5); B('lowpass', 420, 0.9, 0.08, 0.5); B('bandpass', 1500, 0.8, 0.03, 0.12, 0.01); break
+      case 'clop': T('sine', 820, 560, 0.05, 0.3); T('triangle', 330, 190, 0.06, 0.34); B('bandpass', 1350, 3.5, 0.045, 0.5); B('bandpass', 2700, 3, 0.02, 0.18); break
       case 'burp': T('sawtooth', 120, 85, 0.26, 0.16); T('triangle', 95, 70, 0.28, 0.3); break
       case 'twang': T('triangle', 420, 190, 0.22, 0.4); T('sawtooth', 210, 120, 0.12, 0.12); B('bandpass', 2400, 1.2, 0.1, 0.3); break
       case 'arrow': B('bandpass', 1900, 1.6, 0.05, 0.7); T('triangle', 340, 190, 0.09, 0.45); break
@@ -138,6 +141,41 @@ class Sound {
       case 'fire': this.grains(to, 3, 2100, 1, 0.03, 0.2 * g, 0.4); B('lowpass', 300, 0.6, 0.5, 0.18); break
       case 'glide': B('bandpass', 700, 0.6, 0.5, 0.2); break
     }
+  }
+  /** One stretch of a horse's voice: a few buzzing cords through a long throat, trembling faster or slower, with breath in it. */
+  private throat(to: AudioNode, o: { f: [number, number][]; len: number; vol: number; shake: [rate0: number, rate1: number, depth: number]; form: [hz0: number, hz1: number, q: number, g: number][]; breath: number; at?: number; attack?: number }) {
+    const c = this.c!, t = c.currentTime + (o.at ?? 0), end = t + o.len, src = c.createGain(), env = c.createGain(), shake = c.createGain()
+    for (const [type, cents, g] of [['sawtooth', 0, 0.5], ['sawtooth', 13, 0.3], ['triangle', -9, 0.6]] as [OscillatorType, number, number][]) {
+      const s = c.createOscillator(), a = c.createGain(); s.type = type; s.detune.value = cents; a.gain.value = g
+      o.f.forEach(([k, hz], i) => (i ? s.frequency.linearRampToValueAtTime(hz, t + o.len * k) : s.frequency.setValueAtTime(hz, t)))
+      s.connect(a).connect(src); s.start(t); s.stop(end + 0.05)
+    }
+    const air = c.createBufferSource(), ag = c.createGain(); air.buffer = this.noise; air.loop = true; ag.gain.value = o.breath; air.connect(ag).connect(src); air.start(t, Math.random()); air.stop(end + 0.05)
+    for (const [a, b, q, g] of o.form) { const f = c.createBiquadFilter(), k = c.createGain(); f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(a, t); f.frequency.linearRampToValueAtTime(b, end); k.gain.value = g; src.connect(f).connect(k).connect(env) }
+    const l = c.createOscillator(), lg = c.createGain(); l.frequency.setValueAtTime(o.shake[0], t); l.frequency.linearRampToValueAtTime(o.shake[1], end)
+    // The trembling grows towards the end, as in a real whinny.
+    lg.gain.setValueAtTime(o.shake[2] * 0.15, t); lg.gain.linearRampToValueAtTime(o.shake[2] / 2, t + o.len * 0.55); shake.gain.setValueAtTime(1 - o.shake[2] * 0.15, t); shake.gain.linearRampToValueAtTime(1 - o.shake[2] / 2, t + o.len * 0.55)
+    l.connect(lg).connect(shake.gain); l.start(t); l.stop(end + 0.05)
+    env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(o.vol, t + (o.attack ?? 0.05)); env.gain.setValueAtTime(o.vol, t + o.len * 0.6); env.gain.exponentialRampToValueAtTime(0.0006, end)
+    env.connect(shake).connect(to)
+  }
+  /** Air blown through loose lips. */
+  private snort(to: AudioNode, k: number, vol: number, at = 0) {
+    const c = this.c!, t = c.currentTime + at, len = 0.5 + Math.random() * 0.25, s = c.createBufferSource(), low = c.createBiquadFilter(), high = c.createBiquadFilter(), hg = c.createGain(), flap = c.createGain(), l = c.createOscillator(), lg = c.createGain(), env = c.createGain()
+    s.buffer = this.noise; s.loop = true; low.type = 'lowpass'; low.frequency.setValueAtTime(1300 * k, t); low.frequency.linearRampToValueAtTime(520 * k, t + len); high.type = 'bandpass'; high.frequency.value = 2300 * k; high.Q.value = 0.7; hg.gain.value = 0.22
+    l.type = 'triangle'; l.frequency.setValueAtTime(31 * k, t); l.frequency.linearRampToValueAtTime(17 * k, t + len); lg.gain.value = 0.46; flap.gain.value = 0.54; l.connect(lg).connect(flap.gain)
+    env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(vol, t + 0.035); env.gain.exponentialRampToValueAtTime(0.0008, t + len)
+    s.connect(low).connect(flap); s.connect(high).connect(hg).connect(flap); flap.connect(env).connect(to); s.start(t, Math.random()); s.stop(t + len + 0.05); l.start(t); l.stop(t + len + 0.05)
+  }
+  /** Whinnies when something is up, and mostly blows and nickers when it is not. */
+  private horse(to: AudioNode, act: 'idle' | 'hurt' | 'die' | 'call', k: number, V: number) {
+    const mood = act === 'idle' ? Math.random() : 1
+    if (mood < 0.5) { this.snort(to, k, V * 1.9); if (Math.random() < 0.3) this.snort(to, k * 0.92, V * 1.2, 0.75); return }
+    if (mood < 0.82) return this.throat(to, { f: [[0, 105 * k], [0.3, 135 * k], [1, 88 * k]], len: 0.75 + Math.random() * 0.3, vol: V * 3.2, shake: [15, 10, 0.92], form: [[330 * k, 260 * k, 3, 1], [820 * k, 700 * k, 5, 0.4], [1900 * k, 1700 * k, 6, 0.08]], breath: 0.25, attack: 0.03 }) // a nicker
+    if (act === 'hurt') return this.throat(to, { f: [[0, 700 * k], [0.2, 1250 * k], [1, 640 * k]], len: 0.5, vol: V * 1.6, shake: [18, 14, 0.5], form: [[1150 * k, 900 * k, 2.4, 1], [2300 * k, 1900 * k, 4, 0.5], [3600 * k, 3300 * k, 5, 0.18]], breath: 0.5, attack: 0.02 })
+    const long = (act === 'die' ? 1.7 : 1.35) + Math.random() * 0.35, low = act === 'die' ? 0.55 : 1
+    this.throat(to, { f: [[0, 430 * k], [0.09, 940 * k], [0.3, 860 * k], [0.65, 560 * k * low], [1, 270 * k * low]], len: long, vol: V * 1.9, shake: [10, 14, 0.86], form: [[980 * k, 620 * k, 2.2, 1], [1850 * k, 1450 * k, 3.6, 0.6], [3100 * k, 2700 * k, 5, 0.25]], breath: 0.3 })
+    if (act !== 'die') this.throat(to, { f: [[0, 150 * k], [1, 92 * k]], len: 0.5, vol: V * 1.6, shake: [13, 9, 0.95], form: [[420 * k, 280 * k, 3, 1], [900 * k, 760 * k, 5, 0.4]], breath: 0.35, at: long - 0.12, attack: 0.04 }) // chuckles as it runs out of breath
   }
   /** Creatures. `f` is how deep the voice is. */
   mob(v: { f: number; kind: string }, act: 'idle' | 'hurt' | 'die' | 'call', p: { x: number; y: number; z: number }, baby = false) {
@@ -173,9 +211,7 @@ class Sound {
         break
       }
       case 'neigh':
-        if (act === 'idle' && Math.random() < 0.6) { for (let i = 0; i < 7; i++) this.burst(to, 'bandpass', 420 - i * 26, 1.1, 0.05, V * (1.5 - i * 0.16), i * 0.052); break } // a snort
-        say({ pitch: [[0, 1.5], [0.12, 2.5], [0.4, 2.2], [1, 0.95]], len: act === 'hurt' ? 0.8 : 1.35, form: [1250, 760], q: 2.4, vib: [12, 0.1], trem: [12, 0.5], also: [[2300, 5, 0.6], [3400, 6, 0.25]], breath: 0.22 })
-        break
+        this.horse(to, act, up * (v.f / 420), V); break
       case 'squeal': { const n = act === 'idle' ? 2 : 1; for (let i = 0; i < n; i++) say({ pitch: [[0, 0.8], [0.4, act === 'idle' ? 1 : 2.6], [1, 0.7]], len: act === 'idle' ? 0.2 : 0.4, form: [500, act === 'idle' ? 700 : 1900], at: i * 0.27, breath: 0.4 }); break }
       case 'cluck': { const n = act === 'idle' ? 2 + Math.floor(Math.random() * 3) : 1; for (let i = 0; i < n; i++) say({ wave: 'square', pitch: [[0, 0.8], [0.4, i === n - 1 ? 1.5 : 1.1], [1, 0.8]], len: i === n - 1 ? 0.18 : 0.08, form: [1300, 1700], at: i * 0.16, vol: 0.6 }); break }
       case 'chirp': for (let i = 0; i < 3; i++) say({ wave: 'sine', pitch: [[0, 1], [0.5, 1.4], [1, 1.1]], len: 0.08, form: [2400, 3000], q: 0.6, at: i * 0.12 }); break

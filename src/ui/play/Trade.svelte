@@ -27,14 +27,13 @@
         </button>
       {/each}
     </div>
-    <p class="dim foot">{#if t.rank < 5}Every trade earns trust. {RANKS[t.rank]}s get more offers.{' '}{/if}Hold Shift to trade as often as you can.{#if free} In creative mode trades are free.{/if}</p>
   </div>
 </div>
 <style>
-  .veil { position: absolute; z-index: 20; } .win { width: min(500px, 94vw); padding: 16px; display: grid; gap: 11px; max-height: 92%; grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
+  .veil { position: absolute; z-index: 20; } .win { width: min(500px, 94vw); padding: 16px; display: grid; gap: 11px; max-height: 92%; grid-template-rows: auto auto auto minmax(0, 1fr); }
   header { display: flex; align-items: center; gap: 12px; } header div { flex: 1; } header h2 { font-size: 1.2rem; } header p { font-size: 0.9rem; } .ic { background: var(--bg-2); border-radius: var(--r-s); padding: 5px; } .purse { display: flex; align-items: center; gap: 5px; background: var(--bg-2); padding: 3px 12px 3px 6px; border-radius: var(--r-s); font-size: 1.1rem; }
   .xp { height: 7px; background: var(--bg-2); border-radius: var(--r-s); overflow: hidden; } .xp i { display: block; height: 100%; background: var(--good); transition: width 0.3s; } .tip { font-size: 0.9rem; color: var(--soft); }
   .list { display: grid; gap: 6px; overflow-y: auto; align-content: start; } .deal { display: grid; grid-auto-flow: column; grid-template-columns: 1fr; grid-auto-columns: auto 1fr; align-items: center; gap: 10px; padding: 7px 11px; background: var(--card-2); border-radius: var(--r-s); text-align: left; box-shadow: 0 2px 0 var(--edge); } .deal:hover:not(:disabled) { background: var(--line); } .deal:active:not(:disabled) { transform: translateY(2px); box-shadow: none; } .deal:disabled { opacity: 0.45; } .poor .arrow { opacity: 0.35; }
   .pay { display: flex; align-items: center; gap: 11px; min-width: 0; } .l { display: grid; font-weight: 600; font-size: 0.92rem; line-height: 1.25; } .l small { font-weight: 450; color: var(--dim); } .l .short { color: var(--bad); }
-  .arrow { width: 26px; height: 19px; background: var(--good); clip-path: polygon(0 32%, 58% 32%, 58% 0, 100% 50%, 58% 100%, 58% 68%, 0 68%); } .foot { font-size: 0.82rem; }
+  .arrow { width: 26px; height: 19px; background: var(--good); clip-path: polygon(0 32%, 58% 32%, 58% 0, 100% 50%, 58% 100%, 58% 68%, 0 68%); }
 </style>

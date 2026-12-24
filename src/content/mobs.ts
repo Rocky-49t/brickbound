@@ -1,4 +1,5 @@
 import type { ABox } from './avatar'
+import { shade, TONES } from './woods'
 
 // Creatures: how they look, what they can do and what they leave behind. One pixel is 5.6 cm; the front is +z.
 export type Mood = 'passive' | 'neutral' | 'hostile'
@@ -158,10 +159,16 @@ const D: MobDef[] = [
       { n: 'head', at: [0, 39, 0], b: [[-3.4, 0, -3.2, 3.4, 9, 2.6, d], [-3.8, 4, -3.8, 3.8, 10, 1.4, c], [-2.8, 0.6, 2.4, 2.8, 8.2, 3.4, '#ece8f2'], ...m2([0.7, 4.4, 3.2, 2.2, 5.6, 3.7, '#0c0b14']), ...m2([1.1, 4.7, 3.5, 1.8, 5.3, 3.9, g]), [-0.3, 1, 3.3, 0.2, 4, 3.6, g], [0.6, 6, 3.3, 1, 8, 3.6, g]] },
       ...[1, -1].map((k) => ({ n: k > 0 ? 'armL' : 'armR', at: [5.2 * k, 37.6, 0] as [number, number, number], b: [[-1.1, -14, -1.1, 1.1, 1, 1.1, c], [-0.9, -27, -0.9, 0.9, -13.6, 0.9, d], ...[-0.8, 0.1, 0.9].map((x) => [x - 0.3, -30.6, -0.3, x + 0.3, -26.8, 0.4, '#ece8f2'] as unknown as ABox)] as unknown as ABox[] })),
       ...[-1.8, 1.8].map((x, i) => ({ n: 'leg' + i, at: [x, 22.6, 0] as [number, number, number], b: [[-1.1, -22.6, -1.1, 1.1, 0.4, 1.1, d], [-1.3, -22.62, -1.3, 1.3, -21.4, 2, c]] as unknown as ABox[] }))] } },
-  { key: 'raft', name: 'Raft', mood: 'passive', gait: 'none', hp: 6, w: 1.6, h: 0.5, walk: 0, run: 0, dmg: 0, reach: 0, food: [], loot: [['raft', 1, 1]], looks: 1, voice: { f: 0, kind: 'none', every: 999 }, swims: true, wet: false,
-    parts: () => [
-      { n: 'body', at: [0, 0, 0], b: [...[-12, -7.2, -2.4, 2.4, 7.2].map((x, i) => [x, 0, -18 + (i % 2), x + 4.6, 4.4, 18 - ((i + 1) % 2), i % 2 ? '#8f6a3c' : '#a57a47'] as unknown as ABox), ...[-12, -7.2, -2.4, 2.4, 7.2].map((x, i) => [x + 0.7, 0.7, -18.2 + (i % 2), x + 3.9, 3.7, 18.2 - ((i + 1) % 2), '#d0ae78'] as unknown as ABox), [-12.6, 4.2, -13, 12.2, 5.6, -10.6, '#6f4c28'], [-12.6, 4.2, 10.6, 12.2, 5.6, 13, '#6f4c28'], ...[-10, -5, 0, 5, 9.6].flatMap((x) => [[x - 0.8, 4.1, -13.4, x + 0.8, 5.9, -10.2, '#e6dcc2'], [x - 0.8, 4.1, 10.2, x + 0.8, 5.9, 13.4, '#e6dcc2']] as unknown as ABox[]), [-0.7, 4, -15.4, 0.7, 30, -14, '#6f4c28'], [-8, 25.6, -15.3, 8, 26.8, -14.1, '#6f4c28'], [-7.4, 13, -14.4, 7.4, 25.8, -13.9, '#efe6cf'], [-7.4, 17, -14.5, 7.4, 20.6, -13.8, '#e2703a'], [-4, 5, 4, 4, 9, 9, '#7a5a34'], [-4.1, 8, 3.9, 4.1, 9.4, 9.1, '#a57a47']] },
-      { n: 'oar', at: [12.4, 6, -2], b: [[-0.5, -0.5, -11, 0.5, 0.5, 9, '#7b4e29'], [-0.4, -2, -17, 0.4, 2, -10.6, '#a57a47']] }] },
+  { key: 'raft', name: 'Raft', mood: 'passive', gait: 'none', hp: 6, w: 1.6, h: 0.5, walk: 0, run: 0, dmg: 0, reach: 0, food: [], loot: [], looks: 10, voice: { f: 0, kind: 'none', every: 999 }, swims: true, wet: false,
+    parts: (v) => {
+      const t = Object.values(TONES)[v], beam = shade(t[0], 0.86), stripe = ['#e2703a', '#3f7fb8', '#c9a24a', '#3f8a5a', '#8a5ab0', '#2f9e98', '#d9b23c', '#c5433a', '#e58fb0', '#4aa3c9'][v], X = [-12, -7.2, -2.4, 2.4, 7.2]
+      return [
+        { n: 'body', at: [0, 0, 0], b: [...X.map((x, i) => [x, 0, -18 + (i % 2), x + 4.6, 4.4, 18 - ((i + 1) % 2), t[i % 2 ? 0 : 1]] as unknown as ABox), ...X.map((x, i) => [x + 0.7, 0.7, -18.2 + (i % 2), x + 3.9, 3.7, 18.2 - ((i + 1) % 2), t[4]] as unknown as ABox), [-12.6, 4.2, -13, 12.2, 5.6, -10.6, beam], [-12.6, 4.2, 10.6, 12.2, 5.6, 13, beam], ...[-10, -5, 0, 5, 9.6].flatMap((x) => [[x - 0.8, 4.1, -13.4, x + 0.8, 5.9, -10.2, '#e6dcc2'], [x - 0.8, 4.1, 10.2, x + 0.8, 5.9, 13.4, '#e6dcc2']] as unknown as ABox[]), [-0.7, 4, -15.4, 0.7, 30, -14, beam], [-8, 25.6, -15.3, 8, 26.8, -14.1, beam], [-7.4, 13, -14.4, 7.4, 25.8, -13.9, '#efe6cf'], [-7.4, 17, -14.5, 7.4, 20.6, -13.8, stripe], [-4, 5, 4, 4, 9, 9, shade(t[0], 0.95)], [-4.1, 8, 3.9, 4.1, 9.4, 9.1, t[2]],
+          // Forks that hold the oars
+          ...m2([11.2, 4.2, 1, 12.4, 8.6, 1.8, beam]), ...m2([11.2, 4.2, 3.2, 12.4, 8.6, 4, beam])] },
+        ...[1, -1].map((k) => ({ n: k > 0 ? 'oarL' : 'oarR', at: [11.8 * k, 7.6, 2.5] as [number, number, number], b: ([[-7.5, -0.5, -0.5, 13, 0.5, 0.5, t[1]], [-8.4, -0.7, -0.7, -5.6, 0.7, 0.7, beam], [12.2, -1.7, -0.4, 19.5, 1.7, 0.4, t[3]], [18.6, -1.75, -0.45, 19.6, 1.75, 0.45, stripe]] as [number, number, number, number, number, number, string][]).map((b) => (k > 0 ? b : [-b[3], b[1], b[2], -b[0], b[4], b[5], b[6]])) as unknown as ABox[] })),
+      ]
+    } },
 ]
 /** Where riders sit: how far behind the middle, and how high. */
 export const SEATS: Record<string, [number, number][]> = { raft: [[-0.35, 0.35], [0.55, 0.35]], horse: [[0.12, 1.46]] }

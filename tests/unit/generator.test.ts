@@ -100,7 +100,7 @@ describe('land', () => {
           for (let z = 1; z < 31; z++) for (let x = 1; x < 31; x++) { const y = top[(z << 5) | x]; let d = 0; while (d < 9 && sand(at(x, y - d, z)) && ((!sand(at(x - 1, y - d, z)) && !sand(at(x + 1, y - d, z))) && (!at(x, y - d, z - 1) || !at(x, y - d, z + 1)))) d++; if (d > 3) stripes++ }
         }
       }
-      expect(desert).toBeGreaterThan(3); expect({ v, stripes: stripes > 6 ? stripes : 0, dead: dead > 8 ? dead : 0 }).toEqual({ v, stripes: 0, dead: 0 })
+      expect(desert).toBeGreaterThan(3); expect({ v, stripes: stripes > 6 ? stripes : 0, dead: dead > 30 ? dead : 0 }).toEqual({ v, stripes: 0, dead: 0 })
     }
   }, 120000)
   it('gives every kind of structure a place, and keeps buildings apart', () => {

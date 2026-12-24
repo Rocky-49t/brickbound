@@ -10,7 +10,7 @@ import { batchSize, chunkKey, colKey, colPos, CS, CY, forBatch, isShared, keyPos
 import { itemInfo } from '../game/items'
 import type { Meta, MobSave, Slots } from '../net/codec'
 import { F, hourOf, type Player, type Session } from '../net/session'
-import { Creatures, type Mob } from './creatures'
+import { Creatures, raftItem, type Mob } from './creatures'
 import { Fluids } from './fluids'
 import { burning, idle, smelt } from './furnace'
 import { Draft, Planter } from './grid'
@@ -72,7 +72,7 @@ export class Sim {
 
   // ------------------------------------------------------------ saving
   load(mobs: MobSave[], pop: string[]) {
-    this.pop.clear(); this.locks.clear(); this.fires.clear(); this.fluids.clear()
+    this.pop.clear(); this.fresh.clear(); this.locks.clear(); this.fires.clear(); this.fluids.clear()
     for (const p of pop) { const [k, d] = p.split(':'), b = Uint8Array.from(atob(d), (c) => c.charCodeAt(0)); this.pop.set(+k, new Uint32Array(b.buffer)) }
     this.mobs.load(mobs)
     for (const [k, m] of this.s.meta) if (m.items?.length === 3 && !idle(m)) this.fires.add(k)
@@ -91,12 +91,31 @@ export class Sim {
   }
   /** Land arrived around someone. */
   column(cx: number, cz: number, spawns: Spawn[]) {
-    this.mobs.column(colKey(cx, cz)); this.lively.delete(colKey(cx, cz))
+    const k = colKey(cx, cz)
+    this.lively.delete(k)
     if (this.s.world.def.type !== 'standard') return
-    if (this.creatures && spawns.length && this.first(cx, cz)) for (const q of spawns) this.mobs.add(q.kind, q.x + 0.5, q.y, q.z + 0.5, R() < 0.1 && MOB.get(q.kind)?.food.length ? { baby: 1200 } : {})
+    if (spawns.length) this.fresh.set(k, spawns)
     for (let cy = 0; cy < 5; cy++) { const a = this.s.world.chunks.get(chunkKey(cx, cy, cz)); if (!a || isShared(a)) continue; CAGED.forEach((kind, v) => { let i = -1; while ((i = a.indexOf(S('cage', v), i + 1)) >= 0) this.mobs.cage(cx * CS + (i & 31), cy * CS + (i >> 10), cz * CS + ((i >> 5) & 31), kind) }) }
   }
-  dropped(cx: number, cz: number) { this.mobs.drop(colKey(cx, cz)); this.lively.delete(colKey(cx, cz)) }
+  /** Inhabitants of loaded land that nobody has come close to since it was loaded. */
+  private fresh = new Map<number, Spawn[]>()
+  private meetT = 0
+  /** Creatures wake up when somebody comes within about a hundred blocks, not as soon as their land is loaded. */
+  private meet(dt: number) {
+    if ((this.meetT -= dt) > 0) return
+    this.meetT = 0.35
+    for (const p of this.players) {
+      const px = Math.floor(p.x) >> 5, pz = Math.floor(p.z) >> 5
+      for (let z = pz - 3; z <= pz + 3; z++) for (let x = px - 3; x <= px + 3; x++) {
+        const k = colKey(x, z)
+        if (!this.s.world.cols.has(k)) continue
+        this.mobs.column(k)
+        const l = this.creatures && this.fresh.get(k)
+        if (l) { this.fresh.delete(k); if (this.first(x, z)) this.mobs.settle(l); else if (l.some((q) => q.kind === 'villager')) this.mobs.refill(l) }
+      }
+    }
+  }
+  dropped(cx: number, cz: number) { this.fresh.delete(colKey(cx, cz)); this.mobs.drop(colKey(cx, cz)); this.lively.delete(colKey(cx, cz)) }
   left(p: Player) { for (const [k, pid] of this.locks) if (pid === p.pid) this.locks.delete(k); this.mobs.off(p); this.sleepers.delete(p.pid) }
 
   // ------------------------------------------------------------ after a change
@@ -481,7 +500,7 @@ export class Sim {
       case 'deal': return this.mobs.deal(p, m.id | 0, m.i | 0, Math.max(1, Math.min(64, m.n | 0)))
       case 'bye': return this.mobs.bye(p)
       case 'shoot': { if (Math.hypot(+m.vx, +m.vy, +m.vz) > 90 || !this.near(p, x, y, z, 6)) return; return this.fire(String(m.k), x, y, z, +m.vx, +m.vy, +m.vz, Math.min(12, +m.n || 0), p, null, !!m.keep) }
-      case 'spawn': { const k = String(m.k); if (!MOB.has(k) || !this.near(p, x, y, z, 12) || this.s.world.scale !== 1 || (k !== 'raft' && rank < 1)) return; const q = this.mobs.add(k, x, y, z, { kept: k !== 'raft', yaw: +m.yaw || 0 }); if (q && k === 'raft') q.kept = true; this.s.touchSave(); return }
+      case 'spawn': { const k = String(m.k); if (!MOB.has(k) || !this.near(p, x, y, z, 12) || this.s.world.scale !== 1 || (k !== 'raft' && rank < 1)) return; const q = this.mobs.add(k, x, y, z, { kept: true, yaw: +m.yaw || 0, ...(k === 'raft' ? { v: Math.max(0, Math.min(WOODS.length - 1, Math.floor(+m.v) || 0)) } : {}) }); if (!q) { this.s.tell(p, { t: 'chat', kind: 'info', from: '', text: 'There are too many creatures around already', own: true }); if (k === 'raft') this.s.spill(raftItem(Math.floor(+m.v) || 0), 1, x, y, z) } this.s.touchSave(); return }
       case 'fuse': { const q = [x | 0, y | 0, z | 0] as const; if (rank < 1 || !this.near(p, ...q)) return; this.prime(...q, 4, p.name); this.flush(); return }
       case 'meal': return this.meal(p, x | 0, y | 0, z | 0)
       case 'sleep': {
@@ -509,7 +528,7 @@ export class Sim {
     this.random(dt); this.leaves(dt)
     this.flush()
     this.drop(dt); this.furnaces(dt); this.fly(dt); this.burn(dt)
-    this.mobs.step(dt)
+    this.meet(dt); this.mobs.step(dt)
     if (this.mobs.list.size || this.hadMobs) { this.hadMobs = this.mobs.list.size > 0; for (const p of this.players) { const d = this.mobs.pack(p); if (p.pid === this.s.pid) this.s.local(d); else this.s.raw(p, d) } }
     this.night(); this.sky(dt)
     if (this.popped) { this.popped = false; this.s.touchSave() }

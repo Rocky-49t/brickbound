@@ -153,7 +153,7 @@ export class Game {
     this.inv.boxed = () => { if (this.box) { this.box.m.items = this.inv.boxItems(); this.box.dirty = true } }
     this.inv.crafted = () => sound.ui('pop')
     const on = this.p.on
-    on.land = (m) => { if (this.gently) this.gently = false; else this.survive.landed(m) }; on.step = () => this.footstep(this.p.body.x, this.p.body.y, this.p.body.z, this.p.size)
+    on.land = (m) => { if (this.gently) this.gently = false; else this.survive.landed(m) }; on.step = () => this.p.ride ? this.hoof(this.p.ride.x, this.p.ride.y, this.p.ride.z, 0.8) : this.footstep(this.p.body.x, this.p.body.y, this.p.body.z, this.p.size)
     on.splash = (v) => { const b = this.p.body; sound.fx('splash', undefined, Math.min(1, v / 14)); this.parts.emit(b.x, b.y + 0.6, b.z, [200, 226, 250], 18, 0.4, Math.min(6, v * 0.5), 0.08) }
     on.bounce = () => { const b = this.p.body; sound.fx('boing', undefined, 0.7); this.parts.emit(b.x, b.y + 0.1, b.z, [150, 220, 120], 8, 0.4, 2, 0.08) }
     on.stroke = () => sound.fx('swim', undefined, 0.5); on.jumped = () => this.survive.exhaust(this.p.sprint ? 0.2 : 0.05)
@@ -549,7 +549,9 @@ export class Game {
   private right(fresh: boolean) {
     this.repeat[1] = fresh ? 0.26 : 0.16
     const h = this.hit, held = this.inv.held, info = itemInfo(held?.id ?? ''), s = this.survive, near = !!this.target && (!h || this.target.dist <= h.dist)
-    if (s.using || this.p.ride) return
+    if (fresh) s.more = false
+    if (s.using) return
+    if (fresh && this.feedMount(held?.id ?? '')) return
     if (info?.tool && this.tool(info.tool.id, 2, h, fresh)) { this.swing(); return }
     if (fresh && near && this.target!.kind === 'mob' && this.pet(this.target!, held?.id ?? '')) return
     if (h && !near && fresh && (!this.p.crouch || !held) && this.useBlock(h)) return
@@ -557,12 +559,20 @@ export class Game {
       const it = this.inv.slots[slot], i = itemInfo(it?.id ?? '')
       if (!it || !i || i.tool) continue
       if (s.apply(slot, near ? null : h, fresh)) return
-      if (fresh && i.kind !== 'sword' && s.begin(slot)) return // swords wait for what the other hand can do
+      if ((fresh || (s.more && i.kind === 'food')) && i.kind !== 'sword' && s.begin(slot)) return // swords wait for what the other hand can do
       const at = i.id === 'lily' ? this.aim(this.reach, false) : h // lily pads go on the water, not on the ground below it
       if (at && !near && i.state && !i.kind && !isCarved(i.id) && this.tiny.put(i.id, fresh)) return
       if (at && !near && i.state && !i.kind && this.place(slot, at)) return
     }
     if (fresh && itemInfo(held?.id ?? '')?.kind === 'sword') s.begin(this.inv.selected)
+  }
+  /** Food a horse likes goes to the horse being ridden while it is hurt, unless its rider is hungry too and looks ahead. */
+  private feedMount(item: string): boolean {
+    const r = this.p.ride, s = this.survive
+    if (r?.kind !== 'horse' || !MOB.get('horse')!.food.includes(item) || (r.hp >= r.full && hud.mount?.tame)) return false
+    if (itemInfo(item)?.kind === 'food' && this.p.pitch > -0.6 && s.hungry) return false
+    this.session.send({ t: 'touch', id: r.id, item }); this.swing()
+    return true
   }
   private pet(t: Target, item: string): boolean {
     const d = MOB.get(t.name)
@@ -678,11 +688,13 @@ export class Game {
     this.cell = null
     const S = this.p.S, b = this.p.body
     this.parts.emit(b.x, b.y + 0.9 * S, b.z, [120, 220, 255], 24, 0.35 * S, 2 * S, 0.06 * S, 2)
-    if (this.p.ride) { this.session.send({ t: 'off' }); this.p.ride = null }
+    this.dismount()
     this.p.put(x, Math.max(1, y), z)
     if (!ed.on) this.settle()
     sound.ui('whoosh')
   }
+  /** Lets go of a horse or raft at once, without stepping off beside it. */
+  dismount() { if (this.p.ride) { this.session.send({ t: 'off' }); this.p.ride = null; hud.mount = null; this.p.fit() } }
   /** Once the land around has arrived, make sure nobody is stuck in it. */
   settle() { this.settling = true }
   teleportSafe() { const q = this.session.world.bounds, b = this.p.body; b.x = Math.max(q.x0 + 1, Math.min(q.x1 - 1, b.x)); b.z = Math.max(q.z0 + 1, Math.min(q.z1 - 1, b.z)); this.settle() }
@@ -717,7 +729,7 @@ export class Game {
       case 'got': { const left = this.inv.give(m.id, m.n, m.w ?? 0); sound.ui('pop'); if (left) this.throwItem(m.id, left, m.w); return }
       case 'give': { const left = this.inv.give(m.id, m.n); if (left) this.throwItem(m.id, left); toast(`${m.from} gave you ${name(m.id)}`); return }
       case 'tp': this.teleport(+m.x, +m.y, +m.z); return
-      case 'blink': { const b = this.p.body; this.parts.emit(b.x, b.y + 0.9, b.z, [150, 120, 255], 30, 0.4, 2.4, 0.08, 1.8); this.p.put(m.x, m.y, m.z); this.settle(); sound.fx('blink'); this.shake = 0.5; if (this.mode === 'survival') s.hurt(2, 'fall'); return }
+      case 'blink': { const b = this.p.body; this.parts.emit(b.x, b.y + 0.9, b.z, [150, 120, 255], 30, 0.4, 2.4, 0.08, 1.8); this.dismount(); this.p.put(m.x, m.y, m.z); this.settle(); sound.fx('blink'); this.shake = 0.5; if (this.mode === 'survival') s.hurt(2, 'fall'); return }
       case 'denied': return toast('That edit was not allowed')
       case 'avatar': case 'gear': if (m.t === 'avatar' && m.pid === this.session.pid) this.hand.dress(m.avatar); return this.cast.dress(m.pid)
       case 'swing': if (m.pid !== this.session.pid || this.view) o?.fig.swing(); return
@@ -733,6 +745,7 @@ export class Game {
       case 'busy': return toast(`${m.by} is using that`)
       case 'boxgone': this.box = null; if (hud.screen === 'inventory') this.resume(); return
       case 'ride': if (m.id) { if (m.seats?.length) this.cast.riders.set(m.id, m.seats); else this.cast.riders.delete(m.id) } return this.ride(m)
+      case 'vital': { const r = this.p.ride; if (r?.id !== m.id || !hud.mount) return; if (+m.hp < r!.hp) { hud.mount.hurt = Date.now(); this.shake = Math.max(this.shake, 0.3) } r!.hp = hud.mount.hp = +m.hp; return }
       case 'order': return this.order(m)
       case 'did': return this.did(m)
       case 'note': return toast(String(m.text).slice(0, 160))
@@ -761,10 +774,11 @@ export class Game {
       const same = P.ride?.id === m.id ? P.ride : null
       if (!same) { P.body.vx = P.body.vz = 0; toast(m.kind !== 'horse' ? `Press ${key('crouch')} to get off` : m.drive ? `Hold ${key('jump')} and let go to jump. Press ${key('crouch')} to get off` : m.tame ? 'Without a saddle it goes where it wants' : 'Hold on!') }
       // Whoever steers knows better than anyone where they are.
-      P.ride = same?.drive && m.drive ? same : { id: m.id, seat, x: m.x, y: m.y, z: m.z, yaw: m.yaw, kind: m.kind ?? 'raft', drive: !!m.drive, pace: +m.pace || 9, leap: +m.leap || 2, charge: 0, lift: 0, fell: 0, peak: m.y }
-      P.ride.seat = seat
+      P.ride = same?.drive && m.drive ? same : { id: m.id, seat, x: m.x, y: m.y, z: m.z, yaw: m.yaw, kind: m.kind ?? 'raft', drive: !!m.drive, pace: +m.pace || 9, leap: +m.leap || 2, charge: 0, lift: 0, fell: 0, peak: m.y, hp: +m.hp || 0, full: +m.full || 0 }
+      P.ride.seat = seat; if (m.hp !== undefined) P.ride.hp = +m.hp
+      hud.mount = m.kind === 'horse' && m.full ? { hp: P.ride.hp, full: P.ride.full, speed: Math.max(0.05, Math.min(1, (P.ride.pace - 7) / 7)), jump: Math.max(0.05, Math.min(1, (P.ride.leap - 1.2) / 3.4)), pace: P.ride.pace, leap: P.ride.leap, tame: !!m.tame, hurt: 0 } : null
     } else if (P.ride && (m.id === P.ride.id || m.id === 0)) {
-      const r = P.ride; P.ride = null; P.fit()
+      const r = P.ride; P.ride = null; hud.mount = null; P.fit()
       // Off to the side, where there is room.
       const spots = r.kind === 'horse' ? [[1.05, 0], [-1.05, 0], [0, 1.4], [0, -1.4]].map(([a, b]) => [r.x + Math.cos(r.yaw) * a + Math.sin(r.yaw) * b, r.y + 0.05, r.z - Math.sin(r.yaw) * a + Math.cos(r.yaw) * b]) : [], q = spots.find((s) => !overlaps(this.session.world, s[0], s[1], s[2], 0.3, 1.8)) ?? [r.x, r.y + 0.7, r.z]
       P.put(q[0], q[1], q[2]); P.free()
@@ -834,13 +848,16 @@ export class Game {
   }
   lightAt(x: number, y: number, z: number): [number, number] { const v = this.stream.lightAt(Math.floor(x), Math.floor(y), Math.floor(z)); return [(v >> 4) / 15, (v & 15) / 15] }
   private roster() { const s = this.session; hud.players = [...s.players.values()].map((p) => ({ pid: p.pid, name: p.name, role: p.role, admin: p.admin, ping: p.ping, avatar: p.avatar, host: s.hosting ? p.pid === s.pid : p.pid === 1, me: p.pid === s.pid, relayed: p.pid === s.pid ? s.relayed : p.relayed })).sort((a, b) => RANK[b.role] - RANK[a.role] || a.name.localeCompare(b.name)) }
-  footstep(x: number, y: number, z: number, size = 1) {
+  /** What it sounds like to walk there. */
+  private ground(x: number, y: number, z: number) {
     const w = this.session.world, X = Math.floor(x), Z = Math.floor(z), here = w.fineAt(X, Math.floor(y - 0.01), Z)
-    const pitch = Math.max(0.6, Math.min(1.7, size ** -0.25))
-    if (here) { sound.block(defOf(mainOf(here)).sound, 'step', { x, y, z }, pitch); return }
+    if (here) return defOf(mainOf(here)).sound
     const at = w.get(X, Math.floor(y + 0.05), Z), s = at && !isFluid(at) && ['layer', 'flat', 'ladder', 'slab', 'stairs', 'bed'].includes(defOf(at).shape) ? at : w.get(X, Math.floor(y - 0.1), Z)
-    if (s) sound.block(defOf(s).sound, 'step', { x, y, z }, pitch)
+    return s && !isFluid(s) ? defOf(s).sound : null
   }
+  footstep(x: number, y: number, z: number, size = 1) { const k = this.ground(x, y, z); if (k) sound.block(k, 'step', { x, y, z }, Math.max(0.6, Math.min(1.7, size ** -0.25))) }
+  /** A hoof clops on stone and wood and thumps on earth. */
+  hoof(x: number, y: number, z: number, vol: number) { const k = this.ground(x, y, z); if (!k) return; const hard = ['stone', 'deep', 'brick', 'ceramic', 'wood', 'metal', 'crystal', 'glass'].includes(k); sound.fx(hard ? 'clop' : 'hoof', { x, y, z }, vol); if (!hard) sound.block(k, 'step', { x, y, z }, 0.8) }
 
   // ------------------------------------------------------------ frame
   private frame = (now: number) => {

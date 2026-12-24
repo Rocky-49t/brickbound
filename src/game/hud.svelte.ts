@@ -28,6 +28,8 @@ const START = {
   sign: null as null | { x: number; y: number; z: number; meta: Meta; floating: boolean },
   link: null as null | { count: number }, loom: null as null | { x: number; y: number; z: number },
   trade: null as null | TradeView, charge: 0,
+  /** The animal being ridden: its health, and speed and jump from 0 to 1. */
+  mount: null as null | { hp: number; full: number; speed: number; jump: number; pace: number; leap: number; tame: boolean; hurt: number },
   ways: [] as Waypoint[], points: [] as { name: string; color: string; dist: number; angle: number }[],
   icons: null as null | { url: string; index: Map<string, number>; rows: number; pack?: number },
   packing: 0, // how much of the texture pack is still to be drawn: 0 when there is nothing to do

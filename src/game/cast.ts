@@ -20,7 +20,7 @@ import { hasArt, itemInfo } from './items'
 /** Something that can be hit or touched. */
 export interface Target { kind: 'mob' | 'player'; id: number; x: number; y: number; z: number; dist: number; name: string }
 interface Other { who: string; size: number; fig: Figure; tag: Label; bubble: Label | null; bubbleT: number; said: string; held: string; heldObj: THREE.Object3D | null; off: string; offObj: THREE.Object3D | null; mat: THREE.RawShaderMaterial; item: THREE.RawShaderMaterial; x: number; y: number; z: number; speed: number; step: number; dead: number; look: string; cork: { m: THREE.Mesh; l: THREE.Line } | null; bob: [number, number, number] | null; red: number }
-interface Actor { c: Creature; buf: { t: number; s: Seen }[]; seen: number; x: number; y: number; z: number; yaw: number; flags: number; voice: number; bubble: Label | null; bubbleT: number; gone: number; pop: number }
+interface Actor { c: Creature; buf: { t: number; s: Seen }[]; seen: number; x: number; y: number; z: number; yaw: number; flags: number; voice: number; bubble: Label | null; bubbleT: number; gone: number; pop: number; stride?: number }
 interface Shot { k: string; o: THREE.Object3D; x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; stuck: number }
 interface Fall { m: THREE.Mesh; x: number; z: number; y: number; to: number; v: number; states: number[] }
 
@@ -201,6 +201,7 @@ export class Cast {
       case 'pop': this.drop(m.id); break
       case 'blink': sound.fx('blink', at); for (const q of [[m.x, m.y, m.z], m.to]) if (q) g.parts.emit(q[0], q[1] + 1.2, q[2], [120, 90, 210], 18, 0.5, 0.6, 0.09, 1.6); a.buf = []; break
       case 'love': case 'born': g.parts.emit(at.x, a.y + h + 0.2, at.z, [240, 90, 120], 7, 0.35, 1.8, 0.1, 1.6); if (m.e === 'born') sound.mob(v, 'idle', at, true); break
+      case 'munch': sound.fx('chew', at); g.parts.emit(at.x, a.y + h + 0.1, at.z, [240, 90, 120], 5, 0.35, 1.6, 0.1, 1.6); break
       case 'shear': sound.fx('shear', at); g.parts.emit(at.x, at.y, at.z, [240, 240, 235], 12, 0.4, 2, 0.1); break
       case 'wool': sound.block('cloth', 'place', at); break
       case 'no': g.parts.emit(at.x, a.y + h + 0.1, at.z, [120, 120, 126], 7, 0.3, 1, 0.1); break
@@ -227,6 +228,7 @@ export class Cast {
       a.voice -= dt; if (a.voice < 0) { a.voice = a.c.def.voice.every * (0.6 + Math.random()); if (d < 26 && a.gone < 0 && !(c.flags & M.sleep)) sound.mob(a.c.def.voice, 'idle', { x: a.x, y: a.y + a.c.def.h, z: a.z }, !!(c.flags & M.baby)) }
       m.visible = d < far && (d < 9 || dx * f.x + dy * f.y + dz * f.z > d * 0.3)
       if (a.bubble) { a.bubbleT -= dt; if (a.bubbleT <= 0) { freeSprite(a.bubble); a.bubble = null } else { a.bubble.visible = m.visible && !hud.hidden && d < 24; a.bubble.size(0.0031 * Math.max(1, d / 9) * Math.min(1, d / 3)); a.bubble.position.set(a.x, a.y + a.c.def.h + 0.12 + a.bubble.scale.y / 2, a.z); a.bubble.opacity = Math.min(1, a.bubbleT * 2) } }
+      if (a.c.kind === 'horse' && d < 22 && c.flags & M.ground && sp > 0.6 && !(me && me.id === id && me.drive) && (a.stride = (a.stride ?? 0) + sp * dt) > (sp > 4 ? 1.3 : 0.8)) { a.stride = 0; g.hoof(a.x, a.y, a.z, c.flags & M.baby ? 0.25 : 0.55) }
       if (!m.visible) continue
       a.c.shape(c.v, !!(c.flags & M.bare))
       m.position.set(a.x, a.y, a.z); m.rotation.y = yaw + Math.PI

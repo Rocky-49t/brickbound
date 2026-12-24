@@ -33,7 +33,9 @@ export class Creature {
   private bones = Array.from({ length: BONES }, () => new THREE.Matrix4())
   private key = ''
   private t = Math.random() * 20; private phase = Math.random() * 6; private move = 0; private calm = 0; private anger = 0; private nap = 0; private sit = 0
-  private hops = 0
+  private hops = 0; private oars = 0; private stroke = 0
+  /** Measures for lying down, in pixels: where the belly is, how thick a leg is, how long the back is and how far the chin may sink. */
+  private lie = { belly: 0, thick: 0, back: 0, head: 0 }
   flash = 0; swing = 1; dying = -1
   constructor(r: Renderer, public kind: string, v: number, bare = false) {
     this.def = MOB.get(kind)!
@@ -47,6 +49,8 @@ export class Creature {
     const { g, limbs } = geometry(this.def, v % this.def.looks, bare)
     this.mesh.geometry = g; this.nodes = []; this.at = []; this.by.clear(); this.root.clear()
     for (const l of limbs) { const o = new THREE.Object3D(); o.position.set(l.at[0] * PX, l.at[1] * PX, l.at[2] * PX); (l.p ? this.by.get(l.p)! : this.root).add(o); this.nodes.push(o); this.at.push(o.position.clone()); this.by.set(l.n, o) }
+    const B = limbs.find((l) => l.n === 'body')!.b[0] as unknown as number[], leg = limbs.find((l) => l.n === 'leg0')?.b[0] as unknown as number[] | undefined, H = limbs.find((l) => l.n === 'head' && !l.p)
+    this.lie = { belly: B[1], thick: leg ? (leg[3] - leg[0]) / 2 : 1, back: B[5] - B[2], head: H ? H.at[1] + (H.b[0] as unknown as number[])[1] - B[1] - 0.6 : 0 }
   }
   get light() { return this.mesh.material.uniforms.uLight.value as THREE.Vector2 }
   hit() { this.flash = 1 }
@@ -69,13 +73,21 @@ export class Creature {
         body.position.y += (Math.abs(c) * 0.4 * m + br * 0.12) * PX
         if (gallop) { body.rotation.x = s * 0.05 }
         this.sit = damp(this.sit, f & M.sit ? 1 : 0, 7)
-        if (this.sit > 0.01) { const q = this.sit; R.rotation.x = -0.6 * q; R.position.y -= 1.05 * PX * q; P('leg0')!.rotation.x = P('leg1')!.rotation.x = 0.05 * q; P('leg2')!.rotation.x = P('leg3')!.rotation.x = -0.9 * q; if (head) head.rotation.x += 0.6 * q }
+        if (this.sit > 0.01) { const q = this.sit; R.rotation.x = -0.6 * q; R.position.y -= 1.05 * PX * q; P('leg0')!.rotation.x = P('leg1')!.rotation.x = 0.6 * q; P('leg2')!.rotation.x = P('leg3')!.rotation.x = -0.9 * q; if (head) head.rotation.x += 0.6 * q }
         const tail = P('tail'); if (tail) tail.rotation.set(0.16 + m * 0.35 + (d.key === 'wolf' ? 0.7 - this.anger * 0.5 : 0), 0, Math.sin(t * 2.3) * 0.22)
         const neck = P('neck'); if (neck) { neck.rotation.x = 0.55 + this.calm * 1.05 + s * 0.06 * m; if (head) head.rotation.x += 0.2 - this.calm * 0.5 }
         else if (head) { head.position.y -= this.calm * 6 * PX; head.position.z += this.calm * 1.5 * PX; head.rotation.x += this.calm * (0.85 + Math.sin(t * 7) * 0.08) }
         if (d.key === 'fizzler') { const k = f & M.primed ? 1 : 0; this.anger = damp(this.anger, k, 4); const q = 1 + this.anger * (0.22 + Math.abs(Math.sin(t * 14)) * 0.1); body.scale.set(q, q, q); this.flash = Math.max(this.flash, k && Math.sin(t * 18) > 0 ? 0.7 : 0) }
         if (sw) { body.rotation.x -= sw * 0.16; if (head) head.rotation.x += sw * 0.5 }
-        if (this.nap > 0.02) { for (let i = 0; i < 4; i++) { const l = P('leg' + i)!; l.rotation.x = l.rotation.x * (1 - this.nap) + (i < 2 ? -1.45 : 1.45) * this.nap; l.position.y -= this.nap * (d.h * 4.6) * PX } R.position.y -= this.nap * d.h * 0.19 * (baby ? 0.5 : 1); if (head) head.rotation.x += this.nap * 0.5 }
+        if (this.nap > 0.01) {
+          // Lies down on its belly with all four legs folded under it, still joined to the body.
+          const q = this.nap, half = this.lie.thick
+          for (let i = 0; i < 4; i++) { const l = P('leg' + i)!, side = Math.sign(this.at[this.nodes.indexOf(l)].x), front = i < 2; l.rotation.x = l.rotation.x * (1 - q) - (Math.PI / 2) * q; l.scale.y = 1 - 0.42 * q; l.position.y += (this.lie.belly + half * 0.75 - l.position.y / PX) * PX * q; l.position.z += (front ? -this.lie.back * 0.42 : this.lie.back * 0.1) * PX * q; l.position.x += side * (front ? 0.2 : 0.9) * half * PX * q }
+          R.position.y -= this.lie.belly * PX * R.scale.y * q
+          if (neck) neck.rotation.x += 0.3 * q
+          if (head) { head.rotation.x += (neck ? 0.1 : 0.35) * q; if (!neck) head.position.y -= Math.max(0, this.lie.head) * PX * q }
+          if (tail) { tail.rotation.x += 0.5 * q; tail.rotation.z += 0.35 * q }
+        }
         break
       }
       case 'biped': {
@@ -125,7 +137,13 @@ export class Creature {
         for (let i = 0; i < 3; i++) { const b = P('wisp' + i)!; b.position.y += y * 0.7; b.position.x += Math.sin(t * 3 - i) * (0.6 + i * 0.4) * PX; b.rotation.y = -t * 2 + i }
         break
       }
-      case 'none': { const oar = P('oar'); R.scale.setScalar(0.5); if (oar) oar.rotation.set(Math.sin(this.phase * 0.7) * 0.35 * m - 0.12, -0.3 - Math.cos(this.phase * 0.7) * 0.5 * m, 0, 'YXZ'); R.position.y += Math.sin(t * 1.3) * 0.02; R.rotation.set(Math.sin(t * 1.1) * 0.015, 0, Math.sin(t * 0.8) * 0.02) }
+      case 'none': {
+        // Calm strokes: the blades go back through the water and come forward above it. Without anyone rowing they trail.
+        const row = (this.oars = damp(this.oars, f & M.ridden ? Math.min(1, o.speed / 1.5) : 0, 2.5)); this.stroke += dt * (1.6 + Math.min(8, o.speed) * 0.34) * row
+        const a = this.stroke, sweep = -Math.cos(a) * 0.46 * row - 0.35 * (1 - row), dip = -0.2 - (0.17 * Math.sin(a) + 0.02) * row
+        P('oarL')!.rotation.set(0, sweep, dip, 'YXZ'); P('oarR')!.rotation.set(0, -sweep, -dip, 'YXZ')
+        R.scale.setScalar(0.5); R.position.y += Math.sin(t * 1.3) * 0.02; R.rotation.set(Math.sin(t * 1.1) * 0.015, 0, Math.sin(t * 0.8) * 0.02)
+      }
     }
     if (this.dying >= 0) { this.dying += dt; R.rotation.z = Math.min(1, this.dying * 2.6) * (Math.PI / 2); R.position.y += Math.min(1, this.dying * 2.6) * d.w * 0.35; this.flash = 0.6 }
     R.updateMatrixWorld(true)

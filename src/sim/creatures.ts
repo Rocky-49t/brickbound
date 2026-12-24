@@ -1,4 +1,4 @@
-import { B, defOf, FLUID, SOLID, variantOf } from '../content/blocks'
+import { B, defOf, FLUID, SOLID, variantOf, WOODS } from '../content/blocks'
 import { kindOf, M, MOB, MOBS, type MobDef } from '../content/mobs'
 import { nameOf, offersOf, rankOf, type TradeView } from '../content/trades'
 import { biomes } from '../engine/gen/biomes'
@@ -31,6 +31,13 @@ export interface Realm {
 type Foe = { p: Player } | { m: Mob }
 const R = Math.random, rr = (a: number, b: number) => a + R() * (b - a), pick = <T,>(a: readonly T[]) => a[Math.floor(R() * a.length)]
 const turn = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * Math.min(1, k)
+/** Those who are never forgotten, however many others there are. */
+const LASTING = new Set(['villager', 'golem', 'raft'])
+/** How many ordinary creatures can be awake at once, and how many of any kind. */
+const FULL = 320, PACKED = 1500
+/** How much each food heals; anything else counts for 3. */
+const HEAL: Record<string, number> = { sugar: 2, wheat: 3, carrot: 4, apple: 5, bread: 6, golden_apple: 22, beef: 5, mutton: 4, bone: 1, salmon: 5 }
+export const raftItem = (v: number) => (v && WOODS[v] ? WOODS[v] + '_raft' : 'raft')
 const HERD = new Set(['cow', 'sheep', 'goat', 'horse', 'boar', 'wolf', 'duck', 'pig', 'rabbit', 'fish', 'chicken'])
 const PREY: Record<string, string[]> = { wolf: ['sheep', 'rabbit', 'chicken', 'duck'], bear: ['fish'], golem: ['rotter', 'rattler', 'skitter', 'mirewight', 'ashling', 'fizzler'], rotter: ['villager'], mirewight: ['duck'] }
 const TIPS = [
@@ -61,7 +68,8 @@ export class Mob implements Body {
   born = 0
   walker: Walker
   look: [number, number, number] | null = null; lookT = 0
-  doorAt: P3 | null = null
+  /** Doors it opened and still has to close. */
+  open: P3[] = []
   steer: [number, number] | null = null
   /** How much a horse or wolf trusts people (0–100), whether it belongs to someone, and to whom. */
   temper = R() * 25; tame = false; owner = ''; sit = false; buck = 0
@@ -105,7 +113,7 @@ export class Creatures {
   // ------------------------------------------------------------ coming and going
   add(kind: string, x: number, y: number, z: number, o: Partial<Mob> = {}): Mob | null {
     const d = MOB.get(kind)
-    if (!d || this.list.size > 260) return null
+    if (!d || this.list.size >= (o.kept || o.tame || LASTING.has(kind) ? PACKED : FULL)) return null
     while (this.list.has(this.next)) this.next = (this.next % 65000) + 1
     const m = Object.assign(new Mob(this.next, kind, d, x, y, z), o)
     this.next = (this.next % 65000) + 1
@@ -122,22 +130,37 @@ export class Creatures {
     if (m.kind === 'villager') d.j = [m.seed, Math.round(m.xp), ...Array.from(m.sold, (n) => n | 0)]
     return { k: m.kind, x: q(m.x), y: q(m.y), z: q(m.z), ...(m.hp < m.def.hp ? { h: q(m.hp) } : {}), ...(Object.keys(d).length ? { d } : {}) }
   }
-  private wake(s: MobSave) { const d = (s.d ?? {}) as { v?: number; b?: number; s?: number; o?: P3; k?: number; t?: number; w?: string; y?: number; p?: number[]; j?: number[] }, o = d.o
+  /** False if there is no room yet; then it goes on waiting. */
+  private wake(s: MobSave): boolean { const d = (s.d ?? {}) as { v?: number; b?: number; s?: number; o?: P3; k?: number; t?: number; w?: string; y?: number; p?: number[]; j?: number[] }, o = d.o
     const m = this.add(s.k, s.x, s.y, s.z, { v: d.v ?? 0, baby: d.b ?? 0, bare: !!d.s, home: d.o ?? null, kept: !!d.k, tame: !!d.t, owner: d.w ?? '', sit: !!d.y, ...(d.p ? { pace: d.p[0], leap: d.p[1] } : {}), ...(d.j ? { seed: d.j[0], xp: d.j[1], sold: d.j.slice(2) } : s.k === 'villager' && o ? { seed: ((o[0] * 73856093) ^ (o[2] * 19349663) ^ 0x5bd1e995) >>> 0 } : {}) })
     if (m && s.h) m.hp = s.h
+    return !!m
   }
   load(l: MobSave[]) { this.list.clear(); this.asleep.clear(); for (const s of l) this.store(s); for (const k of this.asleep.keys()) if (this.r.world.cols.has(k)) this.column(k) }
   private store(s: MobSave) { const k = colKey(Math.floor(s.x) >> 5, Math.floor(s.z) >> 5); let a = this.asleep.get(k); if (!a) this.asleep.set(k, (a = [])); a.push(s) }
-  /** A column arrived: whoever was waiting there wakes up. */
-  column(k: number) { const l = this.asleep.get(k); if (!l) return; this.asleep.delete(k); for (const s of l) this.wake(s) }
+  /** Someone came near a column: whoever was waiting there wakes up. */
+  column(k: number) { const l = this.asleep.get(k); if (!l) return; const rest = l.filter((s) => !this.wake(s)); if (rest.length) this.asleep.set(k, rest); else this.asleep.delete(k) }
+  /** The first inhabitants of a place. Villagers and guards stay for good. */
+  settle(l: readonly { kind: string; x: number; y: number; z: number }[]) { for (const q of l) { const d = MOB.get(q.kind); this.add(q.kind, q.x + 0.5, q.y, q.z + 0.5, { ...(LASTING.has(q.kind) || d?.mood === 'hostile' ? { kept: true } : {}), ...(R() < 0.1 && d?.food.length ? { baby: 1200 } : {}) }) } }
+  /** When villagers died, by their home. */
+  private mourned = new Map<string, number>()
+  /** Empty homes find new people after a while, so that no village stays deserted. */
+  refill(l: readonly { kind: string; x: number; y: number; z: number }[]) {
+    const homes = new Set<string>(), at = (h: readonly number[]) => h.join()
+    for (const m of this.list.values()) if (m.kind === 'villager' && m.home) homes.add(at(m.home))
+    for (const a of this.asleep.values()) for (const s of a) if (s.k === 'villager' && s.d?.o) homes.add(at(s.d.o as P3))
+    this.settle(l.filter((q) => { const k = at([q.x, q.y, q.z]); return q.kind === 'villager' && !homes.has(k) && this.t - (this.mourned.get(k) ?? -1e9) > 1500 }))
+  }
   /** A column is leaving: animals wait there, monsters vanish. */
   drop(k: number) { for (const m of [...this.list.values()]) if (colKey(Math.floor(m.x) >> 5, Math.floor(m.z) >> 5) === k) { this.list.delete(m.id); if (m.def.mood !== 'hostile' || m.kept) this.store(this.keep(m)) } }
   save(): MobSave[] {
     const out: MobSave[] = []
     for (const m of this.list.values()) if (m.def.mood !== 'hostile' || m.kept) out.push(this.keep(m))
     for (const l of this.asleep.values()) out.push(...l)
-    if (out.length <= 900) return out
-    return out.sort((a, b) => +!!b.d?.k - +!!a.d?.k).slice(0, 900)
+    if (out.length <= 1600) return out
+    // Too many to keep: wild animals met longest ago are the first to be forgotten, and nobody else is.
+    const dear = (s: MobSave) => !!s.d?.k || !!s.d?.t || LASTING.has(s.k), wild = out.filter((s) => !dear(s)), l = out.filter(dear).slice(0, 6000)
+    return l.concat(wild.slice(0, this.list.size), wild.slice(this.list.size).slice(-1200))
   }
 
   // ------------------------------------------------------------ being hurt
@@ -168,7 +191,7 @@ export class Creatures {
     if (by && 'p' in by) for (const q of this.list.values()) if (q.kind === 'wolf' && q.tame && q !== m && !q.sit && q.owner === by.p.id && m.owner !== q.owner && m.kind !== 'villager' && D2(q, m) < 24) this.rage(q, { m }, 20)
     if (m.kind === 'villager' && by) this.guard(m, by)
     if (m.hp <= 0) { this.kill(m, by); return true }
-    this.r.all({ t: 'mob', id: m.id, e: 'hurt' })
+    this.r.all({ t: 'mob', id: m.id, e: 'hurt' }); this.vital(m)
     this.react(m, by)
     return true
   }
@@ -202,6 +225,8 @@ export class Creatures {
     this.list.delete(m.id)
     for (const id of m.seats) { const p = this.r.players().find((q) => q.pid === id); if (p) this.r.tell(p, { t: 'ride', id: 0 }) }
     this.r.all({ t: 'mob', id: m.id, e: 'die', x: m.x, y: m.y, z: m.z })
+    if (m.kind === 'villager' && m.home) this.mourned.set(m.home.join(), this.t)
+    if (m.kind === 'raft') return this.r.spill(raftItem(m.v), 1, m.x, m.y + 0.4, m.z)
     if (m.baby > 0) return
     for (const [id, a, b, c = 1] of m.def.loot) {
       if (R() > c || (c < 0.1 && !(by && 'p' in by)) || (m.bare && id === 'wool')) continue
@@ -269,7 +294,7 @@ export class Creatures {
       if ((-Math.sin(p.yaw) * c * dx + Math.sin(p.pitch) * dy - Math.cos(p.yaw) * c * dz) / l > 1 - 0.03 / Math.max(1, l * 0.5) && sees(w, p.x, p.y + 1.6, p.z, m.x, m.y + 2.5, m.z)) { this.rage(m, { p }, 40); this.r.all({ t: 'mob', id: m.id, e: 'scream' }) }
     }
     const prey = PREY[k]
-    if (!m.foe && prey && m.baby <= 0 && !m.tame && (k === 'golem' || k === 'rotter' || R() < 0.012)) { let bd = k === 'golem' ? 22 : 14, b: Mob | null = null; for (const q of this.list.values()) if (prey.includes(q.kind)) { const e = D3(q, m); if (e < bd && !q.owner && (k !== 'golem' || sees(w, m.x, m.eye, m.z, q.x, q.eye, q.z))) { bd = e; b = q } } if (b) { m.foe = { m: b }; m.angry = 14; m.goal = 'hunt' } }
+    if (!m.foe && prey && m.baby <= 0 && !m.tame && (k === 'golem' || k === 'rotter' || R() < 0.012)) { let bd = k === 'golem' ? 22 : 14, b: Mob | null = null; for (const q of this.list.values()) if (prey.includes(q.kind)) { const e = D3(q, m); if (e < bd && !q.owner && ((k !== 'golem' && k !== 'rotter') || sees(w, m.x, m.eye, m.z, q.x, q.eye, q.z))) { bd = e; b = q } } if (b) { m.foe = { m: b }; m.angry = 14; m.goal = 'hunt' } }
     // A mother bear keeps people away from her cubs.
     if (k === 'bear' && !m.foe && m.baby <= 0 && near && nd < 7 && this.fair({ p: near })) for (const q of this.list.values()) if (q.kind === 'bear' && q.baby > 0 && D2(q, near) < 6) { this.rage(m, { p: near }, 18); break }
     if (k === 'goat' && !m.foe && near && nd < 9 && nd > 3 && this.fair({ p: near }) && R() < 0.006) this.rage(m, { p: near }, 5)
@@ -277,7 +302,8 @@ export class Creatures {
     // ---- fear comes first
     if (d.mood !== 'hostile' && k !== 'golem') for (const q of this.list.values()) {
       if (q === m || D3(q, m) > 9) continue
-      const threat = (k === 'villager' && q.def.mood === 'hostile') || (q.foe && 'm' in q.foe && q.foe.m === m) || (PREY[q.kind]?.includes(k) && q.kind === 'wolf' && D2(q, m) < 6)
+      // Whoever lies in bed sleeps through what prowls outside.
+      const threat = (k === 'villager' && q.def.mood === 'hostile' && (!m.nap || D3(q, m) < 2.5 || sees(w, m.x, m.eye, m.z, q.x, q.eye, q.z))) || (q.foe && 'm' in q.foe && q.foe.m === m) || (PREY[q.kind]?.includes(k) && q.kind === 'wolf' && D2(q, m) < 6)
       if (threat) { this.scare(m, q.x, q.z, 3); break }
     }
     if (k === 'rabbit' && near && nd < 5.5 && !(near.flags & F.crouch) && !d.food.includes(near.held) && m.love <= 0) this.scare(m, near.x, near.z, 2)
@@ -476,10 +502,11 @@ export class Creatures {
     const m = this.list.get(id)
     if (!m || D3(p, m) > 7) return
     const did = (what: string, x: Record<string, unknown> = {}) => this.r.tell(p, { t: 'did', what, id, item, ...x }), k = m.kind
-    if (k === 'raft') { if (m.seats.length < 2 && !m.seats.includes(p.pid)) { m.seats.push(p.pid); this.ride(m) } return }
+    if (k === 'raft') { if (m.seats.length < 2 && !m.seats.includes(p.pid)) { this.off(p); m.seats.push(p.pid); this.ride(m) } return }
     const like = (e = 'love') => this.r.all({ t: 'mob', id, e })
     if (k === 'horse' && item === 'saddle') { if (!m.tame) this.r.tell(p, { t: 'note', text: 'Tame it first: climb on until it accepts you' }); else if (!m.bare && m.baby <= 0) { m.bare = m.kept = true; did('spend'); like('wool'); if (m.seats.length) this.ride(m) } return }
-    if (k === 'horse' && !m.tame && m.def.food.includes(item)) { m.temper = Math.min(95, m.temper + 14); m.kept = true; m.hp = Math.min(m.def.hp, m.hp + 3); like(); return did('feed') }
+    const heal = HEAL[item] ?? 3
+    if (k === 'horse' && !m.tame && m.def.food.includes(item)) { m.temper = Math.min(95, m.temper + 14); m.kept = true; m.hp = Math.min(m.def.hp, m.hp + heal); like('munch'); this.vital(m); return did('feed') }
     if (k === 'wolf' && !m.tame && item === 'bone' && !m.foe && m.baby <= 0) {
       if (R() < 0.36) { m.tame = m.bare = m.kept = m.sit = true; m.owner = p.id; m.path = []; m.hp = m.def.hp; like(); this.r.tell(p, { t: 'note', text: 'The wolf trusts you now. Right-click it to make it sit or follow' }) } else like('no')
       return did('feed')
@@ -489,15 +516,15 @@ export class Creatures {
     if (item === 'flint_steel') { m.fire = 6; this.react(m, { p }); return did('light') }
     if (m.def.food.includes(item)) {
       if (m.baby > 0) { m.baby = Math.max(1, m.baby * 0.9); m.kept = true; this.r.all({ t: 'mob', id, e: 'love' }); return did('feed') }
-      if (m.hp < m.def.hp) { m.hp = Math.min(m.def.hp, m.hp + 3); m.kept = true; if (m.foe && 'p' in m.foe && m.foe.p === p) { m.foe = null; m.angry = 0 } this.r.all({ t: 'mob', id, e: 'love' }); return did('feed') }
-      if (m.love <= 0 && m.bred <= 0 && !m.foe) { m.love = 30; m.nap = false; m.sit = false; m.kept = true; like(); return did('feed') }
+      if (m.hp < m.def.hp) { m.hp = Math.min(m.def.hp, m.hp + heal); m.kept = true; if (m.foe && 'p' in m.foe && m.foe.p === p) { m.foe = null; m.angry = 0 } like('munch'); this.vital(m); return did('feed') }
+      if (m.love <= 0 && m.bred <= 0 && !m.foe && !m.seats.length) { m.love = 30; m.nap = false; m.sit = false; m.kept = true; like(); return did('feed') }
       return
     }
     if (k === 'wolf' && m.tame && m.owner === p.id) { m.sit = !m.sit; m.path = []; m.foe = null; like('wool'); return }
     if (k === 'horse' && m.baby <= 0) {
       if (p.flags & F.crouch && !item && m.bare && !m.seats.length) { m.bare = false; this.r.spill('saddle', 1, m.x, m.y + 1.4, m.z); like('wool'); return }
       if (m.seats.length || p.flags & F.crouch) return
-      m.seats = [p.pid]; m.nap = false; m.eat = 0; m.path = []; m.goalT = 0; m.fear = 0; m.kept = true; m.buck = rr(1.7, 3.4)
+      this.off(p); m.seats = [p.pid]; m.nap = false; m.eat = 0; m.path = []; m.goalT = 0; m.fear = 0; m.kept = true; m.buck = rr(1.7, 3.4)
       this.ride(m)
       return
     }
@@ -520,7 +547,9 @@ export class Creatures {
     this.r.tell(p, { t: 'dealt', i, n: k, view: this.stall(m) })
   }
   bye(p: Player) { for (const m of this.list.values()) if (m.busy === p) { m.busy = null; m.goalT = 1 } }
-  private ride(m: Mob) { this.r.all({ t: 'ride', id: m.id, kind: m.kind, seats: m.seats, x: m.x, y: m.y, z: m.z, yaw: m.yaw, drive: m.driven, pace: m.pace, leap: m.leap, tame: m.tame }) }
+  private ride(m: Mob) { this.r.all({ t: 'ride', id: m.id, kind: m.kind, seats: m.seats, x: m.x, y: m.y, z: m.z, yaw: m.yaw, drive: m.driven, pace: m.pace, leap: m.leap, tame: m.tame, hp: Math.max(0, Math.ceil(m.hp)), full: m.def.hp }) }
+  /** Tells riders how their animal is doing. */
+  private vital(m: Mob) { if (m.kind === 'raft') return; for (const id of m.seats) { const p = this.r.players().find((q) => q.pid === id); if (p) this.r.tell(p, { t: 'vital', id: m.id, hp: Math.max(0, Math.ceil(m.hp)) }) } }
   off(p: Player) { this.bye(p); for (const m of this.list.values()) if (m.seats.includes(p.pid)) { m.seats = m.seats.filter((q) => q !== p.pid); m.peak = m.y; this.ride(m) } }
   /** The one steering says where the raft or horse is. */
   row(p: Player, id: number, x: number, y: number, z: number, yaw: number, fell = 0) { const m = this.list.get(id); if (m && m.driven && m.seats[0] === p.pid && Math.hypot(x - m.x, z - m.z) < 12) { m.vx = (x - m.x) / 0.066; m.vz = (z - m.z) / 0.066; m.x = x; m.y = m.peak = y; m.z = z; m.yaw = yaw; m.ground = true; if (fell > 6) this.strike(m, Math.floor((fell - 6) * 0.6) + 1, { kind: 'fall' }) } }
@@ -534,6 +563,7 @@ export class Creatures {
       for (const p of ps) { const d = D3(p, m); if (d < nd) { nd = d; near = p } }
       if (this.r.diff() === 0 && m.def.mood === 'hostile') { this.list.delete(m.id); continue }
       if (m.def.mood === 'hostile' && !m.kept) { if (nd > 100 || (nd > 40 && !m.foe && this.t - m.born > 30 && R() < dt / 35)) { this.list.delete(m.id); continue } }
+      if (nd > 136 && ps.length && !m.seats.length) { this.list.delete(m.id); if (m.def.mood !== 'hostile' || m.kept) this.store(this.keep(m)); continue }
       if (nd > 84 || !w.has(Math.floor(m.x), Math.floor(m.z))) continue
       m.think -= dt
       if (m.think <= 0) { m.think = m.foe || m.fear > 0 ? rr(0.18, 0.34) : nd > 48 ? rr(1.2, 2) : rr(0.35, 0.7); this.decide(m, near, nd); if (!this.list.has(m.id)) continue }
@@ -576,7 +606,8 @@ export class Creatures {
     if (m.def.sun && day && !this.r.wet() && m.fire < 1 && f !== 1 && this.r.light(x, Math.floor(m.eye), z) >> 4 > 14) m.fire = 6
     if (m.y < -4) this.list.delete(m.id)
     if (m.def.wet && f !== 1 && m.ground && (m.flash += dt) > 2) { m.flash = 0; this.strike(m, 1, { kind: 'air' }) }
-    if (m.hp < m.def.hp && m.def.mood !== 'hostile' && R() < dt * 0.05) m.hp = Math.min(m.def.hp, m.hp + 1)
+    if (m.hp < m.def.hp && m.def.mood !== 'hostile' && R() < dt * 0.05) { m.hp = Math.min(m.def.hp, m.hp + 1); this.vital(m) }
+    if (m.open.length) this.shut(m)
   }
   private walk(m: Mob, dt: number) {
     const w = this.r.world, d = m.def, fl = FLUID[w.get(Math.floor(m.x), Math.floor(m.y + 0.25), Math.floor(m.z))], mid = FLUID[w.get(Math.floor(m.x), Math.floor(m.y + m.h * 0.6), Math.floor(m.z))]
@@ -635,10 +666,26 @@ export class Creatures {
     if (m.blocked && !m.ground) { m.vx = ox * 0.6; m.vz = oz * 0.6 }
     if (m.ground) { const fell = m.peak - m.y; if (!was && fell > 3.4 && !['chicken', 'duck', 'skitter', 'golem', 'hollow', 'ashling', 'goat'].includes(m.kind)) this.strike(m, Math.floor(fell - 3), { kind: 'fall' }); m.peak = m.y } else m.peak = Math.max(m.peak, m.y)
   }
+  /** Opens any door on the next step or so of the way to `p`. */
   private doors(m: Mob, p: P3) {
-    const w = this.r.world
-    for (const c of [[Math.floor(m.x), Math.floor(m.y + 0.1), Math.floor(m.z)] as P3, p]) { const s = w.get(...c); if (isDoor(s) && !(s & 4)) { this.r.door(c[0], c[1], c[2], true); m.doorAt = [...c] } }
-    if (m.doorAt && Math.hypot(m.doorAt[0] + 0.5 - m.x, m.doorAt[2] + 0.5 - m.z) > 1.7) { this.r.door(...m.doorAt, false); m.doorAt = null }
+    const w = this.r.world, dx = p[0] + 0.5 - m.x, dz = p[2] + 0.5 - m.z, l = Math.hypot(dx, dz) || 1, y = Math.floor(m.y + 0.1)
+    for (let a = 0; a <= Math.min(l, 1.15); a += 0.23) {
+      const x = Math.floor(m.x + (dx / l) * a), z = Math.floor(m.z + (dz / l) * a), s = w.get(x, y, z)
+      if (!isDoor(s)) continue
+      if (!m.open.some((q) => q[0] === x && q[1] === y && q[2] === z)) { if (s & 4) continue; m.open.push([x, y, z]) }
+      if (!(s & 4)) this.r.door(x, y, z, true)
+    }
+  }
+  /** Closes the doors behind it, unless somebody is standing in one. */
+  private shut(m: Mob) {
+    m.open = m.open.filter((q) => {
+      const near = (o: { x: number; y: number; z: number }, r: number) => Math.hypot(q[0] + 0.5 - o.x, q[2] + 0.5 - o.z) < r && Math.abs(o.y - q[1]) < 2
+      if (near(m, 1.35)) return true
+      for (const o of this.list.values()) if (o !== m && near(o, 1.1)) return true
+      if (this.r.players().some((o) => near(o, 1))) return true
+      if (isDoor(this.r.world.get(...q))) this.r.door(...q, false)
+      return false
+    })
   }
   /** Rafts without a rower float along with the water. */
   private drift(m: Mob, dt: number) {

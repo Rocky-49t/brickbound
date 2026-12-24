@@ -11,7 +11,7 @@ import type { Target } from './cast'
 import type { Game } from './game'
 import { hud, toast } from './hud.svelte'
 import { ARMOR0 } from './inventory'
-import { itemInfo, SMELT } from './items'
+import { itemInfo, raftWood, SMELT } from './items'
 import { breakCells } from './placing'
 
 const HOSTILE = new Set(['mob', 'arrow', 'blast', 'ember'])
@@ -94,7 +94,7 @@ export class Survive {
   end() { if (this.on && !this.dead) this.die('order') }
   private die(kind: string, by?: string) {
     const g = this.g, b = g.p.body
-    this.dead = true; this.using = null; this.dig = null; this.reel(); g.p.ride = null; this.fire = 0; this.effects.clear()
+    this.dead = true; this.using = null; this.dig = null; this.reel(); g.dismount(); this.fire = 0; this.effects.clear()
     if (hud.screen === 'inventory') g.closeInv()
     if (!g.rules.keepInv) {
       const list = g.inv.spill().map((s) => ({ id: s.id, n: s.n, w: s.w, x: b.x, y: b.y + 0.8, z: b.z, vx: (Math.random() - 0.5) * 5, vy: 2 + Math.random() * 3, vz: (Math.random() - 0.5) * 5 }))
@@ -237,6 +237,10 @@ export class Survive {
   miss() { if (this.g.rules.combat !== 'classic') this.cool = Math.min(this.cool, 0) }
 
   // ------------------------------------------------------------ holding the right button
+  /** Whether a meal would do any good. */
+  get hungry() { return this.on && this.food < 20 && this.g.rules.hunger !== false }
+  /** A meal was just finished with the button still down, so the next one may follow. */
+  more = false
   /** Starts eating, drawing, guarding or looking. */
   begin(slot: number): boolean {
     const g = this.g, s = g.inv.slots[slot], i = s && itemInfo(s.id)
@@ -257,7 +261,7 @@ export class Survive {
     if (!down) { if (u.kind === 'bow') this.loose(u.t); this.using = null; return }
     if (u.kind === 'eat') {
       if (Math.floor((u.t - dt) / 0.2) !== Math.floor(u.t / 0.2)) { sound.fx('munch'); const f = g.p.forward(); g.parts.emit(g.p.body.x + f.x * 0.4, g.p.eye - 0.18 + f.y * 0.4, g.p.body.z + f.z * 0.4, [205, 150, 90], 3, 0.05, 1, 0.05) }
-      if (u.t >= 1.6) { this.eat(u.slot); this.using = null }
+      if (u.t >= 1.6) { this.eat(u.slot); this.using = null; this.more = true }
     }
   }
   /** Bow strength, 0–1. */
@@ -337,7 +341,7 @@ export class Survive {
       case 'raft': {
         if (!fresh) return true
         const q = g.aim(6, false)
-        if (q && isWater(q.state)) { g.session.send({ t: 'spawn', k: 'raft', x: q.px, y: q.y + 0.9, z: q.pz, yaw: g.p.yaw }); spend(); sound.block('wood', 'place', q) } else toast('Launch it on water')
+        if (q && isWater(q.state)) { g.session.send({ t: 'spawn', k: 'raft', v: raftWood(i.id), x: q.px, y: q.y + 0.9, z: q.pz, yaw: g.p.yaw }); spend(); sound.block('wood', 'place', q) } else toast('Launch it on water')
         return true
       }
       case 'bucket': {

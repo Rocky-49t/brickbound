@@ -1,5 +1,6 @@
 // Item pictures: 16×16 pixels, drawn as text. Digits 1–5 are a material's colours from outline to highlight.
 import { flagSprite } from './flags'
+import { shade, TONES } from './woods'
 
 export const RAMP: Record<string, string[]> = {
   orange: ['#6e3208', '#b45612', '#e07a1e', '#f89c44', '#ffc88a'],
@@ -33,6 +34,7 @@ export const RAMP: Record<string, string[]> = {
   black: ['#0c0d10', '#1d1f25', '#31343c', '#484c57', '#666b78'],
   shard: ['#0a0b1e', '#1f1f52', '#3a3590', '#6c62d6', '#b8b0ff'],
 }
+for (const [k, t] of Object.entries(TONES)) RAMP['of_' + k] = [shade(t[0], 0.62), t[0], t[1], t[3], shade(t[4], 1.06)]
 const FIX: Record<string, string> = { a: '#442b15', b: '#754e29', c: '#a87741', w: '#ffffff', g: '#9aa0a8', G: '#6d737c', k: '#1a1b20', s: '#d9dde2', r: '#c5333a', R: '#8b1a20', p: '#f08a86', y: '#ffd95e', o: '#ff8a2e', O: '#c94a12', n: '#4d8f3a', N: '#2f6427', u: '#3d74d8', U: '#7fb0ff', e: '#e9dcc0', E: '#c4b28e', m: '#f4efe2', t: '#8a5a30', T: '#5e3a1b', d: '#6a4b33', q: '#e8c7a0', x: '#f7a13c' }
 
 const A: Record<string, string> = {
@@ -955,22 +957,22 @@ const A: Record<string, string> = {
 ................
 ................`,
   raft: `
-................
-................
-................
-................
-.cc..........cc.
-.bcccccccccccba.
-.abbbbbbbbbbbba.
-.cccccccccccccc.
-.bccccccccccbba.
-.aabbbbbbbbbbaa.
-..aaaaaaaaaaaa..
-..u.u..uu..u.u..
-................
-................
-................
-................`,
+......11........
+......1F1.......
+......1FF1......
+......1fff1.....
+......1ffff1....
+......1FFFFF1...
+......1FFFFFF1..
+......12111111..
+.b....12.....b..
+.bb...12....bb..
+..ba..12...ba...
+.1111111111111..
+154445444544431.
+143334333433321.
+.1221122112211..
+..U.uU..Uu.U.u..`,
   glider: `
 ................
 ..............1.

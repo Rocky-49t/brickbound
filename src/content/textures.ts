@@ -1,4 +1,5 @@
 import { CLOTH, ENAMEL, tiles } from './blocks'
+import { TONES } from './woods'
 
 // Every texture is drawn here in code: 16×16 pixels, row 0 at the top.
 export type RGB = [number, number, number]
@@ -170,22 +171,13 @@ const woodDoor = kind('woodDoor', (cs: string[], metal = false) => (t: Tex) => {
   for (let y = 0; y < H; y++) { t.shade(0, y, 0.75); t.shade(W - 1, y, 0.75); t.shade(15, y, 0.7); t.shade(16, y, 1.1) }
 })
 
-const OAK = ['#7d5a30', '#a47a45', '#b78a52', '#c59a60', '#d0a86e']
-const BIRCH = ['#a08c62', '#cfba89', '#dcc99b', '#e5d5ab', '#eee0bb']
-const WALNUT = ['#34221a', '#4c3226', '#5a3c2d', '#684736', '#755240']
+const { oak: OAK, birch: BIRCH, walnut: WALNUT, pine: PINE, kapok: KAPOK, acacia: ACACIA, redwood: REDWOOD, maple: MAPLE, cherry: CHERRY, palm: PALM } = TONES
 const STONE = ['#74787f', '#80848b', '#8b8f95', '#969a9f']
 const GRASS = ['#4a8534', '#57953e', '#64a449', '#74b557']
 const DIRT = ['#6a4629', '#7b5432', '#8a613c', '#997049']
 const SLATE = ['#3e4550', '#47505c', '#515a67', '#5c6673']
 const MOSS = ['#4a7434', '#5b8a3f', '#6d9c4a']
 
-const PINE = ['#6a4a2c', '#8a6239', '#9a7043', '#a97e4d', '#b78c5a']
-const KAPOK = ['#6d4630', '#96644a', '#a87256', '#b88163', '#c69173']
-const ACACIA = ['#7a3a1f', '#a9552f', '#b9623a', '#c67046', '#d18055']
-const REDWOOD = ['#4f2118', '#743226', '#85402f', '#964d39', '#a65b45']
-const MAPLE = ['#8f5a34', '#bd8152', '#cb9161', '#d79f70', '#e1ae82']
-const CHERRY = ['#8c4a4c', '#c98382', '#d99795', '#e4aaa6', '#edbcb6']
-const PALM = ['#8f7040', '#bd9a5f', '#cba96e', '#d8b87f', '#e3c691']
 const DEEP = ['#33353c', '#3d3f47', '#484a53', '#54565f']
 const DUSK = ['#565a62', '#61656d', '#6b6f77', '#777b83']
 const LIME = ['#c9c0a8', '#d5cdb6', '#dfd8c4', '#e8e2d1']

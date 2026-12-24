@@ -12,6 +12,8 @@ export interface Ride {
   drive: boolean; pace: number; leap: number
   /** How far a jump is wound up, height still to be eased after a step, and the last fall. */
   charge: number; lift: number; fell: number; peak: number
+  /** How well the animal is, and how well it could be. */
+  hp: number; full: number
 }
 
 /** The local player's body: walking, swimming, climbing, gliding, flying and riding. Sizes are in metres × `S`. */
@@ -171,7 +173,7 @@ export class Player {
     else if (q.ground) { const fell = r.peak - r.y; if (!was && fell > 0.8) { r.fell = Math.max(r.fell, fell); if (fell > 6) this.on.land(3 + (fell - 6) * 0.5) } r.peak = r.y } else r.peak = Math.max(r.peak, r.y)
     const go = Math.hypot(b.vx, b.vz)
     r.yaw += Math.atan2(Math.sin(this.yaw - r.yaw), Math.cos(this.yaw - r.yaw)) * Math.min(1, dt * (dx || dz ? 7 : 2))
-    if (q.ground && go > 0.5 && (this.stepDist += go * dt) > (go > 4 ? 2 : 1.1)) { this.stepDist = 0; this.on.step() }
+    if (q.ground && go > 0.5 && (this.stepDist += go * dt) > (go > 4 ? 1.3 : 0.8)) { this.stepDist = 0; this.on.step() }
   }
   private hoof = true
   /** On a raft the person at the front steers and the others come along. On a horse there is only one. */

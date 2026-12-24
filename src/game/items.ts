@@ -1,4 +1,4 @@
-import { B, blocks, byKey, defOf, EMIT, type Category } from '../content/blocks'
+import { B, blocks, byKey, defOf, EMIT, WOODS, type Category } from '../content/blocks'
 import { mainOf, readFine } from '../engine/fine'
 import { TIERS } from '../content/survival'
 import { EXAMPLES, flagId, readFlag, SIZES } from '../content/flags'
@@ -67,6 +67,10 @@ food('trail_mix', 'Trail Mix', 'cookie', 'gold', 4, 7, { effect: ['swift', 20], 
 
 // Gear ------------------------------------------------------------------------
 const gear = (id: string, name: string, art: string, ramp: string, o: Partial<ItemInfo>, fill?: string) => { sprite(id, art, ramp, fill); add({ id, name, cat: 'Gear', max: 1, ...o }) }
+/** What color the sail of a raft is, by wood. */
+const SAIL = ['orange', 'blue', 'yellow', 'green', 'purple', 'teal', 'gold', 'red', 'pink', 'sky']
+/** Which wood a raft is made of, as its place in WOODS. */
+export const raftWood = (id: string) => Math.max(0, WOODS.findIndex((w) => id === w[0] + '_raft'))
 const SWORD: Record<string, number> = { wood: 4, stone: 5, copper: 5.5, iron: 6, gold: 4, diamond: 7, emberite: 8 }, AXE: Record<string, [number, number]> = { wood: [7, 0.8], stone: [9, 0.8], copper: [9, 0.85], iron: [9, 0.9], gold: [7, 1], diamond: [9, 1], emberite: [10, 1] }
 for (const [t, T] of Object.entries(TIERS)) {
   const base = { wood: 0, stone: 1, copper: 1.5, iron: 2, gold: 0, diamond: 3, emberite: 4 }[t]!, hint = t === 'emberite' ? 'Smelts what it mines' : undefined
@@ -87,7 +91,8 @@ gear('bow', 'Bow', 'bow', 'wood', { kind: 'bow', dur: 384, hint: 'Hold right-cli
 gear('fishing_rod', 'Fishing Rod', 'rod', 'wood', { kind: 'rod', dur: 64, hint: 'Right-click to cast, and again when something bites' }); gear('shears', 'Shears', 'shears', 'iron', { kind: 'shears', dur: 238 }); gear('flint_steel', 'Flint and Steel', 'steel', 'iron', { kind: 'steel', dur: 64, hint: 'Lights campfires and sets creatures alight' })
 gear('bucket', 'Bucket', 'bucket', 'iron', { kind: 'bucket', max: 16 }); gear('water_bucket', 'Water Bucket', 'bucketfull', 'iron', { kind: 'bucket' }, 'blue'); gear('lava_bucket', 'Lava Bucket', 'bucketfull', 'iron', { kind: 'bucket' }, 'emberite'); gear('milk_bucket', 'Milk Bucket', 'bucketfull', 'iron', { kind: 'food', food: [0, 0], after: 'bucket', effect: ['cure', 0], hint: 'Cures whatever ails you' }, 'white')
 gear('saddle', 'Saddle', 'saddle', 'leather', { kind: 'saddle', hint: 'Put it on a tamed horse to steer it' }); gear('old_map', 'Old Map', 'oldmap', 'clay', { kind: 'map', max: 16, hint: 'Right-click to read it. It shows the way to a forgotten place' }, 'azurite')
-gear('raft', 'Raft', 'raft', 'wood', { kind: 'raft', hint: 'Right-click water to launch it, then right-click it to climb aboard' }); gear('glider', 'Cloth Glider', 'glider', 'red', { kind: 'glider', dur: 420, hint: 'Hold it and press jump while falling to glide' }); gear('spyglass', 'Spyglass', 'spyglass', 'gold', { kind: 'spyglass', hint: 'Hold right-click to look into the distance' })
+for (const [i, [w, n]] of WOODS.entries()) gear(i ? `${w}_raft` : 'raft', `${n} Raft`, 'raft', 'of_' + w, { kind: 'raft', hint: 'Right-click water to launch it, then right-click it to climb aboard' }, SAIL[i])
+gear('glider', 'Cloth Glider', 'glider', 'red', { kind: 'glider', dur: 420, hint: 'Hold it and press jump while falling to glide' }); gear('spyglass', 'Spyglass', 'spyglass', 'gold', { kind: 'spyglass', hint: 'Hold right-click to look into the distance' })
 gear('egg', 'Egg', 'egg', 'white', { kind: 'throw', max: 16 }); gear('snowball', 'Snowball', 'ball', 'white', { kind: 'throw', max: 16 }); gear('charge', 'Blast Charge', 'charge', 'black', { kind: 'throw', max: 16, hint: 'Throw it and stand back. Good for mining' }); gear('blink_shard', 'Blink Shard', 'shard', 'shard', { kind: 'throw', max: 16, hint: 'Takes you to wherever it lands' })
 
 for (const [k, n, r, f] of [['cow', 'Cow', 'brown', 'white'], ['sheep', 'Sheep', 'white', 'clay'], ['pig', 'Pig', 'red', 'copper'], ['chicken', 'Chicken', 'white', 'red'], ['duck', 'Duck', 'brown', 'green'], ['rabbit', 'Rabbit', 'leather', 'white'], ['horse', 'Horse', 'copper', 'black'], ['goat', 'Goat', 'white', 'brown'], ['boar', 'Boar', 'char', 'brown'], ['wolf', 'Wolf', 'stone', 'white'], ['bear', 'Bear', 'brown', 'black'], ['fish', 'Fish', 'azurite', 'iron'], ['villager', 'Villager', 'leather', 'green'], ['golem', 'Moss Golem', 'stone', 'green'], ['rotter', 'Rotter', 'green', 'purple'], ['rattler', 'Rattler', 'iron', 'black'], ['fizzler', 'Fizzler', 'purple', 'yellow'], ['skitter', 'Skitter', 'black', 'red'], ['mirewight', 'Mirewight', 'green', 'black'], ['ashling', 'Ashling', 'emberite', 'gold'], ['hollow', 'Hollow', 'shard', 'black']] as const) { sprite('spawn_' + k, 'spawnegg', r, f); add({ id: 'spawn_' + k, name: `${n} Egg`, cat: 'Creatures', kind: 'egg', mob: k }) }
@@ -135,9 +140,10 @@ export const hasArt = (id: string) => !!SPRITE[id] || isFlag(id)
 
 /** Seconds a fuel burns; one item takes ten. */
 export function fuelOf(id: string): number {
-  const f = ({ coal: 80, charcoal: 80, coal_block: 800, lava_bucket: 1000, ember_dust: 60, stick: 5, bowl: 5, ladder: 15, bow: 15, fishing_rod: 15, raft: 60, craft: 15, chest: 15, barrel: 15, crate: 15, shelf: 15, hay: 20, thatch: 10, wool: 5, dead_bush: 5 } as Record<string, number>)[id]
+  const f = ({ coal: 80, charcoal: 80, coal_block: 800, lava_bucket: 1000, ember_dust: 60, stick: 5, bowl: 5, ladder: 15, bow: 15, fishing_rod: 15, craft: 15, chest: 15, barrel: 15, crate: 15, shelf: 15, hay: 20, thatch: 10, wool: 5, dead_bush: 5 } as Record<string, number>)[id]
   if (f) return f
   if (/_sapling$/.test(id)) return 5
+  if (/raft$/.test(id)) return 60
   if (/^wood_/.test(id)) return 10
   const d = byKey.get(id)
   if (d?.sound === 'cloth' && d.cat === 'Cloth') return d.shape === 'flat' ? 3 : d.shape === 'bed' ? 15 : 5
