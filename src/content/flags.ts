@@ -146,7 +146,7 @@ export const SYMBOLS = [
 ]
 export const blankFlag = (tall = false, color = 0) => ({ tall, px: new Uint8Array(CELLS).fill(color) })
 /** A few to pick straight from the creative catalog. */
-const example = (tall: boolean, size: 0 | 1 | 2, base: number, layers: [string, number][], mark?: [number, number]): Flag => {
+export const example = (tall: boolean, size: 0 | 1 | 2, base: number, layers: [string, number][], mark?: [number, number]): Flag => {
   const f: Flag = { size, ...blankFlag(tall, base) }, w = width(f), h = height(f)
   for (const [k, col] of layers) { const p = PATTERNS.find((q) => q.key === k)!; for (let i = 0; i < CELLS; i++) if (p.f(i % w, (i / w) | 0, w, h)) f.px[i] = col }
   if (mark) { const r = SYMBOLS[mark[0]].rows, X = (w - r[0].length) >> 1, Y = (h - r.length) >> 1; r.forEach((l, y) => [...l].forEach((q, x) => { if (q === '#') f.px[(Y + y) * w + X + x] = mark[1] })) }

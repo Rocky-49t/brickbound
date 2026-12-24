@@ -142,10 +142,12 @@ export class Drive {
     const sunk = this.hull.sunk, share = this.hull.total ? Math.min(1, sunk / Math.max(1, Math.min(this.hull.total, m / WATER))) : 0
     this.afloat = sunk > 0.4 && sunk * WATER > m * 0.25
     if (sunk > 0) {
-      const [wide, high, long] = this.size, deep = clamp(this.hull.depth, 0.1, high), slim = 0.05 + 0.24 * clamp(wide / Math.max(1, long), 0.1, 1.2), vf = dot(v, fw), vs = dot(v, rt), vu = dot(v, up), q = 500
+      const [wide, high, long] = this.size, deep = clamp(this.hull.depth, 0.1, high), slim = 0.05 + 0.24 * clamp(wide / Math.max(1, long), 0.1, 1.2), vf = dot(v, fw), vs = dot(v, rt), vu = dot(v, up), q = 500, glide = vf > 3 ? Math.min(0.5, (q * 0.05 * wide * long * vf * vf * Math.min(1, share * 3)) / (m * g)) : 0
       const cap = (f: number, a: number) => clamp(f, -Math.abs(a) * m * 0.7 / dt, Math.abs(a) * m * 0.7 / dt)
-      const F = add(add(mul(fw, -cap(q * slim * wide * deep * vf * Math.abs(vf) + sunk * 45 * vf, vf)), mul(rt, -cap(q * 0.75 * long * deep * vs * Math.abs(vs) + sunk * 500 * vs, vs))), mul(up, -cap(q * 0.6 * long * wide * Math.min(1, share) * vu * Math.abs(vu) + sunk * 900 * vu, vu)))
+      const F = add(add(mul(fw, -cap(q * slim * wide * deep * vf * Math.abs(vf) * (1 - glide) + sunk * 45 * clamp(14 / long, 0.4, 1) * vf, vf)), mul(rt, -cap(q * 0.75 * long * deep * vs * Math.abs(vs) + sunk * 500 * vs, vs))), mul(up, -cap(q * 0.6 * long * wide * Math.min(1, share) * vu * Math.abs(vu) + sunk * 900 * vu, vu)))
       push(F, h.cw)
+      // At speed a flat hull climbs onto the water and glides over it.
+      if (glide) push([0, m * g * glide, 0], mad(h.cw, fw, long * 0.04))
       const drag = 1.15 * share * (1 + V * 0.03); for (const [a, k] of [[fw, 1.3], [rt, 1.5], [up, 1.1]] as const) twist(mul(a, -dot(r.w, a) * spinUp(a) * Math.min(drag * k, 0.6 / dt)))
     }
     // ---- wheels
@@ -164,7 +166,7 @@ export class Drive {
       if (power < 1 || Math.abs(wanted) < 0.01) continue
       const sign = Math.sign(wanted)
       if (p.kind === 'paddle') { const l = waterAt(this.w, at[0], at[2], at[1], 4, 6); if (l < at[1] - 5) continue; const vf = Math.max(0, dot(v, fw) * sign), T = Math.min((0.6 * power) / (vf + 3), p.blades * 12000); p.push = T * sign; push(mul(fw, T * sign), at); continue }
-      const va = add(p.r.v, cross(r.w, sub(at, r.P))), dirs = p.kind === 'rotor' ? mul(axis, Math.sign(axis[1]) || 1) : mul(axis, Math.sign(dot(axis, fw)) || 1), along = Math.max(0, dot(p.r === r ? va : v, dirs) * sign), T = Math.min((0.8 * power) / (along + 9 - p.wet * 5), p.blades * (25000 + p.wet * 11000))
+      const va = add(p.r.v, cross(r.w, sub(at, r.P))), dirs = p.kind === 'rotor' ? mul(axis, Math.sign(axis[1]) || 1) : mul(axis, Math.sign(dot(axis, fw)) || 1), along = Math.max(0, dot(p.r === r ? va : v, dirs) * sign), T = Math.min((0.8 * power) / (along + 9 - p.wet * 5), p.blades * (25000 + p.wet * 26000))
       // An engine at the stern swivels a little, so that a boat without a rudder can still be steered.
       const behind = dot(sub(at, h.cw), fw) < -0.5 && p.kind === 'prop' && p.wet > 0.3, d = behind ? norm(add(dirs, mul(rt, -c.steer * 0.3))) : dirs
       p.push = T * sign; push(mul(d, T * sign), p.kind === 'prop' && p.wet < 0.3 && this.level ? mad(at, up, -dot(sub(at, h.cw), up) * 0.6) : at)
@@ -312,7 +314,7 @@ T(rt, (q1 - wr) * 3.2, 3.2); T(up, -(r1 + wu) * 2.4, 2); T(fw, (p1 - wf) * 3, 4)
     const k = this.afloat ? 1.1 : ship ? 2.2 : this.airborne && !plane && (this.wheels.length || this.props.length) ? 1.4 : 0, max = m * g * (ship ? 1.2 : 0.35) * this.level
     if (k && s > 0.01) { const a = mul(lean, 1 / s), t = Math.min(max, s * spinUp(a) * k * (0.5 + this.level * 0.5)); twist(mul(a, t)) }
     if (k) { const w = sub(r.w, mul(up, dot(r.w, up))), l = len(w); if (l > 0.001) twist(mul(w, -spinUp(mul(w, 1 / l)) * 0.9 * this.level)) }
-    if ((ship || (this.afloat && !this.flaps.length)) && this.ctl.driver) { const now = dot(r.w, up), want = -this.ctl.steer * (ship ? 0.42 : 0.22 * clamp(Math.abs(this.speed) / 4, 0, 1) * (this.speed < 0 ? -1 : 1)); twist(mul(up, (want - now) * spinUp(up) * (ship ? 1.4 : 0.8))) }
+    if ((ship || this.afloat) && this.ctl.driver) { const now = dot(r.w, up), want = -this.ctl.steer * (ship ? 0.42 : 0.26 * clamp(16 / this.size[2], 0.45, 1) * clamp(Math.abs(this.speed) / 4, 0, 1) * (this.speed < 0 ? -1 : 1)); twist(mul(up, (want - now) * spinUp(up) * (ship ? 1.4 : 2.2))) }
     if (ship) { const side = dot(r.v, q.rt); h.f[0] -= q.rt[0] * side * m * 0.5; h.f[2] -= q.rt[2] * side * m * 0.5 }
   }
 }

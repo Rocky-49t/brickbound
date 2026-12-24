@@ -19,7 +19,7 @@ const FULL = new Float32Array(1024), VOL = new Float32Array(65536).fill(-1)
 const WHOLE = new Uint8Array(1024)
 for (const b of blocks) {
   if (!b.id) continue
-  FULL[b.id] = KEY[b.key] ?? (KEY[b.base] || (b.key.startsWith('enamel') ? 800 : 0) || (b.shape === 'log' ? 600 : b.shape === 'cable' ? 2 : b.key.startsWith('stained') || b.key.startsWith('glass') ? 900 : SOUND[b.sound] ?? 1000))
+  FULL[b.id] = KEY[b.key] ?? (KEY[b.base] || (b.key.startsWith('enamel') ? 600 : 0) || (b.shape === 'log' ? 600 : b.shape === 'cable' ? 2 : b.key.startsWith('stained') || b.key.startsWith('glass') ? 900 : SOUND[b.sound] ?? 1000))
   if ((b.shape === 'mach' || b.shape === 'seat' || b.shape === 'wing' || b.shape === 'flap' || b.shape === 'cable' || KEY[b.key] !== undefined && !['cube', 'log'].includes(b.shape)) && !['slab', 'stairs', 'slope', 'pane', 'fence'].includes(b.shape)) WHOLE[b.id] = 1
 }
 /** Share of its cell a block fills, 0–1. */

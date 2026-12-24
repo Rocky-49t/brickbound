@@ -121,7 +121,7 @@ export class Shop {
   private pump(k: number, p: V3, dt: number): boolean {
     const W = this.w, d = DIR6[Math.min(5, variantOf(W.get(...p)) & 7)], a: V3 = [p[0] + d[0], p[1] + d[1], p[2] + d[2]], s = W.get(...a), key = defOf(s).key, share = this.works.power.share(k), r = this.works.root(k)
     // Inside a hull with water in it, it pumps the hull dry.
-    if (r && r.live.wet > 0.02) { if (share > 0.01) { const q = this.works.drives.get(r.id); if (q && this.s.mine(r)) q.hull.fill(Math.max(0, q.hull.water - 0.9 * share * dt), r) } return true }
+    if (r && r.live.wet > 0.02) { if (share > 0.01) { const q = this.works.drives.get(r.id); if (q && this.s.mine(r)) q.hull.suck(0.9 * share * dt, ...p) } return true }
     let what = '', rate = 0; const src = key === 'tank' ? posKey(...a) : -1
     if (key === 'oil_shale') { what = 'oil'; rate = 0.14 }
     else if (src >= 0) { const t = this.s.meta.get(src)?.tank; if (t && t[1] > 0.01) { what = t[0]; rate = Math.min(1.5, t[1] / dt) } }

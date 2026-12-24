@@ -1,4 +1,4 @@
-import { defOf, DIR6, variantOf } from '../content/blocks'
+import { defOf, DIR6, FLUID, variantOf } from '../content/blocks'
 import { keyPos, posKey, type World } from '../engine/world'
 import { raycast, type Hit } from '../engine/physics'
 import type { Meta } from '../net/codec'
@@ -43,9 +43,9 @@ export class Ties {
   at(k: number): V3 { return this.s.rigs.real(...this.tip(k)) }
   /** Blocks of rope a winch has let out. */
   rope(k: number): number { return this.out.get(k) ?? this.s.works.val(k + ROPE) ?? (Number(this.cfg(k).out ?? SHORT) || SHORT) }
-  /** Where an empty hook hangs: straight down, or on whatever lies in between. */
+  /** Where an empty hook hangs: straight down, or on whatever lies in between. It sinks in water. */
   hang(k: number): { p: V3; hit: Hit | null } {
-    const a = this.at(k), l = this.rope(k), hit = probe(this.s.world, this.s.rigs, a, [0, -1, 0], l + 0.45, undefined, this.root(k))
+    const a = this.at(k), l = this.rope(k), hit = probe(this.s.world, this.s.rigs, a, [0, -1, 0], l + 0.45, (s) => !!FLUID[s], this.root(k))
     return { p: [a[0], a[1] - Math.max(0.1, Math.min(l, (hit?.dist ?? 1e9) - 0.42)), a[2]], hit }
   }
 

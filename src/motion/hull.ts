@@ -132,6 +132,8 @@ export class Hull {
   dry(x: number, y: number, z: number) { const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z), id = this.roomAt(X, Y, Z); return id > 0 && !this.rooms[id - 1].wet.has(this.key(X, Y, Z)) }
   /** Puts an amount of water into the rooms, as evenly as they are large. */
   fill(all: number, r: Rig) { let n = 0; for (const q of this.rooms) n += q.cells.length / 3; for (const q of this.rooms) { q.water = n ? Math.min(q.cells.length / 3, (all * q.cells.length) / 3 / n) : 0; q.wet.clear(); q.level = -1e9; if (q.water >= 0.01) this.drain(q, r, 0, () => -1e9, () => {}, true) } }
+  /** A pump takes water out of the room it stands in, or out of the fullest one if its own is dry. */
+  suck(v: number, x: number, y: number, z: number) { const own = this.rooms[this.roomAt(x, y, z) - 1], q = own && own.water > 0.01 ? own : [...this.rooms].sort((a, b) => b.water - a.water)[0]; if (q) q.water = Math.max(0, q.water - v) }
   get water() { let n = 0; for (const r of this.rooms) n += r.water; return n }
 
   /** One step of floating: adds the push of the water, lets it in and out. `level` tells how high water stands at a real place. */

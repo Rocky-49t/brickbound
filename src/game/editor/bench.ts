@@ -1,11 +1,13 @@
 import { B, DIR6, DIR_ROT, noseState, S } from '../../content/blocks'
 import { packFine, stateFor, type Fine } from '../../engine/fine'
+import { flagId, type Flag } from '../../content/flags'
 import type { Rng } from '../../engine/gen/noise'
 import type { Cfg, Meta, Slots } from '../../net/codec'
 import { ASSETS, slug, type Model } from './assets'
 
 export type At = [number, number, number]
 type Box6 = [number, number, number, number, number, number]
+const sorted = ([a, b, c, d, e, f]: Box6): Box6 => [Math.min(a, d), Math.min(b, e), Math.min(c, f), Math.max(a, d), Math.max(b, e), Math.max(c, f)]
 
 /** A drawing board for things that work: blocks, what they are set to, and what leads to what. The front is towards −z. */
 export class Bench {
@@ -46,10 +48,10 @@ export class Bench {
   }
   private drops: Box6[][] = []
   /** Glues everything inside some boxes together, across them as well. Counts for what is put there later, too. */
-  glue(...boxes: Box6[]) { this.drops.push(boxes) }
+  glue(...boxes: Box6[]) { this.drops.push(boxes.map(sorted)) }
   private cuts: Box6[] = []
   /** What is in a box touches what lies around it without being joined to it, as if parted with the brush. */
-  part(...boxes: Box6[]) { this.cuts.push(...boxes) }
+  part(...boxes: Box6[]) { this.cuts.push(...boxes.map(sorted)) }
   /** Everything has been drawn. */
   done() { for (const l of this.drops) this.join(l); this.drops = []
     for (const [x0, y0, z0, x1, y1, z1] of this.cuts) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (this.m.m.get(this.m.k(x, y, z))) DIR6.forEach(([i, j, k], d) => { const X = x + i, Y = y + j, Z = z + k; if ((X >= x0 && X <= x1 && Y >= y0 && Y <= y1 && Z >= z0 && Z <= z1) || !this.m.m.get(this.m.k(X, Y, Z))) return; this.bit([x, y, z], 64 << d); this.bit([X, Y, Z], 64 << (d ^ 1)) })
@@ -73,6 +75,8 @@ export class Bench {
   sign(x: number, y: number, z: number, dir: number, text: string, wood = 'birch') { this.put(x, y, z, wood === 'birch' ? 'sign' : wood + '_sign', DIR_ROT[dir] | 4); this.note([x, y, z], { text }) }
   /** A sign on a post. */
   post(x: number, y: number, z: number, dir: number, text: string, wood = 'birch') { this.put(x, y, z, wood === 'birch' ? 'sign' : wood + '_sign', DIR_ROT[dir]); this.note([x, y, z], { text }) }
+  /** A flag on a pole of its own, turned by sixteenths. */
+  flag(x: number, y: number, z: number, f: Flag, turn = 0) { this.put(x, y, z, 'flag', turn & 15); this.note([x, y, z], { flag: flagId(f) }) }
   tank(x: number, y: number, z: number, what = 'fuel', n = 16): At { this.put(x, y, z, 'tank'); this.note([x, y, z], { tank: [what, n] }); return [x, y, z] }
   battery(x: number, y: number, z: number, share = 1): At { this.put(x, y, z, 'battery'); this.note([x, y, z], { tank: ['charge', 12000 * share] }); return [x, y, z] }
   chest(x: number, y: number, z: number, dir: number, items: Slots = [], key = 'chest'): At { this.put(x, y, z, key, key === 'chest' ? DIR_ROT[dir] : 0); this.note([x, y, z], { items: [...items, ...new Array(Math.max(0, 27 - items.length)).fill(null)].slice(0, 27) }); return [x, y, z] }
