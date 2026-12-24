@@ -161,6 +161,7 @@ export class Movers {
       if (!MOVERS.has(key)) { this.run.delete(m.k); if (r) this.loose(r); continue }
       if (m.rig && !r) { m.rig = 0; m.v = 0 }
       const c = this.s.meta.get(m.k)?.cfg ?? {}, tr = trackOf(key, c), was = m.t
+      if (this.s.works.signals?.stopped(m.k)) { m.v = 0; if (r) this.put(r, s, at, m.t, 0, dt); continue }
       if (tr.mode === 'spin') {
         const own = this.own(m.k), v = own ? 0 : this.drive(m.k) ?? m.spin
         if (!r && (Math.abs(v) > 0.004 || own)) { r = this.lift(m.k, m.t, own) ?? undefined; if (!r) { this.run.delete(m.k); continue } m.rig = r.id; r.cfg.free = true }

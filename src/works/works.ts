@@ -93,6 +93,9 @@ export class Works {
     d.got = (k) => this.power.share(k); d.sig = (k) => { const v = this.val(k); return v === undefined ? undefined : v / 100 }
     this.drives.set(r.id, d); return d
   }
+  private hands = new Map<number, number>()
+  /** Somebody turns a crank, for as long as they keep saying so. */
+  hand(k: number, on: boolean) { if (!this.signals || defOf(this.s.world.get(...keyPos(k))).key !== 'crank') return; if (on) { this.hands.set(k, 0.9); this.signals.show(k + HAND, 100) } else if (this.hands.delete(k)) this.signals.hide(k + HAND) }
   /** Is a real place inside something that keeps the water out? */
   dry(x: number, y: number, z: number): boolean {
     for (const r of this.s.rigs) { if (r.parent || r.kind === 'part') continue; const m = r.middle(); if (Math.hypot(m[0] - x, m[1] - y, m[2] - z) > r.radius) continue; const d = this.drives.get(r.id); if (d?.hull.dry(...r.local(x, y, z))) return true }
@@ -137,7 +140,7 @@ export class Works {
       this.shopOf(d)
     }
     this.powerT += dt; if (this.powerT >= 0.05) { this.power.step(Math.min(0.25, this.powerT)); this.powerT = 0 }
-    if (this.signals) { this.signals.step(dt); this.shop!.step(dt); this.hubs(dt); this.movers!.step(Math.min(dt, 0.1)) }
+    if (this.signals) { for (const [k, t] of this.hands) if (t <= dt) this.hand(k, false); else this.hands.set(k, t - dt); this.signals.step(dt); this.shop!.step(dt); this.hubs(dt); this.movers!.step(Math.min(dt, 0.1)) }
   }
   private hubT = 0
   /** Hubs that something makes turn are taken off the grid: wheels and propellers, windmills, and whatever hangs on a shaft. */

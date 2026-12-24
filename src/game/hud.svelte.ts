@@ -5,8 +5,9 @@ import type { Stack } from './inventory'
 import type { Clip, Mask, Region } from './editor/ops'
 import type { Meta, Waypoint } from '../net/codec'
 import type { Panel } from './pilot'
+import type { View } from './workshop'
 
-export type Screen = 'none' | 'pause' | 'inventory' | 'chat' | 'emotes' | 'players' | 'map' | 'sign' | 'options' | 'game' | 'prefabs' | 'dead' | 'sleep' | 'feedback' | 'trade' | 'loom'
+export type Screen = 'none' | 'pause' | 'inventory' | 'chat' | 'emotes' | 'players' | 'map' | 'sign' | 'options' | 'game' | 'prefabs' | 'dead' | 'sleep' | 'feedback' | 'trade' | 'loom' | 'machine'
 export type Bench = '' | 'table' | 'chest' | 'chest2' | 'barrel' | 'furnace' | 'grave'
 export interface ChatLine { id: number; from: string; text: string; kind: 'chat' | 'info' | 'announce' | 'whisper'; role?: Role; to?: string; sent?: boolean; at: number }
 export interface Seat { pid: number; name: string; role: Role; admin: boolean; ping: number; host: boolean; me: boolean; relayed: boolean; avatar: Avatar }
@@ -27,12 +28,14 @@ const START = {
   role: 'visitor' as Role, canBuild: false, saved: '' as '' | 'saving' | 'saved' | 'failed', unsaved: false,
   toast: '', toastAt: 0, earned: 0, earnedAt: 0,
   sign: null as null | { x: number; y: number; z: number; meta: Meta; floating: boolean; /** Where in a split block a small sign is, 0–15 each way. */ cell?: [number, number, number] },
-  link: null as null | { count: number }, loom: null as null | { x: number; y: number; z: number },
+  link: null as null | { count: number; from: string; out: string; more: boolean }, loom: null as null | { x: number; y: number; z: number },
   trade: null as null | TradeView, charge: 0,
   /** The animal being ridden: its health, and speed and jump from 0 to 1. */
   mount: null as null | { hp: number; full: number; speed: number; jump: number; pace: number; leap: number; tame: boolean; hurt: number },
   /** The vehicle one sits in, and where on the screen its nose points. */
   drive: null as null | Panel, nose: null as null | [number, number],
+  /** The machine whose window is open, whether the overlay is on, and what it says. */
+  machine: null as null | { k: number; key: string; x: number; y: number; z: number }, overlay: false, view: null as null | View,
   ways: [] as Waypoint[], points: [] as { name: string; color: string; dist: number; angle: number }[],
   icons: null as null | { url: string; index: Map<string, number>; rows: number; pack?: number },
   packing: 0, // how much of the texture pack is still to be drawn: 0 when there is nothing to do

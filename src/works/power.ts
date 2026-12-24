@@ -85,8 +85,8 @@ export class Power {
       const go = (X: number, Y: number, Z: number, d: number) => {
         const q = posKey(X, Y, Z), t = w.get(X, Y, Z); if (!F[t >> 6] || n.cells.has(q) || this.nets[n.kind].has(q)) return
         if (n.kind === 0 && !(turnsTo(s, d) && turnsTo(t, d ^ 1))) return
-        let e = m; if (n.kind === 0 && key === 'gearbox') { const f = this.cfg(k).fast as number | undefined; if (f === d) e *= Number(this.cfg(k).gear ?? 2) || 1 }
-        if (n.kind === 0 && defOf(t).key === 'gearbox') { const f = this.cfg(q).fast as number | undefined; if (f === (d ^ 1)) e /= Number(this.cfg(q).gear ?? 2) || 1 }
+        let e = m; if (n.kind === 0 && key === 'gearbox') { if (sideOf(this.cfg(k).fast) === d) e *= Number(this.cfg(k).gear ?? 2) || 1 }
+        if (n.kind === 0 && defOf(t).key === 'gearbox') { if (sideOf(this.cfg(q).fast) === (d ^ 1)) e /= Number(this.cfg(q).gear ?? 2) || 1 }
         this.join(n, q, t, Math.max(0.0625, Math.min(16, e))); list.push(q)
       }
       for (let d = 0; d < 6; d++) go(x + DIR6[d][0], y + DIR6[d][1], z + DIR6[d][2], d)
@@ -212,6 +212,8 @@ export class Power {
   list(kind: Kind): Iterable<PNet> { return this.all[kind] }
 }
 const RANK: Record<string, number> = { crank: 0, steam_engine: 1, combustion_engine: 2, motor: 3 }
+/** The side a gearbox turns faster, or −1. */
+export const sideOf = (v: unknown) => (v === undefined || v === '' ? -1 : Number(v))
 const NOCFG: Cfg = {}, PLAIN = new Set(['shaft', 'pipe', 'power_cable', 'gearbox']), MOVES = new Set(['hinge', 'hub', 'piston', 'slider'])
 const EMPTYNET: PNet = { id: 0, kind: 2, cells: new Map(), parts: [], whole: 0, give: 0, need: 0, ratio: 1, speed: 0 }
 const NORIG = { id: 0, parent: 0 } as Rig

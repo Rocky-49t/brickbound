@@ -16,6 +16,8 @@
   import Loom from './play/Loom.svelte'
   import Chat from './play/Chat.svelte'
   import Drive from './play/Drive.svelte'
+  import Machine from './play/Machine.svelte'
+  import Overlay from './play/Overlay.svelte'
   import EditorPanel from './play/EditorPanel.svelte'
   import Item from './play/Item.svelte'
   import Menus from './play/Menus.svelte'
@@ -69,7 +71,8 @@
         {#if !ed.on && hud.screen !== 'inventory' && hud.screen !== 'map'}
           {#if hud.screen === 'none' && hud.locked && !(hud.drive && hud.drive.view && hud.drive.kind !== 'air')}<div class="x {St.crosshair}" class:aim={hud.aim}></div>{#if alive && hud.combat && hud.cool < 1}<div class="cool"><i style="width:{hud.cool * 100}%"></i></div>{/if}{/if}
           {#if hud.nose && hud.drive?.lead}<i class="nose" style="left:{hud.nose[0] / zoom}px;top:{hud.nose[1] / zoom}px" aria-hidden="true"></i>{/if}
-          <div class="low">{#if hud.charge > 0}<div class="wind"><i style="width:{hud.charge * 100}%"></i></div>{/if}<div class="under">{#if hud.level || hud.size !== 1 || hud.merge}<span class="tiny">{#if hud.size !== 1}<b>You {sizeName(hud.size)}×</b>{/if}<b>Blocks {levelName(hud.level)}</b><small>{keyName(St.keys.smaller)} {keyName(St.keys.larger)}</small>{#if hud.level > 0 || hud.merge}<b class:join={hud.merge}>{hud.merge ? 'Joining' : 'Separate'}</b><small>{keyName(St.keys.merge)}</small>{/if}</span>{/if}{#if hud.link}<span class="pr">Linking {hud.link.count} {hud.link.count === 1 ? 'thing' : 'things'}. Click doors and lamps.</span>{/if}{#if hud.heldName && now - hud.heldAt < 1800}<span class="nm">{hud.heldName}</span>{/if}</div>
+          {#if hud.view && hud.screen === 'none'}<Overlay v={hud.view} />{/if}
+          <div class="low">{#if hud.charge > 0}<div class="wind"><i style="width:{hud.charge * 100}%"></i></div>{/if}<div class="under">{#if hud.level || hud.size !== 1 || hud.merge}<span class="tiny">{#if hud.size !== 1}<b>You {sizeName(hud.size)}×</b>{/if}<b>Blocks {levelName(hud.level)}</b><small>{keyName(St.keys.smaller)} {keyName(St.keys.larger)}</small>{#if hud.level > 0 || hud.merge}<b class:join={hud.merge}>{hud.merge ? 'Joining' : 'Separate'}</b><small>{keyName(St.keys.merge)}</small>{/if}</span>{/if}{#if hud.link}<span class="pr">{hud.link.from}{hud.link.out ? `, ${hud.link.out}` : ''}: {hud.link.count} {hud.link.count === 1 ? 'link' : 'links'}. {hud.link.more ? 'Click it again for another output, or click' : 'Click'} what it should work.</span>{/if}{#if hud.heldName && now - hud.heldAt < 1800}<span class="nm">{hud.heldName}</span>{/if}</div>
             {#if hud.mount}{@const m = hud.mount}<div class="mount" class:shake={now - m.hurt < 500} role="group" aria-label="Your horse: health {m.hp} of {m.full}, speed {m.pace.toFixed(1)} meters per second, jump {m.leap.toFixed(1)} blocks"><span class="pips">{#each row(m.hp, Math.ceil(m.full / 2)) as v}<img src={pip('heart', v, 'mount', app.real)} alt="" />{/each}</span>{#if m.tame}<span class="stat"><i><b style="width:{m.speed * 100}%"></b></i>Speed {m.pace.toFixed(1)}</span><span class="stat"><i><b style="width:{m.jump * 100}%"></b></i>Jump {m.leap.toFixed(1)}</span>{/if}</div>{/if}
             {#if alive}<div class="vitals"><div class:shake={hud.hp <= 4}>{#if hud.armor}<span class="pips">{#each row(hud.armor) as v}<img src={pip('armor', v, '', app.real)} alt="" />{/each}</span>{/if}<span class="pips" role="img" aria-label="Health {hud.hp} of 20">{#each row(Math.ceil(hud.hp)) as v}<img src={pip('heart', v, tone, app.real)} alt="" />{/each}</span></div>
               <div class="r">{#if hud.air < 15}<span class="pips">{#each Array(10) as _, i}<img src={pip('air', 1, '', app.real)} alt="" style="visibility:{hud.air > (9 - i) * 1.5 ? 'visible' : 'hidden'}" />{/each}</span>{/if}{#if hud.hunger}<span class="pips" role="img" aria-label="Hunger {hud.food} of 20">{#each row(Math.ceil(hud.food)).toReversed() as v}<img src={pip('food', v, '', app.real)} alt="" />{/each}</span>{/if}</div></div>{/if}
@@ -92,6 +95,7 @@
       {#if hud.screen === 'inventory'}<Bag {game} {zoom} />{/if}
       {#if hud.screen === 'trade' && hud.trade}<Trade {game} t={hud.trade} />{/if}
       {#if hud.screen === 'loom'}<Loom {game} />{/if}
+      {#if hud.screen === 'machine' && hud.machine}{#key hud.machine.k}<Machine {game} />{/key}{/if}
       {#if hud.screen === 'map'}<MapView {game} />{/if}
       {#if hud.screen === 'dead'}<div class="veil dead"><h1>You died</h1><p>{hud.death}</p><button class="btn main" onclick={() => game!.survive.respawn()}>Respawn</button><button class="btn" onclick={() => game!.leave()}>Leave game</button></div>{/if}
       <Menus {game} {info} />

@@ -25,6 +25,7 @@ export class Fleet {
     switch (m.op) {
       case 'launch': return this.launch(p, [m.x | 0, m.y | 0, m.z | 0], m.name)
       case 'dock': { const r = this.rigs.get(m.id | 0); if (r) this.dock(p, this.rigs.root(r)); return }
+      case 'right': { const r = this.rigs.get(m.id | 0); if (r) this.right(p, this.rigs.root(r)); return }
       case 'name': { const r = this.rigs.get(m.id | 0); if (r) { r.name = String(m.name ?? '').slice(0, 40); this.tell(r) } return }
       case 'cfg': { const r = this.rigs.get(m.id | 0); if (r && m.cfg && typeof m.cfg === 'object' && JSON.stringify(m.cfg).length < 4000) { r.cfg = { ...r.cfg, ...m.cfg }; this.tell(r) } return }
     }
@@ -83,6 +84,13 @@ export class Fleet {
     return this.rigs.get(id) ?? null
   }
 
+  /** Puts a vehicle back on its feet, where it lies. */
+  right(p: Player | null, r: Rig) {
+    if (len(r.v) > 3) { if (p) this.no(p, 'It has to stand still first'); return }
+    if (r.owner && r.owner !== this.s.pid) this.back(r)
+    const lean = 1 - spin(r.O, [0, 1, 0])[1], y = Math.atan2(2 * (r.O[3] * r.O[1] + r.O[0] * r.O[2]), 1 - 2 * (r.O[1] ** 2 + r.O[0] ** 2)), h = (r.box[4] - r.box[1]) / 2, w = Math.hypot(r.box[3] - r.box[0], r.box[5] - r.box[2]) / 2
+    r.p = [r.P[0], r.P[1] + (lean > 0.02 ? Math.max(0.6, Math.min(w, h * 1.2)) : 0.6), r.P[2]]; r.q = [0, Math.sin(y / 2), 0, Math.cos(y / 2)]; r.v = [0, 0, 0]; r.w = [0, 0, 0]; r.heard = []; r.still = 0; this.rigs.settle(); this.tell(r)
+  }
   /** Lines a vehicle up with the grid and turns it back into ordinary blocks. */
   dock(p: Player | null, r: Rig): boolean {
     const no = (t: string) => { if (p) this.no(p, t); return false }

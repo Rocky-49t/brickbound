@@ -92,6 +92,7 @@ export class Survive {
   effect(k: string, sec: number) { if (k === 'cure') this.effects.clear(); else this.effects.set(k, Math.max(this.effects.get(k) ?? 0, sec)); this.show() }
   private wearSlot(i: number, n: number) { if (this.g.inv.wear(i, n)) sound.fx('snap') }
   exhaust(n: number) { this.tired += n }
+  tire(n: number) { if (this.g.mode === 'survival') this.tired += n }
   end() { if (this.on && !this.dead) this.die('order') }
   private die(kind: string, by?: string) {
     const g = this.g, b = g.p.body

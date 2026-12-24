@@ -11,6 +11,7 @@ import type { Rig } from '../motion/rigs'
 import type { Drive } from '../motion/drive'
 import type { PNet } from '../works/power'
 import type { Game } from './game'
+import { HUES } from './workshop'
 
 const X: V3 = [1, 0, 0], Y: V3 = [0, 1, 0]
 // ---------------------------------------------------------------- shapes, in sixteenths of a block around their middle
@@ -113,7 +114,7 @@ export class Gadgets {
     this.beamMat = r.raw(S.BEAM_VS, S.BEAM_FS, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
     r.models.add(this.group); r.models.add(this.glow)
   }
-  private of(name: string): Many { let m = this.many.get(name); if (!m) { if (name === 'beam') { const c = new THREE.CylinderGeometry(1, 0.03, 1, 20, 6, true); c.translate(0, 0.5, 0); m = new Many(c, this.beamMat, this.glow, true) } else m = new Many(geometry(SHAPES[name]()), this.mat, this.group); this.many.set(name, m) } return m }
+  private of(name: string): Many { let m = this.many.get(name); if (!m) { if (name === 'beam') { const c = new THREE.CylinderGeometry(1, 0.03, 1, 20, 6, true); c.translate(0, 0.5, 0); m = new Many(c, this.beamMat, this.glow, true) } else m = name.startsWith('glow') ? new Many(geometry(boxes(shape(), [[-8, -8, -8, 8, 8, 8, '!' + HUES[+name.slice(4)]]])), this.mat, this.glow, true) : new Many(geometry(SHAPES[name]()), this.mat, this.group); this.many.set(name, m) } return m }
   private put(name: string, p: V3, q: Quat, lit: [number, number], sx = 1, sy = sx, sz = sx) { const o = this.origin; this.of(name).put([p[0] - o[0], p[1] - o[1], p[2] - o[2]], q, sx, sy, sz, lit[0], lit[1]) }
 
   /** Looks for machines close by, now and then. */
@@ -144,6 +145,8 @@ export class Gadgets {
     for (const [id, d] of W.drives) { const r = R.get(id), v = r && g.r.bodies.views.get(id); if (!r || !v?.group.visible) continue; this.craft(d, r, [v.light.x, v.light.y], dt) }
     // Wheels lying about as blocks have their tires as well.
     for (const k of W.finds.of('wheel')) { const p = keyPos(k); if (R.at(p[0], p[2]) || Math.hypot(p[0] - cam.x, p[1] - cam.y, p[2] - cam.z) > 90) continue; const s = g.session.world.get(...p), c = g.session.meta.get(k)?.cfg, size = clamp(Number(c?.size ?? 1), 1, 3), at: V3 = [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5]; this.put(c?.track ? 'roller' : 'tire', at, qmul(ROT[variantOf(s) & 3], about(Y, Math.PI / 2)), g.lightAt(...at), 0.75 + size * 0.25, size, size) }
+    // Cables glow with their signal.
+    if (this.g.workshop) for (const q of this.g.workshop.glowing) this.put('glow' + q.hue, q.r ? q.r.real(...q.at) : q.at, q.r ? q.r.O : NOTURN, [1, 0], q.size[0] + 0.012, q.size[1] + 0.012, q.size[2] + 0.012)
     for (const m of this.many.values()) m.done()
   }
 
