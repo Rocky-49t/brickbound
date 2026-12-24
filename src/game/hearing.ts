@@ -1,5 +1,3 @@
-import { variantOf } from '../content/blocks'
-import { machineOf, ON } from '../content/machines'
 import { keyPos } from '../engine/world'
 import { clamp, len, type V3 } from '../motion/math'
 import { sound, type Hum } from './audio'
@@ -25,9 +23,9 @@ export class Hearing {
     for (const s of g.gadgets.spots) {
       if (s.d > 42) break
       const once = (name: string) => { const id = name + (s.r ? 'r' + R.root(s.r).id : 'n' + (W.power.net(s.k, 0)?.id ?? W.power.net(s.k, 1)?.id ?? s.k)); if (said.has(id)) return ''; said.add(id); return id }
-      const on = () => !!(variantOf(s.s) & ON[machineOf.get(s.key)!.turns]), at = (): V3 => (s.r ? s.r.real(...s.p) : s.p), rate = () => Math.abs(W.power.turn(s.k))
-      if (s.key === 'combustion_engine' && on()) { const id = once('diesel'); if (id) hum(id, 'diesel', at(), 34 + this.load(s.r) * 62, 0.5, 60) }
-      else if (s.key === 'steam_engine' && on()) { const id = once('steam'), d = s.r && W.drives.get(R.root(s.r).id); if (id) hum(id, 'steam', at(), d ? 1.1 + Math.abs(d.speed) * 0.55 : 1.4 + rate() * 1.2, 0.42, 60) }
+      const at = (): V3 => (s.r ? s.r.real(...s.p) : s.p), rate = () => Math.abs(W.power.turn(s.k))
+      if (s.key === 'combustion_engine' && W.effort(s.k, s.key) >= 0) { const id = once('diesel'); if (id) hum(id, 'diesel', at(), 34 + this.load(s.r) * 62, 0.5, 60) }
+      else if (s.key === 'steam_engine' && W.effort(s.k, s.key) >= 0) { const id = once('steam'), d = s.r && W.drives.get(R.root(s.r).id); if (id) hum(id, 'steam', at(), d ? 1.1 + Math.abs(d.speed) * 0.55 : 1.4 + rate() * 1.2, 0.42, 60) }
       else if (s.key === 'motor' && rate() > 0.02) { const id = once('motor'); if (id) hum(id, 'motor', at(), 50 + rate() * 40 + this.load(s.r) * 60, 0.4, 36) }
       else if ((s.key === 'drill_head' || s.key === 'saw' || s.key === 'crusher') && rate() > 0.05) { const id = once(s.key); if (id) hum(id, 'drill', at(), (s.key === 'saw' ? 170 : s.key === 'crusher' ? 42 : 66) + rate() * 26, s.key === 'crusher' ? 0.3 : 0.4, 44) }
       else if (s.key === 'winch' || s.key === 'slider' || s.key === 'piston' || s.key === 'hinge') { const b = W.val(s.k + 0.625) ?? 0; if (b) { const id = once('winch'); if (id) hum(id, 'winch', at(), 90 + Math.abs(b) * 0.4, 0.3, 34) } }
@@ -37,6 +35,7 @@ export class Hearing {
       const r = R.get(id); if (!r) continue; const m = r.middle(), a = away(m); if (a > 130) continue
       const v = len(r.v), mine = R.root(R.at(...this.seat()) ?? r) === r && !!g.pilot.at, big = clamp(r.count / 600, 0.35, 1.2)
       let spin = 0, skid = 0; for (const p of d.props) if (p.kind !== 'paddle') spin = Math.max(spin, Math.abs(p.rate) * (p.wet > 0.5 ? 0.25 : 1)); for (const w of d.wheels) if (w.on && w.slip > 0.4) skid = Math.max(skid, Math.min(1, w.slip * 0.35) * Math.min(1, v / 4))
+      if (r.live.brake > 0.7 && r.live.driver && v > 5 && d.wheels.some((w) => w.on && !w.rail)) skid = Math.max(skid, Math.min(0.8, v / 24))
       if (spin > 0.6) hum('p' + id, 'prop', m, 9 + spin * 2.2, 0.5 * Math.min(1, spin / 12) * big ** 0.3, 130)
       if (skid > 0.05) hum('k' + id, 'skid', m, 190, 0.5 * skid, 50)
       if (d.afloat && v > 1.2) hum('w' + id, 'water', m, 1, Math.min(0.6, v / 22) * big ** 0.4, 60)
@@ -47,5 +46,5 @@ export class Hearing {
   }
   private seat(): [number, number] { const k = this.g.pilot.at; if (!k) return [0, 0]; const p = keyPos(k); return [p[0], p[2]] }
   /** How hard the engines of a vehicle work. */
-  private load(r: { id: number } | null): number { const S = this.g.session, q = r && S.rigs.root(S.rigs.get(r.id)!); if (!q) return 0.35; const d = S.works.drives.get(q.id); return clamp(Math.abs(q.live.gas) * 0.65 + Math.abs(q.live.up) * 0.3 + Math.min(0.35, Math.abs(d?.speed ?? 0) / 60), 0, 1) }
+  load(r: { id: number } | null): number { const S = this.g.session, q = r && S.rigs.root(S.rigs.get(r.id)!); if (!q) return 0.35; const d = S.works.drives.get(q.id); return clamp(Math.abs(q.live.gas) * 0.65 + Math.abs(q.live.up) * 0.3 + Math.min(0.35, Math.abs(d?.speed ?? 0) / 60), 0, 1) }
 }

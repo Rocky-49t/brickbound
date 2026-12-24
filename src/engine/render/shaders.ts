@@ -939,3 +939,61 @@ export const RAIN_FS = /* glsl */ `
 ${COMMON}
 uniform float uSnow; in float vA; out vec4 o;
 void main() { o = vec4(mix(uAmb * vec3(1.25, 1.4, 1.65), uAmb * 1.7, uSnow), vA * mix(0.62, 0.9, uSnow)); }`
+/** Strips left behind by vehicles: laid down once, then spread and faded here. \`data\` holds when it was made, how long it lasts, what it is and how strong. */
+export const TRAIL_VS = /* glsl */ `
+${COMMON}
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform float uNow;
+in vec3 position, way; in vec4 data; in vec2 uv;
+out vec2 vUv; out vec3 vWorld; out vec3 vAt; out float vA, vOld; flat out int vKind;
+void main() {
+  float age = uNow - data.x, k = clamp(age / max(data.y, 0.01), 0.0, 1.0); vec3 p = position + way * age * (1.0 - 0.35 * k); // the spreading slows down
+  vec4 w = modelMatrix * vec4(p, 1.0); vWorld = w.xyz; vAt = p; vUv = uv; vKind = int(data.z + 0.5); vOld = k; vA = data.w;
+  gl_Position = age > data.y ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * w;
+}`
+export const TRAIL_FS = /* glsl */ `
+${COMMON}
+${SKYFN}
+in vec2 vUv; in vec3 vWorld; in vec3 vAt; in float vA, vOld; flat in int vKind; out vec4 o;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+float vnoise(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y); }
+void main() {
+  vec2 g = mod(vAt.xz, 512.0), q = g;
+#ifndef HD
+  q = (floor(g * 16.0) + 0.5) / 16.0;
+#endif
+  float x = abs(vUv.x), left = 1.0 - vOld, a; vec3 day = uAmb * 1.05 + uSunCol * 0.42 * max(uSunDir.y, 0.0), c;
+  if (vKind == 0) { // rubber: two darker edges, worn through in places
+    a = vA * (0.5 + 0.35 * smoothstep(0.35, 0.8, x)) * (0.62 + 0.55 * vnoise(q * 9.0)) * smoothstep(1.0, 0.86, x) * smoothstep(0.0, 0.35, left); c = vec3(0.012);
+  } else if (vKind == 1) { // a rut with the pattern of the tread in it
+    float bar = step(0.5, fract(vUv.y * 4.0 + x * 0.5)); a = vA * (0.42 + 0.3 * bar) * (0.7 + 0.5 * vnoise(q * 7.0)) * smoothstep(1.0, 0.8, x) * smoothstep(0.0, 0.5, left); c = vec3(0.03, 0.022, 0.014) * day;
+  } else if (vKind == 2) { // foam comes apart into flecks
+    float n = vnoise(q * 2.3 + uTime * 0.12) * 0.6 + vnoise(q * 7.7 - uTime * 0.2) * 0.4, edge = smoothstep(1.0, 0.5, x), k = vA * edge * pow(left, 1.6) * 1.1 - n * 0.95 + 0.2;
+#ifdef HD
+    a = smoothstep(0.0, 0.32, k) * 0.86;
+#else
+    a = k > 0.1 ? (k > 0.32 ? 0.85 : 0.5) : 0.0;
+#endif
+    a *= smoothstep(0.0, 0.2, left); c = vec3(0.93, 0.98, 1.0) * day;
+  } else { a = vA * 0.6 * smoothstep(1.0, 0.0, x) * left * left; c = vec3(1.0) * day * 1.1; }
+  if (a < 0.01) discard;
+  o = vec4(applyFog(c, vWorld), a);
+}`
+/** Blades that turn too fast to be seen one by one. */
+export const DISK_VS = /* glsl */ `
+${COMMON}
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+in vec3 position; in mat4 instanceMatrix; in float fade; out vec2 vP; out vec3 vWorld; out float vF;
+void main() { vP = position.xz; vF = fade; vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`
+export const DISK_FS = /* glsl */ `
+${COMMON}
+${SKYFN}
+in vec2 vP; in vec3 vWorld; in float vF; out vec4 o;
+void main() {
+  vec2 p = vP;
+#ifndef HD
+  p = (floor(p * 14.0) + 0.5) / 14.0;
+#endif
+  float r = length(p); if (r > 1.0) discard;
+  float t = atan(p.y, p.x), blade = 0.5 + 0.5 * sin(t * 3.0 + uTime * 9.0), a = vF * (0.2 + 0.2 * blade * r + 0.26 * smoothstep(0.84, 0.95, r)) * smoothstep(0.08, 0.3, r);
+  o = vec4(applyFog((uAmb + uSunCol * 0.3) * mix(vec3(0.5), vec3(0.95), blade * 0.6 + 0.2), vWorld), a);
+}`

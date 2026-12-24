@@ -44,6 +44,7 @@ import { Bilge } from './bilge'
 import { Gadgets } from './gadgets'
 import { Grapple } from './grapple'
 import { Hearing } from './hearing'
+import { Trails } from './trails'
 import { Pilot } from './pilot'
 import { Workshop } from './workshop'
 import { Player, type Input } from './player'
@@ -106,6 +107,7 @@ export class Game {
   grapple = new Grapple(this)
   hearing = new Hearing(this)
   gadgets!: Gadgets
+  trails: Trails
   bilge!: Bilge
   workshop!: Workshop
   mouseDown(i: number) { return this.mouse[i] }
@@ -174,7 +176,7 @@ export class Game {
     this.motion = new Motion(this.session, { bodies: this.r.bodies, light: (x, y, z) => this.landLight(x, y, z), eye: () => ({ ...this.r.camera.position, far: this.r.q.viewDistance }) })
     this.p.rigs = this.session.rigs; this.p.dry = (x, y, z) => this.session.works.dry(x, y, z); this.p.onRam = (v) => this.survive.landed(3 + (v - 6) * 0.6); this.dropsView.carried = new Carried(w, this.session.rigs)
     sound.where = this.parts.where = this.session.rigs.real
-    this.gadgets = new Gadgets(this, this.r); this.bilge = new Bilge(this, this.r); this.workshop = new Workshop(this)
+    this.gadgets = new Gadgets(this, this.r); this.bilge = new Bilge(this, this.r); this.workshop = new Workshop(this); this.trails = new Trails(this)
     this.cast = new Cast(this); this.survive = new Survive(this)
     this.editor = new Editor(this)
     this.session.lightAt = (x, y, z) => this.stream.lightAt(x, y, z)
@@ -999,7 +1001,7 @@ export class Game {
     this.tiny.update(dt); this.pilot.update(dt); this.motion.update(dt); this.move(dt); this.motion.draw(dt)
     if (this.settling && P.landed()) { this.settling = false; if (!ed.on) { this.land(); P.free() } }
     this.session.pose = { x: b.x, y: b.y, z: b.z, yaw: P.yaw, pitch: P.pitch, flags: P.flags() | this.survive.flags() | (ed.on ? F.editor : 0), hp: Math.round(this.survive.hp * 2), ...P.aboard(), lyaw: P.deck ? P.yaw - yawOf(P.deck.O) : undefined }
-    this.camera(dt); this.workshop.update(dt); this.bilge.update(dt); this.gadgets.update(dt); this.hearing.update(dt); this.pilot.panel(dt)
+    this.camera(dt); this.workshop.update(dt); this.bilge.update(dt); this.gadgets.update(dt); this.trails.update(dt); this.hearing.update(dt); this.pilot.panel(dt)
     this.stream.update(eye, this.r.q.viewDistance, this.session.hosting ? [...this.session.players.values()].filter((p) => p.pid !== this.session.pid) : [])
     if (ed.on) this.editor.update(dt)
     else this.interact(dt)
@@ -1229,7 +1231,7 @@ export class Game {
     if (this.dead) return
     if (this.ready) { this.keep(true); void this.autoThumb() }
     this.dead = true; cancelAnimationFrame(this.raf); this.off.forEach((f) => f()); this.unlock(); void this.session.leave().catch(() => {})
-    this.map.dispose(); this.gadgets.dispose(); this.bilge.dispose(); this.workshop.dispose(); this.motion.dispose(); this.editor.dispose(); this.survive.dispose(); this.cast.dispose(); this.hand.dispose(); this.stream.stop(); this.worker.terminate(); this.r.dispose(); sound.quiet()
+    this.map.dispose(); this.gadgets.dispose(); this.trails.dispose(); this.bilge.dispose(); this.workshop.dispose(); this.motion.dispose(); this.editor.dispose(); this.survive.dispose(); this.cast.dispose(); this.hand.dispose(); this.stream.stop(); this.worker.terminate(); this.r.dispose(); sound.quiet()
     if (!guest) void rpc('bb_pulse', { p_game: null }).catch(() => {})
     resetHud()
   }

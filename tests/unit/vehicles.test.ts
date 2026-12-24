@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { keepGlue } from '../../src/engine/fine'
+import { flues } from '../../src/works/flues'
 import { posKey } from '../../src/engine/world'
 import { ASSETS } from '../../src/game/editor/assets'
 import '../../src/game/editor/presets'
@@ -80,5 +81,19 @@ describe('several vehicles in one preset', () => {
   it('small blocks keep their glue when they are changed, and lose it with the last of them', () => {
     const had = new Map([[1, { g: 5 }], [2, { g: 9 }]]), l = keepGlue<{ g?: number; bits?: string }>([[1, { bits: 'a' }], [2, null], [3, { bits: 'b' }]], (k) => had.get(k), (k) => k === 2)
     expect(l).toEqual([[1, { bits: 'a', g: 5 }], [2, null], [3, { bits: 'b' }]])
+  })
+})
+
+describe('smoke', () => {
+  const out = async (id: string, name: string) => { const g = await garage(id), r = g.rigs.find((q) => q.name === name)!, c = g.k.rigs.of(r), l = flues(g.k.w, c), e = c.list('steam_engine', 'combustion_engine').map((i) => c.pos(i)); return { g, r, l, e, high: Math.max(...e.map((p) => p[1])) } }
+  it('leaves through chimneys, funnels and upright pipes', T, async () => {
+    const train = await out('steam_train', 'Locomotive'); expect(train.l.length).toBe(1); expect(train.l[0][1]).toBeGreaterThan(train.high + 3)
+    const truck = await out('truck_and_trailer', 'Truck'); expect(truck.l.length).toBe(2)
+    const car = await out('roadster', 'Roadster'); expect(car.l).toEqual([])
+    const plane = await out('cargo_plane', 'Cargo plane'); expect(plane.l).toEqual([])
+  })
+  it('engines run while somebody drives, and stand still otherwise', T, async () => {
+    const g = await garage('roadster', { before: field(-100) }), { k, r } = g; k.go(1); const c = k.rigs.of(r), e = posKey(...c.pos(c.list('combustion_engine')[0]))
+    expect(k.works.effort(e, 'combustion_engine')).toBe(-1); g.drive(r); g.ctl(); k.go(0.5); expect(k.works.effort(e, 'combustion_engine')).toBeGreaterThanOrEqual(0); g.ctl({ gas: 1 }); k.go(1); expect(k.works.effort(e, 'combustion_engine')).toBeGreaterThan(0.2)
   })
 })

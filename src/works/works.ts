@@ -131,6 +131,11 @@ export class Works {
     const l: number[] = []; if (oil) l.push(all ? (have / all) * 100 : 0); if (steam) l.push((fire / steam) * 100); if (motor && cells) l.push((bat / cells) * 100)
     return l.length ? Math.min(...l) : null
   }
+  /** How hard an engine works, 0–1, or −1 while it stands still. Aboard a vehicle it idles as long as somebody drives. */
+  effort(k: number, key: string): number {
+    const v = this.val(k); if ((v !== undefined && Math.abs(v) < 0.5) || !this.power.fueled(k, key, this.s.meta.get(k))) return -1
+    const l = this.power.load.get(k) ?? 0, r = this.root(k); return l > 0.01 || (r && r.kind !== 'part' ? r.live.driver : Math.abs(this.power.turn(k)) > 0.03) ? l : -1
+  }
   /** The vehicle a machine is on. */
   root(k: number): Rig | null { const p = keyPos(k), r = this.s.rigs.at(p[0], p[2]); return r ? this.s.rigs.root(r) : null }
   /** Is this hub a wheel or a propeller of a vehicle? */

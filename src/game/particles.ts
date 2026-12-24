@@ -29,7 +29,11 @@ const any = <T>(l: T[]) => l[Math.floor(Math.random() * l.length)], sway = () =>
 export class Particles {
   /** Where a place really is; blocks of moving things are given by their place in the yard. */
   where: (x: number, y: number, z: number) => [number, number, number] = (x, y, z) => [x, y, z]
-  private N = 1100
+  private N = 2600
+  /** Speed that new ones are given on top of their own, in blocks a second. */
+  drift: [number, number, number] | null = null
+  /** How much longer than usual new ones last. */
+  stay = 1
   private pos = new Float32Array(this.N * 3)
   private col = new Float32Array(this.N * 4)
   /** Kind, share of its life left, a number of its own, and the tile it is cut from. */
@@ -52,11 +56,11 @@ export class Particles {
     for (let i = 0; i < n; i++) {
       const k = this.head; this.head = (this.head + 1) % this.N
       const t = (kind === 'chip' ? 0.85 + Math.random() * 0.3 : 0.75 + Math.random() * 0.4) * light, lin = (v: number) => (v / 255) ** 2.2 * t
-      this.pos.set([x + sway() * spread, y + sway() * spread, z + sway() * spread], k * 3); this.vel.set([sway() * side, up * (0.4 + Math.random()), sway() * side], k * 3)
+      this.pos.set([x + sway() * spread, y + sway() * spread, z + sway() * spread], k * 3); const D = this.drift; this.vel.set([sway() * side + (D ? D[0] : 0), up * (0.4 + Math.random()) + (D ? D[1] : 0), sway() * side + (D ? D[2] : 0)], k * 3)
       this.col.set(c ? [t, t, t, size * (0.6 + Math.random() * 0.8)] : [lin(rgb[0]), lin(rgb[1]), lin(rgb[2]), size * (0.6 + Math.random() * 0.8)], k * 4)
-      this.look.set([l, 1, (c ? any(c) : 0) + Math.random() * 0.999, tile], k * 4); this.life[k] = this.span[k] = w[2] + Math.random() * w[3]
+      this.look.set([l, 1, (c ? any(c) : 0) + Math.random() * 0.999, tile], k * 4); this.life[k] = this.span[k] = (w[2] + Math.random() * w[3]) * this.stay
     }
-    this.live = Math.max(this.live, w[2] + w[3] + 0.1)
+    this.live = Math.max(this.live, (w[2] + w[3]) * this.stay + 0.1)
   }
   /** A lick of fire, now and then with a spark or a wisp of smoke. */
   flame(x: number, y: number, z: number, r: number) { const k = Math.random(); if (k < 0.72) this.emit(x, y, z, [255, 170, 60], 1, r, 1.1, 0.2, 2, 0.35, 'flame'); else if (k < 0.86) this.emit(x, y, z, [255, 190, 80], 1, r, 2.6, 0.06, 2.6, 1.2, 'spark'); else this.smoke(x, y + 0.2, z, 1, r, 0.2) }
