@@ -3,7 +3,7 @@ import { guest, seat } from './seat'
 import * as THREE from 'three'
 import { rpc, type Rules } from '../backend'
 import type { Avatar } from '../content/avatar'
-import { B, BOXES, boxesOf, connectMask, defOf, FLUID, isLava, isWater, POTTED, SOLID } from '../content/blocks'
+import { B, BOXES, boxesOf, connectMask, defOf, dyedAs, FLUID, isLava, isWater, POTTED, SOLID } from '../content/blocks'
 import { flagCost, flagId, flagWools, type Flag } from '../content/flags'
 import { emojify } from '../content/emoji'
 import { RESTING } from '../content/emotes'
@@ -690,7 +690,7 @@ export class Game {
     if (usable(h.state) && d.base !== 'lamp') { this.session.send({ t: 'use', ...at }); this.swing(); return true }
     if (d.key === 'grave' && !this.grave(h)) { if (!this.session.can) return false; this.editSign(h.x, h.y, h.z, this.session.metaAt(h.x, h.y, h.z) ?? {}); return true }
     if (BOXES.has(d.key)) { this.session.send({ t: 'open', ...at }); return true }
-    if (d.key === 'seat') { if (this.pilot.at !== posKey(h.x, h.y, h.z)) this.pilot.sit(h.x, h.y, h.z); return true }
+    if (d.key === 'seat') { const dye = this.inv.held?.id, to = this.session.can && dye?.startsWith('dye_') ? dyedAs(h.state, dye.slice(4)) : null; if (to !== null && to !== h.state) return false; if (this.pilot.at !== posKey(h.x, h.y, h.z)) this.pilot.sit(h.x, h.y, h.z); return true }
     if (d.key === 'steam_engine' && BURNS[this.inv.held?.id ?? '']) { this.session.send({ t: 'stoke', k: posKey(h.x, h.y, h.z), id: this.inv.held!.id }); if (this.mode === 'survival') this.inv.use(this.inv.selected); sound.fx('fire', this.workshop.at(h), 0.6); this.swing(); return true }
     if (this.workshop.open(h)) return true
     if (d.key === 'crank') return true

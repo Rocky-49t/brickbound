@@ -14,8 +14,24 @@ const car = (k: K, z = 0) => { k.build((put) => { k.box(put, -1, Y + 1, z - 3, 1
 /** A trailer with a coupling at its front. */
 const trailer = (k: K, z: number) => { k.build((put) => { k.box(put, -1, Y + 1, z, 1, Y + 1, z + 5, B.oak_planks); for (const q of [0, 1]) for (const x of [-2, 2]) put(x, Y + 1, z + 2 + q * 2, B.wheel); put(0, Y + 1, z - 1, S('coupling', 5)); put(0, Y + 1, z + 6, S('coupling', 4)); put(0, Y + 2, z + 3, S('helm', 2)) }); return k.launch(0, Y + 2, z + 3) }
 const ride = (k: K, r: Rig) => { const c = k.rigs.of(r), i = c.list('seat')[0]; Object.assign(k.who, { x: r.P[0], y: r.P[1], z: r.P[2], flags: 0 }); k.fleet.sit(k.who, ...c.pos(i)) }
+/** The blocks of one kind on a vehicle, seen from its helm, moving parts included. */
+const seen = (k: K, r: Rig, key: string) => { const c = k.rigs.of(r), h = c.pos(c.list('helm')[0]); return k.rigs.family(r).flatMap((q) => { const o = k.rigs.of(q); return o.list(key).map((i) => { const p = o.pos(i), w = r.local(...q.real(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5)); return [0, 1, 2].map((j) => Math.round((w[j] - h[j] - 0.5) * 10) / 10) }) }).sort((a, b) => a[2] - b[2]) }
 const gap = (k: K) => k.s.ties.list.map((t: any) => len(sub(t.ra.real(...t.pa), t.rb.real(...t.pb))))
 
+describe('movers aboard', () => {
+  it('what a piston pushed out stays out: driving, set down, launched again, and it still comes back in', async () => {
+    const k = await kit(); k.go(0.1); const pis = at(0, Y + 2, 0), lev = at(1, Y + 2, 0)
+    k.build((put) => { put(0, Y + 2, 0, S('piston', 2)); put(0, Y + 3, 0, S('chest', 2)); put(1, Y + 2, 0, S('lever', 2)) }); k.s.worldMeta([[lev, { links: [pis] }], [pis, { cfg: { to: 2 } }]])
+    const r = car(k); k.go(1); expect(seen(k, r, 'chest')).toEqual([[0, 1, 2]])
+    const flip = (q: Rig) => { const c = k.rigs.of(q), [x, y, z] = c.pos(c.list('helm')[0]), p: [number, number, number] = [x + 1, y, z + 2]; expect(k.key(...p)).toBe('lever'); k.build((put) => put(...p, k.w.get(...p) ^ 8)) }
+    flip(r); k.go(1.5); expect(seen(k, r, 'chest')).toEqual([[0, 3, 2]])
+    ride(k, r); k.s.ctl = { ...GAS }; k.go(4); expect(r.P[2]).toBeLessThan(-6); expect(seen(k, r, 'chest')).toEqual([[0, 3, 2]])
+    k.s.ctl = { ...GAS, gas: 0, brake: 1 }; k.go(3); k.fleet.stand(k.who); k.go(1); const c = k.rigs.of(r), hp = c.pos(c.list('helm')[0]), [X, , Z] = r.real(hp[0] + 0.5, hp[1] + 0.5, hp[2] + 0.5).map(Math.floor); expect(k.fleet.dock(k.who, r)).toBe(true); k.go(1); expect(k.rigs.size).toBe(0)
+    let h: number[] | null = null; for (let z = Z - 3; z <= Z + 3; z++) for (let x = X - 3; x <= X + 3; x++) for (let y = Y; y < Y + 5; y++) if (k.key(x, y, z) === 'helm') h = [x, y, z]
+    expect(h && k.key(h[0], h[1] + 3, h[2] + 2)).toBe('chest'); const again = k.launch(...(h as [number, number, number])); k.go(1); expect(seen(k, again, 'chest')).toEqual([[0, 3, 2]])
+    flip(again); k.go(2); expect(seen(k, again, 'chest')).toEqual([[0, 1, 2]])
+  })
+})
 describe('couplings', () => {
   it('join by themselves, and a car pulls two trailers around a bend', async () => {
     const k = await kit(); k.go(0.1); const a = car(k), b = trailer(k, 6), c = trailer(k, 14); k.go(1.5)
