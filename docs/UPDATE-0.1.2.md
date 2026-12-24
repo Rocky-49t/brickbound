@@ -19,9 +19,11 @@ Notes under an item say how it was done or what to know about it.
   - 1.3 times, slider "Biome size"
 - [x] W7 Oceans a bit more common and larger by default
   - sea share about 32 to 38 %, slider "Oceans"
-- [ ] W8 Explored map saves properly across sessions and loads efficiently
+- [x] W8 Explored map saves properly across sessions and loads efficiently
+  - pictures are stored while playing, gaps are found and filled, overviews for far zoom, old pictures leave memory
 - [x] W9 Entities (villagers!) must not vanish when you leave an area and come back, or after the game closes and resumes
-- [ ] W10 Rain, snow etc. must not go through blocks visually
+- [x] W10 Rain, snow etc. must not go through blocks visually
+  - height map of roofs around the camera; visible streaks, flakes and splashes
 
 ## Creatures, trading, riding
 - [x] C1 Trading: right-click on villager must not open the browser menu

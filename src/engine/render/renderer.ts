@@ -102,11 +102,12 @@ export class Renderer {
     uFog: { value: new THREE.Vector2(100, 256) }, uTiles: { value: null as THREE.Texture | null }, uBumps: { value: null as THREE.Texture | null },
     uShadow: { value: null as THREE.Texture | null }, uShadowMat: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) }, uCascade: { value: new THREE.Vector4() },
     uCascades: { value: 0 }, uShadowTexel: { value: 1 / 2048 }, uBright: { value: 0.03 }, uLamps: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uLampCount: { value: 0 }, uAlpha: { value: 1 }, uHeldLight: { value: new THREE.Vector2(1, 0) },
-    uTint: { value: null as THREE.Texture | null }, uOrigin: { value: v3() }, uMedium: { value: new THREE.Vector4() }, uDeep: { value: 0 }, uPhase: { value: 0 }, uCloudH: { value: 230 }, uInvVP: { value: new THREE.Matrix4() }, uClouds: { value: 1 }, uScale: { value: 500 }, uSnow: { value: 0 }, uSceneDepth: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2(1, 1) },
+    uTint: { value: null as THREE.Texture | null }, uOrigin: { value: v3() }, uMedium: { value: new THREE.Vector4() }, uDeep: { value: 0 }, uPhase: { value: 0 }, uCloudH: { value: 230 }, uInvVP: { value: new THREE.Matrix4() }, uClouds: { value: 1 }, uScale: { value: 500 }, uSnow: { value: 0 }, uRoof: { value: null as THREE.Texture | null }, uSceneDepth: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2(1, 1) },
   }
   mat!: Record<'solid' | 'cut' | 'blend' | 'dSolid' | 'dCut' | 'fSolid' | 'fCut' | 'fBlend' | 'dFine', THREE.RawShaderMaterial>
   private sky: THREE.Mesh
-  private rain: THREE.LineSegments
+  private rain: THREE.Mesh
+  private splash: THREE.Points
   private rt!: THREE.WebGLRenderTarget
   private ldr!: THREE.WebGLRenderTarget
   private ao!: THREE.WebGLRenderTarget
@@ -150,12 +151,16 @@ export class Renderer {
     this.chunkRoot.updateMatrixWorld = () => {} // chunk matrices are set by hand
     this.scene.add(this.sky, this.root); this.root.add(this.chunkRoot, this.models); this.over.add(this.overlay)
 
-    const N = 2600, rp = new Float32Array(N * 8)
-    for (let i = 0; i < N; i++) { const a = [Math.random(), Math.random(), Math.random()]; rp.set([...a, 0, ...a, 1], i * 8) }
-    const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(rp, 4))
-    this.rain = new THREE.LineSegments(rg, this.raw(S.RAIN_VS, S.RAIN_FS, { transparent: true, depthWrite: false }))
+    const N = 2600, rp = new Float32Array(N * 16)
+    for (let i = 0; i < N; i++) { const a = [Math.random(), Math.random(), Math.random()]; for (let c = 0; c < 4; c++) rp.set([...a, c], i * 16 + c * 4) }
+    const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(rp, 4)); rg.setIndex(Array.from({ length: N * 6 }, (_, i) => Math.floor(i / 6) * 4 + [0, 1, 3, 0, 3, 2][i % 6]))
+    this.rain = new THREE.Mesh(rg, this.raw(S.RAIN_VS, S.RAIN_FS, { transparent: true, depthWrite: false, side: THREE.DoubleSide }))
     this.rain.frustumCulled = false; this.rain.renderOrder = 20; this.rain.visible = false
     this.scene.add(this.rain)
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(700 * 3).map(() => Math.random()), 3))
+    this.splash = new THREE.Points(sg, this.raw(S.SPLASH_VS, S.RAIN_FS, { transparent: true, depthWrite: false })); this.splash.frustumCulled = false; this.splash.renderOrder = 20; this.splash.visible = false
+    this.scene.add(this.splash)
+    const rt = (this.roof = new THREE.DataTexture(new Float32Array(64 * 64), 64, 64, THREE.RedFormat, THREE.FloatType)); rt.needsUpdate = true; this.u.uRoof.value = rt
     for (const [k, fs] of Object.entries({ ssao: S.SSAO_FS, blur: S.BLUR_FS, shaft: S.SHAFT_FS, down: S.DOWN_FS, up: S.UP_FS, final: S.FINAL_FS, fxaa: S.FXAA_FS })) {
       this.pass[k] = new THREE.RawShaderMaterial({
         glslVersion: THREE.GLSL3, vertexShader: S.FULL_VS, fragmentShader: fs, depthTest: false, depthWrite: false,
@@ -381,8 +386,25 @@ export class Renderer {
     U.uAmb.value.copy(v3(0.085, 0.11, 0.2)).lerp(v3(0.45, 0.53, 0.66), day).lerp(v3(0.5, 0.4, 0.43), dusk * 0.4 * day).multiplyScalar(1 - R * 0.25)
     U.uNight.value = 1 - THREE.MathUtils.smoothstep(y, -0.2, 0.02)
     U.uRain.value = R
-    this.rain.visible = R > 0.05
+    this.rain.visible = R > 0.05; this.splash.visible = R > 0.05 && this.weather !== 'snow'
     U.uSnow.value = this.weather === 'snow' ? 1 : this.weather === 'rain' ? 0 : U.uSnow.value
+  }
+
+  /** How high the topmost thing that stops rain reaches at a place, or less than 0 while that is not known. Set by the game. */
+  roofAt: ((x: number, z: number) => number) | null = null
+  private roof!: THREE.DataTexture
+  private roofOf = new Float64Array(64 * 64).fill(NaN)
+  private roofNext = 0
+  /** Keeps the heights around the camera at which rain and snow end. A few are looked at again each time, as people build. */
+  private shelter() {
+    if (!this.roofAt || !this.rain.visible) return
+    const d = this.roof.image.data as unknown as Float32Array, X = Math.floor(this.at.x), Z = Math.floor(this.at.z), look = (x: number, z: number) => {
+      const i = ((z & 63) << 6) | (x & 63), h = this.roofAt!(x, z)
+      this.roofOf[i] = h < 0 ? NaN : x * 1e7 + z
+      if (d[i] !== h) { d[i] = h; this.roof.needsUpdate = true }
+    }
+    for (let z = Z - 26; z <= Z + 26; z++) for (let x = X - 26; x <= X + 26; x++) if (this.roofOf[((z & 63) << 6) | (x & 63)] !== x * 1e7 + z) look(x, z)
+    for (let n = 0; n < 90; n++) { const i = (this.roofNext = (this.roofNext + 1) % 2809); look(X - 26 + (i % 53), Z - 26 + Math.floor(i / 53)) }
   }
 
   private drawPass(m: THREE.RawShaderMaterial, target: THREE.WebGLRenderTarget | null) {
@@ -449,6 +471,7 @@ export class Renderer {
     this.recenter()
     const p = this.camera.position, x = p.x, z = p.z
     this.at.copy(p); p.x -= this.origin.x; p.z -= this.origin.z; this.camera.updateMatrixWorld()
+    this.shelter()
     const timed = this.clock()
     this.draw(time)
     if (timed) (this.gl.getContext() as WebGL2RenderingContext).endQuery(timed)
@@ -586,6 +609,6 @@ export class Renderer {
   dispose() {
     this.clearChunks(); this.land.dispose(); this.probe.dispose()
     for (const t of [this.rt, this.ldr, this.ao, this.ao2, this.shaft, this.shadow, ...this.bloom]) t?.dispose()
-    this.tiles.dispose(); this.tint.dispose(); this.gl.dispose(); this.gl.forceContextLoss()
+    this.tiles.dispose(); this.tint.dispose(); this.roof.dispose(); this.gl.dispose(); this.gl.forceContextLoss()
   }
 }

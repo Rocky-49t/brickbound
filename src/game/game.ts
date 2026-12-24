@@ -3,7 +3,7 @@ import { guest, seat } from './seat'
 import * as THREE from 'three'
 import { rpc, type Rules } from '../backend'
 import type { Avatar } from '../content/avatar'
-import { B, BOXES, boxesOf, connectMask, defOf, isLava, isWater, POTTED, SOLID } from '../content/blocks'
+import { B, BOXES, boxesOf, connectMask, defOf, FLUID, isLava, isWater, POTTED, SOLID } from '../content/blocks'
 import { flagCost, flagId, flagWools, type Flag } from '../content/flags'
 import { emojify } from '../content/emoji'
 import { MOB } from '../content/mobs'
@@ -41,6 +41,9 @@ import { Tiny } from './tiny'
 import { censor } from './words'
 
 /** Steps taken, one after the other, when a computer cannot keep up. */
+let tops: Float32Array | null = null
+/** How much of its cell each block fills from below, for those that keep rain out; 0 for the rest. */
+const shelter = () => (tops ??= Float32Array.from(SOLID, (v, s) => (v || FLUID[s] ? Math.max(...boxesOf(s).map((b) => b[4])) / 16 : 0)))
 const SHARP = [1, 0.88, 0.76, 0.68, 0.6, 0.54], REACH = [1, 0.84, 0.7, 0.58, 0.5]
 /** Eases the picture in two ways: `p` is about pixels, for a slow graphics card, `d` about how much there is to draw. */
 const eased = (q: Quality, [p, d]: [number, number]): Quality => ({
@@ -150,6 +153,7 @@ export class Game {
     this.stream.onDrop = (x, z) => this.session.sim?.dropped(x, z)
     this.stream.onDone = (n) => this.cast.shown(n)
     this.inv.changed = () => this.invChanged()
+    this.r.roofAt = (x, z) => { const w = this.session.world; if (!w.has(x, z)) return -1; const y = w.top(x, z, shelter()); return y + shelter()[w.get(x, y, z)] }
     this.inv.boxed = () => { if (this.box) { this.box.m.items = this.inv.boxItems(); this.box.dirty = true } }
     this.inv.crafted = () => sound.ui('pop')
     const on = this.p.on
@@ -190,7 +194,7 @@ export class Game {
     this.mode = rec?.mode ?? (R.mode === 'survival' ? 'survival' : 'creative')
     if (rec?.pos && (this.mode === 'survival' || this.session.def.type === 'standard') && this.session.world.inside(Math.floor(rec.pos[0]), 1, Math.floor(rec.pos[2]))) { this.p.put(rec.pos[0], rec.pos[1], rec.pos[2]); this.p.yaw = rec.pos[3] || 0 }
     this.ways = rec?.ways ?? (R.waypoints ?? []).map((w, i) => ({ id: i + 1, name: w.name, x: w.pos[0], y: w.pos[1], z: w.pos[2], color: '#f5c04f' }))
-    this.map.load(rec?.seen)
+    this.map.load(rec?.seen); void this.map.recall()
     this.loadInv(rec)
     this.survive.load(rec)
     if (rec?.size && this.mode === 'creative') this.tiny.restore(rec.size)
@@ -899,7 +903,7 @@ export class Game {
     this.shake = Math.max(0, this.shake - dt * 2.2)
     this.glow(); this.mist(dt)
     if (this.shown) this.r.render(this.time)
-    if ((this.mapT += dt) > 0.12) { this.mapT = 0; if (this.rules.map !== false && !ed.on) this.map.update(b.x, b.z, this.r.q.viewDistance); if (this.map.sketching) this.map.sketch() }
+    if ((this.mapT += dt) > 0.12) { this.mapT = 0; if (this.rules.map !== false && !ed.on) this.map.update(b.x, b.z, this.r.q.viewDistance); this.map.tend(hud.screen === 'map' ? 14 : 2) }
     if (now - this.uiT > 180) { this.uiT = now; this.ui(now) }
   }
   /** Lifts the mist as the land around grows, and lets it fall again after a jump to somewhere else. */

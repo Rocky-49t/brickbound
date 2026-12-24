@@ -745,20 +745,44 @@ export const POINT_FS = /* glsl */ `
 ${COMMON}
 ${SKYFN}
 in vec4 vC; in vec3 vWorld; out vec4 o; void main() { o = vec4(applyFog(vC.rgb, vWorld), 1.0); }`
+/** Rain and snow end at the first thing in their way: \`uRoof\` holds how high each column of blocks around the camera reaches. */
+const ROOF = /* glsl */ `
+uniform sampler2D uRoof;
+float roof(vec2 p) { ivec2 c = ivec2(floor(p + uOrigin.xz)); return texelFetch(uRoof, ivec2(c.x & 63, c.y & 63), 0).r; }
+`
 export const RAIN_VS = /* glsl */ `
 ${COMMON}
 uniform mat4 viewMatrix, projectionMatrix; uniform float uSnow;
 in vec4 position; out float vA;
+${ROOF}
 void main() {
-  float speed = mix(58.0, 7.0, uSnow); vec3 box = vec3(48.0, 40.0, 48.0);
-  vec3 p = position.xyz * box; p.y -= uTime * speed * (0.85 + 0.3 * fract(position.x * 37.0));
+  float speed = mix(46.0, 5.0, uSnow), h = fract(position.x * 37.0), len = mix(0.9 + h * 0.7, 0.075, uSnow); vec3 box = vec3(40.0, 36.0, 40.0);
+  vec3 p = position.xyz * box; p.y -= uTime * speed * (0.85 + 0.3 * h);
   if (uSnow > 0.5) p.xz += vec2(sin(uTime + position.x * 60.0), cos(uTime * 0.8 + position.z * 60.0));
   p = mod(p - uCam, box) - box * 0.5 + uCam;
-  p.y += position.w * mix(1.5, 0.14, uSnow); p.x += position.w * 0.08;
-  vA = smoothstep(24.0, 8.0, distance(p.xz, uCam.xz));
-  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  float top = roof(p.xz), under = step(top, p.y + len), right = mod(position.w, 2.0) - 0.5, up = floor(position.w * 0.5);
+  vec2 to = p.xz - uCam.xz; float far = max(length(to), 0.001);
+  p.y = max(p.y + up * len, top); p.x += up * 0.06 * (1.0 - uSnow);
+  p.xz += vec2(-to.y, to.x) / far * right * mix(0.011 + far * 0.0011, 0.075 + far * 0.0008, uSnow); // never thinner than about a pixel
+  vA = smoothstep(20.0, 9.0, far) * smoothstep(0.5, 1.6, far) * mix(1.0 - up * 0.75, 1.0, uSnow);
+  gl_Position = under > 0.5 ? projectionMatrix * viewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+}`
+/** Drops bursting where they land. */
+export const SPLASH_VS = /* glsl */ `
+${COMMON}
+uniform mat4 viewMatrix, projectionMatrix; uniform float uSnow, uScale;
+in vec3 position; out float vA;
+${ROOF}
+void main() {
+  float t = uTime * 2.6 + position.z * 7.0, n = floor(t), k = fract(t); // each lives for a moment, then lands elsewhere
+  vec2 r = fract(position.xy * 97.0 + n * vec2(0.618, 0.387)), p = mod(r * 32.0 - uCam.xz, 32.0) - 16.0 + uCam.xz;
+  float top = roof(p), a = position.z * 6.2832 * 13.0; vec2 q = p + vec2(cos(a), sin(a)) * k * 0.12;
+  if (roof(q) == top) p = q;
+  vec4 v = viewMatrix * vec4(p.x, top + 0.02 + 0.5 * k * (1.0 - k), p.y, 1.0);
+  vA = (1.0 - k) * smoothstep(16.0, 9.0, distance(p, uCam.xz)) * 1.6;
+  gl_Position = top < 1.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * v; gl_PointSize = max(1.0, 0.045 * uScale / max(-v.z, 0.1));
 }`
 export const RAIN_FS = /* glsl */ `
 ${COMMON}
 uniform float uSnow; in float vA; out vec4 o;
-void main() { o = vec4(mix(uAmb * vec3(0.8, 0.95, 1.2), uAmb * 1.7, uSnow), vA * mix(0.32, 0.9, uSnow)); }`
+void main() { o = vec4(mix(uAmb * vec3(1.25, 1.4, 1.65), uAmb * 1.7, uSnow), vA * mix(0.62, 0.9, uSnow)); }`

@@ -8,7 +8,10 @@ import { chunkPos } from '../engine/world'
 
 const T = 256, TC = T / CS // pixels and columns per tile
 const RC = 32 // columns per region of the explored set
-interface Tile { c: HTMLCanvasElement; g: CanvasRenderingContext2D; dirty: number; loaded: Promise<void> | null; done: Uint8Array }
+const OV = 4 // tiles across an overview, which shows them at a quarter of their size
+const FAR = 0.35 // pixels per block below which overviews are drawn
+const ROOM = 96 // pictures kept in memory once nobody looks at them
+interface Tile { c: HTMLCanvasElement; g: CanvasRenderingContext2D; dirty: number; since: number; loaded: Promise<void> | null; done: Uint8Array; used: number }
 export interface Mark { x: number; z: number; color: string; name?: string; yaw?: number; me?: boolean; kind: 'player' | 'way' | 'bed' }
 
 const hex = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]
@@ -20,8 +23,9 @@ const colorOf = (s: number) => { let c = flat.get(s >> 6); if (!c) { const d = d
 const sm = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v)
 
 /**
- * The world from above. Pictures are painted from loaded land and kept in this browser; which columns someone has
- * walked near is kept with the world, so the map returns on another computer as a rougher sketch.
+ * The world from above. Pictures are painted from loaded land and kept in this browser while playing; which columns
+ * someone has walked near is kept with the world, so the map returns on another computer as a rougher sketch.
+ * Seen from far away, overviews stand in for the many pictures they are made of.
  */
 export class WorldMap {
   private tiles = new Map<string, Tile>()
@@ -45,12 +49,27 @@ export class WorldMap {
     let a = this.seen.get(k)
     if (!a) { if (!set) return false; this.seen.set(k, (a = new Uint8Array((RC * RC) / 8))) }
     const had = !!(a[i >> 3] & (1 << (i & 7)))
-    if (set && !had) { a[i >> 3] |= 1 << (i & 7); this.fresh = true }
+    if (set && !had) { a[i >> 3] |= 1 << (i & 7); this.fresh = this.news = true; this.note(cx, cz) }
     return had
   }
+  /** Tiles and overviews with something explored in them. */
+  private some = new Set<string>()
+  private note(cx: number, cz: number) { const x = Math.floor(cx / TC), z = Math.floor(cz / TC); this.some.add(`${x},${z}`); this.some.add(`o${Math.floor(x / OV)},${Math.floor(z / OV)}`) }
   known(x: number, z: number) { return this.bit(x >> 5, z >> 5, false) }
   save() { return [...this.seen].map(([k, a]) => k + ':' + btoa(String.fromCharCode(...a))).join(';') }
-  load(s = '') { for (const e of s.split(';')) { const [k, d] = e.split(':'); if (!d) continue; const b = Uint8Array.from(atob(d), (c) => c.charCodeAt(0)), a = this.seen.get(k); if (a) b.forEach((v, i) => (a[i] |= v)); else if (b.length === (RC * RC) / 8) this.seen.set(k, b) } this.rev++ }
+  load(s = '') {
+    for (const e of s.split(';')) {
+      const [k, d] = e.split(':'); if (!d) continue
+      let b: Uint8Array; try { b = Uint8Array.from(atob(d), (c) => c.charCodeAt(0)) } catch { continue }
+      if (b.length !== (RC * RC) / 8) continue
+      const a = this.seen.get(k), [rx, rz] = k.split(',').map(Number)
+      if (a) b.forEach((v, i) => (a[i] |= v)); else this.seen.set(k, b)
+      for (let i = 0; i < RC * RC; i++) if (b[i >> 3] & (1 << (i & 7))) this.note(rx * RC + (i % RC), rz * RC + Math.floor(i / RC))
+    }
+    this.rev++
+  }
+  /** What this browser remembers, in case the world was last saved before the latest steps. */
+  async recall() { const db = await this.db; if (db) await new Promise<void>((ok) => { const r = db.transaction('t').objectStore('t').get(this.key + '|seen'); r.onsuccess = () => { if (typeof r.result === 'string') this.load(r.result); ok() }; r.onerror = () => ok() }) }
 
   // ------------------------------------------------------------ painting
   /** Called every few frames: notes what is near and paints a little. */
@@ -69,31 +88,72 @@ export class WorldMap {
   column(cx: number, cz: number) { if (this.bit(cx, cz, false)) this.ask(cx, cz) }
   edited(b: Batch) { if (b.size > 300) { for (const k of b.keys()) { const [x, , z] = chunkPos(k); if (this.bit(x, z, false)) this.ask(x, z) } return } for (const k of b.keys()) { const [x, , z] = chunkPos(k); this.column(x, z) } }
 
-  private tile(tx: number, tz: number): Tile {
-    const k = `${tx},${tz}`
+  /** One picture, or the overview `o` of sixteen. */
+  private tile(tx: number, tz: number, o = ''): Tile {
+    const k = `${o}${tx},${tz}`
     let t = this.tiles.get(k)
     if (!t) {
       const c = document.createElement('canvas'); c.width = c.height = T
-      t = { c, g: c.getContext('2d')!, dirty: 0, loaded: null, done: new Uint8Array(TC * TC) }
+      t = { c, g: c.getContext('2d')!, dirty: 0, since: 0, loaded: null, done: new Uint8Array(o ? 0 : TC * TC), used: 0 }
       this.tiles.set(k, t)
-      const q = t
+      const q = t, across = o ? TC * OV : TC, px = T / across
       q.loaded = this.read(k).then((img) => {
-        if (img) { q.g.globalCompositeOperation = 'destination-over'; q.g.drawImage(img, 0, 0); q.g.globalCompositeOperation = 'source-over' } else for (let z = 0; z < TC; z++) for (let x = 0; x < TC; x++) if (this.bit(tx * TC + x, tz * TC + z, false)) this.rough.push([tx * TC + x, tz * TC + z])
+        if (img) { q.g.globalCompositeOperation = 'destination-over'; q.g.drawImage(img, 0, 0); q.g.globalCompositeOperation = 'source-over'; img.close() }
+        // Explored land the picture does not show yet, because it was painted elsewhere or the game closed too soon.
+        const d = q.g.getImageData(0, 0, T, T).data, again = new Set<string>()
+        for (let z = 0; z < across; z++) for (let x = 0; x < across; x++) {
+          if (d[((z + 0.5) * px * T + (x + 0.5) * px) * 4 + 3] > 250 || !this.bit(tx * across + x, tz * across + z, false)) continue
+          if (o) again.add(`${Math.floor(x / TC) + tx * OV},${Math.floor(z / TC) + tz * OV}`); else this.rough.push([tx * TC + x, tz * TC + z])
+        }
+        for (const e of again) this.lack.add(e)
         this.rev++; q.loaded = null
-      })
+      }, () => { q.loaded = null })
     }
+    t.used = performance.now()
     return t
+  }
+  /** Pictures an overview is still waiting for. */
+  private lack = new Set<string>()
+  private touch(t: Tile) { t.dirty++; if (!t.since) t.since = performance.now(); this.rev++ }
+  /** Copies part of a picture into the overview above it. */
+  private shrink(tx: number, tz: number, t: Tile, x: number, z: number, n: number) {
+    const ox = Math.floor(tx / OV), oz = Math.floor(tz / OV), o = this.tile(ox, oz, 'o'), k = T / OV
+    o.g.imageSmoothingQuality = 'medium'; o.g.drawImage(t.c, x, z, n, n, (tx - ox * OV) * k + x / OV, (tz - oz * OV) * k + z / OV, n / OV, n / OV); this.touch(o)
   }
   private async read(k: string): Promise<ImageBitmap | null> {
     const db = await this.db
     if (!db) return null
     return new Promise((ok) => { const r = db.transaction('t').objectStore('t').get(this.key + '|' + k); r.onsuccess = () => (r.result ? createImageBitmap(r.result as Blob).then(ok, () => ok(null)) : ok(null)); r.onerror = () => ok(null) })
   }
-  /** Writes changed pictures to this browser. */
-  async store() {
+  private async write(k: string, t: Tile) {
     const db = await this.db
     if (!db) return
-    for (const [k, t] of this.tiles) if (t.dirty) { t.dirty = 0; if (t.loaded) await t.loaded; const b = await new Promise<Blob | null>((ok) => t.c.toBlob(ok)); if (b) try { db.transaction('t', 'readwrite').objectStore('t').put(b, this.key + '|' + k) } catch { /* storage is full or blocked */ } }
+    if (t.loaded) await t.loaded
+    t.dirty = t.since = 0
+    const b = await new Promise<Blob | null>((ok) => t.c.toBlob(ok))
+    if (b) try { db.transaction('t', 'readwrite').objectStore('t').put(b, this.key + '|' + k) } catch { /* storage is full or blocked */ }
+  }
+  private async remember() { const db = await this.db; if (!db || !this.news) return; this.news = false; try { db.transaction('t', 'readwrite').objectStore('t').put(this.save(), this.key + '|seen') } catch { /* the same */ } }
+  private news = false
+  /** Writes everything that changed to this browser. */
+  async store() { const all = [...this.tiles].filter(([, t]) => t.dirty); await this.remember(); await Promise.all(all.map(([k, t]) => this.write(k, t))) }
+  private busy = false
+  private last = 0
+  /** Called now and then: writes one changed picture, lets go of those nobody looks at, and fills gaps for `ms`. */
+  tend(ms: number) {
+    const now = performance.now()
+    if (!this.busy && now - this.last > 1500) {
+      this.last = now
+      let old: [string, Tile] | null = null
+      for (const e of this.tiles) if (e[1].dirty && now - e[1].since > 4000 && (!old || e[1].since < old[1].since)) old = e
+      if (old) { this.busy = true; void this.remember().then(() => this.write(old![0], old![1])).finally(() => { this.busy = false }) }
+      if (this.tiles.size > ROOM) for (const [k, t] of [...this.tiles].sort((a, b) => a[1].used - b[1].used)) { if (this.tiles.size <= ROOM * 0.75 || now - t.used < 5000) break; if (!t.dirty && !t.loaded) this.tiles.delete(k) }
+    }
+    if (this.lack.size) { // one picture at a time, so that they do not all sit in memory at once
+      const k = this.lack.values().next().value!, [tx, tz] = k.split(',').map(Number), t = this.tile(tx, tz)
+      if (!t.loaded) { this.lack.delete(k); this.shrink(tx, tz, t, 0, 0, T) }
+    }
+    while (this.rough.length && performance.now() - now < ms) if (!this.sketch()) break
   }
 
   private paint(cx: number, cz: number) {
@@ -133,35 +193,30 @@ export class WorldMap {
       const o = i * 4; d[o] = sm(r); d[o + 1] = sm(g); d[o + 2] = sm(bl); d[o + 3] = 255
     }
     const t = this.tile(Math.floor(cx / TC), Math.floor(cz / TC))
-    t.g.putImageData(img, (cx & (TC - 1)) * CS, (cz & (TC - 1)) * CS); t.done[(cz & (TC - 1)) * TC + (cx & (TC - 1))] = 1; t.dirty++; this.rev++
+    t.g.putImageData(img, (cx & (TC - 1)) * CS, (cz & (TC - 1)) * CS); t.done[(cz & (TC - 1)) * TC + (cx & (TC - 1))] = 1; this.touch(t)
+    this.shrink(Math.floor(cx / TC), Math.floor(cz / TC), t, (cx & (TC - 1)) * CS, (cz & (TC - 1)) * CS, CS)
   }
   private topAt(x: number, z: number, near: number) { let y = Math.min(CY * CS - 1, near + 12); while (y > 0 && y > near - 16) { const s = this.w.get(x, y, z); if (s && defOf(s).shape !== 'cross' && !(variantOf(s) && FLUID[s])) return y; y-- } return near }
   /** Places seen on another computer: a sketch from the shape of the untouched land. */
-  sketch() {
-    const e = this.rough.pop(), g = this.stream.generator()
-    if (!e) return
-    const [cx, cz] = e, t = this.tile(Math.floor(cx / TC), Math.floor(cz / TC)), px = (cx & (TC - 1)) * CS, pz = (cz & (TC - 1)) * CS, n = 8, q = CS / n
-    if (t.done[(cz & (TC - 1)) * TC + (cx & (TC - 1))]) return
+  private sketch() {
+    const g = this.stream.generator()
+    if (!g && this.w.def.type === 'standard') return false
+    const [cx, cz] = this.rough.pop()!, tx = Math.floor(cx / TC), tz = Math.floor(cz / TC), t = this.tile(tx, tz), px = (cx & (TC - 1)) * CS, pz = (cz & (TC - 1)) * CS, n = 8, q = CS / n
+    if (t.done[(cz & (TC - 1)) * TC + (cx & (TC - 1))]) return true
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { t.g.fillStyle = g ? landColor(g.terrain, cx * CS + i * q + 2, cz * CS + j * q + 2, q) : 'rgb(100,164,73)'; t.g.fillRect(px + i * q, pz + j * q, q, q) }
-    this.rev++
+    this.touch(t); this.shrink(tx, tz, t, px, pz, CS)
+    return true
   }
-  get sketching() { return this.rough.length > 0 }
 
   /** Draws the map with (`x`, `z`) in the middle, `zoom` pixels per block and `turn` radians of rotation. */
   draw(g: CanvasRenderingContext2D, W: number, H: number, x: number, z: number, zoom: number, turn = 0) {
     g.save(); g.translate(W / 2, H / 2); g.rotate(turn); g.scale(zoom, zoom); g.translate(-x, -z)
     g.imageSmoothingEnabled = zoom < 1
-    const R = Math.hypot(W, H) / 2 / zoom, hw = turn ? R : W / 2 / zoom, hh = turn ? R : H / 2 / zoom
-    for (let tz = Math.floor((z - hh) / T); tz <= Math.floor((z + hh) / T); tz++) for (let tx = Math.floor((x - hw) / T); tx <= Math.floor((x + hw) / T); tx++) {
-      if (!this.any(tx, tz)) continue
-      g.drawImage(this.tile(tx, tz).c, tx * T, tz * T, T + 0.4 / zoom, T + 0.4 / zoom)
+    const R = Math.hypot(W, H) / 2 / zoom, hw = turn ? R : W / 2 / zoom, hh = turn ? R : H / 2 / zoom, o = zoom < FAR ? 'o' : '', D = o ? T * OV : T
+    for (let tz = Math.floor((z - hh) / D); tz <= Math.floor((z + hh) / D); tz++) for (let tx = Math.floor((x - hw) / D); tx <= Math.floor((x + hw) / D); tx++) {
+      if (this.some.has(`${o}${tx},${tz}`)) g.drawImage(this.tile(tx, tz, o).c, tx * D, tz * D, D + 0.4 / zoom, D + 0.4 / zoom)
     }
     g.restore()
-  }
-  private any(tx: number, tz: number) {
-    if (this.tiles.has(`${tx},${tz}`)) return true
-    for (let z = 0; z < TC; z++) for (let x = 0; x < TC; x++) if (this.bit(tx * TC + x, tz * TC + z, false)) return true
-    return false
   }
   dispose() { void this.store(); this.tiles.clear() }
 }

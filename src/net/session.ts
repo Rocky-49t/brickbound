@@ -121,7 +121,7 @@ export class Session {
     await this.seek(true, e.claim)
   }
   private opened: Promise<void> = Promise.resolve()
-  private applyRules() { const r = this.game.rules; this.env = { ...this.env, fixed: r.time ?? null, weather: r.weather ?? this.env.weather, locked: !!r.locked, speed: speedOf(r) } }
+  private applyRules() { const r = this.game.rules; this.env = { ...this.env, fixed: hourRule(r.time), weather: r.weather ?? this.env.weather, locked: !!r.locked, speed: speedOf(r) } }
   private set(s: State, d?: string) { this.state = s; this.mark(s + (this.hosting ? ' as host' : '')); this.on.state(s, d) }
   /** The last things that happened to the connection, for finding out why a room behaved oddly. */
   readonly trail: string[] = []
@@ -346,7 +346,7 @@ export class Session {
   private async refresh() {
     this.game = await rpc('bb_game', { p_game: this.gid }); this.role = this.game.role
     const rules = this.game.rules
-    this.env = { ...this.env, fixed: rules.time ?? null, weather: rules.weather ?? this.env.weather, locked: !!rules.locked }
+    this.env = { ...this.env, fixed: hourRule(rules.time), weather: rules.weather ?? this.env.weather, locked: !!rules.locked }
     this.setSpeed(speedOf(rules))
     this.players.get(this.pid)!.role = this.role
     for (const r of [...this.remotes.values()]) {
@@ -602,9 +602,15 @@ export class Session {
 }
 /** Settings use minutes per day; the clock runs at 20 minutes unless told otherwise. */
 const speedOf = (r: any) => Math.max(0.02, Math.min(40, +(r?.daySpeed ?? 1) || 1))
+const hourRule = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? ((v % 24) + 24) % 24 : null)
 export const hourOf = (e: Env) => e.fixed ?? (((((Date.now() / 50000) * e.speed + e.off) % 24) + 24) % 24)
 const cleanPose = (p: any): Partial<Pose> => { const o: any = {}; for (const k of ['x', 'y', 'z', 'yaw', 'pitch', 'flags', 'hp']) if (Number.isFinite(p?.[k])) o[k] = p[k]; return o }
 const cleanSize = (v: unknown) => Math.max(0.1, Math.min(4, Number(v) || 1))
-const cleanPerson = (r: any, name: string): Person => (r && typeof r === 'object' && JSON.stringify(r).length < 200000 ? { ...r, name } : { name })
+/** What someone says about themselves, within limits. A map that has grown too large is left out rather than everything else. */
+const cleanPerson = (r: any, name: string): Person => {
+  if (!r || typeof r !== 'object') return { name }
+  if (JSON.stringify(r).length >= 200000) { const { seen: _, ...rest } = r; return JSON.stringify(rest).length < 200000 ? { ...rest, name } : { name } }
+  return { ...r, name }
+}
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const pickEnv = (e: any): Partial<Env> => { const o: Partial<Env> = {}; if (typeof e?.off === 'number') o.off = e.off; if (e && 'fixed' in e) o.fixed = e.fixed === null ? null : +e.fixed; if (['clear', 'rain', 'snow'].includes(e?.weather)) o.weather = e.weather; if (typeof e?.locked === 'boolean') o.locked = e.locked; if (+e?.speed > 0) o.speed = +e.speed; return o }
