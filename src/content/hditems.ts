@@ -10,8 +10,8 @@ import type { RGB } from './textures'
 type Stuff = 'metal' | 'gem' | 'stone' | 'ore' | 'wood' | 'hide' | 'cloth' | 'paper' | 'dust' | 'fruit' | 'crust' | 'meat' | 'fish' | 'fibre' | 'seed' | 'smooth' | 'plate' | 'armor'
 const KIND: [RegExp, Stuff][] = [
   [/^leather_|^(leather|saddle|book)$/, 'hide'], [/_(helmet|chest|legs|boots)$/, 'armor'], [/^(wood_|stick|bow$|bowl|fishing_rod|arrow|shield)|raft$/, 'wood'], [/^stone_|^(flint|coal|charcoal|brick_item|clay_ball)$/, 'stone'],
-  [/^raw_/, 'ore'], [/^diamond|^azurite|shard/, 'gem'], [/^(iron|gold|copper|emberite)_|^(shears|flint_steel|spyglass|mosscoin)$|bucket/, 'metal'], [/^(wool|glider|string)$|^flag/, 'cloth'], [/^(paper|old_map)$/, 'paper'],
-  [/^dye_|^(sugar|bone_meal|blast_powder|ember_dust|bog_gel)$/, 'dust'], [/bread|cookie|pie|baked/, 'crust'], [/beef|steak|pork|mutton|chicken|rabbit|flesh/, 'meat'], [/trout|salmon/, 'fish'], [/feather|wheat$/, 'fibre'], [/seeds$|trail_mix/, 'seed'],
+  [/^raw_|^(bauxite|rubber_item)$/, 'ore'], [/^diamond|^azurite|shard/, 'gem'], [/^(iron|gold|copper|emberite|brass|aluminum)_(?!dust)|^(shears|flint_steel|spyglass|mosscoin|plate|gear|circuit|grappling_hook)$|bucket/, 'metal'], [/^(wool|glider|string|parachute)$|^flag/, 'cloth'], [/^(paper|old_map)$/, 'paper'],
+  [/^dye_|^(sugar|bone_meal|blast_powder|ember_dust|bog_gel|sulfur)$|_dust$/, 'dust'], [/bread|cookie|pie|baked/, 'crust'], [/beef|steak|pork|mutton|chicken|rabbit|flesh/, 'meat'], [/trout|salmon/, 'fish'], [/feather|wheat$/, 'fibre'], [/seeds$|trail_mix/, 'seed'],
   [/apple|berries|melon|carrot|potato|stew/, 'fruit'],
 ]
 /** Colours of handles, whatever the head is made of. */

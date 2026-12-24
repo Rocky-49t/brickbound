@@ -15,7 +15,7 @@ export interface Waypoint { id: number; name: string; x: number; y: number; z: n
 export interface Person { name: string; size?: number; mode?: 'creative' | 'survival'; inv?: Slots; armor?: Slots; off?: Stack | null; hp?: number; food?: number; sat?: number; pos?: [number, number, number, number]; spawn?: [number, number, number]; ways?: Waypoint[]; seen?: string }
 export interface MobSave { k: string; x: number; y: number; z: number; h?: number; d?: Record<string, unknown> }
 /** Everything in a save apart from the blocks. */
-export interface Extras { meta: MetaMap; people: Record<string, Person>; mobs: MobSave[]; pop: string[]; time?: number; /** Everything that moves; its blocks are among the others. */ rigs?: RigSave[] }
+export interface Extras { meta: MetaMap; people: Record<string, Person>; mobs: MobSave[]; pop: string[]; time?: number; /** Everything that moves; its blocks are among the others. */ rigs?: RigSave[]; /** Columns of an older world that keep the rock they had. */ kept?: string }
 /** A line of chat as it is remembered: when, who, what, and what kind of line it was. */
 export interface Said { at: number; from: string; text: string; kind: 'chat' | 'info' | 'announce'; role?: 'owner' | 'coowner' | 'builder' | 'visitor' }
 export const noExtras = (): Extras => ({ meta: new Map(), people: {}, mobs: [], pop: [] })

@@ -57,6 +57,12 @@ export const JOBS: Job[] = [
     [[$, 7, 'old_map', 1, 6], [$, 1, 'hand_lantern', 1], ['shells', 12, $, 1]],
     [[$, 8, 'glider', 1, 3], [$, 1, 'kapok_sapling', 3], [$, 5, 'spyglass', 1, 4]]),
 ]
+/** Materials for machines and vehicles. Everybody has one of these once they know you a little, after all their other offers, so that villagers from older worlds keep theirs. */
+export const NEWER: Record<string, Row[]> = {
+  farmer: [['rubber_item', 10, $, 1], [$, 1, 'rubber_item', 4]], smith: [[$, 1, 'brass_ingot', 3], [$, 1, 'gear', 3], ['bauxite', 10, $, 1]], scholar: [[$, 3, 'circuit', 1], ['sulfur', 14, $, 1]],
+  weaver: [[$, 2, 'balloon', 4], [$, 6, 'parachute', 1, 4]], herbalist: [['sulfur', 12, $, 1], [$, 1, 'rubber_item', 4]], hunter: [[$, 7, 'grappling_hook', 1, 4], ['sulfur', 14, $, 1]],
+  mason: [[$, 1, 'riveted', 6], [$, 1, 'aluminum_ingot', 2]], wanderer: [[$, 3, 'oil_bucket', 1, 6], [$, 7, 'grappling_hook', 1, 4], [$, 6, 'parachute', 1, 4]],
+}
 const NAMES = 'Odell Brin Tamsin Corwin Hesper Nolan Wilda Jory Perrin Maud Sable Fenn Ottoline Garrick Linnet Rusk Ansel Dova Merrit Thea Kip Ysolde Barnaby Clover Emrys Juniper Lowell Petra Quill Rowena Silas Tansy Ulric Vesper Wren Alder Bettany Cosmo Della Edwin'.split(' ')
 export const nameOf = (seed: number) => NAMES[(seed >>> 4) % NAMES.length]
 /** The same number always gives the same offers, two more with every rank. */
@@ -75,6 +81,7 @@ export function offersOf(job: number, seed: number, rank: number): Offer[] {
       out.push({ a: [g, cost], ...(also ? { b: also } : {}), c: [get, m], max: max ?? (g === $ ? 12 : 16), xp: [1, 3, 6, 9, 14][k] * (get === $ ? 1 : 1.5) })
     }
   })
+  if (rank > 1) { const l = NEWER[JOBS[job % JOBS.length].key], [g, n, get, m, max] = l[(seed >>> 7) % l.length]; out.push({ a: [g, n], c: [get, m], max: max ?? (g === $ ? 12 : 16), xp: 4 }) }
   return out
 }
 export const rankOf = (xp: number) => { let r = 1; while (r < 5 && xp >= NEED[r]) r++; return r }

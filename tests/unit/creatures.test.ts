@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { B, byKey, stateOf } from '../../src/content/blocks'
-import { COIN, JOBS, NEED, offersOf, rankOf } from '../../src/content/trades'
+import { COIN, JOBS, NEED, NEWER, offersOf, rankOf } from '../../src/content/trades'
 import { itemInfo } from '../../src/game/items'
 import { F, type Player } from '../../src/net/session'
 import { leafCells } from '../../src/net/use'
@@ -44,7 +44,7 @@ describe('villagers', () => {
     c.touch(p, m.id, ''); const v = told.find((x) => x.t === 'trade').view
     expect(v.offers.length).toBe(2); expect(m.busy).toBe(p)
     c.deal(p, m.id, 0, 99); const d = told.filter((x) => x.t === 'dealt').pop()
-    expect(d.n).toBe(v.offers[0].max); expect(d.view.offers[0].left).toBe(0); expect(d.view.rank).toBe(2); expect(d.view.offers.length).toBe(4)
+    expect(d.n).toBe(v.offers[0].max); expect(d.view.offers[0].left).toBe(0); expect(d.view.rank).toBe(2); expect(d.view.offers.length).toBe(5)
     c.deal(p, m.id, 0, 1); expect(told.filter((x) => x.t === 'dealt').pop().n).toBe(0)
     c.load(c.save()); const q = [...c.list.values()][0]; expect([q.seed, q.xp, q.sold[0]]).toEqual([m.seed, m.xp, v.offers[0].max])
   })
@@ -86,8 +86,8 @@ describe('villagers', () => {
   it('offer only things that exist, and always buy something', () => {
     expect(NEED.length).toBe(5); expect(rankOf(0)).toBe(1); expect(rankOf(1000)).toBe(5)
     for (let j = 0; j < JOBS.length; j++) {
-      for (const t of JOBS[j].tiers) for (const r of t) { expect(itemInfo(r[0]), r[0]).toBeTruthy(); expect(itemInfo(r[2]), r[2]).toBeTruthy() }
-      for (let s = 1; s < 60; s++) { const o = offersOf(j, s * 7919, 5); expect(o.length).toBeGreaterThanOrEqual(9); expect(o.slice(0, 2).some((x) => x.c[0] === COIN)).toBe(true); expect(offersOf(j, s * 7919, 2)).toEqual(o.slice(0, 4)) }
+      for (const t of [...JOBS[j].tiers, NEWER[JOBS[j].key]]) for (const r of t) { expect(itemInfo(r[0]), r[0]).toBeTruthy(); expect(itemInfo(r[2]), r[2]).toBeTruthy() }
+      for (let s = 1; s < 60; s++) { const o = offersOf(j, s * 7919, 5); expect(o.length).toBeGreaterThanOrEqual(9); expect(o.slice(0, 2).some((x) => x.c[0] === COIN)).toBe(true); expect(offersOf(j, s * 7919, 2).slice(0, 4)).toEqual(o.slice(0, 4)); expect(offersOf(j, s * 7919, 1)).toHaveLength(2) }
     }
   })
 })

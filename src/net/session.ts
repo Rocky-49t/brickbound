@@ -3,7 +3,9 @@ import { saysMissing } from '../backend/missing'
 import { api, rpc, type Game, type Role } from '../backend'
 import { cleanAvatar, type Avatar } from '../content/avatar'
 import { BOXES, defOf, type BlockDef } from '../content/blocks'
-import { BatchBuilder, batchSize, forBatch, inYard, keyPos, LEGACY, Mod, posKey, World, type Batch, type WorldDef } from '../engine/world'
+import { early } from '../engine/gen/make'
+import { touched } from '../engine/kept'
+import { BatchBuilder, batchSize, chunkPos, colKey, forBatch, inYard, keyPos, LEGACY, Mod, posKey, World, yardCol, type Batch, type WorldDef } from '../engine/world'
 import { Sim } from '../sim/sim'
 import { Fleet } from '../motion/fleet'
 import { hear, Rigs, type Live, type Rig, type RigSave } from '../motion/rigs'
@@ -45,7 +47,7 @@ export interface Hooks {
   /** Called now and then even while the page is hidden, so that the host's vehicles do not stop. */
   tick(dt: number): void
   /** The saved changes are in `world.mods`; the land can be loaded now. */
-  world(def: WorldDef): void
+  world(def: WorldDef, kept: string): void
 }
 interface Remote { conn: Conn; player: Player | null; ticket: string; chatAt: number[]; hidden: boolean; guest?: boolean }
 
@@ -99,6 +101,8 @@ export class Session {
   /** What I do with the vehicle I drive. */
   ctl: Ctl = { ...REST }
   def: WorldDef = LEGACY
+  /** Columns of a world from before version 0.2 that keep the rock they had; the others get the newer ores. */
+  kept: string | undefined
   /** Creatures, fluids, growth and furnaces. Only the host has one. */
   sim: Sim | null = null
   players = new Map<number, Player>()
@@ -334,7 +338,7 @@ export class Session {
   worldMeta(list: [number, Meta | null][]) { this.setMeta(list); this.cast({ t: 'meta', list }); this.touchDirty() }
   /** Host only: something that is saved but is not a building change. */
   touchSave() { if (!this.soft) this.soft = performance.now() }
-  extras(): Extras { const s = this.sim; return { meta: this.meta, people: this.people, mobs: s ? s.saveMobs() : this.mobs, pop: s ? s.savePop() : this.pop, time: hourOf(this.env), rigs: [...this.rigs].map((r) => r.save()) } }
+  extras(): Extras { const s = this.sim; return { meta: this.meta, people: this.people, mobs: s ? s.saveMobs() : this.mobs, pop: s ? s.savePop() : this.pop, time: hourOf(this.env), rigs: [...this.rigs].map((r) => r.save()), kept: this.kept } }
   /** Host only: to one player, or to everyone (including the host's own game). */
   tell(p: Player, x: any) { if (p.pid === this.pid) this.handle(x); else this.remotes.get(p.pid)?.conn.send(json(x)) }
   all(x: any, except = 0) { this.cast(x, except); if (except !== this.pid) this.handle(x) }
@@ -523,6 +527,7 @@ export class Session {
   /** Takes in a save. Returns the hour it was made at. */
   private adopt(d: Uint8Array | null): number | undefined {
     const mine = this.people[this.me.id], w = d ? decodeWorld(d) : null
+    if (this.loaded) this.kept = w?.kept ?? this.kept
     if (this.loaded) this.allMeta(w?.meta ?? new Map()); else this.meta = w?.meta ?? new Map()
     this.rigs.clear(); for (const r of w?.rigs ?? []) this.rigs.add(r)
     if (this.loaded) { this.on.yard(); const b = diffWorld(this.world, w?.mods ?? new Map()); if (b.size) this.world.apply(b); this.works.load(); if (b.size) this.on.edited(b, -1, null) }
@@ -531,7 +536,9 @@ export class Session {
       if (w) for (const [k, c] of w.mods) { const m = new Mod(); for (let i = 0; i < c.idx.length; i++) m.set(c.idx[i], c.val[i]); this.world.mods.set(k, m) }
       this.people = w?.people ?? {}
       this.works.load()
-      this.on.world(this.def)
+      // Settled once, when the world is first opened with this version, so that everyone finds the same ore ever after.
+      this.kept = w?.kept; if (this.kept === undefined && early(this.def)) { this.kept = touched([...this.world.mods.keys()].filter((k) => !yardCol(chunkPos(k)[0])).map((k) => { const [x, , z] = chunkPos(k); return colKey(x, z) }), Object.values(this.people).map((p) => p.seen)); this.touchSave() }
+      this.on.world(this.def, this.kept ?? '')
     }
     this.people = w?.people ?? {}; this.mobs = w?.mobs ?? []; this.pop = w?.pop ?? []
     if (this.loaded && mine) this.people[this.me.id] = mine // what I carry is known best by me

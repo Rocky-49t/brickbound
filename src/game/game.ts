@@ -152,7 +152,7 @@ export class Game {
         try { const a = JSON.parse(localStorage.getItem('bb-at-' + gid) ?? '[]'); if (a.length === 2) return a } catch { /* unreadable */ }
         const h = this.home(); return [h[0], h[2]]
       }),
-      world: (def) => this.arrive(def),
+      world: (def, kept) => this.arrive(def, kept),
       yard: () => this.yard(),
       tick: (dt) => { if (document.hidden) this.motion?.update(dt) },
     }, guest)
@@ -201,8 +201,8 @@ export class Game {
     return [...s, 0]
   }
   /** The saved changes are in; the land can be made. */
-  private arrive(def: WorldDef) {
-    this.stream.start(def); this.yard(); this.p.fit() // the size of a player depends on the world's scale
+  private arrive(def: WorldDef, kept: string) {
+    this.stream.start(def, kept); this.yard(); this.p.fit() // the size of a player depends on the world's scale
     this.r.u.uCloudH.value = def.type === 'standard' ? 236 : 150 * def.scale
     const was = def.type === 'standard' ? this.session.people[this.me.id]?.pos : undefined, [x, y, z, yaw] = was ?? this.home()
     this.p.put(x, y, z); this.p.yaw = yaw ?? 0

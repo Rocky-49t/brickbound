@@ -1,7 +1,8 @@
 import type { Renderer } from './render/renderer'
 import GenWorker from './gen/worker?worker'
 import type { Generator } from './gen'
-import { makeGenerator } from './gen/make'
+import { early, makeGenerator } from './gen/make'
+import { inSquares, readSquares, type Squares } from './kept'
 import type { GenColumn, ToGen } from './gen/worker'
 import type { Spawn } from './gen/structures'
 import { dyed, lookCol, readLook, type Look } from './looks'
@@ -48,6 +49,8 @@ export class Streamer {
   private post(m: ToWorker, t: Transferable[] = []) { this.worker.postMessage(m, t) }
 
   private warmed = ''
+  /** Columns of an older world that keep the rock they had. */
+  private keep: string | undefined; private stay: Squares | null = null; private again = false
   private kept = false
   /** Starts growing the land around a place before it is known what players changed there. */
   warm(def: WorldDef, place: () => [number, number]) {
@@ -60,12 +63,13 @@ export class Streamer {
   }
   /** Which generator a column belongs to. */
   private share(cx: number) { return this.gens.length > 1 ? ((cx - this.seam) >> 3) & 1 : 0 }
-  private spin(def: WorldDef) {
+  private spin(def: WorldDef, kept?: string) {
     const n = (navigator.hardwareConcurrency || 2) >= 4 ? 2 : 1
-    for (let i = 0; i < n; i++) { const g = new GenWorker(); g.postMessage({ t: 'init', def } satisfies ToGen); g.onmessage = (e: MessageEvent<GenColumn>) => this.inbox.push(e.data); this.gens.push(g) }
+    for (let i = 0; i < n; i++) { const g = new GenWorker(); g.postMessage({ t: 'init', def, kept } satisfies ToGen); g.onmessage = (e: MessageEvent<GenColumn>) => this.inbox.push(e.data); this.gens.push(g) }
   }
   /** Begins a new world. Saved changes must already be in `world.mods`. */
-  start(def: WorldDef) {
+  start(def: WorldDef, kept = '') {
+    this.keep = kept; this.stay = early(def) ? readSquares(kept) : null
     const ahead = this.warmed === JSON.stringify(def) && this.gens.length ? { gens: this.gens, inbox: this.inbox, local: this.local } : null
     if (ahead) this.gens = []
     this.stop()
@@ -74,12 +78,12 @@ export class Streamer {
     this.post({ t: 'init', def, mods, fine: this.fine() })
     this.r?.setBorder(def.size && !def.legacy ? boundsOf(def) : null)
     if (def.type === 'standard') {
-      if (ahead) { this.gens = ahead.gens; this.inbox = ahead.inbox; this.local = ahead.local; this.kept = true; for (const g of this.gens) g.onmessage = (e: MessageEvent<GenColumn>) => this.inbox.push(e.data) } else this.spin(def)
+      if (ahead) { this.gens = ahead.gens; this.inbox = ahead.inbox; this.local = this.stay ? null : ahead.local; this.kept = true; if (this.stay) for (const g of this.gens) g.postMessage({ t: 'init', def, kept } satisfies ToGen); for (const g of this.gens) g.onmessage = (e: MessageEvent<GenColumn>) => this.inbox.push(e.data) } else this.spin(def, kept)
       this.world.source = (cx, cz) => this.generator()!.column(cx, cz).chunks
     }
   }
   /** The generator on this thread, for the odd column that cannot wait, and for questions about the land. */
-  generator() { return this.world.def.type === 'standard' ? (this.local ??= makeGenerator(this.world.def)) : null }
+  generator() { return this.world.def.type === 'standard' ? (this.local ??= makeGenerator(this.world.def, this.keep)) : null }
   stop() {
     for (const g of this.gens) g.terminate()
     this.gens = []; this.warmed = ''; this.reach = 0; this.asked.clear(); this.inbox = []; this.raw.clear(); this.last = ''; this.local = null; this.ready = 0
@@ -94,10 +98,11 @@ export class Streamer {
     this.eye = [eye.x, eye.z]
     this.post({ t: 'cam', x: eye.x, y: eye.y, z: eye.z, r: view })
     const until = performance.now() + 3
-    while (this.inbox.length && performance.now() < until) { const c = this.inbox.shift()!; this.asked.delete(colKey(c.cx, c.cz)); this.install(c) }
+    while (this.inbox.length && performance.now() < until) { const c = this.inbox.shift()!; this.asked.delete(colKey(c.cx, c.cz)); if (c.early && this.stay && !inSquares(this.stay, c.cx, c.cz)) this.again = true; else this.install(c) }
     const R = Math.ceil(view / CS) + 1, ex = Math.floor(eye.x) >> 5, ez = Math.floor(eye.z) >> 5
     const key = [ex, ez, R, ...others.map((o) => `${Math.floor(o.x) >> 5},${Math.floor(o.z) >> 5}`)].join('|')
-    if (key === this.last) return
+    if (key === this.last && !this.again) return
+    this.again = false
     if (!this.last && !this.kept) this.seam = ex
     this.kept = false
     this.last = key
