@@ -16,6 +16,8 @@ import { Shop } from './shop'
 import { HELM, Signals } from './signals'
 
 /** Numbers told next to a block's own value: what it is busy with, and whether somebody turns it by hand. */
+/** The front wheels of something that is towed turn to where the one ahead of it goes. */
+const follows = (d: Drive, by: Rig, fwd: V3) => { const f = spin(by.O, fwd), m = by.middle(), o = d.r.middle(), r = spin(d.r.O, d.side); return clamp((f[0] * r[0] + f[2] * r[2]) * ((m[0] - o[0]) * f[0] + (m[2] - o[2]) * f[2] < 0 ? -1.6 : 1.6), -1, 1) }
 export const BUSY = 0.625, HAND = 0.75
 /** Blocks that spring back once pressed. */
 const PRESSED = new Uint8Array(1024); for (const b of blocks) if (b.shape === 'button') PRESSED[b.id] = 1
@@ -121,6 +123,10 @@ export class Works {
     for (const r of this.s.rigs) { if (r.parent || r.kind === 'part') continue; const m = r.middle(); if (Math.hypot(m[0] - x, m[1] - y, m[2] - z) > r.radius) continue; const d = this.drives.get(r.id); if (d?.hull.dry(...r.local(x, y, z))) return true }
     return false
   }
+  /** Whoever sits right beside a crank turns it while the vehicle is told to go: oars, pedals and the like. */
+  private crew(d: Drive) {
+    for (const e of d.engines) { if (!this.finds.is(e.k, 'crank') || (this.hands.get(e.k) ?? 0) > 0.4) continue; const a = keyPos(e.k); for (const k of this.s.seats.values()) { const b = keyPos(k); if (Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2 && Math.abs(a[2] - b[2]) < 2) { this.hand(e.k, true); break } } }
+  }
   /** What is left to burn on a vehicle, in percent, or null where nothing runs out. */
   fuel(r: Rig): number | null {
     if (this.free) return null
@@ -152,15 +158,15 @@ export class Works {
     for (const r of R) {
       if (r.parent || r.kind === 'part' || !R.of(r).n) continue
       const m = r.middle(), own = S.mine(r); if (!own && !S.hosting && Math.hypot(m[0] - e[0], m[2] - e[2]) > 260 + r.radius) continue
-      const d = this.drive(r), L = r.live; d.scan(); d.towed = !!r.towed && !!R.get(r.towed)?.live.driver
+      const d = this.drive(r), L = r.live; d.scan(); d.towed = !!r.towed && !!R.get(r.towed)?.live.driver; d.gale = S.env.weather === 'clear' ? 1 : 1.4
       if (own && !this.mine.has(r.id)) { this.mine.add(r.id); d.hull.fill(L.wet, r); d.heat = L.heat } else if (!own) this.mine.delete(r.id)
       if (own) {
-        const by = r.towed ? R.get(r.towed) : undefined; d.ctl = by ? { ...REST, brake: by.live.driver ? Math.max(0, by.live.brake) : 1 } : r.owner === S.pid && r.owner ? S.ctl : { ...REST }
+        const by = r.towed ? R.get(r.towed) : undefined; d.ctl = by ? { ...REST, steer: follows(d, by, this.drives.get(by.id)?.fwd ?? [0, 0, -1]), brake: by.live.driver ? Math.max(0, by.live.brake) : 1 } : r.owner === S.pid && r.owner ? S.ctl : { ...REST }
         // Signals at the helm steer it, with or without somebody in it.
         const h = d.helm; if (h) { const at = (q: string) => this.val(h.k + HELM[q]), g = at('gas'), st = at('steer'), li = at('lift'), br = at('brake'); if (g !== undefined || st !== undefined || li !== undefined || br !== undefined) { const c = d.ctl; d.ctl = { ...c, driver: c.driver || g !== undefined, gas: g !== undefined ? g / 100 : c.gas, steer: st !== undefined ? st / 100 : c.steer, up: li !== undefined ? li / 100 : c.up, brake: br !== undefined ? Math.max(0, br / 100) : c.driver ? c.brake : 0 } } }
         const c = d.ctl; L.gas = c.gas; L.steer = c.steer; L.up = c.up; L.brake = c.brake; L.driver = c.driver; L.roll = d.cmd[1]; L.pitch = d.cmd[0]; L.yaw = d.cmd[2]; L.heat = d.heat; L.wet = d.hull.water
       } else { d.ctl = { gas: L.gas, steer: L.steer, up: L.up, roll: 0, brake: L.brake, aim: null, driver: L.driver }; d.heat = L.heat; if (Math.abs(d.hull.water - L.wet) > 0.4) d.hull.fill(L.wet, r) }
-      d.demand()
+      d.demand(); if (this.signals && L.driver && d.wants.size) this.crew(d)
       if (!own || r.still >= 1.5) this.guess(d, dt, Math.hypot(m[0] - e[0], m[1] - e[1], m[2] - e[2]) < 90)
       this.shopOf(d)
     }

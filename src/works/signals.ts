@@ -3,11 +3,13 @@ import { machineOf, ON } from '../content/machines'
 import { raycast } from '../engine/physics'
 import { BatchBuilder, inYard, keyPos, posKey, type Batch } from '../engine/world'
 import { itemInfo } from '../game/items'
+import { MOVERS } from '../motion/groups'
 import { spin, yawOf } from '../motion/math'
 import type { Cfg, Meta } from '../net/codec'
 import { hourOf, type Player, type Session } from '../net/session'
 import { LEAF, leafCells } from '../net/use'
 import { isOn, work, type Mem } from './logic'
+import { trackOf } from './movers'
 import { Cables, type Net } from './nets'
 
 export const TICK = 0.05
@@ -86,7 +88,12 @@ export class Signals {
 
   // ------------------------------------------------------------ reading
   /** The value of one output of a machine. */
-  output(k: number, out = ''): number { const n = this.nodes.get(k); return !n ? 0 : out ? n.outs?.[out] ?? 0 : n.out }
+  output(k: number, out = ''): number { const n = this.nodes.get(k), v = out ? n?.outs?.[out] : n?.out; return v ?? (out === 'start' || out === 'end' ? this.rests(k, out) : 0) }
+  /** Whether something that has not moved since the world was opened stands at one of its ends. */
+  private rests(k: number, end: 'start' | 'end'): number {
+    const key = defOf(this.s.world.get(...keyPos(k))).key; if (!MOVERS.has(key)) return 0
+    const t = trackOf(key, this.s.meta.get(k)?.cfg ?? {}); return t.mode !== 'spin' && Math.abs((this.s.works.movers?.at(k) ?? 0) - (end === 'start' ? t.from : t.to)) < 1e-3 ? 100 : 0
+  }
   private port(c: Cfg, p: string): [number, number] | null { const v = (c.ports as Record<string, [number, number]> | undefined)?.[p]; return Array.isArray(v) ? v : null }
   /** All signals that lead into a machine at one of its inputs. The plain input takes whatever no other one claims. */
   inputs(k: number, p = '', skip = -2): number[] {

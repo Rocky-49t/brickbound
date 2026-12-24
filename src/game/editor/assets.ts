@@ -35,7 +35,9 @@ export const ASSETS: Asset[] = []
 export const GROUPS = ['Trees', 'Plants', 'Rocks and land', 'Buildings', 'Landmarks', 'Streets', 'Outdoors', 'Vehicles', 'Contraptions', 'Working vehicles', 'Examples']
 export const slug = (n: string) => n.toLowerCase().replace(/[^a-z0-9]+/g, '_')
 type Draw = (s: Site, r: Rng, m: Model, seed: number) => void
-const add = (group: string, name: string, draw: Draw, base = false) => { ASSETS.push({ id: slug(name), name, group, base, make: (seed) => { const m = new Model(); draw(new Site(m, 0, 0, 0), new Rng(seed * 7919 + 13), m, seed); return m.clip(base) } }) }
+/** The vehicles that only stand there, and which one goes. */
+const PARKED: Record<string, string> = { rowing_boat: 'Rowboat', sailing_ship: 'Sailing brig', car: 'Family car', lorry: 'Lorry with a tail lift', cart: 'Farm cart', train_car: 'Railcar', hot_air_balloon: 'Balloon with a basket', space_rocket: 'Moon rocket' }
+const add = (group: string, name: string, draw: Draw, base = false) => { ASSETS.push({ id: slug(name), name, group, base, text: PARKED[slug(name)] && `Only to look at. The ${PARKED[slug(name)]} under Working vehicles goes.`, make: (seed) => { const m = new Model(); draw(new Site(m, 0, 0, 0), new Rng(seed * 7919 + 13), m, seed); return m.clip(base) } }) }
 export const assetOf = (id: string) => ASSETS.find((a) => a.id === id)
 
 // ---------------------------------------------------------------- small helpers

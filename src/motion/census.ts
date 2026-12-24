@@ -8,6 +8,8 @@ import { weigh } from './weights'
 const NAMED = new Set(['helm', 'seat', 'wheel', 'hub', 'wing', 'wing_slope', 'flap', 'balloon', 'burner', 'crank', 'steam_engine', 'combustion_engine', 'motor', 'generator', 'battery', 'solar_panel', 'tank', 'pump', 'headlight', 'coupling', 'winch', 'rail_truck', 'drill_head', 'plow', 'piston', 'slider', 'hinge', 'sensor', 'gauge', 'sounder', 'radio', 'logic', 'chest', 'chest2', 'barrel', 'shaft', 'gearbox', 'pipe', 'power_cable', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'grave'])
 const LISTED = new Uint8Array(1024)
 for (const b of blocks) if (NAMED.has(b.key)) LISTED[b.id] = 1
+/** Cloth that stands upright, by state: it catches the wind. */
+const SAIL = new Uint8Array(65536); for (const b of blocks) if (b.shape === 'slab' && (b.base === 'carpet' || b.base.startsWith('wool_'))) for (let v = 0; v < 64; v++) if ((v & 7) > 1) SAIL[(b.id << 6) | v] = 1
 
 /** Everything about the blocks of one rig that the physics needs. Coordinates are those of the yard. */
 export class Census {
@@ -49,7 +51,7 @@ export function takeCensus(w: World, r: Rig, extra: (x: number, y: number, z: nu
     c.kg[i] = m; c.vol[i] = v; M += m; X += m * (x + 0.5); Y += m * (y + 0.5); Z += m * (z + 0.5)
     if (x < x0) x0 = x; if (y < y0) y0 = y; if (z < z0) z0 = z; if (x > x1) x1 = x; if (y > y1) y1 = y; if (z > z1) z1 = z
     if (CUBE[s]) c.cubes++
-    if (LISTED[s >> 6]) { const k = defOf(s).key, l = c.has.get(k); if (l) l.push(i); else c.has.set(k, [i]) }
+    if (LISTED[s >> 6]) { const k = defOf(s).key, l = c.has.get(k); if (l) l.push(i); else c.has.set(k, [i]) } else if (SAIL[s]) { const l = c.has.get('sail'); if (l) l.push(i); else c.has.set('sail', [i]) }
   }
   c.mass = Math.max(1, M); c.com = [X / c.mass, Y / c.mass, Z / c.mass]; c.box = [x0, y0, z0, x1 + 1, y1 + 1, z1 + 1]
   const I = [0, 0, 0, 0, 0, 0]

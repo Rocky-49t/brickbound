@@ -16,6 +16,10 @@ import { WATER } from './weights'
 /** What whoever sits at the helm wants. Everything from −1 to 1. */
 export interface Ctl { gas: number; steer: number; up: number; brake: number; roll: number; /** Where they look: the nose of a plane follows it. */ aim: [number, number] | null; driver: boolean }
 export const REST: Ctl = { gas: 0, steer: 0, up: 0, brake: 1, roll: 0, aim: null, driver: false }
+/** Where the wind blows to: the way the clouds go. */
+export const WIND: V3 = [-0.953, 0, -0.303]
+/** What a block of sail pulls with, and how fast the wind is. A few pieces of cloth are curtains, not sails. */
+export const SAIL = 2400, BREEZE = 13, SAILS = 6
 /** One unit of power, as engines are measured, in watts. */
 export const UNIT = 20000
 const AIR = 215, DENSE = 10
@@ -39,7 +43,7 @@ export const climbs = (w: { R: number; track: boolean }) => clamp(w.R * 2, w.tra
 const easily = (w: { R: number; track: boolean }) => (w.track ? 1.2 : w.R * 1.3)
 export class Drive {
   hull = new Hull()
-  wheels: Wheel[] = []; /** The big wheels of an engine on rails: they turn with it and carry nothing. */ idle: Wheel[] = []; props: Prop[] = []; flaps: Flap[] = []; wings: Wing[] = []; burners: Part[] = []; engines: Part[] = []
+  wheels: Wheel[] = []; /** The big wheels of an engine on rails: they turn with it and carry nothing. */ idle: Wheel[] = []; props: Prop[] = []; flaps: Flap[] = []; wings: Wing[] = []; burners: Part[] = []; engines: Part[] = []; /** Upright cloth. */ sails: Part[] = []; /** How strong the wind is. */ gale = 1
   fwd: V3 = [0, 0, -1]; side: V3 = [1, 0, 0]
   helm: Part | null = null
   ctl: Ctl = { ...REST }
@@ -77,7 +81,7 @@ export class Drive {
     if (rev === this.revs) return
     this.revs = rev
     const root = this.r, C = this.rigs.of(root), old = new Map([...this.wheels, ...this.idle].map((w) => [w.k, w])), oldP = new Map(this.props.map((w) => [w.k, w])), kid = (k: number) => fam.find((q) => q.at === k)
-    this.wheels = []; this.props = []; this.flaps = []; this.wings = []; this.burners = []; this.engines = []; this.helm = null
+    this.wheels = []; this.props = []; this.flaps = []; this.wings = []; this.burners = []; this.engines = []; this.sails = []; this.helm = null
     const part = (r: Rig, i: number): Part => { const c = this.rigs.of(r), p = c.pos(i), k = posKey(...p); return { r, p: c.mid(i), k, cfg: this.cfgAt(k) ?? {} } }
     const facing = (i: number) => DIR6[ROT_DIR[C.st[i] & 3]] as V3
     const h = C.list('helm')[0], s = C.list('seat')[0]
@@ -108,6 +112,8 @@ export class Drive {
       for (const i of c.list('burner')) this.burners.push(part(r, i))
       for (const i of c.list('steam_engine', 'combustion_engine', 'motor', 'crank')) this.engines.push(part(r, i))
     }
+    for (const r of fam) for (const i of this.rigs.of(r).list('sail')) if (!spun.has(posKey(...this.rigs.of(r).pos(i)))) this.sails.push(part(r, i))
+    if (this.sails.length < SAILS) this.sails = []
     this.give = this.engines.reduce((n, e) => n + (GIVES[defOf(this.w.get(...keyPos(e.k))).key] ?? 0), 0)
     for (const r of fam) {
       const c = this.rigs.of(r), home = r === root, to = (p: V3): V3 => (home ? p : root.local(...r.real(...p))), dir = (n: V3): V3 => (home ? n : unspin(root.O, spin(r.O, n)))
@@ -189,6 +195,7 @@ export class Drive {
     if (V > 0.05) { const a = (Math.abs(dot(v, fw)) * ff + Math.abs(dot(v, rt)) * fs * 1.3 + Math.abs(dot(v, up)) * ft * 1.3) / V, ship = this.hull.hot > 8 && this.burners.length ? 0.8 : 1, F = Math.min(wind * a * V * V * dry * ship + (V > 43 ? m * (V - 43) * 2.5 : 0), (m * V * 0.5) / dt); push(mul(v, -F / V), h.cw) }
     twist(mul(r.w, -spinUp(norm(len(r.w) > 1e-4 ? r.w : up)) * Math.min(0.35 + V * 0.01, 0.5 / dt)))
     this.fly(h, dt, push, { m: m + load, up, fw, rt, v, V, g, twist, spinUp })
+    if (this.sails.length && !this.airborne) this.sail(h, push, twist, fw, rt, v)
     // ---- propellers
     for (const p of this.props) {
       const at = p.r.real(...p.p), axis = spin(p.r.O, p.axis), water = fluidAt(this.w, ...at) === 1, wanted = p.want, power = (this.wants.get(p.k) ?? 0) * this.got(p.k) * UNIT
@@ -204,6 +211,14 @@ export class Drive {
     // ---- quiet help
     if (this.level) this.steady(h, { m: m + load, up, fw, rt, V, g, twist, spinUp, share })
     this.wait(h, phys, v, m, push)
+  }
+  /** Sails, always set as well as they can be: they pull best with the wind from the side or from behind, and a little against it. */
+  private sail(h: Held, push: (f: V3, at: V3) => void, twist: (t: V3) => void, fw: V3, rt: V3, v: V3) {
+    const c = this.ctl; if (!c.driver || Math.abs(c.gas) < 0.02) return
+    const with_ = dot(fw, WIND), most = BREEZE * this.gale, F = this.sails.length * SAIL * this.gale * (0.35 + 0.65 * clamp(1 + with_, 0, 1)) * (c.gas > 0 ? c.gas : c.gas * 0.3) * clamp(1 - (dot(v, fw) * Math.sign(c.gas)) / most, 0, 1)
+    push(mul(fw, F), h.cw); let y = 0; for (const s of this.sails) y += s.r.real(...s.p)[1]
+    // The wind leans it over a little.
+    twist(mul(fw, dot(WIND, rt) * Math.abs(F) * clamp(y / this.sails.length - h.cw[1], 0, 12) * 0.5))
   }
   /** How fast it was before it had to slow down for land that is still on its way. */
   private ease = 0

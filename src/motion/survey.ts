@@ -69,7 +69,7 @@ export function survey(w: World, meta: MetaMap, rigs: Rigs, r: Rig, drive?: Driv
     if (l !== null) {
       deep = l - y0; line = { x0: C.box[0], x1: C.box[3], z0: C.box[2], z1: C.box[5], y: l }
       const edge = Math.min(...hull.rooms.filter((_, i) => !lost.has(i + 1)).flatMap((q) => { const o: number[] = []; for (let j = 1; j < q.rim.length; j += 3) o.push(q.rim[j]); return o })) + y0 - l
-      if (boat || (hull.rooms.length && kind !== 'land')) { if (lost.size) bad(`Water runs into ${lost.size > 1 ? `${lost.size} rooms` : 'it'}, but it stays afloat, ${N(deep)} deep.`); else good(`Floats ${N(deep)} deep${Number.isFinite(edge) ? `. Its edge stays ${N(edge)} above the water` : ''}.`) } else say(`Floats ${N(deep)} deep.`)
+      if (boat || (hull.rooms.length && kind !== 'land' && kind !== 'ship')) { if (lost.size) bad(`Water runs into ${lost.size > 1 ? `${lost.size} rooms` : 'it'}, but it stays afloat, ${N(deep)} deep.`); else good(`Floats ${N(deep)} deep${Number.isFinite(edge) ? `. Its edge stays ${N(edge)} above the water` : ''}.`) } else if (kind !== 'ship') say(`Floats ${N(deep)} deep.`)
     } else if (boat) bad(leak || hull.rooms.length ? `Sinks: ${T(kg - hull.total * WATER > 0 ? kg - hull.total * WATER : kg - at(y0 + H, (i) => !lost.has(room(i))) * WATER)} too heavy. Make the hull higher or wider, or use lighter blocks.` : 'Sinks: there is no space inside that keeps the water out.')
   }
   // ---- air
@@ -93,15 +93,15 @@ export function survey(w: World, meta: MetaMap, rigs: Rigs, r: Rig, drive?: Driv
   // ---- wheels
   if (wheels && kind !== 'air') {
     const dr = d.wheels.filter((q) => q.drives), P = Math.min(give, need) * UNIT * 0.85, rest = (V: number) => 11 * d.face[2] * V * V + kg * GRAVITY * 0.012; let top = 0; while (top < 45 && P && Math.min(P / Math.max(3.5, top), kg * GRAVITY * 0.9) > rest(top)) top += 0.5
-    if (!give) say('No engine: it rolls only when something pulls it.'); else if (!dr.length) bad('No wheel is driven.'); else good(`Top speed on a road about ${Math.round(top)} blocks a second.`)
+    if (!give) say(d.sails.length ? `${d.sails.length} blocks of sail move it.` : 'No engine: it rolls only when something pulls it.'); else if (!dr.length) bad('No wheel is driven.'); else good(`Top speed on a road about ${Math.round(top)} blocks a second.`)
     if (give && !d.wheels.some((q) => q.steers || q.track || q.rail)) bad('No wheel steers.')
     const f = d.wheels.map((q) => dot(sub(q.r === r ? q.p : r.local(...q.r.real(...q.p)), com), d.fwd)), s = d.wheels.map((q) => dot(sub(q.r === r ? q.p : r.local(...q.r.real(...q.p)), com), d.side))
-    if (Math.min(...f) > 0 || Math.max(...f) < 0 || Math.min(...s) > 0 || Math.max(...s) < 0) bad('The weight lies outside its wheels: it tips over.')
-    const low = Math.min(...d.wheels.map((q) => (q.r === r ? q.p[1] : r.local(...q.r.real(...q.p))[1]) - q.R)); if (low > y0 + 0.02) say('Something hangs lower than the wheels and may scrape along the ground.')
+    const rail = d.wheels.some((q) => q.rail); if (!rail && (Math.min(...f) > 0 || Math.max(...f) < 0 || Math.min(...s) > 0 || Math.max(...s) < 0)) bad('The weight lies outside its wheels: it tips over.')
+    const low = Math.min(...d.wheels.map((q) => (q.r === r ? q.p[1] : r.local(...q.r.real(...q.p))[1]) - q.R)); if (!rail && low > y0 + 0.02) say('Something hangs lower than the wheels and may scrape along the ground.')
   }
   if (kind === 'water' && deep !== null) {
     const P = Math.min(give, need) * UNIT * 0.8, slim = 0.05 + 0.24 * Math.max(0.1, Math.min(1.2, size[0] / Math.max(1, size[2]))); let top = 0; while (top < 45 && P / (top + 4) > 500 * slim * size[0] * deep * top * top + (kg / 1000) * 45 * top) top += 0.5
-    if (d.props.length && give) good(`Top speed about ${Math.round(top)} blocks a second.`); else if (!d.props.length) say('Nothing drives it. A hub with blades below the water line pushes it.')
+    if (d.sails.length) good(`${d.sails.length} blocks of sail move it, best with the wind from the side or from behind.`); if (d.props.length && give) good(`Top speed about ${Math.round(top)} blocks a second.`); else if (!d.props.length && !d.sails.length) say('Nothing drives it. A hub with blades below the water line pushes it, or upright slabs of wool as sails.')
     const side = dot(sub(com, [(C.box[0] + C.box[3]) / 2, com[1], (C.box[2] + C.box[5]) / 2]), d.side); if (Math.abs(side) > size[0] * 0.1 + 0.2) bad(`Heavier on the ${side > 0 ? 'right' : 'left'}: it will lie at an angle.`)
   }
   if (d.props.length && !give) bad('There is no engine for its propellers.')
