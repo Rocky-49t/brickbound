@@ -9,14 +9,17 @@ A multiplayer block world that runs in the browser. Make a game, share the link,
 | | |
 |---|---|
 | ![A camp under cherry trees](docs/images/cherry-camp.jpg) | ![A savanna village with a watchtower](docs/images/savanna-village.jpg) |
-| ![Survival in a birch forest](docs/images/survival.jpg) | ![The editor, with an arch and a replace brush](docs/images/editor.jpg) |
+| ![A paddle steamer off a redwood coast, built from blocks](docs/images/steamship.jpg) | ![A plane over a maple forest](docs/images/plane.jpg) |
+| ![A steam train in the savanna](docs/images/train.jpg) | ![Survival in a birch forest](docs/images/survival.jpg) |
+| ![The editor, with an arch and a replace brush](docs/images/editor.jpg) | |
 
 ## What is in it
 
 - **Games that are always open.** Every game has a page with a picture, ratings and reviews, and a Play button that works even when its creator is away. Remixes credit the original.
 - **Generated worlds.** 44 biomes with lakes, linked caves, ores, rivers, jagged peaks and 18 kinds of structures, endless or with an edge you choose. Sliders set the climate, mountains, sea level, trees, ores and how common each biome is, and a map shows the result before you start.
+- **Machines and vehicles.** Put a helm on what you built and it drives, floats, flies or runs on rails: cars, trucks with trailers, trains, ships, planes and airships, block by block. Signals, cables, one logic block and one sensor control doors, bridges, elevators and cranes. Windmills, water wheels, steam, fuel and sunlight give power. A handbook explains every part with a small example, and 21 finished machines are ready to place and take apart.
 - **Survival.** Mining, crafting, smelting, farming, breeding, fishing, armour, bows and shields, with 21 creatures that react to what happens around them, villagers who trade, and horses to tame and ride. Fire spreads until rain puts it out, and a gravestone keeps your things when you die. Unique finds include Emberite, whose tools smelt what they mine, plus rafts and cloth gliders.
-- **Creative building.** A full editor inside the game: shapes, arches, paths, gradients, brushes for land and biomes, replace, symmetry, copy and paste, and a library of more than 100 ready-made models from trees to skyscrapers. Everything can be undone, and several people can edit at once. Blocks come in every size from a quarter to sixteen times the usual, a chisel cuts them into tiny pieces that can be joined again, and you can shrink or grow yourself to match.
+- **Creative building.** A full editor inside the game: shapes, arches, paths, gradients, brushes for land and biomes, replace, symmetry, copy and paste, and a library of more than 160 ready-made models from trees to skyscrapers and working ships. Everything can be undone, and several people can edit at once. Blocks come in every size from a quarter to sixteen times the usual, a chisel cuts them into tiny pieces that can be joined again, and you can shrink or grow yourself to match.
 - **Finding your way.** A map of what you have explored, with waypoints in any color that also show in the world and can be shared.
 - **Your own touch.** Flags you draw at a loom in any color, 16 colors of wool and beds, and texture packs, including an ultra-realistic one.
 - **A community around it.** Avatars with an item shop, friends, messages, a lobby, player profiles and five interface styles, each dark and light.
@@ -32,7 +35,8 @@ A multiplayer block world that runs in the browser. Make a game, share the link,
 | Left mouse | Break or attack | `P` | Player details |
 | Right mouse | Place or use | `T` or `/` | Chat or command |
 | `V` | Change camera | `Q` | Drop |
-| `[` `]` | Smaller or larger blocks (creative) | | |
+| `[` `]` | Smaller or larger blocks (creative) | `H` | Handbook of machines and vehicles |
+| `O` | Machine overlay: weight, power, signals | `F` | Get up from a seat |
 
 Every key can be changed under Settings → Controls. Type `/help` in a game for the commands you can use, and `/gamerule` to change the rules of a world. Crouch and left click takes a flag down.
 
@@ -42,6 +46,8 @@ Brickbound is written in TypeScript with Three.js and Svelte. The site is static
 
 - `src/engine`: the voxel world. Land is generated, lit and turned into meshes in background workers, then drawn by custom WebGL2 shaders.
 - `src/sim`: everything that lives. Creatures, fluids, crops, furnaces and falling blocks.
+- `src/motion`: vehicles and everything else that moves. Collisions come from [Rapier](https://rapier.rs); floating, flying, wheels and rails are our own.
+- `src/works`: signals, power, movers, machines and blueprints.
 - `src/net`: rooms. One player's browser quietly runs the room and the others connect to it directly (WebRTC), or through a relay if their network blocks that. If that player leaves, someone else takes over within seconds.
 - `src/game`: controls, survival rules, inventory, commands, map and the editor.
 - `src/ui`: the site and the in-game interface.
@@ -79,4 +85,4 @@ npm run dev:local
 
 All names, art and sounds are original. Brickbound is a hobby project and is not connected to any other game.
 
-Emoji names come from [Emojibase](https://emojibase.dev) (MIT license).
+Emoji names come from [Emojibase](https://emojibase.dev) (MIT license). Collisions of vehicles use [Rapier](https://rapier.rs) ([Apache 2.0 license](public/licenses/rapier.txt)).

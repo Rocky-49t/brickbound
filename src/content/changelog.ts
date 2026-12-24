@@ -20,8 +20,57 @@ export function entries(saved: Record<string, any> = {}, base = CHANGELOG): Entr
   }
   return out
 }
-export const VERSION = 'Alpha v0.1.2'
+export const VERSION = 'Alpha v0.2'
 export const CHANGELOG: Release[] = [
+  {
+    name: 'Brickbound Alpha v0.2', date: 'December 24, 2026',
+    intro: 'The Machine Update, part one. Cars, ships, planes, trains and castle gates, all built from ordinary blocks, and all of them work.',
+    parts: [
+      ['Vehicles', [
+        'Put a Helm on anything you built, press Launch, and it moves: cars, trucks with trailers, trains, boats, ships, planes and airships, up to 4,000 blocks each.',
+        'Blocks decide how it behaves. Steel is heavy, hulls float for as long as water stays out, wings lift, and balloons rise on hot air. A quiet help keeps it steady, and it can be switched off.',
+        'You can walk around on a moving vehicle, open its chests, build on it, and take friends along.',
+        'Sit down, and the seat\u2019s keys are signals too: link them to horns, ramps, cranes or landing gear.',
+        'Everything a vehicle has is saved with it. Set it down to turn it back into ordinary blocks.',
+        'Hard crashes break blocks where they hit. The Wrench shows what is gone and puts it back.',
+      ]],
+      ['Signals', [
+        'Levers, buttons and seats send signals through cables in 16 colors that never mix, or through links without any cable.',
+        'One Logic Block does it all: and, or, not, compare, delay, count, remember, calculate and more.',
+        'One Sensor watches players, creatures, vehicles, light, water, speed, height, tilt, and how full a chest or tank is.',
+        'Radios, gauges, sounders and rail switches listen in.',
+      ]],
+      ['Moving blocks', [
+        'Pistons, sliders, hinges and hubs move whole pieces of what you built, smoothly, with people and creatures riding along.',
+        'The Glue Brush decides what moves together.',
+        'Couplings join wagons, winches lower hooks, and a Grappling Hook pulls you up.',
+      ]],
+      ['Power and machines', [
+        'Turning comes from hand cranks, windmills, water wheels, steam and fuel, and goes through shafts and gearboxes. Current comes from generators and solar panels, and batteries keep it.',
+        'Crusher, Press, Saw, Mixer and Refinery work through what lies in the chests beside them.',
+        'Drill Heads dig tunnels, Plow Blades level the ground, and saws fell whole trees.',
+      ]],
+      ['New materials', [
+        'Sulfur, bauxite, oil shale and rubber, with brass, aluminum and riveted steel to build from.',
+        'New ores also lie deep under those parts of older worlds that nobody has seen yet. Everything else there stays as it was.',
+      ]],
+      ['Ready to try', [
+        'The editor\u2019s library has 21 finished machines that work the moment you place them: from an elevator, a vault and a harbor crane to a steam train, a steamship and a cargo plane that carries a car.',
+        'The Handbook (H) explains every part in plain words. Each page has a small example you can place and take apart.',
+        'The overlay (O) shows weight, lift, waterline, power and signals.',
+        'Blueprints work in survival: save what you built, set down its outline, and fill it by hand or from chests.',
+      ]],
+      ['World rules', [
+        'Vehicles, crash damage and free fuel can each be switched on or off.',
+        'Whoever may not build can ride along, but not drive.',
+        '/vehicle finds lost vehicles, puts them upright or removes them.',
+      ]],
+      ['Also', [
+        'Parachutes, ejector seats, and headlights that light the road.',
+        'Everyone in a room needs this version. An older tab says so and asks you to refresh it.',
+      ]],
+    ],
+  },
   {
     name: 'Brickbound Alpha v0.1.2', date: 'December 24, 2026',
     intro: 'Fire, gravestones, rougher land, waypoints you can see in the world, and a long list of improvements to nearly everything else.',

@@ -1,6 +1,6 @@
 # Brickbound: the Machine Update (Alpha v0.2 and v0.3)
 
-A plan to review. Nothing in it is built yet. Every number for weight, speed, damage or range is a starting value that test drives will correct.
+Alpha v0.2 is built, v0.3 comes next. The [work list](#19-work-list) shows what is done. Numbers for weight, speed, damage or range are starting values; where test drives led to others, the game counts.
 
 **The idea in one sentence:** a handful of general parts (signals, movers, power, a helm) turns anything you build out of ordinary blocks into something that opens, drives, floats, flies or fires.
 
@@ -494,14 +494,14 @@ Rapier (Apache license), in Chromium **on this server**, once at full speed and 
 | 12 cars driving over rough land at once | 0.6 ms a step; slowed down 2.7 ms, 3.7 ms at the 95th percentile |
 | 3,314-block ship dragged over rough land | 0.1 ms a step; slowed down 0.6 ms |
 | Changing one block of that ship | 0.01 ms, slowed down |
-| Loading Rapier | 0.1 s slowed down; about 1.2 MB, only when something first moves |
+| Loading Rapier | 0.1 s slowed down; about 1.7 MB, only when something first moves |
 | **Turret on a hinge of the engine's own** | **came up to 0.28 blocks loose when shaken** |
 | Generating new land, at full speed | 12 to 13 ms a column on average, one at a time |
 
 At 30 frames a second a frame has 33 ms, so collisions leave plenty for the rest. Two results change the design:
 
 - **Turrets, doors and gear won't be separate objects on engine hinges.** They are part of the same vehicle and are moved by an exact angle or distance. They cannot come loose and need less data. Only couplings and ropes use real joints.
-- **A plane at 45 blocks a second needs about 20 new columns a second at Medium view distance.** One worker on a processor four times slower than this server would only just manage that. So land ahead of a fast vehicle is made first, a second worker helps on processors with four cores, and a vehicle eases off when it reaches land that isn't there yet.
+- **A plane at 45 blocks a second needs about 20 new columns a second at Medium view distance.** One worker on a processor four times slower than this server would only just manage that. So land ahead of a fast vehicle is made first, and a vehicle eases off when it reaches land that isn't there yet. Processors with four cores already use two workers.
 
 ### Moving bodies
 - **A body** is a small world of its own: blocks, extra data, light and faces in its own grid, plus a position and a rotation. The present code for faces, light, small blocks, aiming at blocks and walking already works on a grid it is given, so bodies reuse most of it.
@@ -571,7 +571,7 @@ Colors of seats, wings and balloons are kept as variants of one block, so they t
 | Large battles are slow | fewer particles, bullets and shadows first, then physics at 30 steps | lower limits for wreckage and awake vehicles |
 | Flooding causes confusion | overlay names the leak | only weight sinks ships (13A) |
 | Crash damage feels unfair | limit per crash, rule to turn it off | vehicles only stop (16A) |
-| Land can't be made fast enough | made ahead, second worker | lower top speed on slow computers |
+| Land can't be made fast enough | made ahead first, vehicles ease off | lower top speed on slow computers |
 | v0.2 grows too large | steps are ordered so the end can move | drills, plow and trains move to v0.3 |
 
 ---
@@ -589,50 +589,50 @@ Raiders and other enemies, new villager jobs, factory ruins, wrecks and other wo
 ### Alpha v0.2
 
 **Step 1, moving bodies**
-- [ ] M1 Rapier, loaded when needed; land goes in and out around bodies
-- [ ] M2 Bodies: own grid, faces, light, shadows, small blocks, turning shader
-- [ ] M3 Helm, finding connected blocks, natural ground, preview, launch, set down
-- [ ] M4 Glue Brush and Wrench
-- [ ] M5 Walking, building and using things on a body; creatures and items carried along
-- [ ] M6 Network, driver in charge, handover, saving, joining in the middle
+- [x] M1 Rapier, loaded when needed; land goes in and out around bodies
+- [x] M2 Bodies: own grid, faces, light, shadows, small blocks, turning shader
+- [x] M3 Helm, finding connected blocks, natural ground, preview, launch, set down
+- [x] M4 Glue Brush and Wrench
+- [x] M5 Walking, building and using things on a body; creatures and items carried along
+- [x] M6 Network, driver in charge, handover, saving, joining in the middle
 
 **Step 2, driving and floating**
-- [ ] V1 Weights, wheels, tracks, ground, suspension, block-built wheels
-- [ ] V2 Floating, rooms, leaks, pumps, no water inside hulls
-- [ ] V3 Seats, keys, automatic assignment, cameras, panel
-- [ ] V4 First engines, fuel, tanks
-- [ ] V5 Upright button, `/vehicle`, driver disconnecting
-- [ ] V6 First test scene for speed; tuning
+- [x] V1 Weights, wheels, tracks, ground, suspension, block-built wheels
+- [x] V2 Floating, rooms, leaks, pumps, no water inside hulls
+- [x] V3 Seats, keys, automatic assignment, cameras, panel
+- [x] V4 First engines, fuel, tanks
+- [x] V5 Upright button, `/vehicle`, driver disconnecting
+- [x] V6 First test scene for speed; tuning
 
 **Step 3, signals and movers**
-- [ ] S1 Cables, bundles, links, number signals
-- [ ] S2 Logic block, sensor, radio, gauge, sounder
-- [ ] S3 Piston, slider, hinge, hub, on the ground and on vehicles
-- [ ] S4 Couplings, winch, grappling hook
-- [ ] S5 Presets 1 to 6 and 9
+- [x] S1 Cables, bundles, links, number signals
+- [x] S2 Logic block, sensor, radio, gauge, sounder
+- [x] S3 Piston, slider, hinge, hub, on the ground and on vehicles
+- [x] S4 Couplings, winch, grappling hook
+- [x] S5 Presets 1 to 6 and 9
 
 **Step 4, power and materials**
-- [ ] P1 Rotation: shafts, gearbox, crank, steam, water wheel, windmill
-- [ ] P2 Electricity: generator, motor, battery, solar panel, cables
-- [ ] P3 Pipes, tanks, pumps
-- [ ] P4 Four resources, ores in new and old worlds, trades, chests
-- [ ] P5 Crusher, press, saw, mixer, refinery; recipes and pace
-- [ ] P6 Presets 7 and 8
+- [x] P1 Rotation: shafts, gearbox, crank, steam, water wheel, windmill
+- [x] P2 Electricity: generator, motor, battery, solar panel, cables
+- [x] P3 Pipes, tanks, pumps
+- [x] P4 Four resources, ores in new and old worlds, trades, chests
+- [x] P5 Crusher, press, saw, mixer, refinery; recipes and pace
+- [x] P6 Presets 7 and 8
 
 **Step 5, air and rails**
-- [ ] A1 Wings, flaps, propellers, mouse steering
-- [ ] A2 Balloons and burners
-- [ ] A3 Rails with curves, slopes and switches; rail trucks, trains
-- [ ] A4 Land ahead of fast vehicles, second worker
-- [ ] A5 Drill head, plow blade, parachute, ejector seat, headlight
+- [x] A1 Wings, flaps, propellers, mouse steering
+- [x] A2 Balloons and burners
+- [x] A3 Rails with curves, slopes and switches; rail trucks, trains
+- [x] A4 Land ahead of fast vehicles is made first; vehicles ease off where it is late
+- [x] A5 Drill head, plow blade, parachute, ejector seat, headlight
 
 **Step 6, finishing v0.2**
-- [ ] F1 Presets 10 to 21
-- [ ] F2 Overlay, handbook, blueprints
-- [ ] F3 Crash damage, broken-off pieces, repair
-- [ ] F4 World rules, commands, options
-- [ ] F5 Looks and sounds in both packs
-- [ ] F6 All checks, changelog, README, design document
+- [x] F1 Presets 10 to 21
+- [x] F2 Overlay, handbook, blueprints
+- [x] F3 Crash damage, broken-off pieces, repair
+- [x] F4 World rules, commands, options
+- [x] F5 Looks and sounds in both packs
+- [x] F6 All checks, changelog, README, design document
 
 ### Alpha v0.3
 
