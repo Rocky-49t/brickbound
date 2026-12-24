@@ -45,6 +45,14 @@ describe('launching', () => {
     k.setMeta(setBond(k.meta, 1, 64, 0, 0, 0)); expect(all()).toBe(4); expect(k.meta.size).toBe(0)
     k.setMeta(setBond(k.meta, 0, 64, 0, 3, 1)); expect(all()).toBe(5) // even a piece of the land, if it is glued
   })
+  it('leaves the wall it was set down against where it is, but takes what is built onto it later', async () => {
+    const k = await kit()
+    k.build((p) => { k.box(p, 0, 66, 0, 3, 66, 3, B.oak_planks); p(1, 67, 1, S('helm', 2)); k.box(p, 0, 64, 5, 3, 68, 5, B.brick) })
+    const r = k.launch(1, 67, 1)!, n = k.rigs.of(r).n; r.P = [r.P[0], r.P[1], r.P[2] + 1]; expect(n).toBe(17); expect(k.fleet.dock(k.who, r)).toBe(true); expect(k.key(1, 67, 2)).toBe('helm')
+    const all = () => gather(k.w, k.meta, [[1, 67, 2]]).cells.length; expect(all()).toBe(n)
+    k.build((p) => p(0, 67, 4, B.oak_planks)); expect(all()).toBe(n + 1 + 20) // this one touches the wall
+    k.build((p) => { p(0, 67, 4, 0); p(1, 66, 5, 0) }); k.setMeta([[posKey(1, 66, 5), null]]); expect(all()).toBe(n); k.build((p) => p(1, 66, 5, B.brick)); expect(all()).toBe(n + 20)
+  })
   it('does not take the road a car stands on', async () => {
     const k = await kit()
     k.build((p) => { k.box(p, -8, 64, -8, 8, 64, 8, B.asphalt); for (const [x, z] of [[0, 0], [3, 0], [0, 4], [3, 4]]) p(x, 65, z, S('wheel', 0)); k.box(p, 0, 66, 0, 3, 66, 4, B.steel); p(1, 67, 2, S('helm', 0)) })

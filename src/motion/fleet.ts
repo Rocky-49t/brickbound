@@ -2,7 +2,7 @@ import { B, defOf, FLUID, SOLID } from '../content/blocks'
 import { BatchBuilder, keyPos, posKey, slotAt, WY } from '../engine/world'
 import { soft } from '../game/placing'
 import type { Player, Session } from '../net/session'
-import { carry, gather, loose, MOST, natural, refill, soil, WIDEST, type Shift } from './gather'
+import { carry, gather, loose, MOST, natural, part, refill, soil, WIDEST, type Shift } from './gather'
 import { len, NOTURN, quarter, spin, type V3 } from './math'
 import { CORNER, FLOOR, type Rig, type RigSave } from './rigs'
 
@@ -129,7 +129,7 @@ export class Fleet {
     }
     if (!P) return no('There is something in the way')
     const cells = Array.from({ length: c.n }, (_, i) => posKey(...c.pos(i))), x = carry(this.w, this.s.meta, cells, (a, b, e) => put(P!, a, b, e), turn)
-    this.dry(r, x, P, put)
+    this.dry(r, x, P, put); part(this.w, this.s.meta, x)
     const h = -turn * Math.PI / 4
     this.s.shift({ gone: [r.id], at: { p: P, q: [0, Math.sin(h), 0, Math.cos(h)] } }, x)
     return true

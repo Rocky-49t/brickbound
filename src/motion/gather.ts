@@ -11,10 +11,14 @@ export const MOST = 4000, WIDEST = 96
 /** A quarter turn takes +x to +z to −x to −z. */
 export const turned = (d: number, r: number) => { for (let i = 0; i < (r & 3); i++) d = [4, 5, 2, 3, 1, 0][d]; return d }
 
-/** Joined by glue (1), parted by the brush (−1), or merely side by side (0). */
-export function bond(meta: MetaMap, x: number, y: number, z: number, d: number): -1 | 0 | 1 { const g = meta.get(posKey(x, y, z))?.g ?? 0; return g & (1 << d) ? 1 : g & (64 << d) ? -1 : 0 }
+type Notes = { get(k: number): Meta | undefined }
+/** Joined by glue (1), parted by the brush (−1), or merely side by side (0). Both sides have to say so: a new block in the place of an old one starts afresh. */
+export function bond(meta: Notes, x: number, y: number, z: number, d: number): -1 | 0 | 1 {
+  const g = (meta.get(posKey(x, y, z))?.g ?? 0) & (65 << d); if (!g) return 0
+  const [i, j, k] = DIR[d], e = d ^ 1, h = meta.get(posKey(x + i, y + j, z + k))?.g ?? 0; return g & (1 << d) ? (h & (1 << e) ? 1 : 0) : h & (64 << e) ? -1 : 0
+}
 /** What has to be written to join or part two neighbours, or to forget about it. */
-export function setBond(meta: MetaMap, x: number, y: number, z: number, d: number, v: -1 | 0 | 1): [number, Meta | null][] {
+export function setBond(meta: Notes, x: number, y: number, z: number, d: number, v: -1 | 0 | 1): [number, Meta | null][] {
   const [i, j, k] = DIR[d]
   return ([[posKey(x, y, z), d], [posKey(x + i, y + j, z + k), d ^ 1]] as const).map(([key, e]) => {
     const m = meta.get(key), g = ((m?.g ?? 0) & ~(65 << e)) | (v > 0 ? 1 << e : v < 0 ? 64 << e : 0), { g: _, ...rest } = m ?? {}
@@ -110,6 +114,20 @@ export function carry(w: World, meta: MetaMap, cells: number[], to: (x: number, 
   // Switches elsewhere that are wired to something that moved, and what holds on to it.
   for (const [k, m] of meta) if (!map.has(k) && ((m.links && m.links.some((l) => map.has(l))) || (m.tie !== undefined && map.has(m.tie)))) list.set(k, onward(m))
   return { cells: b, meta: [...list], to: map }
+}
+
+/** What is set down stays apart from the walls and floors it happens to touch, so that it leaves them there the next time. */
+export function part(w: World, meta: MetaMap, x: Shift) {
+  const now = new Set(x.to.values()), list = new Map(x.meta), view: Notes = { get: (k) => (list.has(k) ? list.get(k) ?? undefined : meta.get(k)) }
+  for (const [was, k] of x.to) {
+    const [a, b, c] = keyPos(k), rolls = ROLLS.has(defOf(w.get(...keyPos(was))).key)
+    for (let d = 0; d < 6; d++) {
+      const [i, j, l] = DIR[d], X = a + i, Y = b + j, Z = c + l, s = w.get(X, Y, Z)
+      if ((rolls && d === 3) || now.has(posKey(X, Y, Z)) || !SOLID[s] || !loose(s) || natural(w, X, Y, Z) || soil(w, X, Y, Z, s)) continue
+      for (const [q, m] of setBond(view, a, b, c, d, -1)) list.set(q, m)
+    }
+  }
+  x.meta = [...list]
 }
 
 /**
