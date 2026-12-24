@@ -37,6 +37,7 @@ describe('workshop machines', () => {
   })
   it('a saw fells a whole tree', async () => {
     const k = await shop(); k.build((put) => { for (let y = 0; y < 6; y++) put(0, Y + y, 1, B.oak_log); k.box(put, -2, Y + 4, -1, 2, Y + 7, 3, B.oak_leaves); for (let y = 0; y < 6; y++) put(0, Y + y, 1, B.oak_log); put(0, Y, 0, B.saw); put(0, Y, -1, B.combustion_engine); put(1, Y, 0, B.chest) })
+    k.s.env.locked = true; k.go(4); expect(k.key(0, Y + 5, 1)).toBe('oak_log'); k.s.env.locked = false // where only owners may build it waits
     k.go(8); expect(k.key(0, Y + 5, 1)).toBe('air'); expect(k.key(2, Y + 5, 3)).toBe('air'); expect(count(k, 1, Y, 0, 'oak_planks') + count(k, 1, Y, 0, 'oak_log') * 6).toBeGreaterThan(5)
   })
   it('a drill on a vehicle eats its way into a wall and keeps what it finds', async () => {

@@ -61,7 +61,8 @@ export class Shop {
     this.now += dt; if ((this.t += dt) < 0.2) return; const d = Math.min(1, this.t); this.t = 0
     const F = this.works.finds, each = (key: string, f: (k: number, p: V3) => boolean) => { for (const k of F.of(key)) { const p = keyPos(k) as V3; if (!this.w.has(p[0], p[2])) continue; this.mark(k, this.off(k) ? false : f(k, p)) } }
     for (const key of ['crusher', 'press', 'saw', 'mixer', 'refinery']) each(key, (k, p) => this.mill(key, k, p, d))
-    each('pump', (k, p) => this.pump(k, p, d)); each('drill_head', (k, p) => this.drill(k, p, d)); each('plow', (k, p) => this.plow(k, p))
+    // Where only owners may build, machines leave the land alone as well.
+    const free = !this.s.env.locked; each('pump', (k, p) => this.pump(k, p, d)); each('drill_head', (k, p) => free && this.drill(k, p, d)); each('plow', (k, p) => free && this.plow(k, p))
     for (const k of F.of('burner')) this.burner(k, d)
   }
   /** A signal that is off stops a machine; so does having to wait for one. */
@@ -76,7 +77,7 @@ export class Shop {
   // ------------------------------------------------------------ making things
   private mill(key: string, k: number, p: V3, dt: number): boolean {
     const S = this.s, sim = S.sim; if (!sim) return false
-    if (key === 'saw' && this.fell(k, p, dt)) return true
+    if (key === 'saw' && !this.s.env.locked && this.fell(k, p, dt)) return true
     const had = S.meta.get(k), open = sim.busy(...p), m: Meta = { ...had, items: had?.items ? [...had.items] : new Array(MILL).fill(null) }, it = m.items!
     // The chest in front of it is for what comes out. With only one chest beside it, that one is for both.
     const boxes = open ? [] : this.boxes(p), f = DIR6[ROT_DIR[variantOf(this.w.get(...p)) & 3]], isFront = (b: V3) => b[0] === p[0] + f[0] && b[1] === p[1] && b[2] === p[2] + f[2], from = boxes.length > 1 ? boxes.filter((b) => !isFront(b)) : boxes, to = [...boxes].sort((a, b) => +isFront(b) - +isFront(a)); let moved = false

@@ -20,8 +20,8 @@ export class Fleet {
   private no(p: Player, text: string) { this.s.tell(p, { t: 'note', text }) }
   get allowed() { return this.s.game.rules.vehicles !== false && this.w.scale === 1 }
 
-  request(p: Player, m: any, rank: number) {
-    if (rank < 1 || (this.s.env.locked && rank < 2)) return this.no(p, 'Only builders can do that')
+  request(p: Player, m: any) {
+    if (!this.s.may(p)) return this.no(p, 'Only builders can do that')
     switch (m.op) {
       case 'launch': return this.launch(p, [m.x | 0, m.y | 0, m.z | 0], m.name, Array.isArray(m.box) && m.box.length === 6 ? m.box.map(Number) : undefined, typeof m.tag === 'string' ? m.tag.slice(0, 40) : undefined)
       // Taking back what was placed ready to go.
@@ -46,7 +46,7 @@ export class Fleet {
     const at = this.rigs.real(x + 0.5, y + 0.5, z + 0.5); if (Math.hypot(at[0] - p.x, at[1] - p.y - 0.9, at[2] - p.z) > 12) return
     for (const [q, e] of S.seats) if (e === k && q !== p.pid) return this.no(p, 'Someone is sitting there')
     this.stand(p, true); S.seats.set(p.pid, k); S.tellSeats()
-    const r = this.rigs.at(x, z); if (r) { this.lead(this.rigs.root(r)); if (!this.allowed && S.meta.get(k)?.cfg?.role === 'driver') this.no(p, 'Vehicles are turned off in this world') }
+    const r = this.rigs.at(x, z); if (r) { this.lead(this.rigs.root(r)); if (S.meta.get(k)?.cfg?.role === 'driver') { if (!this.allowed) this.no(p, 'Vehicles are turned off in this world'); else if (!S.may(p)) this.no(p, 'You can ride along. Only builders can drive') } }
     S.works.signals?.touch(k)
   }
   /** Throws out whoever sits there. */
@@ -60,7 +60,7 @@ export class Fleet {
   lead(r: Rig) {
     if (r.kind === 'part') return
     const S = this.s, l: [number, string][] = []
-    for (const [pid, k] of S.seats) { const o = keyPos(k), q = this.rigs.at(o[0], o[2]); if (q && this.rigs.root(q) === r) l.push([pid, String(S.meta.get(k)?.cfg?.role ?? '')]) }
+    for (const [pid, k] of S.seats) { const o = keyPos(k), q = this.rigs.at(o[0], o[2]), p = S.players.get(pid); if (q && p && S.may(p) && this.rigs.root(q) === r) l.push([pid, String(S.meta.get(k)?.cfg?.role ?? '')]) }
     const d = l.find((e) => e[1] === 'driver') ?? l.find((e) => e[0] === r.owner && !e[1]) ?? l.find((e) => !e[1]) ?? l.find((e) => e[1] === 'eject')
     r.pilot = this.allowed ? d?.[0] ?? 0 : 0; const all = S.ties.chain(r)
     if (all.length < 2) return this.give(r, r.pilot)
@@ -151,10 +151,14 @@ export class Fleet {
   }
 
   private emptyT = 0
-  private could = true
+  private could = ''
   step(dt: number) {
-    // When the world rule changes, whoever drives lets go of the wheel or takes it again.
-    if (this.could !== this.allowed) { this.could = this.allowed; for (const r of [...this.rigs]) { const was = r.pilot; this.lead(r); if (was && !r.pilot) { const p = this.s.players.get(was); if (p) this.no(p, 'Vehicles are turned off in this world') } } }
+    // When a world rule or somebody's role changes, whoever drives lets go of the wheel or takes it again.
+    const can = `${this.allowed}` + [...this.s.seats.keys()].filter((pid) => { const p = this.s.players.get(pid); return p && !this.s.may(p) }).join()
+    if (this.could !== can) {
+      this.could = can
+      for (const r of [...this.rigs]) { const was = r.pilot; this.lead(r); const p = was && !r.pilot && this.s.seats.has(was) && this.s.players.get(was); if (p) this.no(p, this.allowed ? 'You can ride along. Only builders can drive' : 'Vehicles are turned off in this world') }
+    }
     if ((this.emptyT += dt) < 1) return
     this.emptyT = 0; this.s.crashes.tidy(1)
     for (const r of [...this.rigs]) {

@@ -151,6 +151,8 @@ export class Session {
     this.ticker = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),66)'], { type: 'text/javascript' })))
     this.ticker.onmessage = () => this.step()
   }
+  /** May this player change the world, and so also drive? */
+  may(p: Player) { const k = p.admin ? 3 : RANK[p.role]; return k >= 1 && (!this.env.locked || k >= 2) }
   get can() { return RANK[this.role] >= 1 && (!this.env.locked || RANK[this.role] >= 2) }
   get names() { return [...this.players.values()].map((p) => p.name) }
 
@@ -424,7 +426,7 @@ export class Session {
       case 'save': if (rank >= 2) void this.save(String(m.note || 'Saved by ' + p.name)).then(() => sys('World saved')).catch((e) => sys(e.message)); return
       case 'day': if (rank < 2) return sys('Only owners can do that'); this.env.off += (((+m.hour - hourOf(this.env)) % 24) + 24) % 24; return all({ t: 'env', env: this.env })
       case 'ping': r?.conn.send(json({ t: 'pong', at: m.at })); if (m.rtt) p.ping = m.rtt; return
-      case 'rig': return this.fleet?.request(p, m, rank)
+      case 'rig': return this.fleet?.request(p, m)
       case 'sit': return this.fleet?.sit(p, m.x | 0, m.y | 0, m.z | 0)
       case 'stand': return this.fleet?.stand(p)
       case 'crash': return this.crashes.hit(p, m)

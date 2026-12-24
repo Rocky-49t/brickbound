@@ -49,7 +49,7 @@ export class Crashes {
     const S = this.s, r = S.rigs.get(m.id | 0), v = Math.min(60, +m.v), a = m.at as V3; if (!r || !(v > 5) || !Array.isArray(a) || a.length !== 3 || !a.every(Number.isFinite) || (r.owner || S.pid) !== p.pid) return
     const now = performance.now(); if (now - (this.last.get(r.id) ?? -1e9) < 350) return; this.last.set(r.id, now)
     const q = r.real(...a); S.all({ t: 'crash', id: r.id, v, x: q[0], y: q[1], z: q[2] })
-    if (S.game.rules.crashdamage !== false && v > SAFE && r.kind !== 'part') this.smash(r, a, ((v * v - SAFE * SAFE) / 40) * Math.min(3, Math.max(0.7, Math.sqrt(S.rigs.of(r).mass / 4000))), v)
+    if (S.game.rules.crashdamage !== false && !S.env.locked && v > SAFE && r.kind !== 'part') this.smash(r, a, ((v * v - SAFE * SAFE) / 40) * Math.min(3, Math.max(0.7, Math.sqrt(S.rigs.of(r).mass / 4000))), v)
   }
   /** Breaks blocks around a place, the nearest first, for as long as the strength lasts. What then hangs on nothing falls off. */
   smash(r: Rig, at: V3, force: number, v = 20): number {

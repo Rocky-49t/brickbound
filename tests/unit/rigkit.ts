@@ -24,7 +24,7 @@ export async function kit(def: Partial<WorldDef> = {}) {
   const setMeta = (l: [number, Meta | null][]) => { for (const [k, v] of l) if (v) meta.set(k, v); else meta.delete(k) }
   const phys = new Physics(w, rigs)
   const s: any = {
-    world: w, meta, rigs, env: { locked: false, off: 0, fixed: 12, weather: 'clear', speed: 1 }, game: { rules: { mode: 'creative' } }, players: new Map(), said, log: [],
+    may: () => true, world: w, meta, rigs, env: { locked: false, off: 0, fixed: 12, weather: 'clear', speed: 1 }, game: { rules: { mode: 'creative' } }, players: new Map(), said, log: [],
     tell: (_: unknown, m: any) => { said.push(m.text) }, all: (m: any) => { if (m.t === 'unrig') rigs.remove(m.id); if (m.t === 'rig') rigs.add(m.r); s.log.push(m) },
     worldEdit: (b: any) => { w.apply(b); rigs.touched(b); phys.touched(b) }, worldMeta: (l: any) => setMeta(l), touchSave() {}, spill: (id: string, n: number) => s.log.push({ t: 'spill', id, n }),
     shift(o: { add?: RigSave[]; gone?: number[] }, x: Shift) { const b = x.cells.build(w); for (const r of o.add ?? []) rigs.add(r); yard(); w.apply(b); rigs.touched(b); phys.touched(b); setMeta(x.meta); for (const id of o.gone ?? []) rigs.remove(id); s.log.push({ t: 'shift', ...o }) },
