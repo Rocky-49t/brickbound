@@ -18,7 +18,7 @@ const below = (b: Bench, x: number, y: number, z: number, fn: string, more: Cfg 
 export function roadster(b: Bench) {
   const [e, t] = b.r.pick(SPORT), E = `enamel_${e}`, T = `enamel_${t}`
   // the bottom: sills, axles, floor
-  for (const x of [0, 3]) { for (const z of [2, 3, 4, 5, 6, 7]) b.put(x, 0, z, E + (z > 2 && z < 7 ? '_slab' : ''), z > 2 && z < 7 ? 1 : 0); for (const z of [1, 8]) wheel(b, x, 0, z, x ? 1 : -1, { soft: 1.4 }); b.put(x, 0, 0, E + '_slab', 1) }
+  for (const x of [0, 3]) { b.box(x, 0, 2, x, 0, 7, E + '_slab', 1); for (const z of [1, 8]) wheel(b, x, 0, z, x ? 1 : -1, { soft: 1.4 }); b.put(x, 0, 0, E + '_slab', 1) }
   for (const x of [1, 2]) { b.put(x, 0, 0, 'grate_slab', 1); b.put(x, 0, 2, 'combustion_engine', 2); b.put(x, 0, 5, 'aluminum_slab', 1) }
   // bonnet, dash, sides and tail
   b.box(1, 1, 0, 2, 1, 0, E + '_slope', 0); b.box(0, 1, 2, 3, 1, 4, (x, _, z) => (z < 4 && (x === 1 || x === 2) ? T : E)); for (const x of [0, 3]) b.put(x, 1, 1, E)
@@ -92,10 +92,10 @@ export const DRIVING: Preset[] = [
       // ---- the trailer: a goose neck over the frame of the truck, a low deck, a ramp that folds up
       b.box(-1, 3, 7, 1, 3, 12, (x, _, z) => (z === 7 ? [T + '_slope', 0] : x ? T : 'aluminum')); b.put(0, 2, 8, 'coupling', DOWN); b.put(0, 3, 8, 'steel')
       b.box(-2, 0, 13, 2, 3, 15, (x, y, z) => (z === 14 && Math.abs(x) < 2 && (y === 1 || y === 2) ? null : y === 0 ? 'aluminum' : y === 3 ? (z === 13 ? T : [T + '_slab', 0]) : z === 15 ? (y === 1 ? T : 'grate') : T)); b.put(0, 1, 14, 'helm', 2, { name: 'Trailer' }); b.chest(-1, 1, 14, NORTH, [['chain', 16], ['tool:wrench', 1]]); b.put(1, 1, 14, 'barrel'); b.put(0, 0, 14, 'steel')
-      b.box(-2, 0, 16, 2, 0, 26, (x) => (Math.abs(x) === 2 ? ['steel_slab', 0] : ['walnut_planks_slab', 0])); for (const s of [-1, 1]) { for (const z of [20, 22]) wheel(b, s * 3, 0, z, s, { size: 1.5 }); b.box(s * 3, 1, 19, s * 3, 1, 23, T + '_slab', 1); b.put(s * 3, 0, 19, 'steel_slab', 1); b.put(s * 3, 0, 23, 'steel_slab', 1); b.put(s * 3, 0, 21, 'steel_slab', 1) }
+      b.box(-2, 0, 16, 2, 0, 26, (x) => (Math.abs(x) === 2 ? ['steel_slab', 0] : ['walnut_planks_slab', 0])); for (const s of [-1, 1]) { for (const z of [20, 22]) wheel(b, s * 3, 0, z, s, { size: 1.5 }); b.box(s * 3, 1, 19, s * 3, 1, 23, T + '_slab', s < 0 ? 3 : 5); b.put(s * 3, 0, 19, 'steel_slab', s < 0 ? 3 : 5); b.put(s * 3, 0, 23, 'steel_slab', s < 0 ? 3 : 5); b.put(s * 3, 0, 21, 'steel_slab', s < 0 ? 3 : 5) }
       const ramp = b.put(3, 0, 26, 'hinge', pinState(UP, 0), { to: 103, speed: 45 }); b.put(-3, 0, 26, 'steel_slab'); b.box(-2, 1, 26, 2, 6, 26, 'grate_pane', 0); b.put(3, 1, 26, 'steel_pane', 0); b.glue([-2, 1, 26, 3, 6, 26])
       const ear = b.put(-1, 2, 14, 'radio', UP, { mode: 'receive', ch: 'trailer ramp' }), hear = b.put(1, 2, 14, 'radio', UP, { mode: 'receive', ch: 'trailer lamps' }), flip = b.logic(0, 2, 14, 'toggle', {}, UP, NORTH), hand = b.put(-3, 1, 15, 'button', WEST); b.link(ear, flip); b.link(hand, flip); b.link(flip, ramp); const tail = [-3, 3].map((x) => b.put(x, 1, 24, 'headlight', SOUTH | RED)); b.link(hear, tail); b.sign(-3, 2, 15, WEST, 'Ramp')
-      b.shifted(-1, 1, 16, (c) => roadster(c)); b.part([-1, 1, 16, 2, 3, 25])
+      b.shifted(-2, 1, 16, (c) => roadster(c)); b.part([-2, 1, 16, 1, 3, 25])
     },
   },
   {

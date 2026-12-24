@@ -18,6 +18,8 @@ export const REST: Ctl = { gas: 0, steer: 0, up: 0, brake: 1, roll: 0, aim: null
 /** One unit of power, as engines are measured, in watts. */
 export const UNIT = 20000
 const AIR = 215, DENSE = 10
+/** What a propeller makes of its power in the air, and the most one blade can pull, in newtons. */
+export const PULL = 2.6, BLADE = 50000
 
 interface Part { r: Rig; p: V3; k: number; cfg: Cfg; /** What turns on it, where it is made of blocks. */ kid?: Rig }
 export interface Wheel extends Part { R: number; front: boolean; left: number; steers: number; drives: boolean; auto?: boolean; track: boolean; /** Runs on rails, and the line it is on. */ rail?: boolean; line?: Line | null; /** How much stiffer its spring has become under a load it was not built for, such as a trailer. */ stiff?: number; /** How far it hangs below its middle, how far it has turned, where it steers. */ drop: number; roll: number; angle: number; on: boolean; slip: number; ground: number; at: V3 }
@@ -40,7 +42,7 @@ export class Drive {
   /** A signal that reaches a cell and takes over from the driver. */
   sig: (k: number) => number | undefined = () => undefined
   heat = 0
-  private trim = 0
+  private trim = 0; private area = 1
   /** Any wheel on the ground; in the water; how fast it goes ahead. */
   grounded = false; afloat = false; speed = 0; airborne = false
   /** Couplings to something else, so the brakes stay open. */
@@ -101,7 +103,7 @@ export class Drive {
       for (const i of c.list('flap')) {
         const p = part(r, i); if (spun.has(p.k)) continue; const v = c.st[i] & 63, n: V3 = v & 4 ? (([1, 3].includes(v & 3) ? [0, 0, 1] : [1, 0, 0]) as V3) : [0, 1, 0], q = dir(n), d = sub(to(p.p), com), f = dot(d, this.fwd), s = dot(d, this.side), role = p.cfg.role as string | undefined, inv = p.cfg.invert ? -1 : 1
         const flat = Math.abs(q[1]) > 0.7, upright = Math.abs(dot(q, this.side)) > 0.7, sg = flat ? Math.sign(q[1]) : Math.sign(dot(q, this.side)), aileron = flat && Math.abs(s) > Math.max(1, wide * 0.18) && Math.abs(f) < Math.max(3, long * 0.3)
-        this.flaps.push({ ...p, n, d: 0, wet: false, pitch: (role ? role === 'pitch' : flat && !aileron) ? (Math.sign(f) || 1) * sg * inv : 0, roll: (role ? role === 'roll' : aileron) ? -Math.sign(s) * sg * inv : 0, yaw: (role ? role === 'yaw' : upright) ? -(Math.sign(f) || -1) * sg * inv : 0 })
+        this.flaps.push({ ...p, n, d: 0, wet: false, pitch: (role ? role === 'pitch' : flat && !aileron) ? (Math.sign(f) || 1) * sg * inv : 0, roll: (role ? role === 'roll' : aileron) ? -Math.sign(s) * sg * inv : 0, yaw: (role ? role === 'yaw' : upright) ? (Math.sign(f) || -1) * sg * inv : 0 })
       }
       for (const i of c.list('wing')) { if (spun.has(posKey(...c.pos(i)))) continue; const f = c.st[i] & 3; this.wings.push({ r, p: c.mid(i), n: f === 0 ? [0, 1, 0] : f === 1 ? [1, 0, 0] : [0, 0, 1] }) }
       for (const i of c.list('wing_slope')) { if (spun.has(posKey(...c.pos(i)))) continue; const d = DIR6[ROT_DIR[c.st[i] & 3]]; this.wings.push({ r, p: c.mid(i), n: norm([-d[0], 1, -d[2]]) }) }
@@ -156,7 +158,7 @@ export class Drive {
     this.airborne = !this.grounded && !this.afloat
     // ---- air
     const wind = this.wings.length > 3 ? 1.7 : this.afloat ? 3 : 5, [fs, ft, ff] = this.face, dry = 1 - Math.min(1, share) * 0.6
-    if (V > 0.05) { const a = (Math.abs(dot(v, fw)) * ff + Math.abs(dot(v, rt)) * fs * 1.3 + Math.abs(dot(v, up)) * ft * 1.3) / V, ship = this.hull.hot > 8 ? 0.4 : 1, F = Math.min(wind * a * V * V * dry * ship + (V > 43 ? m * (V - 43) * 2.5 : 0), (m * V * 0.5) / dt); push(mul(v, -F / V), h.cw) }
+    if (V > 0.05) { const a = (Math.abs(dot(v, fw)) * ff + Math.abs(dot(v, rt)) * fs * 1.3 + Math.abs(dot(v, up)) * ft * 1.3) / V, ship = this.hull.hot > 8 && this.burners.length ? 0.8 : 1, F = Math.min(wind * a * V * V * dry * ship + (V > 43 ? m * (V - 43) * 2.5 : 0), (m * V * 0.5) / dt); push(mul(v, -F / V), h.cw) }
     twist(mul(r.w, -spinUp(norm(len(r.w) > 1e-4 ? r.w : up)) * Math.min(0.35 + V * 0.01, 0.5 / dt)))
     this.fly(h, dt, push, { m: m + load, up, fw, rt, v, V, g, twist, spinUp })
     // ---- propellers
@@ -166,7 +168,7 @@ export class Drive {
       if (power < 1 || Math.abs(wanted) < 0.01) continue
       const sign = Math.sign(wanted)
       if (p.kind === 'paddle') { const l = waterAt(this.w, at[0], at[2], at[1], 4, 6); if (l < at[1] - 5) continue; const vf = Math.max(0, dot(v, fw) * sign), T = Math.min((0.6 * power) / (vf + 3), p.blades * 12000); p.push = T * sign; push(mul(fw, T * sign), at); continue }
-      const va = add(p.r.v, cross(r.w, sub(at, r.P))), dirs = p.kind === 'rotor' ? mul(axis, Math.sign(axis[1]) || 1) : mul(axis, Math.sign(dot(axis, fw)) || 1), along = Math.max(0, dot(p.r === r ? va : v, dirs) * sign), T = Math.min((0.8 * power) / (along + 9 - p.wet * 5), p.blades * (25000 + p.wet * 26000))
+      const va = add(p.r.v, cross(r.w, sub(at, r.P))), dirs = p.kind === 'rotor' ? mul(axis, Math.sign(axis[1]) || 1) : mul(axis, Math.sign(dot(axis, fw)) || 1), along = Math.max(0, dot(p.r === r ? va : v, dirs) * sign), T = Math.min(((PULL - p.wet * 1.8) * power) / (along + 9 - p.wet * 5), p.blades * BLADE)
       // An engine at the stern swivels a little, so that a boat without a rudder can still be steered.
       const behind = dot(sub(at, h.cw), fw) < -0.5 && p.kind === 'prop' && p.wet > 0.3, d = behind ? norm(add(dirs, mul(rt, -c.steer * 0.3))) : dirs
       p.push = T * sign; push(mul(d, T * sign), p.kind === 'prop' && p.wet < 0.3 && this.level ? mad(at, up, -dot(sub(at, h.cw), up) * 0.6) : at)
@@ -271,7 +273,9 @@ export class Drive {
       // Where the nose should go becomes a bank and three turning speeds, the way a pilot flies a bend.
       const nose = Math.asin(clamp(fw[1], -1, 1)), aim = c.driver ? c.aim : null, fl = Math.hypot(fw[0], fw[2]) || 1, sp = Math.max(8, V)
       let turn = 0; if (aim) { const ax = -Math.sin(aim[0]), az = -Math.cos(aim[0]); turn = Math.atan2(-ax * fw[2] / fl + az * fw[0] / fl, (ax * fw[0] + az * fw[2]) / fl) }
-      const lean = air ? clamp(clamp((turn + wu * 0.8) * 1.5, -0.85, 0.85) + c.roll * 0.9, -1.1, 1.1) : 0, climb = clamp((aim ? aim[1] : -0.05) - nose, -0.5, 0.5) * 2.4, most = (g * Math.tan(clamp(Math.abs(bank), 0.12, 1.1)) * 1.15) / sp, w1 = aim ? clamp(turn * 1.3 + c.roll * 0.4, -most, most) : 0
+      const lean = air ? clamp(clamp((turn + wu * 0.8) * 1.5, -0.85, 0.85) + c.roll * 0.9, -1.1, 1.1) : 0, path = Math.asin(clamp(r.v[1] / Math.max(6, Math.hypot(...r.v)), -1, 1)),
+        // Help: nobody climbs steeper than the speed allows, so a pilot who looks up too early does not stall.
+        rise = aim ? (this.level ? Math.min(aim[1], air ? Math.max(-0.25, 0.06 + 0.6 * (V / Math.sqrt((m * g) / (Math.max(1, this.area) * AIR * 0.24)) - 1)) : 0.17) : aim[1]) : 0, climb = clamp(aim ? rise - nose + (air ? clamp(rise - path, -0.14, 0.14) * 1.5 : 0) : -0.05 - nose, -0.5, 0.5) * 2.4, most = (g * Math.tan(clamp(Math.abs(bank), 0.12, 1.1)) * 1.15) / sp, w1 = aim ? clamp(turn * 1.3 + c.roll * 0.4, -most, most) : 0
       const cb = Math.cos(bank), sb = Math.sin(bank); q1 = clamp(w1 * sb + climb * cb, -1.2, 1.2); r1 = clamp(w1 * cb - climb * sb, -0.9, 0.9); p1 = clamp((lean - bank) * 2.4, -1.7, 1.7)
       if (air) { this.trim = clamp(this.trim + (q1 - wr) * dt * 1.2, -0.7, 0.7); pitch = clamp(this.trim + (q1 - wr) * 1.4, -1, 1); yaw = clamp((r1 + wu) * 1.5, -1, 1); roll = clamp((p1 - wf) * 0.9, -1, 1) }
       else { this.trim *= 0.98; pitch = clamp(climb * 1.6 - wr * 0.9, -0.15, 1); yaw = clamp(c.steer + wu * 0.4, -1, 1); roll = clamp(-bank * 1.5, -1, 1) }
@@ -297,6 +301,7 @@ export class Drive {
       // What the lift costs in speed.
       push(mul(vp, -AIR * sp * (0.004 + 0.09 * al * al)), at)
     }
+    this.area = area
     // ---- help: the nose goes where it should as long as there is wind over something that steers
     if (this.level && air) {
       const wind = clamp((V - 6) / 12, 0, 1) * (hand ? 1 : 0.15) * (0.6 + this.level * 0.5), T = (a: V3, x: number, lim: number) => q.twist(mul(a, clamp(x, -lim, lim) * q.spinUp(a) * wind))
@@ -315,7 +320,8 @@ T(rt, (q1 - wr) * 3.2, 3.2); T(up, -(r1 + wu) * 2.4, 2); T(fw, (p1 - wf) * 3, 4)
     if (k && s > 0.01) { const a = mul(lean, 1 / s), t = Math.min(max, s * spinUp(a) * k * (0.5 + this.level * 0.5)); twist(mul(a, t)) }
     if (k) { const w = sub(r.w, mul(up, dot(r.w, up))), l = len(w); if (l > 0.001) twist(mul(w, -spinUp(mul(w, 1 / l)) * 0.9 * this.level)) }
     if ((ship || this.afloat) && this.ctl.driver) { const now = dot(r.w, up), want = -this.ctl.steer * (ship ? 0.42 : 0.26 * clamp(16 / this.size[2], 0.45, 1) * clamp(Math.abs(this.speed) / 4, 0, 1) * (this.speed < 0 ? -1 : 1)); twist(mul(up, (want - now) * spinUp(up) * (ship ? 1.4 : 2.2))) }
-    if (ship) { const side = dot(r.v, q.rt); h.f[0] -= q.rt[0] * side * m * 0.5; h.f[2] -= q.rt[2] * side * m * 0.5 }
+    // Hardly any of it slides sideways, and with nobody pushing it on it comes to rest.
+    if (ship) { const side = dot(r.v, q.rt); h.f[0] -= q.rt[0] * side * m * 0.5; h.f[2] -= q.rt[2] * side * m * 0.5; if (Math.abs(this.ctl.gas) < 0.05) { h.f[0] -= r.v[0] * m * 0.18; h.f[2] -= r.v[2] * m * 0.18 } }
   }
 }
 const cell = (p: V3): V3 => [Math.floor(p[0]), Math.floor(p[1]), Math.floor(p[2])]

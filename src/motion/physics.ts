@@ -34,6 +34,16 @@ export interface Held {
   was: V3
 }
 
+/** Joins boxes that lie in a row and fit onto each other into longer ones. */
+export function weld<T extends number[]>(l: T[]): T[] {
+  for (const a of [0, 2, 1]) {
+    const b = (a + 1) % 3, c = (a + 2) % 3, rows = new Map<string, T[]>()
+    for (const q of l) { const k = `${q[b]},${q[b + 3]},${q[c]},${q[c + 3]}`, r = rows.get(k); if (r) r.push(q); else rows.set(k, [q]) }
+    l = []; for (const r of rows.values()) { r.sort((p, q) => p[a] - q[a]); let last: T | null = null; for (const q of r) { if (last && q[a] <= last[a + 3] + 1e-6) last[a + 3] = Math.max(last[a + 3], q[a + 3]); else l.push((last = [...q] as T)) } }
+  }
+  return l
+}
+
 export class Physics {
   room: Room
   held = new Map<number, Held>()
@@ -69,7 +79,7 @@ export class Physics {
       const odd: [number, number, number, number][] = []
       for (let y = y0; y < y0 + SQ; y++) for (let z = z0; z < z0 + SQ; z++) for (let x = x0; x < x0 + SQ; x++) { const s = a[((y & 31) << 10) | ((z & 31) << 5) | (x & 31)]; if (!SOLID[s]) continue; if (CUBE[s]) vox.push(x - O[0], y - O[1], z - O[2]); else odd.push([x, y, z, s]) }
       if (vox.length) out.push((v = this.room.createCollider(R!.ColliderDesc.voxels(new Int32Array(vox), { x: 1, y: 1, z: 1 }).setFriction(0.6))))
-      for (const b of boxesIn(w, odd)) out.push(this.room.createCollider(R!.ColliderDesc.cuboid((b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2).setTranslation((b[0] + b[3]) / 2 - O[0], (b[1] + b[4]) / 2 - O[1], (b[2] + b[5]) / 2 - O[2]).setFriction(0.6)))
+      for (const b of weld(boxesIn(w, odd))) out.push(this.room.createCollider(R!.ColliderDesc.cuboid((b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2).setTranslation((b[0] + b[3]) / 2 - O[0], (b[1] + b[4]) / 2 - O[1], (b[2] + b[5]) / 2 - O[2]).setFriction(0.6)))
     }
     if (v) for (const [i, j, k] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) { const o = this.land.get(sq(X + i, Y + j, Z + k)); if (o?.vox) v.combineVoxelStates(o.vox, 0, 0, 0) }
     this.land.set(sq(X, Y, Z), { c: out, vox: v, at: this.tick, full: vox.length === SQ ** 3 * 3 })
@@ -174,8 +184,9 @@ export class Physics {
   private build(h: Held, r: Rig, c: Census) {
     const vox: number[] = [], core: V3[] = [], odd: [number, number, number, number][] = [], list: { c: Collider; at: V3 }[] = [], fx = Math.floor(r.pv[0]), fy = Math.floor(r.pv[1]), fz = Math.floor(r.pv[2])
     for (let i = 0; i < c.n; i++) { const s = c.st[i]; if (!SOLID[s]) continue; const [x, y, z] = c.pos(i); if (ROUND.has(defOf(s).key)) { core.push([x + 0.5 - r.pv[0], y + 0.5 - r.pv[1], z + 0.5 - r.pv[2]]); continue } if (CUBE[s]) vox.push(x - fx, y - fy, z - fz); else odd.push([x, y, z, s]) }
-    let bs = boxesIn(this.w, odd)
-    if (bs.length > 500) { for (const o of odd) vox.push(o[0] - fx, o[1] - fy, o[2] - fz); bs = [] }
+    // Slabs, panes and the like keep their true shape: a car has to fit through a doorway. Rows of them become one long box.
+    let bs = weld(boxesIn(this.w, odd))
+    if (bs.length > 1200) { for (const o of odd) vox.push(o[0] - fx, o[1] - fy, o[2] - fz); bs = [] }
     const put = (d: Rapier.ColliderDesc, at: V3) => list.push({ c: this.room.createCollider(d.setTranslation(...at).setDensity(0).setFriction(0.5), h.body), at })
     if (vox.length) put(R!.ColliderDesc.voxels(new Int32Array(vox), { x: 1, y: 1, z: 1 }), [fx - r.pv[0], fy - r.pv[1], fz - r.pv[2]])
     // Wheels feel their way over the ground themselves; only their middle is hard.

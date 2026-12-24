@@ -23,5 +23,12 @@ export async function garage(id: string, o: Parameters<typeof place>[1] = {}) {
   const keys = (l: string, sec = 0.3) => { let m = 0; for (const e of l.split(' ')) { const i = KEYS.indexOf(e as (typeof KEYS)[number]); if (i < 0) throw new Error('No key ' + e); m |= 1 << i } k.works.signals!.press(seat(), m); k.go(sec); k.works.signals!.press(seat(), 0); k.go(0.1) }
   /** Everything of one kind aboard, with what it is set to. */
   const find = (key: string, n = r) => { const l: { k: number; at: [number, number, number]; v: number; cfg: Record<string, unknown>; rig: Rig }[] = []; for (const f of k.rigs.family(n)) { const c = k.rigs.of(f); for (let i = 0; i < c.n; i++) { const p = c.pos(i) as [number, number, number]; if (k.key(...p) === key) l.push({ k: posKey(...p), at: p, v: k.w.get(...p) & 63, cfg: (k.meta.get(posKey(...p))?.cfg ?? {}) as Record<string, unknown>, rig: f }) } } return l }
-  return { ...q, left, rigs, solid, count, drive, ctl, keys, find, keyPos, get r() { return r } }
+  /** Where something stands seen from one of them, in the coordinates it was drawn in. */
+  const seen = (p: [number, number, number], n = r) => n.local(...p).map((v: number, i: number) => v - n.box[i]) as [number, number, number]
+  return { ...q, left, rigs, seen, solid, count, drive, ctl, keys, find, keyPos, get r() { return r } }
 }
+type Kit = Awaited<ReturnType<typeof garage>>['k']
+/** A lake or a sea, 14 deep, with its surface at 64. */
+export const lake = (z0 = -170, x = 34) => (k: Kit) => { for (let z = 0; z > z0 - 64; z -= 64) k.load(0, z, 5); k.build((p) => { for (let y = 50; y < 64; y++) for (let a = -x; a <= x; a++) for (let z = z0; z <= 40; z++) p(a, y, z, k.B.water) }) }
+/** Ground that stays flat a long way ahead. */
+export const field = (z0 = -200) => (k: Kit) => { for (let z = 0; z > z0 - 64; z -= 64) k.load(0, z, 5) }

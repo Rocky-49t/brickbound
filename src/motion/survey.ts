@@ -4,7 +4,7 @@ import { BatchBuilder } from '../engine/world'
 import type { Meta, MetaMap } from '../net/codec'
 import { GIVES, SMALL } from '../works/power'
 import { combine } from './census'
-import { Drive, UNIT } from './drive'
+import { BLADE, PULL, Drive, UNIT } from './drive'
 import { turnMeta } from './gather'
 import { spunOn } from './groups'
 import { add, dot, mul, sub, type V3 } from './math'
@@ -76,7 +76,7 @@ export function survey(w: World, meta: MetaMap, rigs: Rigs, r: Rig, drive?: Driv
   let lift: V3 | null = null
   if (kind === 'air') {
     let X: V3 = [0, 0, 0], a = 0; for (const q of d.wings) { const s = Math.abs(q.n[1]); if (s < 0.5) continue; X = add(X, mul(q.r === r ? q.p : r.local(...q.r.real(...q.p)), s)); a += s } if (a) lift = mul(X, 1 / a)
-    const off = Math.sqrt((kg * GRAVITY) / Math.max(1, a * 215 * 0.24)), P = Math.min(give || 0, need) * UNIT * 0.8, push = (V: number) => Math.min(P / (V + 9), d.props.reduce((s, p) => s + p.blades * 25000, 0)), drag = (V: number) => 1.7 * d.face[2] * V * V + a * 215 * V * V * 0.012; let top = 0; while (top < 45 && push(top) > drag(top)) top += 0.5
+    const off = Math.sqrt((kg * GRAVITY) / Math.max(1, a * 215 * 0.24)), P = Math.min(give || 0, need) * UNIT * PULL, push = (V: number) => Math.min(P / (V + 9), d.props.reduce((s, p) => s + p.blades * BLADE, 0)), drag = (V: number) => 1.7 * d.face[2] * V * V + a * 215 * V * V * 0.012; let top = 0; while (top < 45 && push(top) > drag(top)) top += 0.5
     if (a < 4) bad('The wings stand upright. They need to lie flat to carry it.')
     else if (top < off) bad(give ? `Too heavy to fly: it takes off at ${Math.round(off)} blocks a second and only gets to ${Math.round(top)}. More wings, more power or less weight.` : 'Nothing drives the propellers.')
     else { good(`Takes off at about ${Math.round(off)} blocks a second, after ${Math.round((kg * off * off) / 2 / Math.max(1, push(off * 0.7) - drag(off * 0.7)))} blocks. Top speed about ${Math.round(top)}.`) }
