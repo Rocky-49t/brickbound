@@ -68,9 +68,9 @@ Notes under an item say how it was done or what to know about it.
   - rounding in the shaders, far from the origin
 
 ## Building
-- [ ] B1 Cut a small piece out of a block: choose whether a small block placed there is a separate small block or merges back into the big one
-- [ ] B2 Place tiny signs and other special blocks (flags...) at small sizes
-- [ ] B3 Sign types for every wood
+- [x] B1 Cut a small piece out of a block: choose whether a small block placed there is a separate small block or merges back into the big one
+- [x] B2 Place tiny signs and other special blocks (flags...) at small sizes
+- [x] B3 Sign types for every wood
 - [x] B4 Signs: no browser right-click menu when the sign window opens
 - [x] B5 Raft types for every wood; the current one becomes Oak Raft
 - [x] B6 Raft paddles: no snapping, slower

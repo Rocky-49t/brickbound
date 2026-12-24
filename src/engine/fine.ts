@@ -1,4 +1,4 @@
-import { deflateSync, inflateSync } from 'fflate'
+import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate'
 import { B, blocks, boxesOf, byKey, connectMask, CUBE, defOf, EMIT, FLUID, GLOW, mirrorState, rotateState, SOLID, type Box } from '../content/blocks'
 import { b64, unb64 } from '../net/b64'
 import { posKey } from './world'
@@ -9,7 +9,7 @@ import { posKey } from './world'
  * which takes up a whole small block. Level 1 is half size, 2 a quarter, down to 4; -1 is double size and -2 four times.
  * The picture on a block of level l is drawn 2^l times as small, so a half-size brick looks like a real brick from half as far.
  */
-export interface Pal { s: number; l: number; raw: boolean; /** Which part of a giant block this cell is: two bits each for x, y and z. */ o?: number }
+export interface Pal { s: number; l: number; raw: boolean; /** Which part of a giant block this cell is: two bits each for x, y and z. */ o?: number; /** What a small sign says or a small flag shows; see `Tag`. */ t?: string }
 export interface Fine { pal: Pal[]; vox: Uint8Array }
 type Get = (x: number, y: number, z: number) => number
 /** Anything small blocks can be looked up in. */
@@ -34,7 +34,7 @@ export function packFine(f: Fine): string {
   for (let i = 0; i < N3; i++) {
     const v = f.vox[i]
     let k = seen.get(v)
-    if (k === undefined) { const p = f.pal[v], d = defOf(p.s); names.push(`${d.key}${p.s & 63 ? '.' + (p.s & 63) : ''}${p.l ? '@' + p.l : ''}${p.o ? '+' + p.o : ''}${p.raw ? '' : '!'}`); k = names.length; seen.set(v, k) }
+    if (k === undefined) { const p = f.pal[v], d = defOf(p.s); names.push(`${d.key}${p.s & 63 ? '.' + (p.s & 63) : ''}${p.l ? '@' + p.l : ''}${p.o ? '+' + p.o : ''}${p.raw ? '' : '!'}${p.t ? '~' + p.t : ''}`); k = names.length; seen.set(v, k) }
     out[i] = k
   }
   const first = out[0], even = out.every((v) => v === first)
@@ -50,8 +50,8 @@ export function readFine(t: string | undefined): Fine | null {
   try {
     const [a, b] = t.split('|'), pal: Pal[] = [{ s: 0, l: 0, raw: true }]
     for (const n of a ? a.split(';') : []) {
-      const m = /^(\w+)(?:\.(\d+))?(?:@(-?\d))?(?:\+(\d+))?(!)?$/.exec(n), d = m && byKey.get(m[1])
-      pal.push(d ? { s: (d.id << 6) | (+(m![2] ?? 0) & 63), l: Math.max(-2, Math.min(4, +(m![3] ?? 0))), raw: !m![5], ...(m![4] ? { o: +m![4] & 63 } : {}) } : { s: B.stone, l: 0, raw: true })
+      const m = /^(\w+)(?:\.(\d+))?(?:@(-?\d))?(?:\+(\d+))?(!)?(?:~([\w-]{1,6000}))?$/.exec(n), d = m && byKey.get(m[1])
+      pal.push(d ? { s: (d.id << 6) | (+(m![2] ?? 0) & 63), l: Math.max(-2, Math.min(4, +(m![3] ?? 0))), raw: !m![5], ...(m![4] ? { o: +m![4] & 63 } : {}), ...(m![6] ? { t: m![6] } : {}) } : { s: B.stone, l: 0, raw: true })
     }
     let vox = new Uint8Array(N3)
     if (b) { const u = inflateSync(unb64(b), { out: vox }); if (u.length !== N3) throw 0; vox = u.slice(); for (let i = 0; i < N3; i++) if (vox[i] >= pal.length) vox[i] = 0 } else vox.fill(pal.length > 1 ? 1 : 0)
@@ -71,8 +71,29 @@ export const carvable = (s: number) => RASTER.has(defOf(s).shape) && !WHOLE.has(
 const SOFT = new Set(['cross', 'tall', 'crop', 'rocks', 'fire'])
 const softAt = (s: number) => !s || !!FLUID[s] || (SOFT.has(defOf(s).shape) && defOf(s).key !== 'web') || defOf(s).key === 'leaf_litter'
 const cubeOf = (s: number) => { if (CUBE[s]) return s; const d = defOf(s), b = byKey.get(d.base); return b && CUBE[b.id << 6] ? b.id << 6 : B.stone }
-/** Blocks that have no small version: their words or patterns belong to a whole cell. */
-export const shrinks = (s: number) => !['text', 'flag', 'sign', 'fluid', 'bits', 'fire'].includes(defOf(s).shape)
+/** Blocks that have a small version. */
+export const shrinks = (s: number) => !['fluid', 'bits', 'fire'].includes(defOf(s).shape)
+
+// ------------------------------------------------------------ words and pictures on small things
+/** What a sign says or which design a flag has. Large ones keep it beside the block, small ones within the cell they stand in. */
+export interface Tag { text?: string; color?: string; size?: number; flag?: string; turn?: number }
+const TAGGED = new Set(['sign', 'text', 'flag', 'grave'])
+export const tagged = (s: number) => TAGGED.has(defOf(s).shape)
+export const packTag = (t: Tag): string => b64(strToU8(JSON.stringify({ text: t.text, color: t.color, size: t.size, flag: t.flag, turn: t.turn }))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const tagMemo = new Map<string, Tag>()
+export function readTag(t: string | undefined): Tag {
+  if (!t) return {}
+  let r = tagMemo.get(t)
+  if (r) return r
+  r = {}
+  try {
+    const q = JSON.parse(strFromU8(unb64(t.replace(/-/g, '+').replace(/_/g, '/')))), str = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : undefined), num = (v: unknown, a: number, b: number) => (typeof v === 'number' && isFinite(v) ? Math.max(a, Math.min(b, v)) : undefined)
+    r = Object.fromEntries(Object.entries({ text: str(q.text, 400), color: /^#[0-9a-f]{6}$/i.test(q.color) ? q.color : undefined, size: num(q.size, 0.25, 8), flag: str(q.flag, 4000), turn: num(q.turn, 0, 3) }).filter((e) => e[1] !== undefined))
+  } catch { /* nonsense says nothing */ }
+  if (tagMemo.size > 2000) tagMemo.clear()
+  tagMemo.set(t, r)
+  return r
+}
 
 /** The state of the block that stands for a cell: how much it glows and which ways light cannot pass. */
 export function stateFor(f: Fine): number {
@@ -188,11 +209,12 @@ export class Mini {
 
 // ------------------------------------------------------------ changing cells
 type Draft = { x: number; y: number; z: number; f: Fine; whole: number; was: number }
-export const pal = (f: Fine, s: number, l: number, raw: boolean, o = 0): number => {
-  let i = f.pal.findIndex((p, k) => k > 0 && p.s === s && p.l === l && p.raw === raw && (p.o ?? 0) === o)
+export const pal = (f: Fine, s: number, l: number, raw: boolean, o = 0, t = ''): number => {
+  const p = { s, l, raw, ...(o ? { o } : {}), ...(t ? { t } : {}) }
+  let i = f.pal.findIndex((p, k) => k > 0 && p.s === s && p.l === l && p.raw === raw && (p.o ?? 0) === o && (p.t ?? '') === t)
   if (i > 0) return i
-  if (f.pal.length > 255) { const used = new Set(f.vox); i = f.pal.findIndex((_, k) => k > 0 && !used.has(k)); if (i > 0) { f.pal[i] = { s, l, raw, ...(o ? { o } : {}) }; return i } return 0 }
-  return f.pal.push({ s, l, raw, ...(o ? { o } : {}) }) - 1
+  if (f.pal.length > 255) { const used = new Set(f.vox); i = f.pal.findIndex((_, k) => k > 0 && !used.has(k)); if (i > 0) { f.pal[i] = p; return i } return 0 }
+  return f.pal.push(p) - 1
 }
 const fill = (f: Fine, x: number, y: number, z: number, n: number, v: number) => { for (let j = y; j < y + n; j++) for (let k = z; k < z + n; k++) f.vox.fill(v, at(x, j, k), at(x, j, k) + n) }
 /** Turns boxes into filled parts, keeping the look they had. */
@@ -234,8 +256,8 @@ export class Sculpt implements Space {
   /** Replaces a whole cell by the contents of another. */
   put(x: number, y: number, z: number, f: Fine) { const k = posKey(x, y, z), had = this.drafts.get(k); if (this.inside(x, y, z)) this.drafts.set(k, { x, y, z, f: cloneFine(f), whole: -1, was: had?.was ?? this.sp.get(x, y, z) }) }
 
-  /** Puts one block of level `l` at X, Y, Z in that level's own grid. */
-  set(l: number, X: number, Y: number, Z: number, s: number): boolean {
+  /** Puts one block of level `l` at X, Y, Z in that level's own grid. `t` goes with small signs and flags. */
+  set(l: number, X: number, Y: number, Z: number, s: number, t = ''): boolean {
     if (l === 0) { this.whole(X, Y, Z, s); return true }
     if (l < 0) {
       const G = 1 << -l
@@ -248,7 +270,45 @@ export class Sculpt implements Space {
     if (!f) return false
     const m = (1 << l) - 1, n = 16 >> l, i = (X & m) * n, j = (Y & m) * n, k = (Z & m) * n
     this.split(f, X >> l, Y >> l, Z >> l, i, j, k, n)
-    fill(f, i, j, k, n, pal(f, s, l, !!CUBE[s]))
+    fill(f, i, j, k, n, pal(f, s, l, !!CUBE[s], 0, CUBE[s] ? '' : t))
+    propsMemo.delete(f); rawMemo.delete(f)
+    return true
+  }
+  /**
+   * The material a filled gap would continue: the largest piece of block `id` that is in the space or touches it.
+   * Null when nothing of the kind is there, or no room is left.
+   */
+  private joint(l: number, X: number, Y: number, Z: number, id: number): Pal | null {
+    const x = X >> l, y = Y >> l, z = Z >> l, m = (1 << l) - 1, n = 16 >> l, i = (X & m) * n, j = (Y & m) * n, k = (Z & m) * n, s = this.get(x, y, z), f = isBits(s) ? this.fineAt(x, y, z) : null
+    if (!f && (s === 0 ? false : !softAt(s))) return null
+    let best: Pal | null = null, room = !f
+    const see = (p: Pal | undefined, own: boolean) => { if (p?.raw && p.s >> 6 === id && (own || p.l >= 0) && (!best || p.l < best.l)) best = p }
+    if (f) for (let b = j; b < j + n; b++) for (let c = k; c < k + n; c++) for (let a = i; a < i + n; a++) { const v = f.vox[at(a, b, c)]; if (v) see(f.pal[v], true); else room = true }
+    if (!room) return null
+    if (best && l === 0) return best
+    for (let u = 0; u < n; u++) for (let v = 0; v < n; v++) for (const [a, b, c] of [[i - 1, j + u, k + v], [i + n, j + u, k + v], [i + u, j - 1, k + v], [i + u, j + n, k + v], [i + u, j + v, k - 1], [i + u, j + v, k + n]]) {
+      if (((a | b | c) & ~15) === 0) { if (f) see(f.pal[f.vox[at(a, b, c)]], true); continue }
+      const q = [x + (a >> 4), y + (b >> 4), z + (c >> 4)] as const, t = this.get(...q)
+      if (isBits(t)) { const g = this.fineAt(...q); if (g) see(g.pal[g.vox[at(a & 15, b & 15, c & 15)]], false) } else if (CUBE[t]) see({ s: t, l: 0, raw: true }, false)
+    }
+    return best
+  }
+  /** Can a gap be closed there with block `id`? */
+  joins = (l: number, X: number, Y: number, Z: number, id: number) => !!this.joint(l, X, Y, Z, id)
+  /** Closes what is open in one block's worth of space with more of the material beside it, as if it had never been cut. */
+  mend(l: number, X: number, Y: number, Z: number, id: number): boolean {
+    const p = this.joint(l, X, Y, Z, id), f = p && this.open(X >> l, Y >> l, Z >> l)
+    if (!f) return false
+    const m = (1 << l) - 1, n = 16 >> l, i = (X & m) * n, j = (Y & m) * n, k = (Z & m) * n, v = pal(f, p.s, p.l, true, p.o ?? 0)
+    for (let b = j; b < j + n; b++) for (let c = k; c < k + n; c++) for (let a = i; a < i + n; a++) if (!f.vox[at(a, b, c)]) f.vox[at(a, b, c)] = v
+    propsMemo.delete(f); rawMemo.delete(f)
+    return true
+  }
+  /** Gives a small sign or flag other words or another design. */
+  retag(x: number, y: number, z: number, i: number, j: number, k: number, t: Tag): boolean {
+    const f = this.open(x, y, z), q = f && propsOf(f).find((q) => q.x <= i && q.y <= j && q.z <= k && q.x + q.n > i && q.y + q.n > j && q.z + q.n > k)
+    if (!f || !q) return false
+    fill(f, q.x, q.y, q.z, q.n, pal(f, q.p.s, q.p.l, false, 0, Object.values(t).some((v) => v !== undefined && v !== '') ? packTag(t) : ''))
     propsMemo.delete(f); rawMemo.delete(f)
     return true
   }
@@ -276,12 +336,21 @@ export class Sculpt implements Space {
     propsMemo.delete(f); rawMemo.delete(f)
     return true
   }
+  /** The ordinary block a cell amounts to, or -1. A stair or slab whose missing parts were filled in again counts too. */
+  private healed(d: Draft): number {
+    const s = simple(d.f)
+    if (s >= 0) return s
+    const first = d.f.vox.find((v) => v > 0) ?? 0, p = d.f.pal[first]
+    if (!p.raw || p.l || CUBE[p.s] || d.f.vox.some((v) => v && v !== first)) return -1
+    const g = fineOf(p.s, connectMask(this.get, d.x, d.y, d.z, p.s))
+    return g && g.vox.every((v, i) => !v === !d.f.vox[i]) ? p.s : -1
+  }
   /** The changes as blocks and the contents that go with them. Cells that came out whole or empty turn back into ordinary blocks. */
-  done(): { cells: [number, number, number, number][]; meta: [number, { bits: string } | null][] } {
-    const cells: [number, number, number, number][] = [], meta: [number, { bits: string } | null][] = []
+  done(): { cells: [number, number, number, number][]; meta: [number, { bits?: string } & Tag | null][] } {
+    const cells: [number, number, number, number][] = [], meta: [number, { bits?: string } & Tag | null][] = []
     for (const [k, d] of this.drafts) {
-      const s = d.whole >= 0 ? d.whole : simple(d.f)
-      if (s >= 0) { if (s !== d.was) cells.push([d.x, d.y, d.z, s]); if (isBits(d.was)) meta.push([k, null]); continue }
+      const s = d.whole >= 0 ? d.whole : this.healed(d), t = d.whole < 0 && s > 0 ? d.f.pal[d.f.vox[0]].t : ''
+      if (s >= 0) { if (s !== d.was) cells.push([d.x, d.y, d.z, s]); if (t) meta.push([k, readTag(t)]); else if (isBits(d.was)) meta.push([k, null]); continue }
       const v = stateFor(d.f)
       if (v !== d.was) cells.push([d.x, d.y, d.z, v])
       meta.push([k, { bits: packFine(d.f) }])
@@ -289,6 +358,8 @@ export class Sculpt implements Space {
     return { cells, meta }
   }
 }
+/** Small signs and flags in a cell, with what is on them. Quick to say no. */
+export const tagsIn = (bits: string | undefined): Prop[] => { if (!bits?.includes('~')) return []; const f = readFine(bits); return f ? propsOf(f).filter((q) => q.p.t) : [] }
 /** The ordinary block a cell amounts to, or -1. */
 export function simple(f: Fine): number {
   const v = f.vox[0], p = f.pal[v]

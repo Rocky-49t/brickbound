@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { defOf, variantOf } from '../content/blocks'
 import { paintSprite } from '../content/sprites'
 import { flagPixels, height, readFlag, SIZES, width } from '../content/flags'
+import { readTag, tagsIn, type Tag } from '../engine/fine'
 import type { Renderer } from '../engine/render/renderer'
 import * as S from '../engine/render/shaders'
 import { keyPos, type World } from '../engine/world'
@@ -50,22 +51,32 @@ function pole(parts: [number, number, number, number, number, number, number][])
 interface Made { sig: string; o: THREE.Group; cloth: THREE.Mesh<THREE.PlaneGeometry, THREE.RawShaderMaterial>; wood: THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial> | null; p: THREE.Vector3; far: number }
 /** Every flag that stands, hangs or lies in the loaded land. */
 export class Flags {
-  private made = new Map<number, Made>()
+  private made = new Map<string, Made>()
   private t = 0
   constructor(private r: Renderer) {}
-  private drop(k: number) { const e = this.made.get(k); if (!e) return; e.o.removeFromParent(); e.cloth.material.dispose(); e.wood?.geometry.dispose(); e.wood?.material.dispose(); this.made.delete(k) }
+  /** Does anything small fly a flag? */
+  get small() { for (const k of this.made.keys()) if (k.includes('/')) return true; return false }
+  private drop(k: string) { const e = this.made.get(k); if (!e) return; e.o.removeFromParent(); e.cloth.material.dispose(); e.wood?.geometry.dispose(); e.wood?.material.dispose(); this.made.delete(k) }
   sync(meta: MetaMap, w: World) {
-    for (const [k] of this.made) { const [x, y, z] = keyPos(k); if (!meta.get(k)?.flag || (w.has(x, z) && defOf(w.get(x, y, z)).shape !== 'flag')) this.drop(k) }
+    const seen = new Set<string>()
     for (const [k, m] of meta) {
-      if (!m.flag) continue
-      const [x, y, z] = keyPos(k)
-      if (!w.has(x, z)) continue
-      const s = w.get(x, y, z), sig = m.flag + (m.turn ?? 0) + ':' + s
-      if (defOf(s).shape !== 'flag' || this.made.get(k)?.sig === sig) continue
+      if (!m.flag && !m.bits?.includes('~')) continue
+      const [x, y, z] = keyPos(k), s = w.get(x, y, z)
+      if (!w.has(x, z)) { for (const q of this.made.keys()) if (parseInt(q) === k) seen.add(q); continue }
+      if (m.flag) { if (defOf(s).shape === 'flag') { seen.add(String(k)); this.one(String(k), m, s, x, y, z, 1, w) } }
+      else for (const q of tagsIn(m.bits)) { const t = readTag(q.p.t), id = `${k}/${q.x},${q.y},${q.z}`; if (t.flag && defOf(q.p.s).shape === 'flag') { seen.add(id); this.one(id, t, q.p.s, x + q.x / 16, y + q.y / 16, z + q.z / 16, q.n / 16, w) } }
+    }
+    for (const k of [...this.made.keys()]) if (!seen.has(k)) this.drop(k)
+  }
+  /** One flag whose cell has its corner at x, y, z and is `K` blocks wide. */
+  private one(k: string, m: Tag, s: number, x: number, y: number, z: number, K: number, w: World) {
+    {
+      const sig = m.flag! + (m.turn ?? 0) + ':' + s
+      if (this.made.get(k)?.sig === sig) return
       this.drop(k)
-      const map = flagTexture(m.flag)
-      if (!map) continue
-      const v = variantOf(s), mode = v >> 4, G = w.scale, turn = m.turn ?? 0, [W, H] = flagSize(m.flag, turn).map((n) => n * G), o = new THREE.Group()
+      const map = flagTexture(m.flag!)
+      if (!map) return
+      const v = variantOf(s), mode = v >> 4, G = w.scale, turn = m.turn ?? 0, [W, H] = flagSize(m.flag!, turn).map((n) => n * G), o = new THREE.Group()
       const mat = this.r.raw(S.FLAG_VS, S.FLAG_FS, { side: THREE.DoubleSide }, { uMap: { value: map }, uLight: { value: new THREE.Vector2(1, 0) }, uMode: { value: mode }, uTurn: { value: turn }, uSpan: { value: new THREE.Vector2(W, H) }, uSeed: { value: (x * 1.7 + z * 2.3 + y) % 6.28 } })
       const c = new THREE.Mesh(cloth, mat); c.scale.set(W, H, 1)
       const wood = 0x8a6236, gold = 0xe0b040, T = 0.07 * G
@@ -81,11 +92,11 @@ export class Flags {
         if (mode === 2 && W > 1.2) for (const q of [-1, 1]) parts.push([q * W * 0.36, 1 - (1 - y1) / 2, 0, T * 0.6, 1 - y1 + 0.02, T * 0.6, 0x5c646e])
         c.position.set(0, y1 - H / 2, z1 + (mode === 1 ? 0.03 : 0))
       }
-      o.position.set(x + 0.5, y, z + 0.5); o.rotation.y = -(v & 15) * (Math.PI / 8); o.add(c)
+      o.position.set(x + 0.5 * K, y, z + 0.5 * K); o.scale.setScalar(K); o.rotation.y = -(v & 15) * (Math.PI / 8); o.add(c)
       let stick: Made['wood'] = null
       if (parts.length) { stick = new THREE.Mesh(pole(parts), this.r.modelMaterial()); o.add(stick) }
       this.r.models.add(o)
-      this.made.set(k, { sig, o, cloth: c, wood: stick, p: o.position, far: 60 + W * 26 })
+      this.made.set(k, { sig, o, cloth: c, wood: stick, p: o.position, far: (60 + W * 26) * Math.sqrt(K) })
       this.t = 0
     }
   }
@@ -96,7 +107,7 @@ export class Flags {
       const d = e.p.distanceTo(eye)
       e.o.visible = d < e.far
       if (!fresh || !e.o.visible) continue
-      const h = e.cloth.position.y, L = lightAt(e.p.x, e.p.y + Math.max(0.5, h), e.p.z)
+      const h = e.cloth.position.y * e.o.scale.x, L = lightAt(e.p.x, e.p.y + Math.max(0.5, h), e.p.z)
       ;(e.cloth.material.uniforms.uLight.value as THREE.Vector2).set(L[0], L[1]); if (e.wood) (e.wood.material.uniforms.uLight.value as THREE.Vector2).set(L[0], L[1])
     }
   }

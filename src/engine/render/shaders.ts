@@ -526,8 +526,8 @@ void main() {
   vec3 X = normalize(modelMatrix[0].xyz), Y = normalize(modelMatrix[1].xyz), Z = normalize(modelMatrix[2].xyz);
   float z = lift(uv), dx = (lift(uv + vec2(0.02, 0.0)) - z) / (0.02 * uSpan.x), dy = (lift(uv + vec2(0.0, 0.02)) - z) / (0.02 * uSpan.y);
   vN = normalize(Z - X * dx - Y * dy);
-  vec4 w = modelMatrix * vec4(position, 1.0); w.xyz += Z * z;
-  if (uMode == 0) w.y -= uv.x * uv.x * 0.07 * uSpan.x;
+  vec4 w = modelMatrix * vec4(position, 1.0); w.xyz += modelMatrix[2].xyz * z;
+  if (uMode == 0) w.y -= uv.x * uv.x * 0.07 * uSpan.x * length(modelMatrix[2].xyz);
   vWorld = w.xyz;
   vec2 q = vec2(uv.x, 1.0 - uv.y) - 0.5; // the picture starts at the top left
   for (int i = 0; i < uTurn; i++) q = vec2(q.y, -q.x);

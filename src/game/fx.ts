@@ -5,6 +5,7 @@ import { paintSprite } from '../content/sprites'
 import type { HdTile } from '../content/hd'
 import { hdSprite } from '../content/hditems'
 import type { Pack } from '../engine/render/pack'
+import { readTag, tagsIn, type Tag } from '../engine/fine'
 import { blockMesh } from '../engine/mesher'
 import { flowAt, fluidAt, overlaps } from '../engine/physics'
 import { quadGeometry, type Renderer } from '../engine/render/renderer'
@@ -63,38 +64,48 @@ export function freeSprite(s: THREE.Object3D | null | undefined) { if (!s) retur
 /** Text on signs and floating labels. */
 export class Signs {
   private group = new THREE.Group()
-  private made = new Map<number, { sig: string; o: THREE.Object3D; p: THREE.Vector3 }>()
+  private made = new Map<string, { sig: string; o: THREE.Object3D; p: THREE.Vector3; far: number }>()
   constructor(private r: Renderer) { r.root.add(this.group) }
+  /** Are there words on anything small? */
+  get small() { for (const k of this.made.keys()) if (k.includes('/')) return true; return false }
   sync(meta: MetaMap, w: World) {
-    for (const [k, e] of this.made) if (!meta.get(k)?.text) { freeSprite(e.o); this.made.delete(k) }
+    const seen = new Set<string>()
     for (const [k, m] of meta) {
-      if (!m.text) continue
+      if (!m.text && !m.bits?.includes('~')) continue
       const [x, y, z] = keyPos(k)
       if (!w.has(x, z)) continue
-      const s = w.get(x, y, z), d = defOf(s), sig = JSON.stringify(m) + s
-      if (this.made.get(k)?.sig === sig) continue
+      if (m.text) { seen.add(String(k)); this.one(String(k), m, w.get(x, y, z), x, y, z, 1, w) }
+      else for (const q of tagsIn(m.bits)) { const t = readTag(q.p.t); if (t.text) { const id = `${k}/${q.x},${q.y},${q.z}`; seen.add(id); this.one(id, t, q.p.s, x + q.x / 16, y + q.y / 16, z + q.z / 16, q.n / 16, w) } }
+    }
+    for (const [k, e] of this.made) if (!seen.has(k)) { freeSprite(e.o); this.made.delete(k) }
+  }
+  /** One sign with its corner at x, y, z, `K` times the size of a block. */
+  private one(k: string, m: Tag, s: number, x: number, y: number, z: number, K: number, w: World) {
+    {
+      const d = defOf(s), sig = `${m.text}|${m.color}|${m.size}|${s}`
+      if (this.made.get(k)?.sig === sig) return
       freeSprite(this.made.get(k)?.o)
       let o: THREE.Object3D
       if (d.shape === 'sign') {
-        const v = variantOf(s), dir = DIR6[ROT_DIR[v & 3]], { t, w: tw, h: th } = textTexture(m.text, { size: 52, color: m.color ?? '#33241a', max: 420, ui: true })
-        const k2 = Math.min(0.9 / tw, 0.52 / th)
+        const v = variantOf(s), dir = DIR6[ROT_DIR[v & 3]], { t, w: tw, h: th } = textTexture(m.text!, { size: 52, color: m.color ?? '#33241a', max: 420, ui: true })
+        const k2 = Math.min(0.9 / tw, 0.52 / th) * K
         const p = new THREE.Mesh(new THREE.PlaneGeometry(tw * k2, th * k2), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }))
         const off = v & 4 ? -0.43 : 0.012
-        p.position.set(x + 0.5 + dir[0] * off, y + (v & 4 ? 0.5 : 0.69), z + 0.5 + dir[2] * off); p.rotation.y = Math.atan2(dir[0], dir[2]); p.renderOrder = 12
+        p.position.set(x + (0.5 + dir[0] * off) * K, y + (v & 4 ? 0.5 : 0.69) * K, z + (0.5 + dir[2] * off) * K); p.rotation.y = Math.atan2(dir[0], dir[2]); p.renderOrder = 12
         o = p
       } else if (d.shape === 'grave') { // cut into the stone
-        const dir = DIR6[ROT_DIR[variantOf(s) & 3]], name = m.text.length > 34 ? m.text.slice(0, 33) + '…' : m.text, { t, w: tw, h: th } = textTexture(name, { size: 46, color: '#24272d', max: 300, ui: true }), k2 = Math.min(0.56 / tw, 0.34 / th)
+        const dir = DIR6[ROT_DIR[variantOf(s) & 3]], name = m.text!.length > 34 ? m.text!.slice(0, 33) + '…' : m.text!, { t, w: tw, h: th } = textTexture(name, { size: 46, color: '#24272d', max: 300, ui: true }), k2 = Math.min(0.56 / tw, 0.34 / th) * K
         const p = new THREE.Mesh(new THREE.PlaneGeometry(tw * k2, th * k2), new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.86, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }))
-        p.position.set(x + 0.5 + dir[0] * 0.195, y + 0.56, z + 0.5 + dir[2] * 0.195); p.rotation.y = Math.atan2(dir[0], dir[2]); p.renderOrder = 12
+        p.position.set(x + (0.5 + dir[0] * 0.195) * K, y + 0.56 * K, z + (0.5 + dir[2] * 0.195) * K); p.rotation.y = Math.atan2(dir[0], dir[2]); p.renderOrder = 12
         o = p
-      } else { o = new Label(this.r, textTexture(m.text, { size: 60, color: m.color ?? '#ffffff', outline: true, ui: true }), 0.0055 * w.scale * (m.size ?? 2)); o.position.set(x + 0.5, y + 0.5, z + 0.5) }
+      } else { o = new Label(this.r, textTexture(m.text!, { size: 60, color: m.color ?? '#ffffff', outline: true, ui: true }), 0.0055 * w.scale * (m.size ?? 2) * K); o.position.set(x + 0.5 * K, y + 0.5 * K, z + 0.5 * K) }
       if (!(o instanceof Label)) this.group.add(o)
-      this.made.set(k, { sig, o, p: o.position })
+      this.made.set(k, { sig, o, p: o.position, far: 140 * Math.sqrt(K) })
     }
   }
   /** The lettering follows the look of the interface. */
   redo(meta: MetaMap, w: World) { for (const e of this.made.values()) freeSprite(e.o); this.made.clear(); this.sync(meta, w) }
-  cull(c: THREE.Vector3) { for (const e of this.made.values()) e.o.visible = e.p.distanceTo(c) < 140 }
+  cull(c: THREE.Vector3) { for (const e of this.made.values()) e.o.visible = e.p.distanceTo(c) < e.far }
 }
 
 export { Particles } from './particles'

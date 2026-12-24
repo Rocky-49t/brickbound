@@ -123,7 +123,7 @@ export class Game {
     this.session = new Session({ id: me.id, name: me.username, avatar, admin: me.admin }, gid, {
       edited: (b, by, before) => this.edited(b, by, before),
       meta: () => { this.signsT = 0.01 },
-      fine: (keys) => { this.outlineKey = ''; this.tiny.stale(); this.tiny.heard(keys); this.stream?.sculpt(keys.map((k) => [...keyPos(k), this.session.meta.get(k)?.bits ?? null])) },
+      fine: (keys) => { this.outlineKey = ''; if (this.signs.small || this.flags.small || keys.some((k) => this.session.meta.get(k)?.bits?.includes('~'))) this.signsT = 0.01; this.tiny.stale(); this.tiny.heard(keys); this.stream?.sculpt(keys.map((k) => [...keyPos(k), this.session.meta.get(k)?.bits ?? null])) },
       players: () => { this.cast.sync(); this.roster() },
       chat: (m) => this.chatLine(m),
       env: () => this.refreshRole(),
@@ -423,6 +423,7 @@ export class Game {
       case 'shot': this.screenshot(); break
       case 'feedback': this.open('feedback'); break
       case 'smaller': case 'larger': if (!ed.on) this.tiny.step(a === 'larger' ? 1 : -1); break
+      case 'merge': if (!ed.on) this.tiny.toggleMerge(); break
       case 'debug': hud.debug = hud.debug.length ? [] : ['…']; break
     }
     if (e.code === 'Enter' && !ed.on) { hud.draft = ''; this.open('chat') }
@@ -652,11 +653,12 @@ export class Game {
     if (['sign', 'text', 'grave'].includes(defOf(cells[0][3]).shape)) this.editSign(cells[0][0], cells[0][1], cells[0][2], {})
     return true
   }
-  private editSign(x: number, y: number, z: number, meta: Meta) { hud.sign = { x, y, z, meta: { ...meta }, floating: defOf(this.session.world.get(x, y, z)).shape === 'text' }; this.open('sign') }
-  saveSign(m: Meta) { const s = hud.sign; if (!s) return this.resume(); m = { ...m, text: emojify(m.text ?? '') }; if (s.floating && !m.text!.trim()) return this.dropSign(); this.commit(new Map(), 'edit text', [[posKey(s.x, s.y, s.z), m.text ? m : null]]); this.resume() }
+  /** Opens the window for the words on a sign. `cell` says which small sign within a split block is meant. */
+  editSign(x: number, y: number, z: number, meta: Meta, cell?: [number, number, number], floating = defOf(this.session.world.get(x, y, z)).shape === 'text') { hud.sign = { x, y, z, meta: { ...meta }, floating, cell }; this.open('sign') }
+  saveSign(m: Meta) { const s = hud.sign; if (!s) return this.resume(); m = { ...m, text: emojify(m.text ?? '') }; if (s.floating && !m.text!.trim()) return this.dropSign(); if (s.cell) this.tiny.retag(s.x, s.y, s.z, [...s.cell], m.text ? { text: m.text, color: m.color, size: m.size } : {}); else this.commit(new Map(), 'edit text', [[posKey(s.x, s.y, s.z), m.text ? m : null]]); this.resume() }
   /** Closes the window without changes. Floating text that never got any words would be invisible, so it goes. */
   cancelSign() { if (hud.sign?.floating && !hud.sign.meta.text) this.dropSign(); else this.resume() }
-  dropSign() { const s = hud.sign; if (s) this.set([[s.x, s.y, s.z, 0]], 'remove text'); this.resume() }
+  dropSign() { const s = hud.sign; if (s?.cell) this.tiny.retag(s.x, s.y, s.z, [...s.cell], null); else if (s) this.set([[s.x, s.y, s.z, 0]], 'remove text'); this.resume() }
 
   private tool(id: string, button: number, h: Hit | null, fresh: boolean): boolean {
     const w = this.session.world, S = this.p.S

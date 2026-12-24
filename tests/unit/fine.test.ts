@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { B, byKey, EMIT, stateOf } from '../../src/content/blocks'
-import { emptyFine, fineBoxes, isBits, mirrorFine, packFine, pal, propsOf, readFine, rotateFine, Sculpt, stateFor, type Fine } from '../../src/engine/fine'
+import { emptyFine, fineBoxes, isBits, mirrorFine, packFine, packTag, pal, propsOf, readFine, readTag, rotateFine, Sculpt, stateFor, tagsIn, type Fine } from '../../src/engine/fine'
 import { posKey, type World } from '../../src/engine/world'
 import type { Meta } from '../../src/net/codec'
 import { tapFine } from '../../src/net/use'
@@ -34,6 +34,32 @@ describe('small blocks', () => {
     const p = new Painter(w, 'all', NO_SYM); p.put(12, 70, 10, B.stone); w.apply(p.done())
     const c = new Sculpt(w); c.clear(2, 48, 280, 40); put(c.done()); expect(count(w.fineAt(12, 70, 10)!)).toBe(4096 - 64)
     const d = new Sculpt(w); d.set(2, 48, 280, 40, B.gold); put(d.done()); expect(count(w.fineAt(12, 70, 10)!)).toBe(4096)
+  })
+  it('close gaps so that a block is whole again', () => {
+    const { w, put, meta } = world(), p = new Painter(w, 'all', NO_SYM); p.put(12, 70, 10, B.stone); p.put(14, 70, 10, S('oak_planks_stairs', 1)); w.apply(p.done())
+    for (const [x, n] of [[96, 1], [96, 2], [97, 1]] as const) { const c = new Sculpt(w); c.clear(3, x, 560 + n, 80); put(c.done()) }
+    expect(count(w.fineAt(12, 70, 10)!)).toBe(4096 - 24)
+    // one piece at a time, drawn like the big block and not like small ones
+    const a = new Sculpt(w); expect(a.joins(3, 96, 561, 80, B.stone >> 6)).toBe(true); expect(a.joins(3, 96, 561, 80, B.gold >> 6)).toBe(false); expect(a.joins(3, 96, 563, 80, B.stone >> 6)).toBe(false)
+    expect(a.mend(3, 96, 561, 80, B.stone >> 6)).toBe(true); put(a.done()); expect(count(w.fineAt(12, 70, 10)!)).toBe(4096 - 16); expect(w.fineAt(12, 70, 10)!.pal.length).toBe(2)
+    // everything at once
+    const b = new Sculpt(w); expect(b.mend(0, 12, 70, 10, B.stone >> 6)).toBe(true); put(b.done()); expect(w.get(12, 70, 10)).toBe(B.stone); expect(meta.size).toBe(0)
+    // stairs become stairs again
+    const c = new Sculpt(w); c.clear(4, 14 * 16 + 3, 70 * 16 + 2, 160 + 3); put(c.done()); expect(isBits(w.get(14, 70, 10))).toBe(true)
+    const d = new Sculpt(w); expect(d.mend(4, 14 * 16 + 3, 70 * 16 + 2, 160 + 3, S('oak_planks_stairs') >> 6)).toBe(true); put(d.done()); expect(w.get(14, 70, 10)).toBe(S('oak_planks_stairs', 1))
+  })
+  it('small signs and flags keep what is on them', () => {
+    const { w, put, meta } = world(), t = { text: 'Käse: 3 \u2605; |~', color: '#ff8800' }, s = new Sculpt(w)
+    s.set(2, 40, 280, 40, S('oak_sign', 1), packTag(t)); s.set(2, 41, 280, 40, S('flag', 4), packTag({ flag: 'flag:sw_abc', turn: 2 })); s.set(2, 42, 280, 40, S('sign')); put(s.done())
+    const bits = () => meta.get(posKey(10, 70, 10))?.bits, all = tagsIn(bits()); expect(all.map((q) => readTag(q.p.t))).toEqual([t, { flag: 'flag:sw_abc', turn: 2 }])
+    expect(tagsIn(packFine(rotateFine(readFine(bits())!))).length).toBe(2)
+    const e = new Sculpt(w); expect(e.retag(10, 70, 10, 9, 1, 2, { text: 'New' })).toBe(true); expect(e.retag(10, 70, 10, 1, 9, 9, { text: 'New' })).toBe(false); put(e.done()); expect(tagsIn(bits()).length).toBe(3)
+    expect(readTag('nonsense')).toEqual({})
+  })
+  it('signs stay readable when a copy is made smaller', () => {
+    const { w, meta } = world(), p = new Painter(w, 'all', NO_SYM); p.put(10, 70, 10, S('sign', 2)); w.apply(p.done()); meta.set(posKey(10, 70, 10), { text: 'Hello', color: '#112233' })
+    const c = copyRegion(w, meta, regionOf([10, 70, 10], [11, 71, 11])), s = shrinkClip(c, 1); expect(tagsIn(s.meta[0][1].bits).map((q) => readTag(q.p.t).text)).toEqual(['Hello'])
+    const g = growClip(s, 2)!; expect(g.meta.map((m) => m[1].text)).toEqual(['Hello'])
   })
   it('turn back into an ordinary block or nothing', () => {
     const { w, put, meta } = world(), a = new Sculpt(w); a.dot(160, 1120, 160, B.stone, 0); put(a.done()); expect(meta.size).toBe(1)

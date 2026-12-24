@@ -1,6 +1,6 @@
 import { AIR, boxesOf, connectMask, CUBE, defOf, FLUID, OPAQUE } from '../../content/blocks'
 import { paintTiles } from '../../content/textures'
-import { emptyFine, fineBoxes, isBits, packFine, pal, propsOf, readFine, shrinks, simple, stateFor, type Fine, type Space } from '../../engine/fine'
+import { emptyFine, fineBoxes, isBits, packFine, packTag, pal, propsOf, readFine, readTag, shrinks, simple, stateFor, tagged, type Fine, type Space, type Tag } from '../../engine/fine'
 import { faceTile } from '../../engine/mesher'
 import type { Meta } from '../../net/codec'
 import { LIMIT, SKIP, type Clip, type V3 } from './ops'
@@ -13,7 +13,7 @@ export function clipSpace(c: Clip): Space {
   return { inside, get: (x, y, z) => { if (!inside(x, y, z)) return 0; const s = c.data[i(x, y, z)]; return s === SKIP ? 0 : s }, fineAt: (x, y, z) => (inside(x, y, z) ? readFine((m ??= new Map(c.meta)).get(i(x, y, z))?.bits) : null) }
 }
 /** Puts a cell of small pieces into a clip, as an ordinary block if that is all it amounts to. */
-function store(o: Clip, i: number, f: Fine) { const s = simple(f); if (s === 0) return; if (s > 0) { o.data[i] = s; return } o.data[i] = stateFor(f); o.meta.push([i, { bits: packFine(f) }]) }
+function store(o: Clip, i: number, f: Fine) { const s = simple(f); if (s === 0) return; if (s > 0) { o.data[i] = s; const t = f.pal[f.vox[0]].t; if (t) o.meta.push([i, readTag(t)]); return } o.data[i] = stateFor(f); o.meta.push([i, { bits: packFine(f) }]) }
 const put = (f: Fine, x: number, y: number, z: number, n: number, v: number) => { for (let b = y; b < y + n; b++) for (let c = z; c < z + n; c++) f.vox.fill(v, at(x, b, c), at(x, b, c) + n) }
 /** Fills boxes given in sixteenths of the thing, for a thing `n` sixteenths wide at x, y, z. Only what lies in the cell. */
 function raster(f: Fine, boxes: readonly (readonly number[])[], x: number, y: number, z: number, n: number, v: number) {
@@ -23,7 +23,7 @@ function raster(f: Fine, boxes: readonly (readonly number[])[], x: number, y: nu
 
 /** The same thing 2, 4 or 8 times as small. `off` moves it by that many small blocks within its first cell. */
 export function shrinkClip(c: Clip, l: number, off: V3 = [0, 0, 0]): Clip {
-  const k = 1 << l, n = 16 >> l, size = c.size.map((v, i) => Math.ceil((v + off[i]) / k)) as V3, o: Clip = { size, data: new Uint16Array(size[0] * size[1] * size[2]).fill(SKIP), meta: [] }, sp = clipSpace(c)
+  const k = 1 << l, n = 16 >> l, size = c.size.map((v, i) => Math.ceil((v + off[i]) / k)) as V3, o: Clip = { size, data: new Uint16Array(size[0] * size[1] * size[2]).fill(SKIP), meta: [] }, sp = clipSpace(c), meta = new Map(c.meta), tagAt = (x: number, y: number, z: number): Tag | undefined => meta.get((y * c.size[2] + z) * c.size[0] + x)
   let i = 0
   for (let y = 0; y < size[1]; y++) for (let z = 0; z < size[2]; z++) for (let x = 0; x < size[0]; x++, i++) {
     const f = emptyFine()
@@ -33,7 +33,7 @@ export function shrinkClip(c: Clip, l: number, off: V3 = [0, 0, 0]): Clip {
       if (!s) continue
       if (isBits(s)) {
         const g = sp.fineAt(X, Y, Z); if (!g) continue
-        const map = g.pal.map((p, q) => (q ? pal(f, p.s, Math.min(4, p.l + l), p.raw || p.l + l > 4, 0) : 0)), props = propsOf(g).filter((q) => q.p.l + l > 4), hide = new Set(props.map((q) => q.i))
+        const map = g.pal.map((p, q) => (q ? pal(f, p.s, Math.min(4, p.l + l), p.raw || p.l + l > 4, 0, p.l + l > 4 ? '' : p.t) : 0)), props = propsOf(g).filter((q) => q.p.l + l > 4), hide = new Set(props.map((q) => q.i))
         // of every group of parts that becomes one, the most common wins
         for (let v = 0; v < n; v++) for (let w = 0; w < n; w++) for (let u = 0; u < n; u++) {
           const seen = new Map<number, number>(); let best = 0, top = 0, full = 0
@@ -43,8 +43,9 @@ export function shrinkClip(c: Clip, l: number, off: V3 = [0, 0, 0]): Clip {
         for (const q of props) { raster(f, boxesOf(q.p.s, 0), px + q.x / k, py + q.y / k, pz + q.z / k, q.n / k, map[q.i]); some = true }
         continue
       }
-      if (FLUID[s] ? s & 7 && defOf(s).shape === 'fluid' && (s & 63) < 8 : !shrinks(s)) continue // running water, signs and flags stay behind
-      put(f, px, py, pz, n, pal(f, FLUID[s] ? s & ~63 : s, l, !!CUBE[s] || !!FLUID[s])); some = true
+      if (FLUID[s] ? s & 7 && defOf(s).shape === 'fluid' && (s & 63) < 8 : !shrinks(s)) continue // running water stays behind
+      const e = tagged(s) ? tagAt(X, Y, Z) : undefined
+      put(f, px, py, pz, n, pal(f, FLUID[s] ? s & ~63 : s, l, !!CUBE[s] || !!FLUID[s], 0, e && (e.text || e.flag) ? packTag(e) : '')); some = true
     }
     if (some) store(o, i, f)
   }
@@ -91,14 +92,14 @@ export function growClip(c: Clip, G: number): Clip | null {
         for (const p of props) {
           const N = p.n * G, X = p.x * G - i * 16, Y = p.y * G - j * 16, Z = p.z * G - k * 16
           if (X >= 16 || Y >= 16 || Z >= 16 || X + N <= 0 || Y + N <= 0 || Z + N <= 0) continue
-          if (N <= 16) put(h, X, Y, Z, N, pal(h, p.p.s, p.p.l - g, false))
-          else { const v = pal(h, p.p.s, Math.max(-2, p.p.l - g), true); raster(h, boxesOf(p.p.s, 0), X, Y, Z, N, v) }
+          if (N <= 16) put(h, X, Y, Z, N, pal(h, p.p.s, p.p.l - g, false, 0, p.p.t))
+          else if (!tagged(p.p.s)) { const v = pal(h, p.p.s, Math.max(-2, p.p.l - g), true); raster(h, boxesOf(p.p.s, 0), X, Y, Z, N, v) }
         }
         store(o, cell(i, j, k), h)
       })
       continue
     }
-    if (!shrinks(s) && !FLUID[s]) continue
+    if ((!shrinks(s) || tagged(s)) && !FLUID[s]) continue // there are no giant signs and flags
     if (FLUID[s] && (s & 63)) continue
     // What nobody can see stays an ordinary block, which costs nothing.
     if ((CUBE[s] && [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].every(([a, b, d]) => OPAQUE[sp.get(x + a, y + b, z + d)])) || FLUID[s]) { each((i, j, k) => (o.data[cell(i, j, k)] = s)); continue }

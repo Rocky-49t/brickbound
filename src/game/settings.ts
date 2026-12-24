@@ -1,10 +1,10 @@
 import type { Quality } from '../engine/render/quality'
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'crouch' | 'sprint' | 'inventory' | 'chat' | 'command' | 'drop' | 'swap' | 'editor' | 'emotes' | 'camera' | 'roster' | 'players' | 'map' | 'minimap' | 'hud' | 'shot' | 'debug' | 'feedback' | 'smaller' | 'larger'
+export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'crouch' | 'sprint' | 'inventory' | 'chat' | 'command' | 'drop' | 'swap' | 'editor' | 'emotes' | 'camera' | 'roster' | 'players' | 'map' | 'minimap' | 'hud' | 'shot' | 'debug' | 'feedback' | 'smaller' | 'larger' | 'merge'
 export const ACTIONS: Record<Action, [string, string]> = {
   forward: ['Move forward', 'KeyW'], back: ['Move back', 'KeyS'], left: ['Move left', 'KeyA'], right: ['Move right', 'KeyD'], jump: ['Jump, swim or fly up', 'Space'], crouch: ['Crouch or fly down', 'ShiftLeft'], sprint: ['Sprint', 'KeyR'],
   inventory: ['Inventory', 'KeyE'], drop: ['Drop item', 'KeyQ'], swap: ['Swap with other hand', 'KeyF'], editor: ['Open editor', 'KeyX'], chat: ['Chat', 'KeyT'], command: ['Command', 'Slash'], emotes: ['Emote wheel', 'KeyB'], camera: ['Change camera', 'KeyV'],
   roster: ['Hold to see who is here', 'Tab'], players: ['Player details', 'KeyP'], map: ['Map and waypoints', 'KeyM'], minimap: ['Show or hide minimap', 'KeyN'], hud: ['Hide interface', 'F1'], shot: ['Screenshot', 'F2'], debug: ['Debug overlay', 'F3'], feedback: ['Suggest or report something', 'KeyJ'],
-  smaller: ['Smaller blocks (creative)', 'BracketLeft'], larger: ['Larger blocks (creative)', 'BracketRight'],
+  smaller: ['Smaller blocks (creative)', 'BracketLeft'], larger: ['Larger blocks (creative)', 'BracketRight'], merge: ['Join small blocks to big ones (creative)', 'KeyG'],
 }
 export type Preset = 'low' | 'medium' | 'high' | 'ultra' | 'custom'
 export const STYLES = [['pixel', 'Pixelated'], ['standard', 'Smooth'], ['glass', 'Glass'], ['blueprint', 'Blueprint'], ['toybox', 'Toybox']] as const

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { B, boxesOf, connectMask, CUBE, defOf, DIR6, SOLID } from '../content/blocks'
 import { dropsOf } from '../content/survival'
-import { carvable, emptyFine, fineBoxes, isBits, mainOf, Mini, packFine, pal, propsOf, readFine, rotateFine, Sculpt, shrinks, sizeOf, type Fine, type Pal } from '../engine/fine'
+import { carvable, emptyFine, fineBoxes, isBits, mainOf, Mini, packFine, packTag, pal, propsOf, readFine, readTag, rotateFine, Sculpt, shrinks, sizeOf, tagged, type Fine, type Pal, type Tag } from '../engine/fine'
 import { isFluid, overlaps, raycast, type Hit } from '../engine/physics'
 import { keyPos, type World } from '../engine/world'
 import type { Meta } from '../net/codec'
@@ -11,7 +11,7 @@ import { outlineBoxes } from './fx'
 import { giantCells } from './editor/scale'
 import type { Game } from './game'
 import { hud, toast } from './hud.svelte'
-import { itemForState, itemInfo, stateForItem } from './items'
+import { isFlag, itemForState, itemInfo, stateForItem } from './items'
 import { facing, hitsBody, placeCells, type Cell } from './placing'
 
 /** How big a player can be, from a tenth of the usual size to four times it. */
@@ -20,9 +20,8 @@ export const sizeName = (s: number) => ({ 0.1: '1/10', 0.125: '1/8', 0.25: '1/4'
 /** Name of a block size by its level. */
 export const levelName = (l: number) => ['4×', '2×', '1×', '1/2', '1/4', '1/8', '1/16'][l + 2]
 const E = 1e-4
-const WHOLE = new Set(['text', 'flag', 'sign'])
 /** Where in its cell a hit landed, 0–15 each way, just under the surface. */
-const dot = (h: Hit) => { const n = DIR6[h.dir]; return ([[h.px, h.x], [h.py, h.y], [h.pz, h.z]] as const).map(([p, c], i) => Math.max(0, Math.min(15, Math.floor((p - n[i] * E - c) * 16)))) as [number, number, number] }
+const under = (h: Hit, x = 0, y = 0, z = 0) => { const n = DIR6[h.dir]; return ([[h.px + x, h.x], [h.py + y, h.y], [h.pz + z, h.z]] as const).map(([p, c], i) => Math.max(0, Math.min(15, Math.floor((p - n[i] * E - c) * 16)))) as [number, number, number] }
 
 /** Building with blocks smaller and larger than usual, and growing and shrinking to match. */
 export class Tiny {
@@ -30,6 +29,8 @@ export class Tiny {
   chosen: number | null = null
   /** The size of the pieces the chisel works with. */
   bit = 3
+  /** Small blocks become part of the bigger block beside them instead of standing on their own. */
+  merge = false
   /** What the player is growing or shrinking to. */
   goal = 1
   private marks: THREE.LineSegments[] = []
@@ -52,13 +53,19 @@ export class Tiny {
     sound.ui('pop'); this.key = ''; this.show()
     toast(this.chisel ? `Pieces of ${levelName(this.bit)}` : this.level ? `Building with ${levelName(this.level)} blocks` : 'Building with ordinary blocks')
   }
+  /** Switches between separate small blocks and ones that close gaps in bigger blocks. */
+  toggleMerge() {
+    if (this.g.mode !== 'creative') return toast('Small blocks are for creative mode')
+    this.merge = !this.merge; sound.ui('pop'); this.key = ''; this.show()
+    toast(this.merge ? 'Joining: small blocks become part of the same block beside them' : 'Small blocks stay separate again')
+  }
   /** The size someone had when they left. */
   restore(v: number) { const p = this.g.p; this.goal = p.size = Math.max(0.1, Math.min(4, v)); p.fit(); this.g.session.setSize(this.goal); this.show() }
   /** The frames have to be worked out again. */
   stale(gone = false) { this.key = '?'; if (gone && this.marks.length) this.clear() }
   /** How large a held block looks to whoever holds it. */
   get look() { const l = this.level; return l || this.goal !== 1 ? Math.max(0.35, Math.min(1.8, (2 ** -l / this.goal) ** 0.7)) : 1 }
-  show() { hud.level = this.level; hud.size = this.goal }
+  show() { hud.level = this.level; hud.size = this.goal; hud.merge = this.merge }
 
   // ------------------------------------------------------------ growing and shrinking
   /** Changes size if there is room for it. Returns why not, or null. */
@@ -97,11 +104,18 @@ export class Tiny {
   }
 
   // ------------------------------------------------------------ what is under the crosshair
+  /** Where in its cell a hit landed. A look right along the edge of a piece counts for the side where something is. */
+  private dot(h: Hit): [number, number, number] {
+    const f = isBits(h.state) ? this.w.fineAt(h.x, h.y, h.z) : null, d = under(h)
+    if (!f || f.vox[(d[1] << 8) | (d[2] << 4) | d[0]]) return d
+    for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) { const a = u * 2e-3, b = v * 2e-3, q = h.dir < 2 ? under(h, 0, a, b) : h.dir < 4 ? under(h, a, 0, b) : under(h, a, b, 0); if (f.vox[(q[1] << 8) | (q[2] << 4) | q[0]]) return q }
+    return d
+  }
   /** The small block or material a hit landed on. */
   thing(h: Hit): { p: Pal; x: number; y: number; z: number } | null {
     const f = isBits(h.state) ? this.w.fineAt(h.x, h.y, h.z) : null
     if (!f) return null
-    const [i, j, k] = dot(h), p = f.pal[f.vox[(j << 8) | (k << 4) | i]]
+    const [i, j, k] = this.dot(h), p = f.pal[f.vox[(j << 8) | (k << 4) | i]]
     if (!p?.s) return null
     const l = Math.max(0, p.l), n = sizeOf(l)
     return { p, x: (h.x << l) + Math.floor(i / n), y: (h.y << l) + Math.floor(j / n), z: (h.z << l) + Math.floor(k / n) }
@@ -116,7 +130,7 @@ export class Tiny {
   }
   /** The block's name and size, for the hint above the hotbar. */
   name(h: Hit) { const t = this.thing(h); if (!t) return defOf(h.state).name; return `${defOf(t.p.s).name}${t.p.l ? ` ${levelName(t.p.l)}` : ''}` }
-  private corner(h: Hit, l: number): [number, number, number] { const n = sizeOf(l), [i, j, k] = dot(h); return [(h.x << l) + Math.floor(i / n), (h.y << l) + Math.floor(j / n), (h.z << l) + Math.floor(k / n)] }
+  private corner(h: Hit, l: number): [number, number, number] { const n = sizeOf(l), [i, j, k] = this.dot(h); return [(h.x << l) + Math.floor(i / n), (h.y << l) + Math.floor(j / n), (h.z << l) + Math.floor(k / n)] }
   /** The cells of the giant block this one belongs to. */
   private giant(x: number, y: number, z: number): [number, number, number][] | null {
     const p = this.w.fineAt(x, y, z)?.pal.find((q, i) => i > 0 && q.l < 0)
@@ -191,23 +205,50 @@ export class Tiny {
     for (const m of this.g.cast.mobs.values()) if (m.gone < 0 && hitsBody(view as World, cells, k({ x: m.x, y: m.y, z: m.z, w: m.c.def.w, h: m.c.def.h }))) return true
     return false
   }
+  /** The gap in a cut block that placing `state` would close, in the grid of level `l`. Sneaking, or building with whole blocks, closes everything cut out of the block. */
+  private gap(state: number, h: Hit, l: number): { l: number; at: [number, number, number] } | null {
+    if (!this.merge || l < 0 || !state) return null
+    if (l === 0 || this.g.p.crouch) { if (!isBits(h.state)) return null; const at: [number, number, number] = [h.x, h.y, h.z]; return new Sculpt(this.w).joins(0, ...at, state >> 6) ? { l: 0, at } : null }
+    const d = this.dot(h), n = DIR6[h.dir], z = sizeOf(l), at = [h.x, h.y, h.z].map((c, i) => Math.floor((c * 16 + d[i] + n[i]) / z)) as [number, number, number]
+    return this.w.inside(at[0] >> l, at[1] >> l, at[2] >> l) && new Sculpt(this.w).joins(l, ...at, state >> 6) ? { l, at } : null
+  }
+  /** Fills a gap so that it looks as if it had never been cut. */
+  private mend(state: number, q: { l: number; at: [number, number, number] }): boolean {
+    const sc = new Sculpt(this.w), k = 1 / (1 << q.l), [x, y, z] = q.at.map((v) => v * k)
+    if (!sc.mend(q.l, ...q.at, state >> 6)) return false
+    // nobody gets walled in
+    const hit = (b: { x: number; y: number; z: number; w: number; h: number }) => { const r = b.w / 2 - 0.01; return x < b.x + r && x + k > b.x - r && y < b.y + b.h - 0.02 && y + k > b.y + 0.02 && z < b.z + r && z + k > b.z - r }
+    if (q.l > 0 && (hit(this.g.p.body) || [...this.g.cast.mobs.values()].some((m) => m.gone < 0 && hit({ x: m.x, y: m.y, z: m.z, w: m.c.def.w, h: m.c.def.h })))) return true
+    if (this.apply(sc, 'mend')) { this.dust(state, x, y, z, k, 'place'); this.g.swing() }
+    return true
+  }
   /** Places what is held at the size being built with. False leaves it to the ordinary way. */
   put(id: string, fresh: boolean): boolean {
     const l = this.level, state = stateForItem(id)
-    if (!l || !state) return false
+    if (!state || (!l && !(this.merge && this.g.mode === 'creative' && this.g.session.can))) return false
     const h = this.aim()
-    if (!h) return true
+    if (!h) return !!l
+    const gap = this.gap(state, h, l)
+    if (gap) return this.mend(state, gap)
+    if (!l) return false
     const d = defOf(state)
-    if (WHOLE.has(d.shape) || !shrinks(state)) { if (fresh) toast(`${d.name} only comes in one size`); return false }
+    if (!shrinks(state)) { if (fresh) toast(`${d.name} only comes in one size`); return false }
     if (l < 0) return this.big(state, h, l, fresh)
     const p = this.plan(state, h, l)
     if (!p || this.blocked(p.view, p.cells, 1 << l)) return true
-    const sc = new Sculpt(this.w)
-    for (const [x, y, z, s] of p.cells) if (!sc.set(l, x, y, z, s)) { if (fresh) toast('What is there cannot share its space'); return true }
+    const sc = new Sculpt(this.w), tag = isFlag(id) ? packTag({ flag: id }) : ''
+    for (const [x, y, z, s] of p.cells) if (!sc.set(l, x, y, z, s, tag)) { if (fresh) toast('What is there cannot share its space'); return true }
     if (!this.apply(sc, `place ${itemInfo(id)?.name ?? ''}`)) return true
     const n = 1 / (1 << l), c = p.cells[0]
     this.dust(state, c[0] * n, c[1] * n, c[2] * n, n, 'place'); this.g.swing()
+    if (['sign', 'text', 'grave'].includes(d.shape)) { const z = sizeOf(l), m = (1 << l) - 1; this.g.editSign(c[0] >> l, c[1] >> l, c[2] >> l, {}, [(c[0] & m) * z, (c[1] & m) * z, (c[2] & m) * z], d.shape === 'text') }
     return true
+  }
+  /** Changes the words or the design on a small sign or flag; `null` takes the thing itself away. */
+  retag(x: number, y: number, z: number, c: [number, number, number], t: Tag | null) {
+    const sc = new Sculpt(this.w), f = this.w.fineAt(x, y, z), q = f && propsOf(f).find((q) => q.x <= c[0] && q.y <= c[1] && q.z <= c[2] && q.x + q.n > c[0] && q.y + q.n > c[1] && q.z + q.n > c[2])
+    if (!q || !(t ? sc.retag(x, y, z, ...c, t) : sc.clear(q.p.l, (x << q.p.l) + q.x / q.n, (y << q.p.l) + q.y / q.n, (z << q.p.l) + q.z / q.n))) return
+    this.apply(sc, t ? 'edit text' : 'remove text')
   }
   /** Where a giant block would go: against the face, in line with the giant next to it or the grid. */
   private bigAt(h: Hit, G: number): [number, number, number] {
@@ -249,7 +290,7 @@ export class Tiny {
   pick(h: Hit): string | null {
     const f = this.w.fineAt(h.x, h.y, h.z)
     if (!f) return null
-    if (!this.g.p.crouch) { const t = this.thing(h); return t ? itemForState(t.p.s) : null }
+    if (!this.g.p.crouch) { const t = this.thing(h); return t ? readTag(t.p.t).flag ?? itemForState(t.p.s) : null }
     let q = f
     for (let r = (4 - facing(this.g.p.yaw)) & 3; r > 0; r--) q = rotateFine(q)
     const id = 'bits:' + packFine(q)
@@ -259,8 +300,13 @@ export class Tiny {
   /** Opens a small door or works a small lever. */
   use(h: Hit): boolean {
     const t = this.thing(h)
+    if (t && !t.p.raw && tagged(t.p.s) && this.g.session.can) { // small signs open their window, small flags turn
+      const tag = readTag(t.p.t), c = this.dot(h), sh = defOf(t.p.s).shape
+      if (sh === 'flag') { if (this.g.p.crouch || !tag.flag) return false; this.retag(h.x, h.y, h.z, c, { ...tag, turn: ((tag.turn ?? 0) + 1) & 3 }); sound.block('cloth', 'place', { x: h.px, y: h.py, z: h.pz }); this.g.swing() } else this.g.editSign(h.x, h.y, h.z, tag, c, sh === 'text')
+      return true
+    }
     if (!t || t.p.raw || !(LEAF.has(defOf(t.p.s).shape) || ['button', 'lever'].includes(defOf(t.p.s).shape))) return false
-    const [i, j, k] = dot(h)
+    const [i, j, k] = this.dot(h)
     if (!tapFine(this.w, h.x, h.y, h.z, i, j, k)) return false
     this.quiet = performance.now() + 400
     this.g.session.send({ t: 'use', x: h.x, y: h.y, z: h.z, v: [i, j, k] }); this.g.swing()
@@ -270,19 +316,22 @@ export class Tiny {
   // ------------------------------------------------------------ outlines
   /** Frames around the piece that would be cut out and the place where the next one would go. */
   outline(h: Hit | null, on: boolean) {
-    const l = this.level, id = this.chisel ? this.g.inv.slots[(this.g.inv.selected + 1) % 9]?.id ?? '' : this.g.inv.held?.id ?? '', [i, j, k] = h ? dot(h) : [0, 0, 0], n = sizeOf(l)
-    const key = on && h && l ? `${l},${h.x},${h.y},${h.z},${Math.floor(i / n)},${Math.floor(j / n)},${Math.floor(k / n)},${h.dir},${h.state},${id},${facing(this.g.p.yaw)},${this.g.p.crouch}` : ''
+    const l = this.level, id = this.chisel ? this.g.inv.slots[(this.g.inv.selected + 1) % 9]?.id ?? '' : this.g.inv.held?.id ?? '', [i, j, k] = h ? this.dot(h) : [0, 0, 0], n = sizeOf(l)
+    const key = on && h && (l || (this.merge && isBits(h.state))) ? `${l},${h.x},${h.y},${h.z},${Math.floor(i / n)},${Math.floor(j / n)},${Math.floor(k / n)},${h.dir},${h.state},${id},${facing(this.g.p.yaw)},${this.g.p.crouch},${this.merge}` : ''
     if (key === this.key) return
     this.key = key; this.clear()
     if (!key || !h) return
     const S = this.g.settings, dark = S.colorblind ? 0xffd000 : S.contrast ? 0xffffff : 0x0c0e14, add = (b: number[][], at: number[], color: number, op: number) => { const o = outlineBoxes(b, color, op); o.position.set(at[0], at[1], at[2]); this.g.r.root.add(o); this.marks.push(o) }
+    const mended = this.gap(stateForItem(id), l ? this.aim() ?? h : h, l)
+    if (mended) { const z = 16 >> mended.l; add([[-0.02, -0.02, -0.02, z + 0.02, z + 0.02, z + 0.02]], mended.at.map((v) => v / (1 << mended.l)), 0x6cf08a, 0.95) }
+    if (l === 0) return
     if (l > 0) {
       const t = this.thing(h), c = this.corner(h, l), D = 1 << l, z = 16 / D
       if (isBits(h.state) || carvable(h.state)) {
         if (t && !t.p.raw && (t.p.l >= l || !carvable(t.p.s))) { const q = sizeOf(t.p.l), m = 1 << t.p.l, v = new Mini(this.w, t.p.l); add(boxesOf(t.p.s, connectMask(v.get, t.x, t.y, t.z, t.p.s)).map((b) => b.map((x) => (x * q) / 16)), [t.x / m, t.y / m, t.z / m], dark, 0.7) }
         else add([[0, 0, 0, z, z, z]], c.map((x) => x / D), dark, 0.7)
       } else add(boxesOf(h.state, connectMask(this.w.get, h.x, h.y, h.z, h.state)), [h.x, h.y, h.z], dark, 0.55)
-      const state = stateForItem(id), a = state && shrinks(state) ? this.aim() : null, p = a && this.plan(state, a, l)
+      const state = stateForItem(id), a = state && shrinks(state) && !mended ? this.aim() : null, p = a && this.plan(state, a, l)
       if (p) add(p.cells.flatMap(([x, y, w, s]) => boxesOf(s, connectMask(p.view.get, x, y, w, s)).map((b) => [x, y, w, x, y, w].map((v, q) => ((v - p.cells[0][q % 3]) * 16 + b[q]) / D))), p.cells[0].slice(0, 3).map((x) => x / D), 0xffffff, 0.4)
     } else {
       const G = 1 << -l, all = this.giant(h.x, h.y, h.z), a = all?.length ? all[0] : [h.x, h.y, h.z].map((v) => Math.floor(v / G) * G)

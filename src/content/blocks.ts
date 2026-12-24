@@ -133,6 +133,8 @@ add('mushroom_cap', 'Mushroom Cap', 'Natural', { sound: 'cloth' })
 add('mushroom_stem', 'Mushroom Stem', 'Natural', { sound: 'cloth' })
 
 /** key, name, leaves take the climate colour */
+/** The sign made of a wood. The first one there was is of birch and has kept its plain name. */
+export const signOf = (wood: string) => (wood === 'birch' ? 'sign' : `${wood}_sign`)
 export const WOODS: [string, string, boolean][] = [['oak', 'Oak', true], ['birch', 'Birch', false], ['walnut', 'Walnut', false], ['pine', 'Pine', false], ['kapok', 'Kapok', true], ['acacia', 'Acacia', true], ['redwood', 'Redwood', false], ['maple', 'Maple', false], ['cherry', 'Cherry', false], ['palm', 'Palm', false]]
 for (const [k, n, t] of WOODS) {
   add(`${k}_log`, `${n} Log`, 'Wood', { shape: 'log', t: `${k}_end`, sound: 'wood' })
@@ -259,7 +261,8 @@ add('melon_stem', 'Melon Stem', 'Natural', { ...PLANT, shape: 'crop', frames: 4,
 add('pumpkin_stem', 'Pumpkin Stem', 'Natural', { ...PLANT, shape: 'crop', frames: 4, hidden: true })
 add('button', 'Button', 'Working', { shape: 'button', s: 'stone', solid: false })
 add('lever', 'Lever', 'Working', { shape: 'lever', s: 'lever', solid: false, sound: 'wood' })
-add('sign', 'Sign', 'Working', { shape: 'sign', s: 'birch_planks', solid: false, sound: 'wood' })
+add('sign', 'Birch Sign', 'Working', { shape: 'sign', s: 'birch_planks', solid: false, sound: 'wood' })
+for (const [k, n] of WOODS) if (k !== 'birch') add(signOf(k), `${n} Sign`, 'Working', { shape: 'sign', s: `${k}_planks`, solid: false, sound: 'wood' })
 add('text', 'Floating Text', 'Working', { shape: 'text', s: 'enamel_yellow', solid: false, sound: 'cloth' })
 
 // Details of the wild

@@ -20,12 +20,12 @@ const START = {
   fps: 0,
   slots: [] as Stack[], cursor: null as Stack, selected: 0, heldName: '', heldAt: 0,
   chat: [] as ChatLine[], draft: '',
-  level: 0, size: 1, // of the blocks being built with, and of the player
+  level: 0, size: 1, merge: false, // of the blocks being built with, and of the player; whether small blocks join bigger ones
   pos: [0, 0, 0] as number[], heading: 0, look: '', place: '',
   players: [] as Seat[], roster: false, // the quick list while its key is held
   role: 'visitor' as Role, canBuild: false, saved: '' as '' | 'saving' | 'saved' | 'failed', unsaved: false,
   toast: '', toastAt: 0, earned: 0, earnedAt: 0,
-  sign: null as null | { x: number; y: number; z: number; meta: Meta; floating: boolean },
+  sign: null as null | { x: number; y: number; z: number; meta: Meta; floating: boolean; /** Where in a split block a small sign is, 0–15 each way. */ cell?: [number, number, number] },
   link: null as null | { count: number }, loom: null as null | { x: number; y: number; z: number },
   trade: null as null | TradeView, charge: 0,
   /** The animal being ridden: its health, and speed and jump from 0 to 1. */
