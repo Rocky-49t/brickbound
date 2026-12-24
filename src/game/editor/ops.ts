@@ -354,15 +354,16 @@ export function flood(w: World, at: V3, max = 100_000, same = (s: number) => s =
 }
 
 // ---------------------------------------------------------------- undo
-interface Entry { before: Batch; after: Batch; metaBefore: [number, Meta | null][]; metaAfter: [number, Meta | null][]; size: number; label: string }
+interface Entry { before: Batch; after: Batch; metaBefore: [number, Meta | null][]; metaAfter: [number, Meta | null][]; size: number; label: string; /** What else has to happen, such as a vehicle that was set going. */ also?: Also }
+export interface Also { undo: () => void; redo: () => void }
 /** One player's own history. Undo skips cells somebody else has changed since. */
 export class History {
   past: Entry[] = []
   future: Entry[] = []
   private cells = 0
-  push(before: Batch, after: Batch, metaBefore: Entry['metaBefore'], metaAfter: Entry['metaAfter'], label: string) {
+  push(before: Batch, after: Batch, metaBefore: Entry['metaBefore'], metaAfter: Entry['metaAfter'], label: string, also?: Also) {
     const size = batchSize(after)
-    this.past.push({ before, after, metaBefore, metaAfter, size, label }); this.future = []; this.cells += size
+    this.past.push({ before, after, metaBefore, metaAfter, size, label, also }); this.future = []; this.cells += size
     while ((this.cells > 8_000_000 || this.past.length > 300) && this.past.length > 1) this.cells -= this.past.shift()!.size
   }
   private flip(w: World, from: Batch, to: Batch): Batch {
@@ -374,6 +375,6 @@ export class History {
     }
     return out
   }
-  undo(w: World) { const e = this.past.pop(); if (!e) return null; this.cells -= e.size; this.future.push(e); return { batch: this.flip(w, e.after, e.before), meta: e.metaBefore, label: e.label } }
-  redo(w: World) { const e = this.future.pop(); if (!e) return null; this.cells += e.size; this.past.push(e); return { batch: this.flip(w, e.before, e.after), meta: e.metaAfter, label: e.label } }
+  undo(w: World) { const e = this.past.pop(); if (!e) return null; this.cells -= e.size; this.future.push(e); return { batch: this.flip(w, e.after, e.before), meta: e.metaBefore, label: e.label, first: e.also?.undo } }
+  redo(w: World) { const e = this.future.pop(); if (!e) return null; this.cells += e.size; this.past.push(e); return { batch: this.flip(w, e.before, e.after), meta: e.metaAfter, label: e.label, then: e.also?.redo } }
 }

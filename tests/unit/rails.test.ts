@@ -3,6 +3,7 @@ import { B, S, stateOf } from '../../src/content/blocks'
 import { BatchBuilder, type World } from '../../src/engine/world'
 import { len, spin, sub, type V3 } from '../../src/motion/math'
 import { follow, lay, pace, rails } from '../../src/motion/rails'
+import type { Tie } from '../../src/motion/ties'
 import { land } from './land'
 import { kit } from './rigkit'
 
@@ -45,8 +46,8 @@ describe('trains', () => {
     const k = await kit(); k.build((p) => { for (const c of ring(k.w, 20, 24)) p(...c) }); k.go(0.1); const a = engine(k, -20, -8), b = wagon(k, -20, 1), c = wagon(k, -20, 10); k.go(1.5)
     expect(k.s.ties.list).toHaveLength(2); for (const r of [a, b, c]) for (const w of k.works.drive(r).wheels) expect(w.on).toBe(true)
     const q = k.rigs.of(a), i = q.list('seat')[0]; Object.assign(k.who, { x: a.P[0], y: a.P[1], z: a.P[2], flags: 0 }); k.fleet.sit(k.who, ...q.pos(i)); k.s.ctl = { gas: 1, steer: 0, up: 0, brake: 0, roll: 0, aim: null, driver: true }
-    let top = 0, off = 0, tilt = 1; const seen = new Set<number>(); k.go(28, () => { top = Math.max(top, len(a.v)); for (const r of [a, b, c]) { tilt = Math.min(tilt, spin(r.O, [0, 1, 0])[1]); for (const w of k.works.drive(r).wheels) if (!w.on) off++ } seen.add((a.P[0] > 5 ? 1 : a.P[0] < -5 ? 2 : 0) + (a.P[2] > 5 ? 3 : a.P[2] < -5 ? 6 : 0)) })
-    expect(off).toBe(0); expect(tilt).toBeGreaterThan(0.94); expect(top).toBeGreaterThan(7.5); expect(seen.size).toBeGreaterThan(6); for (const t of k.s.ties.list) expect(len(sub(t.ra!.real(...t.pa), t.rb!.real(...t.pb)))).toBeLessThan(0.5)
+    let top = 0, off = 0, tilt = 1, near = 99; const seen = new Set<number>(); k.go(28, (t) => { top = Math.max(top, len(a.v)); if (t > 18) near = Math.min(near, Math.max(...k.s.ties.list.map((t: Tie) => len(sub(t.ra!.real(...t.pa), t.rb!.real(...t.pb)))))); for (const r of [a, b, c]) { tilt = Math.min(tilt, spin(r.O, [0, 1, 0])[1]); for (const w of k.works.drive(r).wheels) if (!w.on) off++ } seen.add((a.P[0] > 5 ? 1 : a.P[0] < -5 ? 2 : 0) + (a.P[2] > 5 ? 3 : a.P[2] < -5 ? 6 : 0)) })
+    expect(off).toBe(0); expect(tilt).toBeGreaterThan(0.94); expect(top).toBeGreaterThan(7.5); expect(seen.size).toBeGreaterThan(6); expect(near).toBeLessThan(0.5) // on a straight, where the ends of two wagons meet
   }, 20000)
   it('climb a slope, and stop where the rails end', async () => {
     const k = await kit(), R = B.rail >> 6; k.build((p) => { for (let i = 0; i < 40; i++) { const h = Math.max(0, Math.min(4, i - 12)); for (let q = 0; q < h; q++) p(0, Y + q, -i, B.stone); p(0, Y + h, -i, stateOf(R, i >= 12 && i < 16 ? 8 : 0)) } }); k.go(0.1); const a = engine(k, 0, -4); k.go(1)

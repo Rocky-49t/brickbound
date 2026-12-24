@@ -23,7 +23,9 @@ export class Fleet {
   request(p: Player, m: any, rank: number) {
     if (rank < 1 || (this.s.env.locked && rank < 2)) return this.no(p, 'Only builders can do that')
     switch (m.op) {
-      case 'launch': return this.launch(p, [m.x | 0, m.y | 0, m.z | 0], m.name)
+      case 'launch': return this.launch(p, [m.x | 0, m.y | 0, m.z | 0], m.name, Array.isArray(m.box) && m.box.length === 6 ? m.box.map(Number) : undefined, typeof m.tag === 'string' ? m.tag.slice(0, 40) : undefined)
+      // Taking back what was placed ready to go.
+      case 'untag': { for (const r of [...this.rigs]) if (m.tag && r.cfg.tag === m.tag && !r.parent) this.remove(r); return }
       case 'dock': { const r = this.rigs.get(m.id | 0); if (r) this.dock(p, this.rigs.root(r)); return }
       case 'right': { const r = this.rigs.get(m.id | 0); if (r) this.right(p, this.rigs.root(r)); return }
       case 'remove': { const r = this.rigs.get(m.id | 0); if (r) this.remove(this.rigs.root(r)); return }
@@ -68,13 +70,14 @@ export class Fleet {
   /** Where the first corner of a new rig goes in the yard. */
   corner(id: number, wide: number, deep: number): V3 { const [x, z] = slotAt(id); return [x + CORNER + (wide <= 24 ? 4 : 0), FLOOR, z + CORNER + (deep <= 24 ? 4 : 0)] }
 
-  launch(p: Player, at: V3, name?: string): Rig | null {
+  /** `box` keeps it from taking along what lies outside, `tag` marks it, to be found again. */
+  launch(p: Player, at: V3, name?: string, box?: number[], tag?: string): Rig | null {
     if (!this.allowed) { this.no(p, this.w.scale === 1 ? 'Vehicles are turned off in this world' : 'Vehicles need full-size blocks'); return null }
     if (defOf(this.w.get(...at)).key !== 'helm' || this.rigs.at(at[0], at[2])) return null
-    const f = gather(this.w, this.s.meta, [at])
+    const f = gather(this.w, this.s.meta, [at], box ? { stop: (x, y, z) => x < box[0] || y < box[1] || z < box[2] || x >= box[3] || y >= box[4] || z >= box[5] } : {})
     if (f.over) { this.no(p, TOO[f.over]); return null }
-    const left = this.behind(f.cells, f.box), r = this.lift(f.cells, f.box, { kind: 'craft', name, by: p.name, cfg: { whole: f.cells.length } })
-    if (r && left) this.no(p, `${left === 1 ? 'One block touches' : `${left} blocks touch`} nothing on it and ${left === 1 ? 'stays' : 'stay'} behind`)
+    const left = this.behind(f.cells, f.box), r = this.lift(f.cells, f.box, { kind: 'craft', name, by: p.name, cfg: { whole: f.cells.length, ...(tag ? { tag } : {}) } })
+    if (r && left && !box) this.no(p, `${left === 1 ? 'One block touches' : `${left} blocks touch`} nothing on it and ${left === 1 ? 'stays' : 'stay'} behind`)
     return r
   }
   /** Blocks in the midst of it that are not joined to anything. */

@@ -79,7 +79,7 @@ export class Motion {
   /** Puts the pictures where the things are. */
   draw(dt = 0) {
     const B = this.g.bodies; if (!B) return
-    for (const d of this.s.works.drives.values()) if (d.props.length || d.wheels.some((w) => w.kid)) { for (const q of this.rigs.family(d.r)) if (q.cfg.own) this.rigs.place(q); d.whirl(dt) }
+    for (const d of this.s.works.drives.values()) if (d.props.length || d.idle.length || d.wheels.some((w) => w.kid)) { for (const q of this.rigs.family(d.r)) if (q.cfg.own) this.rigs.place(q); d.whirl(dt) }
     const e = this.g.eye()
     for (const r of this.rigs) {
       this.rigs.of(r); const m = r.middle()

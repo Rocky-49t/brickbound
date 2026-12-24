@@ -65,6 +65,7 @@ export const ed = $state({
   area: false, // the replace and biome tools work on an area that is dragged out instead of under a brush
   any: false, small: false, // replace every block, and with them plants, doors and the like
   assets: [] as string[], spin: true, vary: true, // scattering assets
+  goes: false, ready: true, // vehicles from the library are set going where they are placed
   scale: 0, detail: 0, // size of what is pasted (1 = half, -1 = twice) and of the steps in round shapes
   phase: 'idle' as 'idle' | 'drag' | 'height' | 'pending' | 'stamp' | 'points',
   swapShapes: true, trees: true, // replace stairs and slabs along with their blocks; let the biome brush plant trees

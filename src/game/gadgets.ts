@@ -45,10 +45,25 @@ const ring = (o: Shape, n: number, r0: number, r1: number, w: number, x0: number
   for (let i = 0; i < n; i++) { const t = shape(); boxes(t, [[x0, r0, -w / 2, x1, r1, w / 2, c, m]]); const a = ((i + off) / n) * Math.PI * 2, k = Math.cos(a), s = Math.sin(a), rot = (l: number[]) => { for (let j = 0; j < l.length; j += 3) { const y = l[j + 1], z = l[j + 2]; l[j + 1] = y * k - z * s; l[j + 2] = y * s + z * k } }; rot(t.pos); rot(t.nor); o.pos.push(...t.pos); o.nor.push(...t.nor); o.col.push(...t.col); o.cell.push(...t.cell) }
   return o
 }
-const RUB = '#2c2d31', LUG = '#212226', STEEL = '#9aa4ae', DARK = '#434a54', BRASS = '#c9a04a', WOOD = '#8a6842', M = MAT.metal, L = MAT.leather
+/** A flat band around x, seen from both sides. */
+const hoop = (o: Shape, r1: number, r0: number, x0: number, x1: number, c: string, m: number, n: number) => {
+  const col = colour(c), at = (i: number, r: number): [number, number] => { const a = (i / n) * Math.PI * 2; return [Math.cos(a) * r, Math.sin(a) * r] }
+  for (let i = 0; i < n; i++) {
+    const [a, b] = at(i, r1), [e, f] = at(i + 1, r1), [g, h] = at(i, r0), [j, k] = at(i + 1, r0), q = at(i + 0.5, 1), w = x1 - x0, l = 2
+    face(o, [0, q[0], q[1]], [[x1, a, b], [x1, e, f], [x0, e, f], [x0, a, b]], [[0, 0], [0, l], [w, l], [w, 0]], w, l, col, m)
+    face(o, [0, -q[0], -q[1]], [[x0, g, h], [x0, j, k], [x1, j, k], [x1, g, h]], [[0, 0], [0, l], [w, l], [w, 0]], w, l, col, m)
+    face(o, [1, 0, 0], [[x1, g, h], [x1, j, k], [x1, e, f], [x1, a, b]], [[0, 0], [l, 0], [l, l], [0, l]], l, l, col, m)
+    face(o, [-1, 0, 0], [[x0, a, b], [x0, e, f], [x0, j, k], [x0, g, h]], [[0, 0], [l, 0], [l, l], [0, l]], l, l, col, m)
+  }
+  return o
+}
+const RED = '#a8322a', RUB = '#2c2d31', LUG = '#212226', STEEL = '#9aa4ae', DARK = '#434a54', BRASS = '#c9a04a', WOOD = '#8a6842', M = MAT.metal, L = MAT.leather
 const SHAPES: Record<string, () => Shape> = {
   // One block across, five sixteenths wide.
   tire: () => { const o = shape(); drum(o, 7.5, -3, 3, RUB, 0, 18); ring(o, 18, 7.2, 8.1, 1.5, -3.2, -0.3, LUG, 0); ring(o, 18, 7.2, 8.1, 1.5, 0.3, 3.2, LUG, 0, 0.5); drum(o, 5, -3.25, 3.25, STEEL, M, 14); drum(o, 3.8, -3.4, 3.4, DARK, M, 12); drum(o, 1.6, -4, 4, BRASS, M, 8); return ring(o, 5, 2.2, 3.2, 1, -3.7, 3.7, STEEL, M) },
+  // Iron with a weight across from the pin its rod hangs on, as on old engines, and a cart wheel.
+  spoke: () => { const o = shape(); hoop(o, 7.9, 6.7, -1.4, 1.6, STEEL, M, 24); hoop(o, 8.4, 7.9, 0.8, 1.6, STEEL, M, 24); hoop(o, 6.8, 5.9, -1, 1.2, RED, M, 24); ring(o, 12, 1.6, 6.1, 0.7, -0.6, 0.7, RED, M); drum(o, 1.9, -1.6, 1.8, RED, M, 12); drum(o, 0.9, -1.9, 2.4, STEEL, M, 8); boxes(o, [[-1, -6.2, -3, 1.3, -4.2, 3, RED, M], [-0.8, 0, -0.9, 1.4, 4.6, 0.9, RED, M]]); return o },
+  cart: () => { const o = shape(); hoop(o, 8, 7.4, -1.6, 1.6, DARK, M, 20); hoop(o, 7.5, 6, -1.4, 1.4, WOOD, 0, 20); ring(o, 10, 1.6, 6.2, 1, -0.8, 0.8, '#a27d50', 0); drum(o, 2, -2.4, 2.4, '#6e5133', 0, 12); return drum(o, 0.9, -2.9, 2.9, DARK, M, 8) },
   roller: () => { const o = shape(); drum(o, 6.4, -3, 3, DARK, M, 16); drum(o, 4.2, -3.3, 3.3, STEEL, M, 12); drum(o, 1.6, -3.8, 3.8, BRASS, M, 8); return ring(o, 6, 2, 3.8, 1, -3.5, 3.5, DARK, M) },
   link: () => boxes(shape(), [[-3.6, 0, -1.8, 3.6, 0.9, 1.8, '#3a3f47', M], [-3.6, 0.9, -0.5, 3.6, 1.7, 0.5, '#565e69', M]]),
   rail: () => { const o = shape(); drum(o, 5, -1, 1, STEEL, M, 16); drum(o, 5.8, 0.6, 1.2, STEEL, M, 16); drum(o, 1.4, -1.5, 1.6, DARK, M, 8); return ring(o, 4, 1.4, 4.6, 0.9, -1.2, 1.3, DARK, M) },
@@ -59,6 +74,7 @@ const SHAPES: Record<string, () => Shape> = {
   blade: () => { const o = shape(); drum(o, 5.6, -0.4, 0.4, '#c3cbd2', M, 18); ring(o, 18, 5.2, 6.4, 1.1, -0.35, 0.35, '#e2e8ec', M); return drum(o, 1.4, -1, 1, DARK, M, 8) },
   ram: () => boxes(shape(), [[-2, 1, -2, 2, 5, 2, STEEL, M], [-4, -1, -4, 4, 1, 4, STEEL, M]]),
   drill: () => { const o = shape(); boxes(o, [[-5, -3, -5, 5, 0.5, 5, '#8e98a3', M], [-3, 0.5, -3, 3, 4.5, 3, '#a9b3bd', M], [-1, 4.5, -1, 1, 8, 1, '#c6ced6', M]]); return boxes(o, [[-6, -2, -1, 6, -0.5, 1, BRASS, M], [-1, 1, -4, 1, 2.4, 4, BRASS, M]]) },
+  conrod: () => boxes(shape(), [[-1.3, 0, -1.3, 1.3, 16, 1.3, '#c4ccd4', M]]), pin: () => drum(shape(), 1.7, -1.6, 1.6, BRASS, M, 10),
   rod: () => boxes(shape(), [[-2, 0, -2, 2, 16, 2, STEEL, M]]),
   thin: () => boxes(shape(), [[-1, 0, -1, 1, 16, 1, STEEL, M]]),
   plate: () => boxes(shape(), [[-8, -3, -8, 8, 0, 8, WOOD, MAT.cloth]]),
@@ -116,6 +132,7 @@ export const upTo = (d: V3): Quat => { const c = cross(Y, d), l = len(c); if (l 
 
 /** Which strokes of a figure are lit: top, upper right, lower right, bottom, lower left, upper left, middle. */
 const SEVEN: Record<string, number[]> = { 0: [0, 1, 2, 3, 4, 5], 1: [1, 2], 2: [0, 1, 6, 4, 3], 3: [0, 1, 6, 2, 3], 4: [5, 6, 1, 2], 5: [0, 5, 6, 2, 3], 6: [0, 5, 4, 3, 2, 6], 7: [0, 1, 2], 8: [0, 1, 2, 3, 4, 5, 6], 9: [6, 5, 0, 1, 2, 3], '-': [6] }
+const TREAD = (c: { track?: unknown; look?: unknown } | undefined) => (c?.track ? 'roller' : c?.look === 'spoke' ? 'spoke' : c?.look === 'wood' ? 'cart' : 'tire')
 const ROUND = new Set(['shaft', 'gearbox', 'crank', 'crusher', 'saw', 'mixer', 'press', 'drill_head', 'steam_engine', 'combustion_engine', 'motor', 'generator', 'winch', 'gauge', 'piston', 'slider', 'burner', 'headlight', 'rail_truck', 'hinge'])
 interface Spot { k: number; key: string; s: number; r: Rig | null; p: V3; a: number; at: number; lit: [number, number]; d: number }
 
@@ -166,7 +183,7 @@ export class Gadgets {
     for (const s of this.spots) if (!s.r || g.r.bodies.views.get(s.r.id)?.group.visible) this.machine(s, dt, kids)
     for (const [id, d] of W.drives) { const r = R.get(id), v = r && g.r.bodies.views.get(id); if (!r || !v?.group.visible) continue; this.craft(d, r, [v.light.x, v.light.y], dt) }
     // Wheels lying about as blocks have their tires as well.
-    for (const k of W.finds.of('wheel')) { const p = keyPos(k); if (R.at(p[0], p[2]) || Math.hypot(p[0] - cam.x, p[1] - cam.y, p[2] - cam.z) > 90) continue; const s = g.session.world.get(...p), c = g.session.meta.get(k)?.cfg, size = clamp(Number(c?.size ?? 1), 1, 3), at: V3 = [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5]; this.put(c?.track ? 'roller' : 'tire', at, qmul(ROT[variantOf(s) & 3], about(Y, Math.PI / 2)), g.lightAt(...at), 0.75 + size * 0.25, size, size) }
+    for (const k of W.finds.of('wheel')) { const p = keyPos(k); if (R.at(p[0], p[2]) || Math.hypot(p[0] - cam.x, p[1] - cam.y, p[2] - cam.z) > 90) continue; const s = g.session.world.get(...p), c = g.session.meta.get(k)?.cfg, size = clamp(Number(c?.size ?? 1), 1, 3), at: V3 = [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5]; this.put(TREAD(c), at, qmul(ROT[variantOf(s) & 3], about(Y, Math.PI / 2)), g.lightAt(...at), 0.75 + size * 0.25, size, size) }
     // Couplings that hold on to each other, and ropes with something on the hook.
     for (const t of g.session.ties.list) {
       const a = t.ra ? t.ra.real(...t.pa) : t.pa, b = t.rb ? t.rb.real(...t.pb) : t.pb; if (Math.hypot(a[0] - cam.x, a[1] - cam.y, a[2] - cam.z) > 160) continue
@@ -230,13 +247,21 @@ export class Gadgets {
   private craft(d: Drive, root: Rig, lit: [number, number], dt: number) {
     void dt
     const rows = new Map<string, typeof d.wheels>()
-    for (const w of d.wheels) {
+    const pins = new Map<string, { w: (typeof d.wheels)[number]; f: number; p: V3 }[]>()
+    for (const w of [...d.wheels, ...d.idle]) {
       if (w.kid || w.rail) continue
       const up = spin(w.r.O, Y), side = spin(root.O, d.side), at = mad(w.r.real(...w.p), up, -w.drop), thick = 0.75 + w.R * 0.5
       if (w.track) { const k = Math.round(dot(sub(w.r === root ? w.p : root.local(...w.r.real(...w.p)), root.pv), d.side) * 2) + ''; let l = rows.get(k); if (!l) rows.set(k, (l = [])); l.push(w) }
       // The axle points to the vehicle's side; the tire turns around it after it was steered.
       const base = qmul(root.O, frame(d.side, d.fwd)); void side
-      this.put(w.track ? 'roller' : 'tire', at, qmul(qmul(base, about(Y, -w.angle)), about(X, -w.roll)), lit, thick, w.R * 2, w.R * 2)
+      this.put(TREAD(w.cfg), at, qmul(qmul(base, about(Y, -w.angle)), about(X, -w.roll)), lit, thick * (w.left > 0 ? -1 : 1), w.R * 2, w.R * 2)
+      if (w.cfg.look === 'spoke' && w.R >= 0.75) { const l = w.r === root ? w.p : root.local(...at), k = `${w.left},${w.R},${Math.round(l[1])}`, o = pins.get(k); const e = { w, f: dot(sub(l, root.pv), d.fwd), p: at }; if (o) o.push(e); else pins.set(k, [e]) }
+    }
+    // Rods from wheel to wheel, which go around with them without ever turning.
+    for (const l of pins.values()) {
+      if (l.length < 2) continue; l.sort((a, b) => a.f - b.f)
+      const a = l[0], z = l[l.length - 1], w = a.w, r = w.R * 0.56, out = mul(spin(root.O, d.side), (w.left > 0 ? -1 : 1) * (0.17 + w.R * 0.1)), off = add(out, spin(root.O, add(mul([0, 1, 0], Math.cos(w.roll) * r), mul(d.fwd, Math.sin(w.roll) * r)))), p = add(a.p, off), e = add(z.p, off), way = spin(root.O, d.fwd)
+      this.put('conrod', mad(p, way, -0.12), qmul(root.O, upTo(d.fwd)), lit, 1, len(sub(e, p)) + 0.24, 1); for (const q of l) this.put('pin', add(q.p, off), qmul(root.O, frame(d.side, d.fwd)), lit)
     }
     for (const l of rows.values()) this.belt(d, root, l, lit)
     for (const f of d.flaps) {

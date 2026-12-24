@@ -1,0 +1,27 @@
+import { keyPos, posKey } from '../../src/engine/world'
+import { REST, type Ctl } from '../../src/motion/drive'
+import { spin } from '../../src/motion/math'
+import type { Rig } from '../../src/motion/rigs'
+import { KEYS } from '../../src/works/signals'
+import { board, place } from './presetkit'
+
+export const upright = (r: Rig) => spin(r.O, [0, 1, 0])[1]
+/** Places a vehicle from the library ready to go, as the editor does. */
+export async function garage(id: string, o: Parameters<typeof place>[1] = {}) {
+  const q = await place(id, { now: true, ...o }), k = q.k, c = q.clip, at = q.real(...(c.from as [number, number, number])), box = [Math.min(at[0], at[0]), at[1], at[2], at[0] + c.size[0], at[1] + c.size[1], at[2] + c.size[2]]
+  const helms: [number, number, number][] = []; for (let y = box[1]; y < box[4]; y++) for (let z = box[2]; z < box[5]; z++) for (let x = box[0]; x < box[3]; x++) if (k.key(x, y, z) === 'helm') helms.push([x, y, z])
+  const names = helms.map((h) => String(k.meta.get(posKey(...h))?.cfg?.name ?? ''))
+  let solid = 0; for (const s of c.data) if (s !== 0 && s !== 0xffff) solid++
+  const rigs = helms.map((h, i) => { const r = k.fleet.launch(k.who, h, names[i] || id, box); if (!r) throw new Error('Not launched: ' + k.s.said.at(-1)); return r })
+  const left: string[] = []; for (let y = box[1]; y < box[4]; y++) for (let z = box[2]; z < box[5]; z++) for (let x = box[0]; x < box[3]; x++) if (y >= 64 && k.w.get(x, y, z)) left.push(`${k.key(x, y, z)}@${x - at[0] + c.from![0]},${y - at[1] + c.from![1]},${z - at[2] + c.from![2]}`)
+  let r = rigs[0]; const count = rigs.reduce((n, a) => n + k.rigs.of(a).n, 0)
+  /** Sits down at the wheel of one of them. */
+  const drive = (n = r) => { r = n; board(q, r); k.go(0.1); return k.works.drive(r) }
+  const ctl = (c: Partial<Ctl> = {}) => Object.assign(k.s.ctl, REST, { driver: true, brake: 0 }, c)
+  const seat = () => k.s.seats.get(1)!
+  /** Holds keys down for a while. */
+  const keys = (l: string, sec = 0.3) => { let m = 0; for (const e of l.split(' ')) { const i = KEYS.indexOf(e as (typeof KEYS)[number]); if (i < 0) throw new Error('No key ' + e); m |= 1 << i } k.works.signals!.press(seat(), m); k.go(sec); k.works.signals!.press(seat(), 0); k.go(0.1) }
+  /** Everything of one kind aboard, with what it is set to. */
+  const find = (key: string, n = r) => { const l: { k: number; at: [number, number, number]; v: number; cfg: Record<string, unknown>; rig: Rig }[] = []; for (const f of k.rigs.family(n)) { const c = k.rigs.of(f); for (let i = 0; i < c.n; i++) { const p = c.pos(i) as [number, number, number]; if (k.key(...p) === key) l.push({ k: posKey(...p), at: p, v: k.w.get(...p) & 63, cfg: (k.meta.get(posKey(...p))?.cfg ?? {}) as Record<string, unknown>, rig: f }) } } return l }
+  return { ...q, left, rigs, solid, count, drive, ctl, keys, find, keyPos, get r() { return r } }
+}

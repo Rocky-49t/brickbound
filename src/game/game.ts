@@ -30,7 +30,7 @@ import { sound } from './audio'
 import { Cast, type Target } from './cast'
 import { oldMap, runCommand } from './commands'
 import { Editor } from './editor/editor'
-import { History } from './editor/ops'
+import { History, type Also } from './editor/ops'
 import { fineSprites, DropsView, outlineFor, Particles, Signs } from './fx'
 import { Flags } from './flags'
 import { Hand } from './hand'
@@ -566,7 +566,7 @@ export class Game {
 
   // ------------------------------------------------------------ building
   /** Everything a builder changes goes through here, so it is all undoable. */
-  commit(b: Batch, label: string, meta: [number, Meta | null][] = []): boolean {
+  commit(b: Batch, label: string, meta: [number, Meta | null][] = [], also?: Also): boolean {
     if (!b.size && !meta.length) return false
     if (!this.session.can) { this.refused(); return false }
     const s = this.session, before = s.world.capture(b), lost: [number, Meta | null][] = []
@@ -574,12 +574,12 @@ export class Game {
     for (const [k] of meta) if (!lost.some((l) => l[0] === k)) lost.push([k, s.meta.get(k) ?? null])
     if (meta.length) s.editMeta(meta) // first, so that small blocks are known when their cell turns up
     if (b.size) s.edit(b)
-    this.history.push(before, b, lost, meta, label); this.counts()
+    this.history.push(before, b, lost, meta, label, also); this.counts()
     return true
   }
   private refused() { toast(this.session.env.locked ? 'Building is locked right now' : 'You can look around, but not build here') }
   private counts() { ed.undo = this.history.past.length; ed.redo = this.history.future.length }
-  private replay(r: ReturnType<History['undo']>, word: string) { if (!r) return toast(`Nothing to ${word}`); this.session.editMeta(r.meta); if (r.batch.size) this.session.edit(r.batch); this.counts(); sound.ui('click'); toast(`${word === 'undo' ? 'Undid' : 'Redid'}: ${r.label}`) }
+  private replay(r: { batch: Batch; meta: [number, Meta | null][]; label: string; first?: () => void; then?: () => void } | null, word: string) { if (!r) return toast(`Nothing to ${word}`); r.first?.(); this.session.editMeta(r.meta); if (r.batch.size) this.session.edit(r.batch); r.then?.(); this.counts(); sound.ui('click'); toast(`${word === 'undo' ? 'Undid' : 'Redid'}: ${r.label}`) }
   undo() { if (this.session.can && (this.mode === 'creative' || ed.on)) this.replay(this.history.undo(this.session.world), 'undo') }
   redo() { if (this.session.can && (this.mode === 'creative' || ed.on)) this.replay(this.history.redo(this.session.world), 'redo') }
   set(cells: Cell[], label: string, meta?: [number, Meta | null][]) {

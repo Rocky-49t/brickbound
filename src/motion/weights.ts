@@ -7,7 +7,7 @@ import type { World } from '../engine/world'
 export const WATER = 1000
 const KEY: Record<string, number> = {
   balloon: 20, wing: 100, wing_slope: 100, flap: 80, aluminum: 500, brass: 1500, steel: 1600, riveted: 1600, rubber: 700, copper: 1500, copper_old: 1500, gold: 3000, grate: 500, concrete: 2000, plaster: 1200, asphalt: 1800, bedrock: 9000, obsidian: 2600,
-  hay: 150, thatch: 120, sponge: 60, ice: 900, packed_ice: 900, bone_block: 1200, cage: 400, tnt: 900, web: 1, gel_block: 700, carpet: 100, lamp: 300, lamp_off: 300,
+  coal_block: 900, hay: 150, thatch: 120, sponge: 60, ice: 900, packed_ice: 900, bone_block: 1200, cage: 400, tnt: 900, web: 1, gel_block: 700, carpet: 100, lamp: 300, lamp_off: 300,
   helm: 150, seat: 40, wheel: 180, rail_truck: 700, burner: 200, headlight: 40, coupling: 150, winch: 300,
   piston: 300, slider: 300, hinge: 200, hub: 300, shaft: 120, gearbox: 250, crank: 60, steam_engine: 1800, combustion_engine: 500, motor: 350, generator: 500, battery: 600, solar_panel: 120, power_cable: 10, pipe: 60, tank: 250, pump: 200,
   cable_bundle: 60, logic: 20, sensor: 20, gauge: 10, radio: 20, sounder: 20, crusher: 900, press: 900, saw: 500, mixer: 500, refinery: 900, drill_head: 600, plow: 500, blueprint_table: 200,
@@ -19,7 +19,7 @@ const FULL = new Float32Array(1024), VOL = new Float32Array(65536).fill(-1)
 const WHOLE = new Uint8Array(1024)
 for (const b of blocks) {
   if (!b.id) continue
-  FULL[b.id] = KEY[b.key] ?? (KEY[b.base] || (b.shape === 'log' ? 600 : b.shape === 'cable' ? 2 : b.key.startsWith('stained') || b.key.startsWith('glass') ? 900 : SOUND[b.sound] ?? 1000))
+  FULL[b.id] = KEY[b.key] ?? (KEY[b.base] || (b.key.startsWith('enamel') ? 800 : 0) || (b.shape === 'log' ? 600 : b.shape === 'cable' ? 2 : b.key.startsWith('stained') || b.key.startsWith('glass') ? 900 : SOUND[b.sound] ?? 1000))
   if ((b.shape === 'mach' || b.shape === 'seat' || b.shape === 'wing' || b.shape === 'flap' || b.shape === 'cable' || KEY[b.key] !== undefined && !['cube', 'log'].includes(b.shape)) && !['slab', 'stairs', 'slope', 'pane', 'fence'].includes(b.shape)) WHOLE[b.id] = 1
 }
 /** Share of its cell a block fills, 0–1. */

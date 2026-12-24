@@ -7,7 +7,7 @@ import type { Rig } from '../../src/motion/rigs'
 import { shop as kit } from './rigkit'
 
 /** Places something from the library in an empty world, and gives its own coordinates a meaning there. */
-export async function place(id: string, o: { seed?: number; turns?: number; at?: V3; before?: (k: Awaited<ReturnType<typeof kit>>) => void } = {}) {
+export async function place(id: string, o: { seed?: number; turns?: number; at?: V3; /** Leaves everything as it was just placed. */ now?: boolean; before?: (k: Awaited<ReturnType<typeof kit>>) => void } = {}) {
   const k = await kit(), a = ASSETS.find((q) => q.id === id); if (!a) throw new Error('No asset ' + id)
   let c = a.make(o.seed ?? 0); const from = c.from!, size0 = c.size, turns = (o.turns ?? 0) & 3; for (let i = 0; i < turns; i++) c = rotateClip(c)
   const at: V3 = o.at ?? [0, 64, 0], org: V3 = [at[0] - (c.size[0] >> 1), at[1] - (c.sink ?? 0), at[2] - (c.size[2] >> 1)]
@@ -23,7 +23,7 @@ export async function place(id: string, o: { seed?: number; turns?: number; at?:
   const out = (x: number, y: number, z: number, o2 = '') => k.works.signals!.output(id2(x, y, z), o2), val = (x: number, y: number, z: number) => k.works.val(id2(x, y, z)) ?? 0
   const stand = (x: number, y: number, z: number) => { const q = real(0, 0, 0); void q; const [X, Y, Z] = real(Math.floor(x), Math.floor(y), Math.floor(z)); Object.assign(k.who, { x: X + 0.5, y: Y, z: Z + 0.5, flags: 0 }) }
   k.who.x = 500; k.who.y = 100; k.who.z = 500; k.who.flags = 0
-  k.go(0.3)
+  if (!o.now) k.go(0.3)
   return { k, clip: c, real, get, key, lever, press, out, val, stand, id: id2, B }
 }
 export type Placed = Awaited<ReturnType<typeof place>>

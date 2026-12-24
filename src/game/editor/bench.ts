@@ -10,6 +10,11 @@ type Box6 = [number, number, number, number, number, number]
 /** A drawing board for things that work: blocks, what they are set to, and what leads to what. The front is towards −z. */
 export class Bench {
   constructor(readonly m: Model, readonly r: Rng, readonly seed: number) {}
+  /** The same board moved over, to draw one thing next to another. */
+  shifted(x: number, y: number, z: number, f: (b: Bench) => void) {
+    const m = this.m, w = { m: m.m, notes: m.notes, k: (a: number, b: number, c: number) => m.k(a + x, b + y, c + z), get: (a: number, b: number, c: number) => m.get(a + x, b + y, c + z), set: (a: number, b: number, c: number, s: number) => m.set(a + x, b + y, c + z, s) } as unknown as Model
+    const b = new Bench(w, this.r, this.seed); f(b); b.done()
+  }
   // ------------------------------------------------------------ blocks
   put(x: number, y: number, z: number, key: string, v = 0, cfg?: Cfg): At {
     if (!(key in B)) throw new Error(`No block called ${key}`)
@@ -84,8 +89,8 @@ export class Bench {
 }
 
 
-export interface Preset { name: string; group: 'Contraptions' | 'Working vehicles'; text: string; draw: (b: Bench) => void }
+export interface Preset { name: string; group: 'Contraptions' | 'Working vehicles'; text: string; /** Things in it have a helm of their own and are set going when it is placed. */ goes?: boolean; draw: (b: Bench) => void }
 /** Puts a preset into the library. */
 export function preset(p: Preset, model: () => Model, rng: (n: number) => Rng) {
-  ASSETS.push({ id: slug(p.name), name: p.name, group: p.group, base: false, text: p.text, goes: p.group === 'Working vehicles', make: (seed) => { const m = model(), b = new Bench(m, rng(seed * 7919 + 13), seed); p.draw(b); b.done(); return m.clip(false) } })
+  ASSETS.push({ id: slug(p.name), name: p.name, group: p.group, base: false, text: p.text, goes: p.goes ?? p.group === 'Working vehicles', make: (seed) => { const m = model(), b = new Bench(m, rng(seed * 7919 + 13), seed); p.draw(b); b.done(); return m.clip(false) } })
 }

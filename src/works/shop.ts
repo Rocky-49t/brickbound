@@ -3,7 +3,7 @@ import { breakTime, dropsOf, mineOf } from '../content/survival'
 import { BatchBuilder, keyPos, posKey } from '../engine/world'
 import { itemInfo } from '../game/items'
 import { accepts } from '../game/recipes'
-import { add, mul, spin, type V3 } from '../motion/math'
+import { add, dot, mul, spin, unspin, type V3 } from '../motion/math'
 import type { Rig } from '../motion/rigs'
 import type { Meta, Slots } from '../net/codec'
 import type { Session } from '../net/session'
@@ -165,7 +165,7 @@ export class Shop {
   /** Cells of the land right in front of one side of a machine. */
   private ahead(p: V3, d: V3, r: Rig | null, reach = 0.55): V3[] {
     if (!r) return [add(p, d)]
-    const c: V3 = [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5], u: V3 = d[1] ? [1, 0, 0] : [0, 1, 0], t: V3 = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]], seen = new Map<number, V3>()
+    const c: V3 = [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5], u: V3 = d[1] ? [1, 0, 0] : r.kind === 'part' ? unspin(r.O, spin(this.s.rigs.root(r).O, [0, 1, 0])) : [0, 1, 0], t: V3 = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]], seen = new Map<number, V3>()
     // Some room at the top and the sides, or the vehicle behind gets stuck. The floor stays, or it would dig itself in.
     for (const a of d[1] ? [-0.65, 0, 0.65] : [-0.3, 0, 0.5, 0.95]) for (const b of [-0.65, 0, 0.65]) for (const e of [0.52, 0.5 + reach]) { const q = this.s.rigs.real(...add(c, add(mul(d, e), add(mul(u, a), mul(t, b))))), v: V3 = [Math.floor(q[0]), Math.floor(q[1]), Math.floor(q[2])]; if (this.w.inside(...v)) seen.set(posKey(...v), v) }
     return [...seen.values()]
@@ -185,12 +185,15 @@ export class Shop {
   /** Shaves the ground in front of a vehicle that moves ahead, and fills holes with it. */
   private plow(k: number, p: V3): boolean {
     const r = this.s.rigs.at(p[0], p[2]); if (!r) return false
-    const f = DIR6[ROT_DIR[variantOf(this.w.get(...p)) & 3]] as unknown as V3, F = spin(r.O, f), root = this.s.rigs.root(r), v = root.v[0] * F[0] + root.v[2] * F[2]; if (v < 0.4) return false
-    const D = this.works.drives.get(root.id), low = Number(this.s.meta.get(k)?.cfg?.low ?? 0) || 0, wheels = D?.wheels.filter((w) => w.on) ?? []; if (!wheels.length && !D?.wheels.length) return false
+    const f = DIR6[ROT_DIR[variantOf(this.w.get(...p)) & 3]] as unknown as V3, F = spin(r.O, f), root = this.s.rigs.root(r), v = root.v[0] * F[0] + root.v[2] * F[2], D = this.works.drives.get(root.id)
+    // Whoever pushes against a heap keeps at it, even when it brings the vehicle to a stop.
+    if (v < 0.4 && !(v > -0.3 && D && D.ctl.gas > 0.05 && dot(spin(root.O, D.fwd), F) > 0.5)) return false
+    const low = Number(this.s.meta.get(k)?.cfg?.low ?? 0) || 0, wheels = D?.wheels.filter((w) => w.on) ?? []; if (!wheels.length && !D?.wheels.length) return false
     // The ground the wheels stand on is the level everything is brought to.
     const at = this.s.rigs.real(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5), ys = (wheels.length ? wheels : D!.wheels).map((w) => w.r.real(...w.p)[1] - w.R - w.drop), ground = Math.round(ys.reduce((a, b) => a + b, 0) / ys.length) - low; if (Math.abs(at[1] - ground) > 3) return false
     const m = this.s.meta.get(k), cfg = m?.cfg ?? {}; let stock = Number(cfg.soil ?? 0), kind = String(cfg.dirt ?? 'dirt'); const edit = new BatchBuilder(this.w), side: V3 = [F[2], 0, -F[0]]; let n = 0; const seen = new Set<string>()
-    for (const a of [-0.4, 0, 0.4]) for (const e of [0.7, 1.2]) {
+    const far = [0.7, 1.2]; for (let e = 1.9; e < 1.2 + v * 0.22; e += 0.8) far.push(e)
+    for (const a of [-0.62, 0, 0.62]) for (const e of far) {
       const X = Math.floor(at[0] + F[0] * e + side[0] * a), Z = Math.floor(at[2] + F[2] * e + side[2] * a); if (seen.has(X + ',' + Z)) continue; seen.add(X + ',' + Z)
       for (let y = ground + 2; y >= ground; y--) { const s = this.w.get(X, y, Z), d = defOf(s); if (!s || FLUID[s] || !this.w.inside(X, y, Z)) continue; if (mineOf(d).tool === 'shovel' || !SOLID[s]) { edit.set(X, y, Z, 0); n++; const g = dropsOf(s, SPADE); for (const [id, c] of g) { const st = itemInfo(id)?.state; if (st && SOLID[st] && mineOf(defOf(st)).tool === 'shovel') { stock = Math.min(512, stock + c); kind = id } } } }
       const under = this.w.get(X, ground - 1, Z); if ((!under || !SOLID[under]) && stock > 0 && !!this.w.inside(X, ground - 1, Z)) { edit.set(X, ground - 1, Z, itemInfo(kind)?.state || B.dirt); stock--; n++ }

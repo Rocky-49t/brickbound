@@ -13,7 +13,7 @@ import { itemInfo, itemForState, partName, stateForItem } from '../items'
 import { assetOf } from './assets'
 import './presets'
 import { boxesIn, clipSpace, growClip, shrinkClip } from './scale'
-import { archLine, brush, columns, columnsIn, copyRegion, dressAs, flatten, flood, footing, gradient, groundAt, LIMIT, mirrorClip, mixer, Painter, pasteClip, pathCells, regionOf, rotateClip, shapeCells, sizeOf, SKIP, swapAt, swapper, through, trimClip, tube, volumeOf, type Brush, type Clip, type Region, type ShapeKind, type Symmetry, type V3 } from './ops'
+import { type Also, archLine, brush, columns, columnsIn, copyRegion, dressAs, flatten, flood, footing, gradient, groundAt, LIMIT, mirrorClip, mixer, Painter, pasteClip, pathCells, regionOf, rotateClip, shapeCells, sizeOf, SKIP, swapAt, swapper, through, trimClip, tube, volumeOf, type Brush, type Clip, type Region, type ShapeKind, type Symmetry, type V3 } from './ops'
 
 const SHAPES: EdTool[] = ['box', 'sphere', 'cylinder', 'cone', 'pyramid', 'wall', 'line', 'floor', 'arch'], TALL: EdTool[] = ['select', 'box', 'cylinder', 'cone', 'pyramid', 'wall', 'arch'], BRUSH: EdTool[] = ['paint', 'biome', 'swap', 'raise', 'lower', 'smooth', 'flatten', 'scatter', 'erase'], FREE: EdTool[] = ['line', 'wall', 'arch']
 export const isShape = (t: EdTool) => SHAPES.includes(t)
@@ -379,7 +379,7 @@ export class Editor {
     if (volumeOf(r) > 250_000 && !FREE.includes(p0)) { const o = this.opts(); this.guard(volumeOf(r), () => { const p = this.painter(), m = this.mix(r); shapeCells(p0 as ShapeKind, r, o, (x, y, z) => p.put(x, y, z, m(x, y, z))); this.apply(p, p0) }) } else go()
     this.cancel()
   }
-  private apply(p: Painter, label: string, meta: [number, Meta | null][] = []) { const b = p.done(), n = batchSize(b); if (this.g.commit(b, label, p.bits.size ? [...meta, ...p.bits] : meta)) { sound.block(defOf(stateForItem(ed.mix[0].id)).sound, 'place'); if (n > 1) toast(`${n.toLocaleString()} blocks changed`) } }
+  private apply(p: Painter, label: string, meta: [number, Meta | null][] = [], also?: Also) { const b = p.done(), n = batchSize(b); if (this.g.commit(b, label, p.bits.size ? [...meta, ...p.bits] : meta, also)) { also?.redo(); sound.block(defOf(stateForItem(ed.mix[0].id)).sound, 'place'); if (n > 1) toast(`${n.toLocaleString()} blocks changed`) } }
   private dab() {
     const s = this.stroke!; s.t = performance.now()
     if (!this.at) return
@@ -502,12 +502,22 @@ export class Editor {
   }
   /** Changes the size of what is being pasted. */
   resize(l: number) { ed.scale = l; this.dirty = true; sound.ui('click') }
-  private stamp() { const q = this.stampAt(this.at!); if (!q) return toast('That would be too large'); const p = this.painter(), m = pasteClip(p, q.clip, q.at, ed.scale > 0); if (q.clip.base) footing(p, q.clip, q.at); this.apply(p, this.asset ? assetOf(this.asset.id)!.name.toLowerCase() : 'paste', m); if (this.asset) this.next() }
+  private stamp() {
+    const q = this.stampAt(this.at!); if (!q) return toast('That would be too large')
+    const p = this.painter(), m = pasteClip(p, q.clip, q.at, ed.scale > 0), a = this.asset && assetOf(this.asset.id); if (q.clip.base) footing(p, q.clip, q.at)
+    this.apply(p, a ? a.name.toLowerCase() : 'paste', m, a?.goes && ed.ready ? this.starts(p, a.name, q.at, q.clip.size) : undefined); if (this.asset) this.next()
+  }
+  /** Sets every vehicle going that is about to be placed, and takes it away again when that is undone. */
+  private starts(p: Painter, name: string, at: V3, size: V3): Also | undefined {
+    const l: V3[] = [], tag = crypto.randomUUID().slice(0, 12); forBatch(p.done(), (x, y, z, s) => { if (defOf(s).key === 'helm') l.push([x, y, z]) }); if (!l.length) return
+    const one = !ed.symX && !ed.symZ && !ed.symRot, box = one ? [...at, at[0] + size[0], at[1] + size[1], at[2] + size[2]] : undefined, meta = this.g.session.meta
+    return { undo: () => this.g.session.send({ t: 'rig', op: 'untag', tag }), redo: () => { for (const [x, y, z] of l) this.g.session.send({ t: 'rig', op: 'launch', x, y, z, tag, name: String(meta.get(posKey(x, y, z))?.cfg?.name ?? name), ...(box ? { box } : {}) }) } }
+  }
   /** Picks how the next copy of an asset looks. */
   private next() { const a = this.asset!, g = assetOf(a.id)!.group; if (ed.vary) a.seed = Math.floor(Math.random() * 10); if (ed.spin && (g === 'Trees' || g === 'Plants' || g === 'Rocks and land')) a.turns = Math.floor(Math.random() * 4); this.clip = this.build(a.id, a.seed, a.turns); this.dirty = true }
   /** Holds something from the built-in library, ready to be placed. */
-  place(id: string) { if (!ed.on) this.toggle(); if (!ed.on) return; this.cancel(); this.asset = { id, seed: 0, turns: 0 }; this.clip = this.build(id, 0, 0); ed.clip = false; ed.tool = 'stamp'; ed.phase = 'stamp'; this.dirty = true }
-  setClip(c: Clip) { this.clip = c; this.asset = null; ed.clip = true; if (!ed.on) this.toggle(); if (ed.on) { ed.tool = 'stamp'; ed.phase = 'stamp'; this.dirty = true } }
+  place(id: string) { if (!ed.on) this.toggle(); if (!ed.on) return; this.cancel(); this.asset = { id, seed: 0, turns: 0 }; this.clip = this.build(id, 0, 0); ed.goes = !!assetOf(id)?.goes; ed.clip = false; ed.tool = 'stamp'; ed.phase = 'stamp'; this.dirty = true }
+  setClip(c: Clip) { this.clip = c; this.asset = null; ed.goes = false; ed.clip = true; if (!ed.on) this.toggle(); if (ed.on) { ed.tool = 'stamp'; ed.phase = 'stamp'; this.dirty = true } }
   centerSymmetry() { const c = this.at ?? [Math.floor(this.g.body.x), 0, Math.floor(this.g.body.z)]; ed.sym = ed.region ? [ed.region.min[0] + ed.region.max[0], ed.region.min[2] + ed.region.max[2]] : [c[0] * 2, c[2] * 2]; toast('Symmetry centre moved') }
   dispose() { ed.on = false; ed.region = null; ed.phase = 'idle'; ed.confirm = null; ed.undo = ed.redo = 0; ed.clip = false }
 }

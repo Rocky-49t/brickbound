@@ -201,7 +201,7 @@ export const CONTRAPTIONS: Preset[] = [
     },
   },
   {
-    name: 'Harbor crane', group: 'Contraptions', text: 'Take the seat in the cab: A and D turn it, W and S move the hook, Space and Ctrl wind the rope, 1 lets go. It takes hold of a container by itself.',
+    name: 'Harbor crane', group: 'Contraptions', goes: true, text: 'Take the seat in the cab: A and D turn it, W and S move the hook, Space and Ctrl wind the rope, 1 lets go. It takes hold of a container by itself.',
     draw(b) {
       const Y = b.r.pick(['yellow', 'orange', 'red', 'blue']), E = `enamel_${Y}`
       b.box(-5, -1, -4, 13, -1, 8, (x, _, z) => (z === -4 ? 'steel' : 'concrete')); b.box(-5, -4, -18, 13, -1, -5, (x, y, z) => (x === -5 || x === 13 || z === -18 || y === -4 ? 'concrete' : 'water')); b.box(-5, -4, -4, 13, -2, -4, 'concrete')
@@ -231,7 +231,7 @@ export const CONTRAPTIONS: Preset[] = [
     },
   },
   {
-    name: 'Railway loop', group: 'Contraptions', text: 'A little tram runs by itself: the station stops it by radio, opens its doors, rings and sends it on. Barriers close where the road crosses.',
+    name: 'Railway loop', group: 'Contraptions', goes: true, text: 'A little tram runs by itself: the station stops it by radio, opens its doors, rings and sends it on. Barriers close where the road crosses.',
     draw(b) {
       const [car, stripe] = b.r.pick([['cream', 'red'], ['cream', 'forest'], ['yellow', 'navy'], ['white', 'teal']] as const), A = 18, Z = 11
       for (let x = -A; x <= A; x++) for (let z = -Z; z <= Z; z++) if (Math.abs(x) === A || Math.abs(z) === Z) { const c = Math.abs(x) === A && Math.abs(z) === Z; b.put(x, 0, z, 'rail', c ? 2 + (x < 0 ? (z < 0 ? 0 : 3) : z < 0 ? 1 : 2) : Math.abs(z) === Z ? 1 : 0) }

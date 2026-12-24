@@ -11,7 +11,7 @@ const FLAG = [TURNS, CURRENT, LIQUID]
 /** Units an engine gives at full power. */
 export const GIVES: Record<string, number> = { crank: 5, steam_engine: 160, combustion_engine: 100, motor: 60 }
 /** Units a machine needs while it works. */
-export const NEEDS: Record<string, number> = { crusher: 24, press: 20, saw: 20, mixer: 16, refinery: 20, drill_head: 40, pump: 8, winch: 24, generator: 60 }
+export const NEEDS: Record<string, number> = { crusher: 24, press: 20, saw: 20, mixer: 16, refinery: 20, drill_head: 25, pump: 8, winch: 24, generator: 60 }
 /** Seconds of work at full power: a piece of coal in a steam engine, a bucket of fuel in a combustion engine. */
 export const COAL = 80, BUCKET = 90
 /** What a tank and a battery hold: buckets, and units times seconds. */

@@ -16,7 +16,7 @@ export const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'w', 's', 'a',
 /** Outputs of a seat besides the single keys: between −100 and 100. */
 export const LEVERS: Record<string, [string, string]> = { gas: ['w', 's'], steer: ['d', 'a'], lift: ['up', 'down'] }
 /** Kinds of machines that answer to a number others need to know as well: how they look, sound or push depends on it. */
-const SHOWN = new Set(['gauge', 'sounder', 'hub', 'wheel', 'flap', 'burner', 'pump', 'winch', 'hinge', 'piston', 'slider', 'helm', 'coupling', 'radio', 'steam_engine', 'combustion_engine', 'motor', 'gearbox', 'drill_head', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'rail_switch', 'logic', 'sensor'])
+const SHOWN = new Set(['gauge', 'sounder', 'hub', 'wheel', 'flap', 'burner', 'pump', 'winch', 'hinge', 'piston', 'slider', 'helm', 'coupling', 'radio', 'steam_engine', 'combustion_engine', 'motor', 'gearbox', 'drill_head', 'plow', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'rail_switch', 'logic', 'sensor'])
 /** Machines that are switched on and off by a signal and show it. */
 const LIT = new Set(['headlight'])
 
