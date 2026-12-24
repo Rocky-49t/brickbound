@@ -85,7 +85,7 @@ export const CHANGELOG: Release[] = [
         'No more flickering when you are very small.',
       ]],
       ['Also', [
-        'A lighter glow on the lighter presets, and less memory for the realistic pack.',
+        'The glow around lights takes far less work on the lighter presets, and grass on the sides of hills no longer doubles the memory the realistic pack needs.',
         'Trading and signs no longer open the menu of the browser.',
         'This changelog can be edited on the site by its admin.',
       ]],
