@@ -1,7 +1,7 @@
 import { machineOf } from '../../src/content/machines'
 import { describe, expect, it } from 'vitest'
-import { B, blocks, mirrorState, rotateState, stateOf, variantOf, boxesOf } from '../../src/content/blocks'
-import { BatchBuilder, forBatch, posKey, keyPos } from '../../src/engine/world'
+import { B, S, blocks, mirrorState, rotateState, stateOf, variantOf, boxesOf } from '../../src/content/blocks'
+import { BatchBuilder, forBatch, posKey, keyPos, YARD } from '../../src/engine/world'
 import type { Light } from '../../src/engine/light'
 import { blockMesh, meshChunk } from '../../src/engine/mesher'
 import { land, lit } from './land'
@@ -53,6 +53,11 @@ describe('light', () => {
       for (const x of [100, 111]) for (let z = 1; z < 11; z++) for (let y = 70; y < 70 + Math.min(z, 11 - z); y++) b.set(x, y, 100 + z, B.stone)
     })
     expect(sky(l, 105, 65, 105)).toBe(0)
+  })
+  it('keeps places far apart in one change from mixing', () => {
+    const w = land(3), l = lit(w, 3), far = YARD >> 5; w.clear(far, 1); l.load(far, 1)
+    const b = new BatchBuilder(w); b.set(40, 70, 40, S('chest')); b.set(YARD + 8, 133, 40, S('chest')); const m = b.build(w); w.apply(m); l.update(m)
+    expect(sky(l, 40, 70, 40)).toBeGreaterThan(25); expect(sky(l, YARD + 8, 133, 40)).toBeGreaterThan(25); expect(sky(l, YARD + 8, 132, 40)).toBeGreaterThan(25)
   })
   it('incremental equals fresh after random edits', () => {
     const { w, l, edit } = setup()

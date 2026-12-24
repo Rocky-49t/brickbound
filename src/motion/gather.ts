@@ -25,7 +25,7 @@ export function setBond(meta: MetaMap, x: number, y: number, z: number, d: numbe
 export function natural(w: World, x: number, y: number, z: number) { if (inYard(x)) return false; const m = w.mods.get(chunkKey(x >> 5, y >> 5, z >> 5)); return !m || m.get(((y & 31) << 10) | ((z & 31) << 5) | (x & 31)) < 0 }
 const EARTH = new Set(['dirt', 'grass', 'sand', 'gravel', 'mud', 'snow'])
 /** Soil that somebody turned over, or on which grass grew back, still belongs to the land it lies on. */
-function soil(w: World, x: number, y: number, z: number, s: number) {
+export function soil(w: World, x: number, y: number, z: number, s: number) {
   const d = defOf(s)
   if (d.cat !== 'Natural' || !EARTH.has(d.sound)) return false
   return DIR.some(([i, j, k]) => { const q = w.get(x + i, y + j, z + k); return !!SOLID[q] && natural(w, x + i, y + j, z + k) })

@@ -80,6 +80,7 @@ const SHAPES: Record<string, () => Shape> = {
     }
     return o
   },
+  pool: () => { const o = shape(); face(o, [0, 1, 0], [[-8, 0, 8], [8, 0, 8], [8, 0, -8], [-8, 0, -8]], [[0, 0], [16, 0], [16, 16], [0, 16]], 16, 16, colour('#2f7fc4'), 0); return o },
   bar: () => boxes(shape(), [[-1.3, 0, -1.3, 1.3, 16, 1.3, DARK, M]]),
   rope: () => boxes(shape(), [[-0.8, 0, -0.8, 0.8, 16, 0.8, '#b69a66', MAT.cloth]]),
   reel: () => { const o = shape(); drum(o, 5, -4, 4, '#b69a66', MAT.cloth, 12); drum(o, 6, -4.3, -3.6, DARK, M, 12); return drum(o, 6, 3.6, 4.3, DARK, M, 12) },
@@ -122,7 +123,7 @@ interface Spot { k: number; key: string; s: number; r: Rig | null; p: V3; a: num
 export class Gadgets {
   group = new THREE.Group(); private glow = new THREE.Group()
   private many = new Map<string, Many>()
-  private mat: THREE.RawShaderMaterial; private beamMat: THREE.RawShaderMaterial
+  private mat: THREE.RawShaderMaterial; private beamMat: THREE.RawShaderMaterial; private poolMat: THREE.RawShaderMaterial
   /** Machines close by, nearest first. */
   spots: Spot[] = []; private t = 0; private clock = 0
   private phase = new WeakMap<PNet, number>()
@@ -131,10 +132,11 @@ export class Gadgets {
   lights: [number, number, number, number][] = []
   constructor(private g: Game, private r: Renderer) {
     this.mat = r.raw(S.MODEL_VS, S.MODEL_FS, { defines: { MANY: 1 }, side: THREE.DoubleSide }, { uFlash: { value: 0 }, uGrain: { value: 0 } })
+    this.poolMat = r.raw(S.MODEL_VS, S.MODEL_FS, { defines: { MANY: 1, WATERY: 1 }, side: THREE.DoubleSide, transparent: true, depthWrite: false }, { uFlash: { value: 0 }, uGrain: { value: 0 } })
     this.beamMat = r.raw(S.BEAM_VS, S.BEAM_FS, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
     r.models.add(this.group); r.models.add(this.glow)
   }
-  private of(name: string): Many { let m = this.many.get(name); if (!m) { if (name === 'beam') { const c = new THREE.CylinderGeometry(1, 0.03, 1, 20, 6, true); c.translate(0, 0.5, 0); m = new Many(c, this.beamMat, this.glow, true) } else m = name.startsWith('glow') ? new Many(geometry(boxes(shape(), [[-8, -8, -8, 8, 8, 8, '!' + HUES[+name.slice(4)]]])), this.mat, this.glow, true) : new Many(geometry(SHAPES[name]()), this.mat, this.group); this.many.set(name, m) } return m }
+  private of(name: string): Many { let m = this.many.get(name); if (!m) { if (name === 'beam') { const c = new THREE.CylinderGeometry(1, 0.03, 1, 20, 6, true); c.translate(0, 0.5, 0); m = new Many(c, this.beamMat, this.glow, true) } else if (name === 'pool') m = new Many(geometry(SHAPES.pool()), this.poolMat, this.glow, true); else m = name.startsWith('glow') ? new Many(geometry(boxes(shape(), [[-8, -8, -8, 8, 8, 8, '!' + HUES[+name.slice(4)]]])), this.mat, this.glow, true) : new Many(geometry(SHAPES[name]()), this.mat, this.group); this.many.set(name, m) } return m }
   private put(name: string, p: V3, q: Quat, lit: [number, number], sx = 1, sy = sx, sz = sx) { const o = this.origin; this.of(name).put([p[0] - o[0], p[1] - o[1], p[2] - o[2]], q, sx, sy, sz, lit[0], lit[1]) }
 
   /** Looks for machines close by, now and then. */
@@ -171,6 +173,8 @@ export class Gadgets {
       const v = t.ra && g.r.bodies.views.get(t.ra.id), lit: [number, number] = v ? [v.light.x, v.light.y] : g.lightAt(...a)
       if (t.kind === 'rope') { const l = len(sub(b, a)); this.line(a, b, Math.min(3, Math.sqrt(Math.max(0, t.len * t.len - l * l)) * 0.4), lit); this.put('hook', [b[0], b[1] - 0.05, b[2]], NOTURN, lit) } else { const d = norm(sub(b, a)); this.line(mad(a, d, -0.28), mad(b, d, 0.28), 0, lit, 'bar') }
     }
+    // Water that got into a hull.
+    for (const q of g.bilge.pools()) { const v = g.r.bodies.views.get(q.d.r.id), l = Math.hypot(q.yaw[0], q.yaw[2]) || 1, a = Math.atan2(-q.yaw[2] / l, q.yaw[0] / l); this.put('pool', q.p, about(Y, a), v ? [v.light.x, v.light.y] : g.lightAt(...q.p)) }
     // Grappling hooks of everyone close by.
     for (const l of g.grapple.lines()) { this.line(l.a, l.b, l.sag, g.lightAt(...l.b), 'rope', 0.45); this.put('claw', l.b, upTo(norm(sub(l.a, l.b))), g.lightAt(...l.b)) }
     for (const c of g.grapple.chutes(dt)) { const o = c.open, w = Math.sin(this.clock * 1.7) * 0.06, q = qmul(about(Y, c.yaw), about(X, w)); this.put('canopy', c.p, q, g.lightAt(...c.p), c.size * (0.25 + 0.75 * o), c.size * (0.55 + 0.45 * o), c.size * (0.25 + 0.75 * o)) }
@@ -262,7 +266,7 @@ export class Gadgets {
     for (let i = 1; i <= n; i++) { const t = i / n, q = mad(a, d, t); q[1] -= sag * 4 * t * (1 - t); const e = sub(q, p); this.put(name, p, upTo(norm(e)), lit, w, len(e), w); p = q }
   }
   clear() { this.spots = []; for (const m of this.many.values()) { m.n = 0; m.done() } }
-  dispose() { for (const m of this.many.values()) m.dispose(); this.many.clear(); this.mat.dispose(); this.beamMat.dispose(); this.r.models.remove(this.group); this.r.models.remove(this.glow) }
+  dispose() { for (const m of this.many.values()) m.dispose(); this.many.clear(); this.mat.dispose(); this.beamMat.dispose(); this.poolMat.dispose(); this.r.models.remove(this.group); this.r.models.remove(this.glow) }
 }
 /** A turn that lays x along the side of a vehicle and −z towards its front. */
 export function frame(side: V3, fwd: V3): Quat { const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...side), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-fwd[0], -fwd[1], -fwd[2]))); return [q.x, q.y, q.z, q.w] }

@@ -70,6 +70,8 @@ export class Hull {
   private sortT = 0
   private key = (x: number, y: number, z: number) => ((y - this.o[1]) * this.n[2] + (z - this.o[2])) * this.n[0] + (x - this.o[0])
 
+  /** Its first corner in the yard, and how many cells it measures each way. */
+  get span() { return { o: this.o, n: this.n } }
   /** Looks at the blocks again. Rooms that sprang a leak keep their air until the water has driven it out. */
   build(w: World, r: Rig, c: Census) {
     if (this.rev === r.rev) return

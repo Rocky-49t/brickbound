@@ -228,6 +228,18 @@ ${COMMON}
 uniform sampler2DArray uTiles, uTint;
 uniform float uAlpha;
 uniform vec2 uHeldLight;
+#if defined(BLEND) && !defined(BODY) && !defined(ITEM)
+// Inside the hulls of the nearest vessels there is no sea.
+uniform highp sampler3D uDry; uniform int uDryN; uniform mat4 uDryM[3]; uniform vec4 uDryB[3];
+bool dryAt(vec3 w) {
+  for (int i = 0; i < 3; i++) {
+    if (i >= uDryN) break;
+    vec3 q = (uDryM[i] * vec4(w, 1.0)).xyz;
+    if (all(greaterThanEqual(q, vec3(0.0))) && all(lessThan(q, uDryB[i].xyz)) && texelFetch(uDry, ivec3(q.xy, q.z + uDryB[i].w), 0).r > 0.5) return true;
+  }
+  return false;
+}
+#endif
 ${SKYFN}${LIGHTFN}
 #ifdef HD
 uniform sampler2DArray uBumps; uniform float uSnow;
@@ -245,6 +257,9 @@ in vec3 vAt; flat in vec3 vNl;
 out vec4 outColor;
 void main() {
   uint kind = vFlag & 3u, tint = (vFlag >> 3) & 3u;
+  #if defined(BLEND) && !defined(BODY) && !defined(ITEM)
+  if (kind == 2u && uDryN > 0 && dryAt(vWorld - vN * 0.02)) discard;
+  #endif
   #ifdef HD
   vec4 t, bump; vec3 nn = vN; float gloss;
   {
@@ -544,6 +559,9 @@ void main() {
   c = mix(c, vec3(2.4, 0.75, 0.12), glow * (0.75 + 0.25 * sin(uTime * 2.0 + vStuff.w + vCell.x)));
   c = mix(c, vec3(c.r * 0.6 + 0.55, c.g * 0.3, c.b * 0.3), uFlash);
   outColor = vec4(applyFog(c, vWorld, uLight.x), 1.0);
+  #ifdef WATERY
+  outColor.a = 0.68;
+  #endif
 }`
 /** A beam of light in the dark: brightest at the lamp, fading along its way and towards its rim. */
 export const BEAM_VS = /* glsl */ `

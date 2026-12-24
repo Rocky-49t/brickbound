@@ -40,6 +40,7 @@ import { isCarved, isFlag, itemForState, itemInfo, lightOf, stateForItem } from 
 import { EFFECTS } from './survive'
 import { WorldMap, type Mark } from './map'
 import { breakCells, hitsBody, placeCells, repaint, type Cell } from './placing'
+import { Bilge } from './bilge'
 import { Gadgets } from './gadgets'
 import { Grapple } from './grapple'
 import { Hearing } from './hearing'
@@ -105,6 +106,7 @@ export class Game {
   grapple = new Grapple(this)
   hearing = new Hearing(this)
   gadgets!: Gadgets
+  bilge!: Bilge
   workshop!: Workshop
   mouseDown(i: number) { return this.mouse[i] }
   private repeat = [0, 0]
@@ -172,7 +174,7 @@ export class Game {
     this.motion = new Motion(this.session, { bodies: this.r.bodies, light: (x, y, z) => this.landLight(x, y, z), eye: () => ({ ...this.r.camera.position, far: this.r.q.viewDistance }) })
     this.p.rigs = this.session.rigs; this.p.dry = (x, y, z) => this.session.works.dry(x, y, z); this.p.onRam = (v) => this.survive.landed(3 + (v - 6) * 0.6); this.dropsView.carried = new Carried(w, this.session.rigs)
     sound.where = this.parts.where = this.session.rigs.real
-    this.gadgets = new Gadgets(this, this.r); this.workshop = new Workshop(this)
+    this.gadgets = new Gadgets(this, this.r); this.bilge = new Bilge(this, this.r); this.workshop = new Workshop(this)
     this.cast = new Cast(this); this.survive = new Survive(this)
     this.editor = new Editor(this)
     this.session.lightAt = (x, y, z) => this.stream.lightAt(x, y, z)
@@ -837,6 +839,7 @@ export class Game {
       case 'ouch': if (o) { o.red = 1; sound.fx('hurt', o) } return
       case 'bob': if (o) o.bob = m.x === undefined ? null : [m.x, m.y, m.z]; return
       case 'boom': return this.boom(m.x, m.y, m.z, m.p)
+      case 'crash': return this.pilot.crashed(m)
       case 'hiss': sound.fx('hiss', at, m.g ?? 1); this.parts.smoke(m.x, m.y, m.z, 7, 0.3, 0.9, 0.26); return
       case 'note': return toast(String(m.text))
       case 'puff': if (m.k === 'clank' || m.k === 'unclank') { sound.fx(m.k === 'clank' ? 'clank' : 'snap', at); if (m.k === 'clank') this.parts.emit(m.x, m.y, m.z, [255, 200, 120], 6, 0.2, 2.2, 0.05, 1); return }
@@ -988,7 +991,7 @@ export class Game {
     this.tiny.update(dt); this.pilot.update(dt); this.motion.update(dt); this.move(dt); this.motion.draw(dt)
     if (this.settling && P.landed()) { this.settling = false; if (!ed.on) { this.land(); P.free() } }
     this.session.pose = { x: b.x, y: b.y, z: b.z, yaw: P.yaw, pitch: P.pitch, flags: P.flags() | this.survive.flags() | (ed.on ? F.editor : 0), hp: Math.round(this.survive.hp * 2), ...P.aboard(), lyaw: P.deck ? P.yaw - yawOf(P.deck.O) : undefined }
-    this.camera(dt); this.workshop.update(dt); this.gadgets.update(dt); this.hearing.update(dt); this.pilot.panel(dt)
+    this.camera(dt); this.workshop.update(dt); this.bilge.update(dt); this.gadgets.update(dt); this.hearing.update(dt); this.pilot.panel(dt)
     this.stream.update(eye, this.r.q.viewDistance, this.session.hosting ? [...this.session.players.values()].filter((p) => p.pid !== this.session.pid) : [])
     if (ed.on) this.editor.update(dt)
     else this.interact(dt)
@@ -1067,9 +1070,11 @@ export class Game {
     }
   }
   private emberT = 0
+  /** What is in a place, unless a hull keeps it out. */
+  private fluid(e: { x: number; y: number; z: number }) { const f = fluidAt(this.session.world, e.x, e.y, e.z); return f && this.session.rigs.size && this.session.works.dry(e.x, e.y, e.z) ? 0 : f }
   /** What the camera is surrounded by: water, lava, or the dark of a cave. */
   private air(dt: number) {
-    const e = this.r.camera.position, w = this.session.world, f = fluidAt(w, e.x, e.y, e.z), L = this.lightAt(e.x, e.y, e.z), bi = this.stream.biomeAt(Math.floor(e.x), Math.floor(e.z)), B = biomes[bi]
+    const e = this.r.camera.position, w = this.session.world, f = this.fluid(e), L = this.lightAt(e.x, e.y, e.z), bi = this.stream.biomeAt(Math.floor(e.x), Math.floor(e.z)), B = biomes[bi]
     if (f === 1) {
       const c = B?.water ?? '#2f78c4', k = 0.12 + 0.5 * Math.max(L[0] * this.day, L[1] * 0.8)
       this.r.medium = [parseInt(c.slice(1, 3), 16) / 255 * k * 0.7, parseInt(c.slice(3, 5), 16) / 255 * k, parseInt(c.slice(5, 7), 16) / 255 * k, 0.05 / this.scale]
@@ -1170,7 +1175,7 @@ export class Game {
       const i = this.r.stats, L = this.lightAt(b.x, b.y + 1, b.z)
       hud.debug = [`Brickbound · ${hud.fps} fps (${(avg * 1000).toFixed(1)} ms) · graphics ${this.r.gpuMs ? this.r.gpuMs.toFixed(1) + ' ms' : '?'} · game ${this.work.toFixed(1)} ms${this.ease[0] || this.ease[1] ? ` · eased ${this.ease.join('/')}` : ''}`, `Block ${hud.pos.join(' ')} · chunk ${hud.pos[0] >> 5} ${hud.pos[1] >> 5} ${hud.pos[2] >> 5} · facing ${['north', 'east', 'south', 'west'][Math.round(hud.heading / 90) % 4]}`, `${hud.place || 'Superflat'} · hour ${this.hour().toFixed(1)} · ${s.env.weather}`, `Chunks ${i.chunks} · draws ${i.calls} · triangles ${(i.tris / 1000).toFixed(0)}k · columns ${s.world.cols.size}`, `Light sky ${Math.round(L[0] * 15)} lamp ${Math.round(L[1] * 15)} · creatures ${this.cast.mobs.size}`, `${s.hosting ? 'Running this room' : `Connected ${s.relayed ? 'through the relay' : 'directly'} · ${s.players.get(s.pid)?.ping ?? 0} ms`} · ${s.players.size} here`, hud.look ? `Looking at ${hud.look}` : '', this.gpu.slice(0, 60)]
     }
-    const e = this.r.camera.position, under = fluidAt(s.world, e.x, e.y, e.z) === 1
+    const e = this.r.camera.position, under = this.fluid(e) === 1
     if (hud.screen !== 'pause') sound.ambient(this.hour(), this.r.u.uRain.value * (this.r.weather === 'clear' ? 0 : 1), this.lightAt(b.x, b.y + 1.5 * S, b.z)[0], this.r.weather === 'snow', under)
     if (this.mode === 'survival' || this.map.fresh) this.mine = true
     this.keep()
@@ -1215,7 +1220,7 @@ export class Game {
     if (this.dead) return
     if (this.ready) { this.keep(true); void this.autoThumb() }
     this.dead = true; cancelAnimationFrame(this.raf); this.off.forEach((f) => f()); this.unlock(); void this.session.leave().catch(() => {})
-    this.map.dispose(); this.gadgets.dispose(); this.workshop.dispose(); this.motion.dispose(); this.editor.dispose(); this.survive.dispose(); this.cast.dispose(); this.hand.dispose(); this.stream.stop(); this.worker.terminate(); this.r.dispose(); sound.quiet()
+    this.map.dispose(); this.gadgets.dispose(); this.bilge.dispose(); this.workshop.dispose(); this.motion.dispose(); this.editor.dispose(); this.survive.dispose(); this.cast.dispose(); this.hand.dispose(); this.stream.stop(); this.worker.terminate(); this.r.dispose(); sound.quiet()
     if (!guest) void rpc('bb_pulse', { p_game: null }).catch(() => {})
     resetHud()
   }

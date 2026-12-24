@@ -1,0 +1,113 @@
+import { BOXES, defOf, FLUID, SOLID } from '../content/blocks'
+import { dropsOf, mineOf } from '../content/survival'
+import { BatchBuilder, keyPos, posKey } from '../engine/world'
+import type { Meta } from '../net/codec'
+import type { Player, Session } from '../net/session'
+import { DIR, gather } from './gather'
+import { dot, len, mul, sub, type V3 } from './math'
+import type { Rig } from './rigs'
+
+/** Slower than this nothing breaks, in blocks a second. */
+export const SAFE = 11
+/** No crash breaks more blocks than this. */
+export const MOSTLOST = 24
+const TOOL = { kind: 'pick', tier: 'diamond' }
+/** How much it takes to break a block out of a vehicle. The helm lasts, so that it can still be driven. */
+export const holdOf = (s: number) => { const d = defOf(s), h = mineOf(d).hard; return d.key === 'helm' ? 14 : h < 0 ? 1e9 : 0.4 + Math.min(12, h) * 0.55 }
+
+/** What happens when something that moves hits something else hard. */
+export class Crashes {
+  /** Hits being added up: a stop takes a few steps. */
+  private open = new Map<number, { v: number; at: V3; t: number }>()
+  private last = new Map<number, number>()
+  /** Pieces that lie about, and for how long. */
+  private litter = new Map<number, number>()
+  constructor(private s: Session) {}
+
+  /** On the computer that moves it: speed was lost, by a push in this direction. */
+  felt(r: Rig, lost: number, way: V3) { const o = this.open.get(r.id); if (!o) this.open.set(r.id, { v: lost, at: this.struck(r, way), t: 0.1 }); else { if (lost > o.v) o.at = this.struck(r, way); o.v += lost } }
+  /** Where it was pushed, in the yard: the middle of the blocks that press against something on that side, or of those that stick out the furthest. */
+  private struck(r: Rig, way: V3): V3 {
+    const S = this.s, w = S.world, c = S.rigs.of(r), all = S.rigs.family(r), others = [...S.rigs].filter((o) => !all.includes(o) && len(sub(o.middle(), r.middle())) < o.radius + r.radius + 2)
+    const solid = (p: V3) => !!SOLID[w.get(Math.floor(p[0]), Math.floor(p[1]), Math.floor(p[2]))]
+    let n = 0, far = -1e9, m = 0; const a: V3 = [0, 0, 0], b: V3 = [0, 0, 0]
+    for (let i = 0; i < c.n; i++) {
+      const y = c.mid(i), q = r.real(...y), t: V3 = [q[0] - way[0] * 0.8, q[1] - way[1] * 0.8, q[2] - way[2] * 0.8], out = -dot(q, way)
+      if (solid(t) || others.some((o) => solid(o.local(...t)))) { n++; for (let k = 0; k < 3; k++) a[k] += y[k] }
+      if (out > far + 0.5) { far = out; m = 0; b[0] = b[1] = b[2] = 0 }
+      if (out > far - 0.5) { m++; for (let k = 0; k < 3; k++) b[k] += y[k] }
+    }
+    return n ? mul(a, 1 / n) : mul(b, 1 / Math.max(1, m))
+  }
+  update(dt: number) {
+    for (const [id, o] of this.open) if ((o.t -= dt) <= 0) { this.open.delete(id); if (o.v > 6) this.s.send({ t: 'crash', id, v: Math.round(o.v * 10) / 10, at: o.at.map((n) => Math.round(n * 100) / 100) }) }
+  }
+  /** Host: somebody's computer says that its vehicle hit something. */
+  hit(p: Player, m: any) {
+    const S = this.s, r = S.rigs.get(m.id | 0), v = Math.min(60, +m.v), a = m.at as V3; if (!r || !(v > 5) || !Array.isArray(a) || a.length !== 3 || !a.every(Number.isFinite) || (r.owner || S.pid) !== p.pid) return
+    const now = performance.now(); if (now - (this.last.get(r.id) ?? -1e9) < 350) return; this.last.set(r.id, now)
+    const q = r.real(...a); S.all({ t: 'crash', id: r.id, v, x: q[0], y: q[1], z: q[2] })
+    if (S.game.rules.crashdamage !== false && v > SAFE && r.kind !== 'part') this.smash(r, a, ((v * v - SAFE * SAFE) / 40) * Math.min(3, Math.max(0.7, Math.sqrt(S.rigs.of(r).mass / 4000))), v)
+  }
+  /** Breaks blocks around a place, the nearest first, for as long as the strength lasts. What then hangs on nothing falls off. */
+  smash(r: Rig, at: V3, force: number, v = 20): number {
+    const S = this.s, w = S.world, c = S.rigs.of(r), l: [number, number][] = []
+    for (let i = 0; i < c.n; i++) { const m = c.mid(i), d = len(sub(m, at)); if (d < 7) l.push([d + (posKey(...c.pos(i)) % 7) * 0.06, i]) }
+    l.sort((a, b) => a[0] - b[0])
+    const b = new BatchBuilder(w), meta: [number, Meta | null][] = [], near: V3[] = [], gone: [V3, number][] = []
+    for (const [, i] of l) {
+      if (gone.length >= MOSTLOST || force <= 0) break
+      const p = c.pos(i), s = c.st[i], h = holdOf(s); if (h > force) { force -= h * 0.25; continue } // it dents and holds
+      force -= h; b.set(...p, 0); gone.push([p, s])
+      const k = posKey(...p), m = S.meta.get(k); if (m) { meta.push([k, null]); if (BOXES.has(defOf(s).key) && m.items) for (const e of m.items) if (e) S.spill(e[0], e[1], p[0] + 0.5, p[1] + 0.5, p[2] + 0.5, 0, 2, 0, 0, e[2]) }
+      for (const [x, y, z] of DIR) near.push([p[0] + x, p[1] + y, p[2] + z])
+    }
+    if (!gone.length) return 0
+    const survival = S.game.rules.mode === 'survival'
+    gone.forEach(([p, s], i) => { const q = r.real(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5); if (i < 10) S.all({ t: 'puff', x: q[0], y: q[1], z: q[2], k: 'dig', s }); if (survival) for (const [id, n] of dropsOf(s, TOOL)) S.spill(id, n, ...q, Math.random() * 2 - 1, 2 + v * 0.06, Math.random() * 2 - 1) })
+    this.recall(r, gone)
+    S.worldEdit(b.build(w)); if (meta.length) S.worldMeta(meta)
+    this.split(r, near)
+    return gone.length
+  }
+  /** Notes what is missing, so that the Wrench can show it and put it back. */
+  private recall(r: Rig, gone: [V3, number][]) { if (r.kind !== 'craft') return; r.cfg.lost = [...((r.cfg.lost as number[] | undefined) ?? []), ...gone.flatMap(([p, s]) => [...p, s])].slice(-800); this.s.fleet?.tell(r) }
+  /** Lets go of everything that is no longer joined to the main part. `near` are places next to which something was taken away. */
+  split(r: Rig, near: V3[]) {
+    const S = this.s, w = S.world, seen = new Set<number>(), parts: { cells: number[]; box: number[]; main: boolean }[] = []
+    for (const p of near) {
+      const k = posKey(...p), s = w.get(...p); if (!s || FLUID[s] || seen.has(k) || S.rigs.at(p[0], p[2]) !== r) continue
+      const f = gather(w, S.meta, [p]); for (const c of f.cells) seen.add(c)
+      parts.push({ cells: f.cells, box: f.box, main: f.cells.some((c) => defOf(w.get(...keyPos(c))).key === 'helm') })
+    }
+    if (parts.length < 2) return
+    parts.sort((a, b) => +b.main - +a.main || b.cells.length - a.cells.length)
+    let n = 0
+    this.recall(r, parts.slice(1).flatMap((q) => q.cells.slice(0, 200).map((k): [V3, number] => [keyPos(k) as V3, w.get(...keyPos(k))])))
+    for (const q of parts.slice(1)) {
+      if (q.cells.length < 2 || ++n > 6 || !this.shed(r, q.cells, q.box)) this.crumble(r, q.cells)
+    }
+  }
+  /** Too small to lie about: it falls apart. */
+  private crumble(r: Rig, cells: number[]) {
+    const S = this.s, b = new BatchBuilder(S.world), meta: [number, null][] = [], survival = S.game.rules.mode === 'survival'
+    for (const k of cells) { const p = keyPos(k), s = S.world.get(...p); b.set(...p, 0); if (S.meta.has(k)) meta.push([k, null]); if (survival) for (const [id, n] of dropsOf(s, TOOL)) S.spill(id, n, p[0] + 0.5, p[1] + 0.5, p[2] + 0.5) }
+    if (cells.length) { const p = keyPos(cells[0]), q = r.real(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5); S.all({ t: 'puff', x: q[0], y: q[1], z: q[2], k: 'dig', s: S.world.get(...p) }) }
+    S.worldEdit(b.build(S.world)); if (meta.length) S.worldMeta(meta)
+  }
+  /** Makes a thing of its own out of a piece, which goes on moving the way it was. */
+  private shed(r: Rig, cells: number[], box: number[]): Rig | null {
+    const mid: V3 = [(box[0] + box[3]) / 2, (box[1] + box[4]) / 2, (box[2] + box[5]) / 2], P = r.real(...mid), f = this.s.fleet
+    return f?.lift(cells, box, { kind: 'wreck', p: P, q: [...r.O], v: r.speedAt(...P), w: [...r.w], by: r.by, name: undefined }) ?? null
+  }
+  /** Host: small wreckage that lies still disappears after a while. */
+  tidy(dt: number) {
+    for (const r of [...this.s.rigs]) {
+      if (r.kind !== 'wreck' || r.parent) { this.litter.delete(r.id); continue }
+      const t = (this.litter.get(r.id) ?? 0) + dt; this.litter.set(r.id, t)
+      if (this.s.rigs.of(r).n > 30 || t < 180) continue
+      this.litter.delete(r.id); const c = this.s.rigs.of(r); this.crumble(r, Array.from({ length: c.n }, (_, i) => posKey(...c.pos(i))))
+    }
+  }
+  clear() { this.open.clear(); this.last.clear(); this.litter.clear() }
+}

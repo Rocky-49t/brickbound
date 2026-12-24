@@ -122,8 +122,15 @@ export class Light {
 
   /** Call after the world has been changed. */
   update(b: Batch) {
-    let lx = Infinity, lz = Infinity
-    for (const k of b.keys()) { const [cx, , cz] = chunkPos(k); lx = Math.min(lx, cx); lz = Math.min(lz, cz) }
+    let lx = Infinity, lz = Infinity, hx = -Infinity, hz = -Infinity
+    for (const k of b.keys()) { const [cx, , cz] = chunkPos(k); lx = Math.min(lx, cx); lz = Math.min(lz, cz); hx = Math.max(hx, cx); hz = Math.max(hz, cz) }
+    // Places far apart, such as the land and the yard, are more than the queue's short coordinates can hold together.
+    if (hx - lx > 40 || hz - lz > 40) {
+      const part = new Map<string, Batch>()
+      for (const [k, v] of b) { const [cx, , cz] = chunkPos(k), id = (cx >> 5) + ',' + (cz >> 5); let m = part.get(id); if (!m) part.set(id, (m = new Map())); m.set(k, v) }
+      for (const m of part.values()) this.update(m)
+      return
+    }
     this.ox = lx * CS - 256; this.oz = lz * CS - 256
     this.lk = -1
     this.channel(b, 0)

@@ -4,7 +4,7 @@ import { CUBE, defOf, SOLID } from '../content/blocks'
 import { shapeAt } from '../engine/physics'
 import { chunkKey, forBatch, inYard, WY, type Batch, type World } from '../engine/world'
 import { combine, type Census } from './census'
-import { add, cross, len, NOTURN, qinv, qmul, spin, sub, unspin, type Quat, type V3 } from './math'
+import { add, cross, len, mul, NOTURN, qinv, qmul, spin, sub, unspin, type Quat, type V3 } from './math'
 import type { Rig, Rigs } from './rigs'
 import type { Tie } from './ties'
 
@@ -42,8 +42,8 @@ export class Physics {
   private tick = 0
   /** Fills in weight, lift, wheels and so on before each step. */
   forces: (h: Held, dt: number) => void = () => {}
-  /** Called when two things meet hard: how much speed was lost, and where. */
-  onCrash: (h: Held, loss: number) => void = () => {}
+  /** Called when two things meet hard: how much speed was lost, and which way it was pushed. */
+  onCrash: (h: Held, loss: number, way: V3) => void = () => {}
   /** Couplings and ropes between things. */
   ties: () => Tie[] = () => []
   private joints = new Map<number, { j: ImpulseJoint; a: RigidBody; b: RigidBody; sig: string }>()
@@ -116,7 +116,7 @@ export class Physics {
       if (old) this.room.removeImpulseJoint(old.j, true)
       const v = (p: V3) => ({ x: p[0], y: p[1], z: p[2] }), qa: Quat = A?.r.O ?? NOTURN, qb: Quat = B?.r.O ?? NOTURN, rel = straight(qmul(qinv(qb), qa))
       // Wagons in a tight bend may overlap at the corners; nothing but that is said about them here.
-      if (t.rail) { const j = this.room.createImpulseJoint(R!.JointData.generic(v(pa), v(pb), { x: 1, y: 0, z: 0 }, 0), a, b, true); j.setContactsEnabled(false); this.joints.set(t.id, { j, a, b, sig }); continue }
+      if (t.rail) { const j = this.room.createImpulseJoint(R!.JointData.generic(v(pa), v(pb), { x: 1, y: 0, z: 0 }, 0 as Rapier.JointAxesMask), a, b, true); j.setContactsEnabled(false); this.joints.set(t.id, { j, a, b, sig }); continue }
       const d = t.kind === 'bar' ? R!.JointData.fixed(v(pa), { x: 0, y: 0, z: 0, w: 1 }, v(pb), { x: rel[0], y: rel[1], z: rel[2], w: rel[3] }) : R!.JointData.spherical(v(pa), v(pb))
       this.joints.set(t.id, { j: this.room.createImpulseJoint(d, a, b, true), a, b, sig })
     }
@@ -213,8 +213,8 @@ export class Physics {
       // Rapier gives the speed of the centre of weight; rigs keep that of their pivot.
       const wv: V3 = [w.x, w.y, w.z], c = spin(r.q, h.com)
       r.w = wv; r.v = [v.x - (wv[1] * c[2] - wv[2] * c[1]), v.y - (wv[2] * c[0] - wv[0] * c[2]), v.z - (wv[0] * c[1] - wv[1] * c[0])]
-      const lost = len([v.x - h.was[0] - (h.f[0] / h.mass) * dt, v.y - h.was[1] - (h.f[1] / h.mass - GRAVITY) * dt, v.z - h.was[2] - (h.f[2] / h.mass) * dt])
-      if (lost > 3) this.onCrash(h, lost)
+      const jolt: V3 = [v.x - h.was[0] - (h.f[0] / h.mass) * dt, v.y - h.was[1] - (h.f[1] / h.mass - GRAVITY) * dt, v.z - h.was[2] - (h.f[2] / h.mass) * dt], lost = len(jolt)
+      if (lost > 3) this.onCrash(h, lost, mul(jolt, 1 / lost))
     }
     // Land nobody has been near for two seconds.
     if (this.tick % 30 === 0) for (const [k, l] of this.land) if (this.tick - l.at > 120) this.dropLand(k)

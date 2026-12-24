@@ -1,8 +1,8 @@
 import { B, defOf, FLUID, SOLID } from '../content/blocks'
-import { keyPos, posKey, slotAt, WY } from '../engine/world'
+import { BatchBuilder, keyPos, posKey, slotAt, WY } from '../engine/world'
 import { soft } from '../game/placing'
 import type { Player, Session } from '../net/session'
-import { carry, gather, MOST, refill, WIDEST, type Shift } from './gather'
+import { carry, gather, loose, MOST, natural, refill, soil, WIDEST, type Shift } from './gather'
 import { len, NOTURN, quarter, spin, type V3 } from './math'
 import { CORNER, FLOOR, type Rig, type RigSave } from './rigs'
 
@@ -26,6 +26,7 @@ export class Fleet {
       case 'launch': return this.launch(p, [m.x | 0, m.y | 0, m.z | 0], m.name)
       case 'dock': { const r = this.rigs.get(m.id | 0); if (r) this.dock(p, this.rigs.root(r)); return }
       case 'right': { const r = this.rigs.get(m.id | 0); if (r) this.right(p, this.rigs.root(r)); return }
+      case 'remove': { const r = this.rigs.get(m.id | 0); if (r) this.remove(this.rigs.root(r)); return }
       case 'name': { const r = this.rigs.get(m.id | 0); if (r) { r.name = String(m.name ?? '').slice(0, 40); this.tell(r) } return }
       case 'cfg': { const r = this.rigs.get(m.id | 0); if (r && m.cfg && typeof m.cfg === 'object' && JSON.stringify(m.cfg).length < 4000) { r.cfg = { ...r.cfg, ...m.cfg }; this.tell(r) } return }
     }
@@ -56,7 +57,7 @@ export class Fleet {
     const S = this.s, l: [number, string][] = []
     for (const [pid, k] of S.seats) { const o = keyPos(k), q = this.rigs.at(o[0], o[2]); if (q && this.rigs.root(q) === r) l.push([pid, String(S.meta.get(k)?.cfg?.role ?? '')]) }
     const d = l.find((e) => e[1] === 'driver') ?? l.find((e) => e[0] === r.owner && !e[1]) ?? l.find((e) => !e[1])
-    r.pilot = d?.[0] ?? 0; const all = S.ties.chain(r)
+    r.pilot = this.allowed ? d?.[0] ?? 0 : 0; const all = S.ties.chain(r)
     if (all.length < 2) return this.give(r, r.pilot)
     // Things that hang together are moved by one computer: that of whoever drove first.
     const first = all.find((q) => q.pilot && q.owner === q.pilot && !q.towed) ?? all.find((q) => q.pilot); for (const q of all) this.give(q, first?.pilot ?? 0, first && q !== first ? first.id : 0)
@@ -72,7 +73,16 @@ export class Fleet {
     if (defOf(this.w.get(...at)).key !== 'helm' || this.rigs.at(at[0], at[2])) return null
     const f = gather(this.w, this.s.meta, [at])
     if (f.over) { this.no(p, TOO[f.over]); return null }
-    return this.lift(f.cells, f.box, { kind: 'craft', name, by: p.name })
+    const left = this.behind(f.cells, f.box), r = this.lift(f.cells, f.box, { kind: 'craft', name, by: p.name, cfg: { whole: f.cells.length } })
+    if (r && left) this.no(p, `${left === 1 ? 'One block touches' : `${left} blocks touch`} nothing on it and ${left === 1 ? 'stays' : 'stay'} behind`)
+    return r
+  }
+  /** Blocks in the midst of it that are not joined to anything. */
+  private behind(cells: number[], box: number[]): number {
+    if ((box[3] - box[0]) * (box[4] - box[1]) * (box[5] - box[2]) > 40000) return 0
+    const own = new Set(cells); let n = 0
+    for (let y = box[1]; y < box[4]; y++) for (let z = box[2]; z < box[5]; z++) for (let x = box[0]; x < box[3]; x++) { const s = this.w.get(x, y, z); if (s && !own.has(posKey(x, y, z)) && loose(s) && SOLID[s] && !natural(this.w, x, y, z) && !soil(this.w, x, y, z, s)) n++ }
+    return n > 40 ? 0 : n
   }
   /** Takes cells out of the world and makes a rig of them, standing exactly where they stood. */
   lift(cells: number[], box: number[], o: Partial<RigSave>, more: { [k: string]: unknown } = {}): Rig | null {
@@ -118,14 +128,31 @@ export class Fleet {
     this.s.shift({ gone: [r.id], at: { p: P, q: [0, Math.sin(h), 0, Math.cos(h)] } }, x)
     return true
   }
-  /** Keeps the water out of rooms it could not reach. Filled in with the floating of hulls. */
-  dry: (r: Rig, x: Shift, P: V3, put: (P: V3, x: number, y: number, z: number) => V3) => void = () => {}
+  /** Takes a vehicle and all that moves on it out of the world. */
+  remove(r: Rig) {
+    const all = this.rigs.family(r), b = new BatchBuilder(this.w), meta: [number, null][] = []
+    for (const [pid, k] of [...this.s.seats]) { const o = keyPos(k), q = this.rigs.at(o[0], o[2]), p = this.s.players.get(pid); if (p && q && all.includes(q)) this.stand(p) }
+    for (const q of all) { const c = this.rigs.of(q); for (let i = 0; i < c.n; i++) { const p = c.pos(i); b.set(...p, 0); const k = posKey(...p); if (this.s.meta.has(k)) meta.push([k, null]) } }
+    this.s.shift({ gone: all.map((q) => q.id) }, { cells: b, meta, to: new Map() })
+  }
+  /** Keeps the water out of rooms that were dry, and leaves it in those it had got into. */
+  private dry(r: Rig, x: Shift, P: V3, put: (P: V3, x: number, y: number, z: number) => V3) {
+    const h = this.s.works.drive(r).hull; h.build(this.w, r, this.rigs.of(r))
+    for (const q of h.rooms) for (let i = 0; i < q.cells.length; i += 3) {
+      const a: V3 = [q.cells[i] + h.span.o[0], q.cells[i + 1] + h.span.o[1], q.cells[i + 2] + h.span.o[2]], t = put(P, ...a); if (x.cells.has(...t)) continue
+      const s = this.w.get(...t), dry = h.dry(...a); if (dry && FLUID[s] === 1) x.cells.set(...t, 0); else if (!dry && !s) x.cells.set(...t, B.water)
+    }
+  }
 
   private emptyT = 0
   step(dt: number) {
     if ((this.emptyT += dt) < 1) return
-    this.emptyT = 0
-    for (const r of [...this.rigs]) if (!this.rigs.of(r).n) this.s.all({ t: 'unrig', id: r.id })
+    this.emptyT = 0; this.s.crashes.tidy(1)
+    for (const r of [...this.rigs]) {
+      if (!this.rigs.of(r).n) { this.s.all({ t: 'unrig', id: r.id }); continue }
+      // Whatever has been built onto a vehicle belongs to it from then on.
+      if (r.kind === 'craft') { const n = this.rigs.family(r).reduce((a, q) => a + q.count, 0); if (n > Number(r.cfg.whole ?? 0)) { const first = !r.cfg.whole; r.cfg.whole = n; if (!first) this.tell(r) } }
+    }
   }
 }
 const NUDGES: V3[] = [[0, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, 1], [1, 0, 1], [1, 1, 0], [0, 1, 1], [1, 1, 1], [0, 2, 0], [0, -1, 0]]

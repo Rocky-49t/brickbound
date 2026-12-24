@@ -1,5 +1,6 @@
 import { rpc, type Rules } from '../backend'
 import { MOBS } from '../content/mobs'
+import type { Rig } from '../motion/rigs'
 import type { Game } from './game'
 import { EFFECTS } from './survive'
 import { EMOTES } from '../engine/render/figure'
@@ -48,6 +49,7 @@ export const RULES: Rule[] = [
   { name: 'weathercycle', help: 'The weather changes by itself', opts: ['on', 'off'], now: (g) => (g.rules.weather ? 'off' : 'on'), set: (g, v) => rules(g, { weather: onOff(v, !g.rules.weather) ? null : g.session.env.weather }) },
   num('dayspeed', 'daySpeed', 'How fast days pass. 1 is a day of 20 minutes', 0.1, 40, ['0.5', '1', '2', '10']), num('gravity', 'gravity', 'How strongly everyone is pulled down', 0.1, 3, ['0.2', '0.5', '1', '2']),
   num('speed', 'speed', 'How fast everyone walks', 0.3, 4, ['0.5', '1', '1.5', '2']), num('jump', 'jump', 'How high everyone jumps', 0.3, 5, ['0.5', '1', '2', '3']),
+  bool('vehicles', 'vehicles', 'Vehicles can be launched and driven'), bool('crashdamage', 'crashdamage', 'Crashes break blocks'), bool('freefuel', 'freefuel', 'Engines run without fuel', (g) => g.rules.freefuel ?? g.rules.mode !== 'survival'),
   bool('map', 'map', 'The map and the minimap can be used'), bool('mapplayers', 'mapPlayers', 'Players show on the map'), bool('buildlock', 'locked', 'Only owners can build', (g) => !!g.session.env.locked),
 ]
 /** Other names these settings go by, some from other games. */
@@ -85,6 +87,20 @@ async function nearPlace(g: Game, key: string) {
 }
 const blocksAway = (g: Game, x: number, z: number) => Math.round(Math.hypot(x - g.body.x, z - g.body.z)).toLocaleString('en')
 const member = async (g: Game, who: string, role: string | null) => { await rpc('bb_set_member', { p_game: g.gid, p_user: who, p_role: role }); g.session.send({ t: 'refresh' }) }
+
+/** Vehicles in the world, by number. */
+const rigs = (g: Game) => [...g.session.rigs].filter((r) => r.kind === 'craft' && !r.parent).sort((a, b) => a.id - b.id)
+const KIND: Record<string, string> = { air: 'Aircraft', ship: 'Airship', land: 'Land vehicle', water: 'Boat', none: 'Vehicle' }
+const rigName = (g: Game, r: Rig) => r.name || `${KIND[g.session.works.drive(r).kind]} ${r.id}`
+/** The one that was asked for, or else the one you are in or closest to. */
+function rigOf(g: Game, q: string): Rig {
+  const l = rigs(g), b = g.body, far = (r: Rig) => { const m = r.middle(); return Math.hypot(m[0] - b.x, m[1] - b.y, m[2] - b.z) - r.radius }
+  if (!l.length) throw new Error('There are no vehicles in this world')
+  if (!q) { const r = l.sort((a, c) => far(a) - far(c))[0]; if (far(r) > 40) throw new Error('No vehicle is close. Give a number from /vehicle list'); return r }
+  const r = l.find((x) => String(x.id) === q) ?? l.find((x) => (x.name ?? '').toLowerCase() === q.toLowerCase()) ?? l.find((x) => (x.name ?? '').toLowerCase().includes(q.toLowerCase())); if (!r) throw new Error(`There is no vehicle called ${q}`); return r
+}
+const WAYS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
+const whereIs = (g: Game, r: Rig) => { const m = r.middle(), dx = m[0] - g.body.x, dz = m[2] - g.body.z, d = Math.hypot(dx, dz); return `${Math.round(m[0])}, ${Math.round(m[1])}, ${Math.round(m[2])}` + (d < 6 ? ', right here' : `, ${Math.round(d).toLocaleString('en')} blocks ${WAYS[Math.round(Math.atan2(dx, -dz) / (Math.PI / 4) + 8) & 7]}`) }
 
 export const COMMANDS: Cmd[] = [
   { name: 'help', args: '[command]', help: 'List the commands, or see how to use one', rank: 0, hints: (g) => COMMANDS.filter((c) => c.rank <= g.rank).map((c) => c.name), note: (n) => COMMANDS.find((c) => c.name === n)?.help, run: (g, a) => {
@@ -161,6 +177,16 @@ export const COMMANDS: Cmd[] = [
   { name: 'summon', args: '<creature> [count]', help: 'Bring a creature here', rank: 1, hints: (_, i) => (i ? [] : MOBS.map((m) => m.key)), note: (k) => MOBS.find((m) => m.key === k)?.name, run: (g, a) => { const k = MOBS.find((m) => m.key === a[0]); if (!k) throw new Error(`There is no creature called ${a[0] ?? 'that'}`); const f = g.forward(); for (let i = 0; i < Math.max(1, Math.min(20, +a[1] || 1)); i++) g.session.send({ t: 'spawn', k: k.key, x: g.body.x + (f.x * 3 + (Math.random() - 0.5) * 2) * g.scale, y: g.body.y + 0.2, z: g.body.z + (f.z * 3 + (Math.random() - 0.5) * 2) * g.scale }); return `Called up ${k.name}` } },
   { name: 'clearmobs', args: '[all | hostile]', help: 'Remove creatures near players', rank: 2, hints: () => ['all', 'hostile'], run: (g, a) => { g.session.send({ t: 'clearmobs', what: a[0] === 'hostile' ? 'hostile' : 'all' }); return } },
   { name: 'clearitems', args: '', help: 'Remove everything lying on the ground', rank: 2, run: (g) => { g.session.send({ t: 'cleardrops' }) } },
+  { name: 'vehicle', args: '<list | find | go | right | dock | remove> [number or name]', help: 'List and find vehicles, go to one, put it upright, turn it back into blocks, or remove it', rank: 1, hints: (g, i) => (i ? rigs(g).map((r) => r.name || String(r.id)) : ['list', 'find', 'go', 'right', 'dock', 'remove']), run: (g, a) => {
+    const what = a[0] ?? 'list', q = a.slice(1).join(' '), op = (o: string, r: Rig) => g.session.send({ t: 'rig', op: o, id: r.id })
+    if (what === 'list') { const l = rigs(g); if (!l.length) return 'There are no vehicles in this world'; for (const r of l.slice(0, 30)) g.info(`${r.id}: ${rigName(g, r)}, ${g.session.rigs.family(r).reduce((n, x) => n + x.count, 0).toLocaleString('en')} blocks, at ${whereIs(g, r)}${r.pilot ? `, driven by ${g.session.players.get(r.pilot)?.name ?? 'someone'}` : ''}`); return l.length > 30 ? `And ${l.length - 30} more` : undefined }
+    const r = rigOf(g, q), n = rigName(g, r)
+    if (what === 'find') return `${n} is at ${whereIs(g, r)}`
+    if (what === 'go') { leave(g); const m = r.middle(); g.visit(Math.floor(m[0]), Math.ceil(m[1] + (r.box[4] - r.box[1]) / 2 + 1), Math.floor(m[2]), true); return }
+    if (what === 'right') return op('right', r)
+    if (what === 'dock') return op('dock', r)
+    if (what === 'remove') { op('remove', r); return `Removed ${n}` }
+    throw new Error('Use list, find, go, right, dock or remove') } },
   { name: 'extinguish', args: '', help: 'Put out every fire near players', rank: 1, run: (g) => { g.session.send({ t: 'douse' }) } },
   { name: 'setspawn', args: '', help: 'Make this the spawn point', rank: 2, run: async (g) => { await rules(g, { spawn: [g.body.x, g.body.y, g.body.z, g.yaw].map((v) => Math.round(v * 100) / 100) as [number, number, number, number] }); return 'Spawn point set' } },
   { name: 'announce', args: '<text>', help: 'Show a message to everyone', rank: 2, run: (g, _, r) => { need(r, 'Say something'); g.session.send({ t: 'chat', kind: 'announce', text: r }) } },

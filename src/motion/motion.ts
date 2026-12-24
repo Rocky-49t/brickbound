@@ -33,12 +33,11 @@ export class Motion {
   private failed = 0
   private ready() {
     if (this.phys) return true
-    if (rapierReady()) { this.phys = new Physics(this.s.world, this.rigs); this.phys.forces = (h, dt) => this.forces(h, dt); this.phys.ties = () => this.s.ties.list; this.phys.onCrash = (h, v) => this.crash(h, v); return true }
+    if (rapierReady()) { this.phys = new Physics(this.s.world, this.rigs); this.phys.forces = (h, dt) => this.forces(h, dt); this.phys.ties = () => this.s.ties.list; this.phys.onCrash = (h, v, way) => this.s.crashes.felt(h.r, v, way); return true }
     if (performance.now() - this.failed > 5000) { this.failed = performance.now(); void loadRapier().catch(() => { this.failed = performance.now() }) }
     return false
   }
   forces: Physics['forces'] = (h, dt) => this.s.works.drive(h.r).forces(h, dt, this.phys!)
-  crash: Physics['onCrash'] = () => {}
   /** Blocks changed: land is made anew, and whatever stands or floats there wakes up. */
   touched(b: Batch) {
     if (!this.rigs.size) return
@@ -52,7 +51,7 @@ export class Motion {
 
   update(dt: number) {
     const R = this.rigs
-    this.s.works.update(dt)
+    this.s.works.update(dt); this.s.crashes.update(dt)
     if (!R.size) { if (this.phys?.held.size) this.phys.step(1 / 60, [], []); return }
     const now = performance.now(), late = this.s.relayed ? 420 : 110, mine: Rig[] = [], rest: Rig[] = []
     for (const r of R) {

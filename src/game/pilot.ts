@@ -8,6 +8,7 @@ import { KEYS } from '../works/signals'
 import type { Game } from './game'
 import { above } from './grapple'
 import { hud, toast } from './hud.svelte'
+import { sound } from './audio'
 import { keyName, type Action } from './settings'
 
 /** What a seat's panel shows. */
@@ -51,6 +52,13 @@ export class Pilot {
 
   sit(x: number, y: number, z: number) { const p = this.g.p; if (p.ride) this.g.dismount(); this.s.send({ t: 'sit', x, y, z }) }
   leave() { if (this.at || this.g.p.seat) this.s.send({ t: 'stand' }) }
+  /** Something hit something. */
+  crashed(m: { id: number; v: number; x: number; y: number; z: number }) {
+    const b = this.g.p.body, own = this.rig, d = Math.hypot(m.x - b.x, m.y - b.y, m.z - b.z), aboard = own?.id === m.id || (this.g.p.deck && this.s.rigs.root(this.g.p.deck).id === m.id)
+    sound.fx('crash', aboard ? undefined : m, Math.min(1.4, 0.3 + m.v / 22)); if (m.v > 6) this.g.parts.emit(m.x, m.y, m.z, [255, 205, 130], Math.min(26, Math.round(m.v)), 0.3, 3 + m.v * 0.12, 0.05, 1)
+    this.g.shake = Math.max(this.g.shake, aboard ? Math.min(1.6, m.v / 11) : Math.min(0.7, m.v / 14) * Math.max(0, 1 - d / 30))
+    if (aboard && m.v > 10) this.g.survive.landed(3 + (m.v - 9) * 0.45, 'crash')
+  }
   /** The host said who sits where. */
   heard() {
     const k = this.s.seats.get(this.s.pid) ?? 0, P = this.g.p, was = this.at

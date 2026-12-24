@@ -2,7 +2,7 @@ import type { SoundKind } from '../content/blocks'
 import type { Settings } from './settings'
 type Bus = 'effects' | 'ambience' | 'music' | 'ui'
 
-export type Fx = 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'chute' | 'eject' | 'clank' | 'ratchet' | 'page' | 'chew' | 'hoof' | 'clop'
+export type Fx = 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'crash' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'chute' | 'eject' | 'clank' | 'ratchet' | 'page' | 'chew' | 'hoof' | 'clop'
 
 /** Sounds that go on for as long as something keeps asking for them. */
 export type Hum = 'horn' | 'whistle' | 'siren' | 'beep' | 'note' | 'diesel' | 'steam' | 'motor' | 'prop' | 'drill' | 'wind' | 'skid' | 'winch' | 'rails' | 'water'
@@ -157,6 +157,7 @@ class Sound {
     switch (k) {
       case 'hurt': T('sawtooth', 330, 150, 0.16, 0.16); T('triangle', 240, 110, 0.18, 0.4); B('lowpass', 700, 0.8, 0.08, 0.5); break
       case 'die': T('sawtooth', 280, 60, 0.7, 0.16); T('triangle', 200, 45, 0.9, 0.4); B('lowpass', 400, 0.7, 0.4, 0.4); break
+      case 'crash': T('sine', 110, 34, 0.4, 0.9); B('lowpass', 700, 0.6, 0.35, 1.1); B('bandpass', 1900, 1.1, 0.2, 0.7, 0.01); T('triangle', 420, 300, 0.18, 0.3); this.grains(to, 7, 1500, 0.5, 0.05, 0.4 * g, 1.1); break
       case 'thud': T('sine', 120, 45, 0.14, 0.7); B('lowpass', 500, 0.8, 0.1, 0.6); break
       case 'smack': B('bandpass', 1100, 0.8, 0.07, 0.7); T('triangle', 190, 80, 0.09, 0.55); break
       case 'crit': B('bandpass', 1600, 0.8, 0.09, 0.8); T('triangle', 260, 80, 0.12, 0.6); T('square', 900, 1500, 0.06, 0.08); break

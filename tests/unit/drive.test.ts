@@ -49,6 +49,15 @@ describe('floating', () => {
     expect(da.hull.rooms.length).toBe(1); expect(da.hull.rooms[0].cells.length / 3).toBe(3 * 7 * 2); expect(low(a)).toBeGreaterThan(62); expect(low(a)).toBeLessThan(63.6); expect(upright(a)).toBeGreaterThan(0.99)
     expect(low(b)).toBeLessThan(58); expect(db.hull.water).toBeGreaterThan(20)
   })
+  it('keeps its rooms dry when it is set down, and leaves no hole in the sea', async () => {
+    const k = await kit(); pool(k)
+    k.build((p) => { k.box(p, 0, 64, 0, 4, 67, 8, B.oak_planks, true); k.box(p, 1, 65, 5, 3, 65, 6, B.steel); p(2, 65, 3, S('helm', 2)) })
+    const r = k.launch(2, 65, 3); drive(k, r); k.run(8); expect(r.cfg.whole).toBe(r.count); expect(k.fleet.dock(k.who, r)).toBe(true)
+    let helm: [number, number, number] | null = null; for (let y = 60; y < 68; y++) for (let x = -2; x < 8; x++) for (let z = -2; z < 12; z++) if (k.key(x, y, z) === 'helm') helm = [x, y, z]
+    const [x, y, z] = helm!; expect(y).toBeLessThan(64); expect(k.key(x, y, z - 1)).toBe('air'); expect(k.key(x + 1, y, z)).toBe('air'); expect(k.key(x + 3, y, z)).toBe('water')
+    const q = k.launch(x, y, z); expect(k.key(x, y, z - 1)).toBe('water'); expect(k.key(x, y, z)).toBe('water')
+    k.fleet.remove(q); expect(k.rigs.size).toBe(0)
+  })
   it('a hole lets the water in, a bulkhead keeps it out of the other half', async () => {
     const k = await kit(); pool(k)
     k.build((p) => { k.box(p, 0, 63, -8, 6, 67, 8, B.oak_planks, true); k.box(p, 0, 67, -8, 6, 67, 8, B.oak_planks); k.box(p, 1, 64, 0, 5, 66, 0, B.oak_planks); p(3, 68, 3, S('helm', 2)) })

@@ -10,6 +10,7 @@ import { Sim } from '../sim/sim'
 import { Fleet } from '../motion/fleet'
 import { hear, Rigs, type Live, type Rig, type RigSave } from '../motion/rigs'
 import { Ties } from '../motion/ties'
+import { Crashes } from '../motion/crash'
 import type { Shift } from '../motion/gather'
 import { REST, type Ctl } from '../motion/drive'
 import { Works } from '../works/works'
@@ -98,6 +99,7 @@ export class Session {
   /** Signals, power, machines and everything that makes vehicles go. */
   works = new Works(this)
   ties = new Ties(this)
+  crashes = new Crashes(this)
   /** Who sits where: a player's number, and the cell of the seat. */
   seats = new Map<number, number>()
   /** What I do with the vehicle I drive. */
@@ -425,6 +427,7 @@ export class Session {
       case 'rig': return this.fleet?.request(p, m, rank)
       case 'sit': return this.fleet?.sit(p, m.x | 0, m.y | 0, m.z | 0)
       case 'stand': return this.fleet?.stand(p)
+      case 'crash': return this.crashes.hit(p, m)
       case 'crank': { const k = Number(m.k), q = this.rigs.real(...(keyPos(k) as [number, number, number])); if (Number.isSafeInteger(k) && Math.hypot(q[0] - p.x, q[1] - p.y, q[2] - p.z) < 12) this.works.hand(k, !!m.on); return }
       case 'tank': return this.works.shop?.pour(p, Number(m.k), String(m.what), Math.max(-16, Math.min(16, +m.n || 0)))
       case 'stoke': { const k = Number(m.k); if (Number.isSafeInteger(k) && defOf(this.world.get(...(keyPos(k) as [number, number, number]))).key === 'steam_engine') this.works.shop?.stoke(k, String(m.id)); return }

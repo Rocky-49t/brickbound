@@ -17,7 +17,7 @@ import { itemInfo, raftWood, SMELT } from './items'
 import { breakCells } from './placing'
 
 const HOSTILE = new Set(['mob', 'arrow', 'blast', 'ember'])
-const CAUSE: Record<string, string> = { fall: 'fell from a high place', drown: 'drowned', lava: 'tried to swim in lava', fire: 'burned to a crisp', cactus: 'hugged a cactus', wall: 'was squeezed into a wall', hunger: 'starved', blast: 'was blown up', void: 'fell out of the world', campfire: 'stood in a campfire', kill: 'gave up' }
+const CAUSE: Record<string, string> = { fall: 'fell from a high place', crash: 'did not survive the crash', drown: 'drowned', lava: 'tried to swim in lava', fire: 'burned to a crisp', cactus: 'hugged a cactus', wall: 'was squeezed into a wall', hunger: 'starved', blast: 'was blown up', void: 'fell out of the world', campfire: 'stood in a campfire', kill: 'gave up' }
 
 /** Health, hunger and everything a player does with their hands in survival. Each player's own game decides about their own body. */
 /** Sparks where a blow meets the blade. */
@@ -166,13 +166,13 @@ export class Survive {
     }
     this.rest += dt; void now
   }
-  landed(m: number) {
+  landed(m: number, how = 'fall') {
     const b = this.g.p.body, under = defOf(this.w.get(Math.floor(b.x), Math.floor(b.y - 0.2), Math.floor(b.z)))
     if (under.key === 'farmland' && m > 0.7 && this.g.session.can) { const q = new BatchBuilder(this.w); q.set(Math.floor(b.x), Math.floor(b.y - 0.2), Math.floor(b.z), B.dirt); this.g.session.edit(q.build(this.w)) }
     let n = Math.floor(m - 3 + 0.001)
     if (this.g.rules.falls === false) return
     if (under.key === 'hay' || under.base === 'hay') n = Math.floor(n * 0.2); else if (under.shape === 'bed' || under.shape === 'bed2' || under.sound === 'leaves' || under.key === 'snow' || under.sound === 'cloth') n = Math.floor(n * 0.5)
-    if (n > 0 && this.on) { this.hurt(n, 'fall'); sound.fx('thud') }
+    if (n > 0 && this.on) { this.hurt(n, how); if (how === 'fall') sound.fx('thud') }
   }
 
   // ------------------------------------------------------------ digging

@@ -94,7 +94,7 @@ export function survey(w: World, meta: MetaMap, rigs: Rigs, r: Rig, drive?: Driv
   if (wheels && kind !== 'air') {
     const dr = d.wheels.filter((q) => q.drives), P = Math.min(give, need) * UNIT * 0.85, rest = (V: number) => 11 * d.face[2] * V * V + kg * GRAVITY * 0.012; let top = 0; while (top < 45 && P && Math.min(P / Math.max(3.5, top), kg * GRAVITY * 0.9) > rest(top)) top += 0.5
     if (!give) say('No engine: it rolls only when something pulls it.'); else if (!dr.length) bad('No wheel is driven.'); else good(`Top speed on a road about ${Math.round(top)} blocks a second.`)
-    if (give && !d.wheels.some((q) => q.steers || q.track)) bad('No wheel steers.')
+    if (give && !d.wheels.some((q) => q.steers || q.track || q.rail)) bad('No wheel steers.')
     const f = d.wheels.map((q) => dot(sub(q.r === r ? q.p : r.local(...q.r.real(...q.p)), com), d.fwd)), s = d.wheels.map((q) => dot(sub(q.r === r ? q.p : r.local(...q.r.real(...q.p)), com), d.side))
     if (Math.min(...f) > 0 || Math.max(...f) < 0 || Math.min(...s) > 0 || Math.max(...s) < 0) bad('The weight lies outside its wheels: it tips over.')
     const low = Math.min(...d.wheels.map((q) => (q.r === r ? q.p[1] : r.local(...q.r.real(...q.p))[1]) - q.R)); if (low > y0 + 0.02) say('Something hangs lower than the wheels and may scrape along the ground.')
