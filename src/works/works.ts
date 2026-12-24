@@ -2,6 +2,7 @@ import { B, chestTwin, defOf, DIR6, SOLID, variantOf } from '../content/blocks'
 import { inYard, keyPos, posKey, type Batch } from '../engine/world'
 import { Drive, LIFT, REST } from '../motion/drive'
 import { floorAt } from '../motion/land'
+import { follow } from '../motion/rails'
 import { moverAxis, MOVERS, spunOn } from '../motion/groups'
 import { clamp, dot, spin, type V3 } from '../motion/math'
 import type { Rig } from '../motion/rigs'
@@ -162,6 +163,7 @@ export class Works {
     const r = d.r, L = r.live, up = spin(r.O, [0, 1, 0]); d.speed = dot(r.v, spin(r.O, d.fwd))
     for (const f of d.flaps) { const s = d.sig(f.k), w = s ?? clamp(f.pitch * L.pitch + f.roll * L.roll + f.yaw * L.yaw, -1, 1); f.d += clamp(w - f.d, -dt * 5, dt * 5) }
     for (const w of d.wheels) {
+      if (w.rail) { w.roll += (d.speed * dt) / w.R; if (near) { const s = follow(this.s.world, w.r.real(...w.p), w.line ?? null); w.line = s?.line ?? null; w.on = !!s; if (s) { const f = spin(r.O, d.fwd), g = f[0] * s.t[0] + f[2] * s.t[2] < 0 ? -1 : 1; w.angle = Math.atan2((f[2] * s.t[0] - f[0] * s.t[2]) * g, (f[0] * s.t[0] + f[2] * s.t[2]) * g) } } continue }
       const lim = Math.min(0.62, Math.atan((Math.max(2, d.size[2]) * 0.7 * 9) / Math.max(4, d.speed * d.speed)) + 0.015), want = L.steer * w.steers * (w.track ? 0 : lim); w.angle += clamp(want - w.angle, -dt * 2.6, dt * 2.6); w.roll += (d.speed * dt) / w.R
       if (near && up[1] > 0.35) { const at = w.r.real(...w.p), h = floorAt(this.s.world, at[0], at[1] + 0.4, at[2], w.R + 1.6), S0 = (0.2 + 0.14 * w.R) * (0.6 + clamp(Number(w.cfg.soft ?? 1), 0, 2) * 0.4), dist = h ? at[1] - h[0] - w.R : S0 + LIFT; w.on = dist < S0 + LIFT; w.ground = h ? h[1] : 0; w.drop += (clamp(dist, -0.6, S0 + LIFT) - w.drop) * Math.min(1, dt * 14) }
     }

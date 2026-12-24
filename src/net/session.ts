@@ -385,6 +385,7 @@ export class Session {
         const [x, y, z] = [m.x | 0, m.y | 0, m.z | 0]
         if (!this.world.inside(x, y, z)) return
         if (/^(coupling|winch)$/.test(defOf(this.world.get(x, y, z)).key)) { const k = posKey(x, y, z), was = this.meta.get(k)?.tie; this.ties.use(k); const now = this.meta.get(k)?.tie; return this.tell(p, { t: 'note', text: was !== undefined ? 'Let go' : now !== undefined ? 'Joined' : defOf(this.world.get(x, y, z)).key === 'winch' ? 'There is nothing under the hook' : 'No other coupling is close enough' }) }
+        if (defOf(this.world.get(x, y, z)).key === 'rail_switch') { if (this.works.signals?.read(posKey(x, y, z)) !== undefined) return this.tell(p, { t: 'note', text: 'A signal sets this switch' }); const q = new BatchBuilder(this.world); q.set(x, y, z, this.world.get(x, y, z) ^ 4); this.commit(q.build(this.world), 0); return this.all({ t: 'creak', k: 'lever', open: true, x: x + 0.5, y, z: z + 0.5 }) }
         if (Array.isArray(m.v)) return this.tap(x, y, z, m.v.map((q: unknown) => Math.max(0, Math.min(15, Number(q) | 0))))
         const s = this.world.get(x, y, z), b = useBlock(this.world, NOLINKS, x, y, z)?.build(this.world) // what is wired to it hears of it through the signals
         if (!b?.size) return

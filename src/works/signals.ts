@@ -189,6 +189,7 @@ export class Signals {
       const cabled = this.cables.at(k).length > 0, pull = this.pulled.get(k); if (!cabled && (pull === undefined || this.first)) return
       const x = cabled ? this.read(k) : this.said(k, pull!); if (x !== undefined) this.set(...p, isOn(x) ? B.lamp : B.lamp_off); return
     }
+    if (d.key === 'rail_switch') { const x = this.read(k); if (x !== undefined) this.set(...p, isOn(x) ? s | 4 : s & ~4); return }
     if (d.key === 'tnt') { const x = this.read(k); if (x !== undefined && isOn(x) && !isOn(this.last.get(k) ?? 0) && !this.first) this.s.sim?.prime(...p, 4, ''); if (x !== undefined) this.last.set(k, x); return }
     if (!machineOf.has(d.key) && !NAMED.has(d.key)) return
     const n = this.node(k)

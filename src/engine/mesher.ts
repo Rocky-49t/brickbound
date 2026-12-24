@@ -63,7 +63,7 @@ export function faceTile(s: number, dir: number, box = 0): [number, number] {
     case 'chest': return [box === 2 ? T.latch : dir >> 1 === 1 ? d.top : d.side, 0]
     case 'lever': return [box === 0 ? T.cobble : d.side, 0]
     case 'flat': return [d.side, 0]
-    case 'track': return d.key === 'rail' ? (v < 2 || v > 5 ? [d.side, (v < 2 ? v : v - 6) & 1] : [T.curve + v - 2, 0]) : [d.side + (v & 3) + (v & 8 ? 4 : 0), 0]
+    case 'track': return d.key === 'rail' ? (v < 2 || v > 5 ? [d.side, (v < 2 ? v : v - 6) & 1] : [T.curve + v - 2, 0]) : [d.side + (v & 3) + (v & 8 ? 4 : 0) + (v & 4 ? 8 : 0), 0]
     case 'seat': return [box ? T.hue.wool[(v >> 2) & 15] : T.dark, 0]
     case 'wing': return [T.hue.wing[(v >> 2) & 15], 0]
     case 'balloon': return [T.hue.balloon[(v >> 2) & 15], 0]

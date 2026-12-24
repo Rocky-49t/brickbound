@@ -341,7 +341,7 @@ add('wing_slope', 'Sloped Wing', 'Vehicles', { shape: 'wing', s: 'wing_white', s
 add('flap', 'Flap', 'Vehicles', { shape: 'flap', s: 'flap', sound: 'metal' })
 add('balloon', 'Balloon', 'Vehicles', { shape: 'balloon', s: 'balloon_white', sound: 'cloth' })
 for (let i = 0; i < 4; i++) tile(`rail_curve_${i}`)
-for (let i = 0; i < 8; i++) tile(`rail_switch_${i}`)
+for (let i = 0; i < 16; i++) tile(`rail_switch_${i}`)
 add('rail_switch', 'Rail Switch', 'Machines', { shape: 'track', pass: 1, solid: false, s: 'rail_switch_0', sound: 'metal' })
 add('rubber', 'Rubber Block', 'Building', { sound: 'cloth' })
 add('brass', 'Brass Plate', 'Building', { sound: 'metal', shapes: ALL })

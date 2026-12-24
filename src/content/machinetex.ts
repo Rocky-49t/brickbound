@@ -73,16 +73,17 @@ export function machineTiles(R: Record<string, Recipe | ((t: Tex) => void)>, { h
   const turn = (f: (x: number, y: number) => [number, number], base: (put: (x: number, y: number, c: RGB) => void, t: Tex) => void) => (t: Tex) => { t.each(() => [hex('#8d949c'), 0]); base((x, y, c) => { const [a, b] = f(x, y); if (a >= 0 && a < 16 && b >= 0 && b < 16) t.set(a, b, c) }, t) }
   // On the ground x goes east and the picture's rows go north, as the shader reads them; so south is the bottom row.
   const spin = (r: number) => (x: number, y: number): [number, number] => { for (let i = 0; i < r; i++) [x, y] = [y, 15 - x]; return [x, y] }
-  const bend = (put: (x: number, y: number, c: RGB) => void, t: Tex, sleepers = true) => {
+  const bend = (put: (x: number, y: number, c: RGB) => void, t: Tex, sleepers = true, dim = 1) => {
     if (sleepers) for (const a of [0.2, 0.62, 1.0, 1.38]) for (let r = 1; r < 15; r += 0.5) { const x = 15.5 - Math.cos(a) * r, y = 15.5 - Math.sin(a) * r; put(Math.round(x), Math.round(y), wood(t.r())); put(Math.round(x + 0.7), Math.round(y + 0.7), wood(t.r() * 0.6)) }
-    for (const r of [3, 12]) for (let a = 0; a <= 1.5708; a += 0.03) { put(Math.round(15.5 - Math.cos(a) * r), Math.round(15.5 - Math.sin(a) * r), iron(0.5 + t.r() * 0.5)); put(Math.round(15.5 - Math.cos(a) * (r + 0.8)), Math.round(15.5 - Math.sin(a) * (r + 0.8)), iron(t.r() * 0.4)) }
+    for (const r of [3, 12]) for (let a = 0; a <= 1.5708; a += 0.03) { put(Math.round(15.5 - Math.cos(a) * r), Math.round(15.5 - Math.sin(a) * r), mul(iron(0.5 + t.r() * 0.5), dim)); put(Math.round(15.5 - Math.cos(a) * (r + 0.8)), Math.round(15.5 - Math.sin(a) * (r + 0.8)), mul(iron(t.r() * 0.4), dim)) }
   }
   for (let r = 0; r < 4; r++) R[`rail_curve_${r}`] = turn(spin((4 - r) & 3), bend)
-  for (let r = 0; r < 8; r++) R[`rail_switch_${r}`] = turn((x, y) => spin((4 - (r & 3)) & 3)(r & 4 ? 15 - x : x, y), (put, t) => {
+  // The way that is not set is dull; the red or green plate says which way it leads.
+  for (let r = 0; r < 16; r++) R[`rail_switch_${r}`] = turn((x, y) => spin((4 - (r & 3)) & 3)(r & 4 ? 15 - x : x, y), (put, t) => {
     for (const y of [2, 6, 10, 14]) for (let x = 1; x < 15; x++) { put(x, y, wood(t.r())); put(x, y + 1, wood(t.r() * 0.6)) }
-    bend(put, t, false)
-    for (let y = 0; y < 16; y++) for (const x of [3, 12]) { put(x, y, iron(0.5 + t.r() * 0.5)); put(x + 1, y, iron(t.r() * 0.4)) }
-    for (const [x, y] of [[6, 8], [7, 8], [6, 9], [7, 9]]) put(x, y, hex('#cf3a33'))
+    const on = r > 7, main = () => { for (let y = 0; y < 16; y++) for (const x of [3, 12]) { const k = on ? 0.5 : 1; put(x, y, mul(iron(0.5 + t.r() * 0.5), k)); put(x + 1, y, mul(iron(t.r() * 0.4), k)) } }
+    if (on) { main(); bend(put, t, false) } else { bend(put, t, false, 0.5); main() }
+    for (const [x, y] of [[6, 8], [7, 8], [6, 9], [7, 9]]) put(x, y, hex(on ? '#3fae5a' : '#cf3a33'))
   })
 }
 export const NEW_ORES: Record<string, [string[], 0 | 1 | 2]> = { sulfur: [['#a8901c', '#d6bd2c', '#f0dc4e', '#fff6a0'], 2], bauxite: [['#8f3f26', '#b5563a', '#cf7a58', '#e6a98c'], 0] }

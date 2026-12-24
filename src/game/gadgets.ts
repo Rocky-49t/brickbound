@@ -196,7 +196,7 @@ export class Gadgets {
       case 'steam_engine': this.put('cog', at(15.4, 8.5, 8), along(X, a), lit, 1.2); break
       case 'combustion_engine': this.put('cog', at(8, 6, 15.6), qmul(along([0, 0, 1], a), Y90), lit, 0.85); break
       case 'motor': case 'generator': this.put('cog', at(8, 9, 15.3), qmul(along([0, 0, 1], a), Y90), lit, 0.7); break
-      case 'rail_truck': { const d = r && this.g.session.works.drives.get(this.g.session.rigs.root(r).id); if (d) s.a += (d.speed * dt) / 0.31; for (const x of [1.4, 14.6]) for (const z of [4, 12]) this.put('rail', at(x, 5, z), along(X, s.a), lit); break }
+      case 'rail_truck': { const d = r && this.g.session.works.drives.get(this.g.session.rigs.root(r).id); const w = d?.wheels.find((e) => e.k === s.k), roll = w?.roll ?? 0, sw = w && d ? qmul(r!.O, qmul(frame(d.side, d.fwd), about(Y, w.angle))) : q; for (const x of [-0.41, 0.41]) for (const z of [-0.25, 0.25]) this.put('rail', add(mid, spin(sw, [x, -3 / 16, z])), qmul(sw, about(X, -roll)), lit); break }
       case 'gauge': {
         const c = this.g.session.meta.get(s.k)?.cfg, look = c?.look
         if (look) {
@@ -227,7 +227,7 @@ export class Gadgets {
     void dt
     const rows = new Map<string, typeof d.wheels>()
     for (const w of d.wheels) {
-      if (w.kid) continue
+      if (w.kid || w.rail) continue
       const up = spin(w.r.O, Y), side = spin(root.O, d.side), at = mad(w.r.real(...w.p), up, -w.drop), thick = 0.75 + w.R * 0.5
       if (w.track) { const k = Math.round(dot(sub(w.r === root ? w.p : root.local(...w.r.real(...w.p)), root.pv), d.side) * 2) + ''; let l = rows.get(k); if (!l) rows.set(k, (l = [])); l.push(w) }
       // The axle points to the vehicle's side; the tire turns around it after it was steered.

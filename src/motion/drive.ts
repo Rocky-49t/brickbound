@@ -4,6 +4,7 @@ import { posKey, type World } from '../engine/world'
 import type { Cfg } from '../net/codec'
 import { Hull, waterAt } from './hull'
 import { floorAt, grip } from './land'
+import { follow, pace, rails, type Line } from './rails'
 import type { Spun } from './groups'
 import { about, add, clamp, cross, dot, len, mad, mul, norm, qmul, spin, sub, unspin, type V3 } from './math'
 import { GRAVITY, type Held, type Physics } from './physics'
@@ -18,7 +19,7 @@ export const UNIT = 20000
 const AIR = 215, DENSE = 10
 
 interface Part { r: Rig; p: V3; k: number; cfg: Cfg; /** What turns on it, where it is made of blocks. */ kid?: Rig }
-export interface Wheel extends Part { R: number; front: boolean; left: number; steers: number; drives: boolean; auto?: boolean; track: boolean; /** How far it hangs below its middle, how far it has turned, where it steers. */ drop: number; roll: number; angle: number; on: boolean; slip: number; ground: number; at: V3 }
+export interface Wheel extends Part { R: number; front: boolean; left: number; steers: number; drives: boolean; auto?: boolean; track: boolean; /** Runs on rails, and the line it is on. */ rail?: boolean; line?: Line | null; /** How far it hangs below its middle, how far it has turned, where it steers. */ drop: number; roll: number; angle: number; on: boolean; slip: number; ground: number; at: V3 }
 export interface Prop extends Part { axis: V3; blades: number; R: number; kind: 'prop' | 'paddle' | 'rotor'; wet: number; push: number; want: number; /** How far it has turned, and how fast it turns. */ roll: number; rate: number }
 export interface Flap extends Part { n: V3; pitch: number; roll: number; yaw: number; d: number; wet: boolean }
 interface Wing { r: Rig; p: V3; n: V3 }
@@ -76,6 +77,10 @@ export class Drive {
       for (const i of c.list('wheel')) {
         const p = part(r, i), size = clamp(Number(p.cfg.size ?? 1), 1, 3), d = sub(to(p.p), com), o = old.get(p.k), steer = p.cfg.steer as string | undefined
         this.wheels.push({ ...p, R: size / 2, front: dot(d, this.fwd) > 0, left: dot(d, this.side) < 0 ? 1 : -1, steers: steer === 'yes' ? 1 : steer === 'no' ? 0 : steer === 'back' ? -1 : dot(d, this.fwd) > long * 0.16 ? 1 : 0, drives: p.cfg.drive !== 'no', auto: !p.cfg.drive, track: !!p.cfg.track, drop: o?.drop ?? 0, roll: o?.roll ?? 0, angle: o?.angle ?? 0, on: false, slip: 0, ground: 0, at: p.p })
+      }
+      for (const i of c.list('rail_truck')) {
+        const p = part(r, i), d = sub(to(p.p), com), o = old.get(p.k); rails.used = true
+        this.wheels.push({ ...p, R: 5 / 16, front: dot(d, this.fwd) > 0, left: dot(d, this.side) < 0 ? 1 : -1, steers: 0, drives: p.cfg.drive !== 'no', track: false, rail: true, line: o?.line ?? null, drop: 0, roll: o?.roll ?? 0, angle: o?.angle ?? 0, on: false, slip: 0, ground: 0, at: p.p })
       }
       for (const i of c.list('hub')) {
         const p = part(r, i), axis = DIR6[c.st[i] & 7] as V3, a = dir(axis), role = p.cfg.role as string | undefined, b = this.bladesOf(r, c.pos(i), axis); if (b) for (const q of b.cells) spun.add(q); if (!b || role === 'aim' || role === 'spin') continue
@@ -175,7 +180,9 @@ export class Drive {
     const others = this.rigs.near(...r.middle(), r.radius + 2).filter((o) => this.rigs.root(o) !== r), brake = park ? 1 : Math.max(c.brake, c.gas && Math.sign(c.gas) !== Math.sign(this.speed) && V > 1.5 ? 0.8 : 0)
     if (up[1] < 0.35) { for (const w of this.wheels) { w.on = false; w.drop *= 0.9 } return }
     let tracks = 0, hold = 0; const shares = this.loads(h, fw, norm(cross(up, fw)))
+    const on = this.wheels.some((w) => w.rail) ? this.onRails(h, dt, shares, park, q, push) : 0
     for (const [i, w] of this.wheels.entries()) {
+      if (w.rail && w.line) continue
       const at = w.r.real(...w.p), soft = clamp(Number(w.cfg.soft ?? 1), 0, 2), S0 = (0.2 + 0.14 * w.R) * (0.6 + soft * 0.4), Rv = Math.max(1.55, w.R * 1.25), reach = w.R + S0 + LIFT + 0.7
       const want = c.steer * w.steers * (w.track ? 0 : lim); w.angle += clamp(want - w.angle, -dt * 2.6, dt * 2.6)
       const f0 = w.angle ? spin(about(up, -w.angle), fw) : fw, flat = norm([f0[0], 0, f0[2]]), side = norm(cross(f0, up))
@@ -196,7 +203,8 @@ export class Drive {
       let F = 0
       const s = this.sig(w.k), gas = s !== undefined ? s : c.gas, pw = (this.wants.get(w.k) ?? 0) * this.got(w.k) * UNIT * 0.85
       const go = w.track ? clamp(gas + c.steer * w.left * (gas < 0 ? -1 : 1) * 0.9, -1, 1) : gas
-      if (w.drives && pw > 1) { const top = gas < 0 ? 9 : 60; F += Math.sign(go) * Math.min(pw / Math.max(3.5, Math.abs(vl)), max) * (Math.abs(vl) > top && Math.sign(vl) === Math.sign(go) ? 0 : 1) * (w.track ? Math.abs(go) : 1) }
+      if (w.drives && pw > 1 && !w.rail) { const top = gas < 0 ? 9 : 60; F += Math.sign(go) * Math.min(pw / Math.max(3.5, Math.abs(vl)), max) * (Math.abs(vl) > top && Math.sign(vl) === Math.sign(go) ? 0 : 1) * (w.track ? Math.abs(go) : 1) }
+      if (w.rail) F -= clamp(vl * (m / n) * 9, -N * 0.45, N * 0.45) // off the rails it only scrapes along
       F -= clamp(vl * (m / n) * 3, -N * (0.012 + drag * 0.11 * (w.track ? 0.3 : 1 / wide)), N * (0.012 + drag * 0.11 * (w.track ? 0.3 : 1 / wide)))
       if (brake && w.cfg.brake !== 'no') F -= clamp(vl * (m / n) * 14, -max * brake, max * brake)
       let L = -vs * (m / n) * Math.min(0.55 / dt, 16) * (w.track && c.steer ? 0.25 : 1)
@@ -207,6 +215,33 @@ export class Drive {
       if (w.track) { tracks++; hold += max }
     }
     if (tracks && c.driver) { const want = -c.steer * 1.15 * (c.gas < 0 ? -1 : 1), I = q.spinUp(up), now = dot(r.w, up); q.twist(mul(up, clamp((want - now) * I * 6, -hold * this.size[0] * 0.5, hold * this.size[0] * 0.5) * (this.got(this.wheels[0].k) || 0))) }
+  }
+
+  /** Trucks on their rails: held to the line, pulled along it, and slowed down in time for bends. Says how many are on one. */
+  private onRails(h: Held, dt: number, shares: number[], park: boolean, q: { m: number; up: V3; fw: V3; g: number; twist: (t: V3) => void; spinUp: (a: V3) => number }, push: (f: V3, at: V3) => void): number {
+    const { m, up, fw, g } = q, c = this.ctl, r = this.r, held: { t: V3; n: V3; at: V3 }[] = []
+    for (const [i, w] of this.wheels.entries()) {
+      if (!w.rail) continue
+      const at = w.r.real(...w.p), s = follow(this.w, at, w.line ?? null); w.line = s?.line ?? null; w.on = !!s; w.slip = 0; if (!s) continue
+      const t = s.t, side = norm(cross(t, [0, 1, 0])), nn = cross(side, t), e = sub(mad(s.p, nn, 0.5), at), es = dot(e, side), en = dot(e, nn); if (Math.abs(es) > 0.9 || en > 0.8 || en < -1.25) { w.line = null; w.on = false; continue }
+      const M = m * shares[i], vp = add(r.v, cross(r.w, sub(at, r.P))), vt = dot(vp, t), way = dot(t, fw) >= 0 ? 1 : -1, k = mul(s.bend, vt * vt), W2 = 170, C2 = 20
+      this.grounded = true; w.ground = 1; held.push({ t: mul(t, way), n: nn, at })
+      push(add(mul(side, clamp(M * (W2 * es - C2 * dot(vp, side) + dot(k, side)), -M * 90, M * 90)), mul(nn, clamp(M * (g * nn[1] + W2 * en - C2 * dot(vp, nn) + dot(k, nn)), -M * 12, M * 90))), at)
+      // ---- along the line
+      const sg = this.sig(w.k), gas = sg !== undefined ? sg : c.gas, pw = (this.wants.get(w.k) ?? 0) * this.got(w.k) * UNIT * 0.85, V = Math.abs(vt), dir = (vt >= 0 ? 1 : -1) as 1 | -1, top = pace(s.line, dir), go = Math.sign(gas) * way
+      let F = 0; const brake = park && w.cfg.drive !== 'no' ? 1 : park ? 0.5 : Math.max(c.brake, c.gas && go !== dir && V > 1.5 ? 0.8 : 0)
+      if (w.drives && pw > 1 && !(go === dir && V > Math.min(top, 45) - 0.4)) F += go * Math.min(pw / Math.max(3.5, V), M * g * 0.6)
+      F -= clamp(vt * M * 2, -M * g * 0.006, M * g * 0.006)
+      if (brake) F -= clamp(vt * M * 12, -M * g * 0.55 * brake, M * g * 0.55 * brake)
+      if (V > top) F -= dir * M * Math.min(15, (V - top) * 6)
+      push(mul(t, F), at); w.roll += (vt * way * dt) / w.R; const f = norm([fw[0], 0, fw[2]]); w.angle = Math.atan2(cross(f, mul(t, way))[1], dot(f, mul(t, way)))
+    }
+    if (!held.length) return 0
+    // Nothing on two rails falls over sideways, and what stands on one truck only looks the way the rail goes.
+    let T: V3 = [0, 0, 0], N: V3 = [0, 0, 0], far = 0; for (const a of held) { T = add(T, a.t); N = add(N, a.n); for (const b of held) far = Math.max(far, len(sub(a.at, b.at))) }
+    T = norm(T); N = norm(N); const w0 = far < 0.95, lean = add(cross(up, N), w0 ? cross(fw, T) : [0, 0, 0]), I = (a: V3) => q.spinUp(a), about1 = (a: V3) => q.twist(mul(a, clamp(I(a) * (dot(lean, a) * 90 - dot(r.w, a) * 15), -I(a) * 40, I(a) * 40)))
+    about1(T); if (w0) { about1(N); about1(norm(cross(T, N))) }
+    return held.length
   }
 
   private fly(h: Held, dt: number, push: (f: V3, at: V3) => void, q: { m: number; up: V3; fw: V3; rt: V3; v: V3; V: number; g: number; twist: (t: V3) => void; spinUp: (a: V3) => number }) {

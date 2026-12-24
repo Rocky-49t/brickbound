@@ -111,10 +111,12 @@ export class Physics {
       if (t.kind === 'rope') continue
       const A = t.ra && this.held.get(this.rigs.root(t.ra).id), B = t.rb && this.held.get(this.rigs.root(t.rb).id); if ((t.ra && !A) || (t.rb && !B) || !(A?.free || B?.free)) continue
       const base = (this.base ??= this.room.createRigidBody(R!.RigidBodyDesc.fixed())), on = (h: Held | null | undefined, r: Rig | null, p: V3): V3 => { const q = r ? r.real(...p) : p; return h ? unspin(h.r.O, sub(q, h.r.P)) : sub(q, O) }
-      const a = A?.body ?? base, b = B?.body ?? base, pa = on(A, t.ra, t.pa), pb = on(B, t.rb, t.pb), sig = [...pa, ...pb].map((v) => v.toFixed(2)).join() + t.kind; seen.add(t.id)
+      const a = A?.body ?? base, b = B?.body ?? base, pa = on(A, t.ra, t.pa), pb = on(B, t.rb, t.pb), sig = [...pa, ...pb].map((v) => v.toFixed(2)).join() + t.kind + !!t.rail; seen.add(t.id)
       const old = this.joints.get(t.id); if (old && old.a === a && old.b === b && old.sig === sig) continue
       if (old) this.room.removeImpulseJoint(old.j, true)
       const v = (p: V3) => ({ x: p[0], y: p[1], z: p[2] }), qa: Quat = A?.r.O ?? NOTURN, qb: Quat = B?.r.O ?? NOTURN, rel = straight(qmul(qinv(qb), qa))
+      // Wagons in a tight bend may overlap at the corners; nothing but that is said about them here.
+      if (t.rail) { const j = this.room.createImpulseJoint(R!.JointData.generic(v(pa), v(pb), { x: 1, y: 0, z: 0 }, 0), a, b, true); j.setContactsEnabled(false); this.joints.set(t.id, { j, a, b, sig }); continue }
       const d = t.kind === 'bar' ? R!.JointData.fixed(v(pa), { x: 0, y: 0, z: 0, w: 1 }, v(pb), { x: rel[0], y: rel[1], z: rel[2], w: rel[3] }) : R!.JointData.spherical(v(pa), v(pb))
       this.joints.set(t.id, { j: this.room.createImpulseJoint(d, a, b, true), a, b, sig })
     }
@@ -124,6 +126,12 @@ export class Physics {
   /** Ropes pull when they are taut, a little like springs. */
   private pull() {
     for (const t of this.ties()) {
+      if (t.rail && t.ra && t.rb) {
+        const ra = this.rigs.root(t.ra), rb = this.rigs.root(t.rb), A = this.held.get(ra.id), B = this.held.get(rb.id); if (!A?.free || !B?.free) continue
+        const a = t.ra.real(...t.pa), b = t.rb.real(...t.pb), da = spin(t.ra.O, t.rail[0]), db = spin(t.rb.O, t.rail[1]), T = sub(db, da), l = len(T); if (l < 0.3) continue
+        const gap = ((a[0] - b[0]) * T[0] + (a[1] - b[1]) * T[1] + (a[2] - b[2]) * T[2]) / l, dot = (p: V3, q: V3) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2], m = 1 / (1 / A.mass + 1 / B.mass), v = -dot(ra.v, da) - dot(rb.v, db), F = Math.max(-m * 90, Math.min(m * 90, m * (150 * gap + 17 * v)))
+        const f = (h: Held, d: V3, s: number) => { if (!h.waiting) { h.f[0] += d[0] * s; h.f[1] += d[1] * s; h.f[2] += d[2] * s } }; f(A, da, F); f(B, db, F); continue
+      }
       if (t.kind !== 'rope') continue
       const A = t.ra && this.held.get(this.rigs.root(t.ra).id), B = t.rb && this.held.get(this.rigs.root(t.rb).id); if (!A?.free && !B?.free) continue
       const a = t.ra ? t.ra.real(...t.pa) : t.pa, b = t.rb ? t.rb.real(...t.pb) : t.pb, d = sub(b, a), l = len(d); if (l <= t.len || l < 0.05) continue

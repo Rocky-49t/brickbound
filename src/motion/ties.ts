@@ -19,7 +19,7 @@ export function probe(w: World, rigs: Rigs, o: V3, d: V3, max: number, skip?: (s
 }
 
 /** Two places that hold on to each other. Places are in the yard for things that move, else in the world. */
-export interface Tie { id: number; kind: 'joint' | 'bar' | 'rope'; pa: V3; pb: V3; ra: Rig | null; rb: Rig | null; len: number }
+export interface Tie { id: number; kind: 'joint' | 'bar' | 'rope'; pa: V3; pb: V3; ra: Rig | null; rb: Rig | null; len: number; /** Between two things on rails: the ways their couplings point. Wagons only keep their distance along the track, or tight bends would jam them. */ rail?: [V3, V3] }
 /** How much rope is out, told next to a winch's own value. */
 export const ROPE = 0.875
 const REACH = 0.95, SHORT = 0.4
@@ -38,6 +38,8 @@ export class Ties {
   private root(k: number): Rig | null { const r = this.rig(k); return r ? this.s.rigs.root(r) : null }
   /** The end of a coupling or the opening a rope comes out of, in the grid of its blocks. */
   tip(k: number): V3 { const p = keyPos(k), d = DIR6[Math.min(5, variantOf(this.s.world.get(...p)) & 7)] as unknown as V3; return mad([p[0] + 0.5, p[1] + 0.5, p[2] + 0.5], d, 0.42) }
+  private way(k: number) { return DIR6[Math.min(5, variantOf(this.s.world.get(...keyPos(k))) & 7)] as unknown as V3 }
+  private railed(k: number) { const r = this.root(k), d = r && this.s.works.drives.get(r.id); return !!d && d.wheels.some((w) => w.rail && w.line) }
   at(k: number): V3 { return this.s.rigs.real(...this.tip(k)) }
   /** Blocks of rope a winch has let out. */
   rope(k: number): number { return this.out.get(k) ?? this.s.works.val(k + ROPE) ?? (Number(this.cfg(k).out ?? SHORT) || SHORT) }
@@ -50,7 +52,7 @@ export class Ties {
   /** Looks up who holds whom. */
   look() {
     const s = this.s, l: Tie[] = []
-    for (const k of s.works.finds.of('coupling')) { const m = s.meta.get(k), to = m?.tie; if (to === undefined || to < k || s.meta.get(to)?.tie !== k || !this.is(to, 'coupling')) continue; l.push({ id: k, kind: m!.cfg?.stiff === 'bar' || this.cfg(to).stiff === 'bar' ? 'bar' : 'joint', pa: this.tip(k), pb: this.tip(to), ra: this.rig(k), rb: this.rig(to), len: 0 }) }
+    for (const k of s.works.finds.of('coupling')) { const m = s.meta.get(k), to = m?.tie; if (to === undefined || to < k || s.meta.get(to)?.tie !== k || !this.is(to, 'coupling')) continue; l.push({ id: k, kind: m!.cfg?.stiff === 'bar' || this.cfg(to).stiff === 'bar' ? 'bar' : 'joint', pa: this.tip(k), pb: this.tip(to), ra: this.rig(k), rb: this.rig(to), len: 0, rail: this.railed(k) && this.railed(to) ? [this.way(k), this.way(to)] : undefined }) }
     for (const k of s.works.finds.of('winch')) { const m = s.meta.get(k), to = m?.tie; if (to === undefined) continue; const p = keyPos(to), e = m!.hook ?? [0.5, 0.5, 0.5]; if (!s.world.get(...p)) continue; l.push({ id: k, kind: 'rope', pa: this.tip(k), pb: [p[0] + e[0], p[1] + e[1], p[2] + e[2]], ra: this.rig(k), rb: this.rig(to), len: this.rope(k) }) }
     this.list = l
   }

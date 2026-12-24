@@ -1,4 +1,4 @@
-import { boxesOf, connectMask, defOf, DIR6, HUE, noseOf, noseState, pinOf, pinState, rotateState, SIGNAL, stateOf, variantOf } from '../content/blocks'
+import { boxesOf, connectMask, defOf, DIR6, HUE, noseOf, noseState, pinOf, pinState, rotateState, SIGNAL, SOLID, stateOf, variantOf } from '../content/blocks'
 import { COLORS } from '../content/flags'
 import { machineOf } from '../content/machines'
 import { BatchBuilder, keyPos, posKey } from '../engine/world'
@@ -50,9 +50,10 @@ export class Workshop {
   /** Opens the window of a machine, if it has one. */
   open(h: { x: number; y: number; z: number; state: number }, sure = false): boolean {
     const d = defOf(h.state), key = d.key, k = posKey(h.x, h.y, h.z)
-    if (!FORMS[key] && key !== 'logic' && key !== 'sensor' && key !== 'helm') return false
+    if (!FORMS[key] && key !== 'logic' && key !== 'sensor' && key !== 'helm' && key !== 'rail_switch') return false
     if (!sure && QUIET.has(key) && this.g.inv.held) return false
     if (!sure && key === 'crank') return false
+    if (key === 'rail_switch') { if (sure || this.g.inv.held) return false; this.s.send({ t: 'use', x: h.x, y: h.y, z: h.z }); return true }
     if (!sure && key === 'coupling') { this.s.send({ t: 'use', x: h.x, y: h.y, z: h.z }); return true }
     if (!this.s.can) { toast('Only builders can change this'); return true }
     if (key === 'headlight' && !sure) return false
@@ -158,7 +159,9 @@ export class Workshop {
   /** Turns a block a step further. */
   private turn(h: Hit) {
     const s = h.state, d = defOf(s), v = variantOf(s), m = machineOf.get(d.key); let n = s
-    if (d.key === 'logic') { let i = noseOf(v); for (let j = 0; j < 6; j++) { i = (i + 1) % 6; if (i >> 1 !== (v & 7) >> 1) { const q = noseState(v, i); if (q !== v) { n = stateOf(d.id, q); break } } } }
+    if (d.key === 'rail') n = stateOf(d.id, (v + 1) % (SOLID[this.w.get(h.x, h.y - 1, h.z)] ? 10 : 6))
+    else if (d.key === 'rail_switch') n = stateOf(d.id, (v & 3) === 3 ? (v & ~3) ^ 8 : v + 1)
+    else if (d.key === 'logic') { let i = noseOf(v); for (let j = 0; j < 6; j++) { i = (i + 1) % 6; if (i >> 1 !== (v & 7) >> 1) { const q = noseState(v, i); if (q !== v) { n = stateOf(d.id, q); break } } } }
     else if (d.key === 'hinge') { const p = pinOf(v), f = v & 7, q = pinState(f, [0, 1, 2].find((a) => a !== p && a !== f >> 1) ?? p); n = q !== v && (v & 8) === 0 ? stateOf(d.id, q) : stateOf(d.id, (f + 1) % 6) }
     else if (m?.turns === 'dir') n = stateOf(d.id, (v & ~7) | ((v & 7) + 1) % 6)
     else if (m?.turns === 'axis') n = stateOf(d.id, (v & ~3) | ((v & 3) + 1) % 3)

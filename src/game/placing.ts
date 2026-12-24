@@ -3,6 +3,7 @@ import { machineOf } from '../content/machines'
 import { AIR, aquatic, B, blockId, byKey, hanging, connectMask, defOf, DIR6, DIR_ROT, SOLID, stateOf, variantOf, boxesOf } from '../content/blocks'
 import type { Hit } from '../engine/physics'
 import type { World } from '../engine/world'
+import { isRail, lay } from '../motion/rails'
 import { BED_HEAD, leafCells } from '../net/use'
 
 export type Cell = [number, number, number, number]
@@ -56,7 +57,7 @@ export function placeCells(w: World, state: number, h: Hit, yaw: number, vertica
       v = (hd.shape === 'flap' ? variantOf(h.state) & 3 : side) | (up ? 4 : 0); break
     }
     case 'balloon': if (hd.id === id) v = variantOf(h.state); break
-    case 'track': if (!SOLID[w.get(x, y - 1, z)]) return null; v = d.key === 'rail' ? f & 1 : (f + 2) & 3; break
+    case 'track': if (!SOLID[w.get(x, y - 1, z)]) return null; if (d.key === 'rail') return lay(w, x, y, z, ROT_DIR[f]); v = (f + 2) & 3; { const l = DIR6[ROT_DIR[(f + 3) & 3]]; if (isRail(w.get(x + l[0], y, z + l[2])) && !isRail(w.get(x - l[0], y, z - l[2]))) v |= 8 } break
     case 'front': case 'grave': v = (f + 2) & 3; break
     case 'chest': {
       v = (f + 2) & 3
