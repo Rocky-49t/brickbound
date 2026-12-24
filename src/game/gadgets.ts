@@ -92,7 +92,7 @@ const SHAPES: Record<string, () => Shape> = {
       const c = colour(i % 2 ? '#efe7d6' : '#d0562f'), m = (i + 0.5) / N * Math.PI * 2
       for (let j = 0; j < rows.length - 1; j++) { const [r0, y0] = rows[j], [r1, y1] = rows[j + 1], up = (r1 - r0), out = (y0 - y1), l = Math.hypot(up, out) || 1; face(o, [(Math.cos(m) * out) / l, up / l, (Math.sin(m) * out) / l], [at(i, r1, y1), at(i, r0, y0), at(i + 1, r0, y0), at(i + 1, r1, y1)], [[0, 0], [0, 8], [6, 8], [6, 0]], 6, 8, c, MAT.cloth) }
       if (i % 2) continue
-      const p = at(i, 32, 34), s = [Math.cos(m) * 3, 0, Math.sin(m) * 3], w = 0.35, k = colour('#c9bda2'); face(o, [Math.cos(m), 0, Math.sin(m)], [[s[0] - Math.sin(m) * w, 0, s[2] + Math.cos(m) * w], [s[0] + Math.sin(m) * w, 0, s[2] - Math.cos(m) * w], [p[0] + Math.sin(m) * w, 34, p[2] - Math.cos(m) * w], [p[0] - Math.sin(m) * w, 34, p[2] + Math.cos(m) * w]], [[0, 0], [1, 0], [1, 34], [0, 34]], 1, 34, k, MAT.cloth)
+      const p = at(i, 32, 34), s = [Math.cos(m) * 4.5, 0, Math.sin(m) * 4.5], w = 0.12, k = colour('#c9bda2'); face(o, [Math.cos(m), 0, Math.sin(m)], [[s[0] - Math.sin(m) * w, 0, s[2] + Math.cos(m) * w], [s[0] + Math.sin(m) * w, 0, s[2] - Math.cos(m) * w], [p[0] + Math.sin(m) * w * 3, 34, p[2] - Math.cos(m) * w * 3], [p[0] - Math.sin(m) * w * 3, 34, p[2] + Math.cos(m) * w * 3]], [[0, 0], [1, 0], [1, 34], [0, 34]], 1, 34, k, MAT.cloth)
     }
     return o
   },

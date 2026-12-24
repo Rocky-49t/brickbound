@@ -869,7 +869,7 @@ export class Game {
       case 'trade': hud.trade = m.view; this.open('trade'); return
       case 'dealt': return this.dealt(m)
       case 'way': this.addWay(m.way.name, m.way.x, m.way.y, m.way.z, m.way.color, m.from); toast(`${m.from} shared ${m.way.name} with you`); sound.ui('chat'); return
-      case 'seats': return this.pilot.heard()
+      case 'seats': return this.pilot.heard(m.out === this.session.pid)
       case 'mode': return this.setMode(m.mode)
       case 'morning': s.wake(); toast('Good morning'); return
     }

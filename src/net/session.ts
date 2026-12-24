@@ -350,7 +350,8 @@ export class Session {
   /** Host only: hands the host's own game what others get over the network. */
   local(d: Uint8Array) { this.on.act({ t: 'mobs', d }) }
   /** Host only: who sits where has changed. */
-  tellSeats() { this.all({ t: 'seats', l: [...this.seats] }) }
+  /** `out` is thrown out of the seat instead of getting up. */
+  tellSeats(out?: number) { this.all({ t: 'seats', l: [...this.seats], out }) }
   /** Filled in by the game: light and climate at a place, and who lives in a column. */
   lightAt: (x: number, y: number, z: number) => number = () => 0xf0
   biomeAt: (x: number, z: number) => number = () => -1

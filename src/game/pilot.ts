@@ -68,13 +68,13 @@ export class Pilot {
     if (aboard && m.v > 10) this.g.survive.landed(3 + (m.v - 9) * 0.45, 'crash')
   }
   /** The host said who sits where. */
-  heard() {
+  heard(thrown = false) {
     const k = this.s.seats.get(this.s.pid) ?? 0, P = this.g.p, was = this.at
     if (k === was || (!k && this.again)) return
     this.at = k
     if (!k) {
-      const q = this.s.rigs.at(...this.cell(was)), r = q && this.s.rigs.root(q), out = r && this.s.meta.get(was)?.cfg?.role === 'eject' && !r.still && len(r.v) > 4
-      this.rest(); if (P.seat) { if (out) { const a = above(this.g, was); P.seat = null; P.fit(); P.put(...a); this.g.grapple.fling([r.v[0], Math.max(0, r.v[1]) + 26 * P.S, r.v[2]]) } else P.rise() }
+      const q = this.s.rigs.at(...this.cell(was)), r = q && this.s.rigs.root(q), out = thrown || (r && this.s.meta.get(was)?.cfg?.role === 'eject' && !r.still && len(r.v) > 4), v = r ? r.v : [0, 0, 0]
+      this.rest(); if (P.seat) { if (out) { const a = above(this.g, was); P.seat = null; P.fit(); P.put(...a); this.g.grapple.fling([v[0], Math.max(0, v[1]) + 26 * P.S, v[2]]) } else P.rise() }
       hud.drive = null; return
     }
     const [x, y, z] = keyPos(k), f = DIR6[ROT_DIR[this.s.world.get(x, y, z) & 3]], yaw = Math.atan2(-f[0], -f[2])

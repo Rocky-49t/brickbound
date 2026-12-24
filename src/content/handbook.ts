@@ -85,7 +85,7 @@ const PARTS: Record<string, { tips?: string[]; ex: string; see?: string[]; text?
   drill_head: { ex: 'ex_drill', see: ['hub', 'slider'], tips: ['On a slider it digs one shaft. Many of them on a turning hub dig a tunnel.', 'Without power or chests, it still drops what it finds.'] },
   plow: { ex: 'bulldozer_and_tunnel_borer', see: ['wheel'], tips: ['Several beside each other make a wide blade.', 'It works on earth, sand, gravel and snow, not on rock.'] },
   blueprint_table: { ex: 'ex_blueprint', see: ['blueprints'], text: ['Shows the outline of something to build, builds it from the chests beside it, and saves what you have built.'] },
-  seat: { ex: 'ex_seat', see: ['keys', 'links'], tips: ['Set to “passengers, thrown out by a signal” and linked to a key, it throws its passenger clear, and a parachute opens.'] },
+  seat: { ex: 'ex_seat', see: ['keys', 'links'], tips: ['Set it to “whoever a signal may throw out” and choose a key, or link one: it throws you clear, and a parachute opens.', 'Getting up from such a seat while the vehicle is fast does the same.'] },
   wing: { ex: 'ex_plane', see: ['plane', 'flap'], text: ['Carries a plane once it is fast enough. It is also the lightest blade for propellers and sails.'], tips: ['Right-click turns it flat or upright as you place it.', 'Wings can be dyed.'] },
   flap: { ex: 'ex_plane', see: ['wing', 'plane'], tips: ['A signal moves it as well: link a key and set it to “only listens to signals” for landing flaps.', 'In the water, upright ones steer a boat.'] },
   balloon_block: { ex: 'ex_balloon', see: ['balloon', 'burner'], text: ['Light cloth that holds hot air. Close a space with it on top and all around, and leave it open below.'], tips: ['It comes in all sixteen colors.'] },

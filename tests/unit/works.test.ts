@@ -79,6 +79,14 @@ describe('signals', () => {
     k.who.x = 3; k.go(1.2); expect(lamp(k, 41, Y, 0)).toBe(true)
     k.who.x = 20; k.go(1.2); expect(lamp(k, 41, Y, 0)).toBe(false)
   })
+  it('a seat throws whoever sits there out: at its own key, or when a signal comes on', async () => {
+    const k = await kit(), s = posKey(0, Y, 0), l = posKey(4, Y, 0), sits = () => k.s.seats.get(k.who.pid) === s, sit = () => { Object.assign(k.who, { x: 0.5, y: Y + 1, z: 0.5, flags: 0 }); k.fleet.sit(k.who, 0, Y, 0); k.go(0.2) }
+    k.build((put) => { put(0, Y, 0, S('seat', 2)); put(4, Y, 0, S('lever', 2 | 8)) }); k.setMeta([[s, { cfg: { role: 'eject', own: '5' } }], [l, { links: [s] }]]); k.go(0.3)
+    sit(); expect(sits()).toBe(true) // the lever was on before
+    k.s.works.signals!.press(s, 1 << 3); k.go(0.2); expect(sits()).toBe(true)
+    k.build((put) => put(4, Y, 0, S('lever', 2))); k.s.works.signals!.press(s, 0); k.go(0.2); k.s.works.signals!.press(s, 1 << 4); k.go(0.2); expect(sits()).toBe(false)
+    sit(); expect(sits()).toBe(true); k.build((put) => put(4, Y, 0, S('lever', 2 | 8))); k.go(0.2); expect(sits()).toBe(false)
+  })
 })
 
 describe('movers', () => {

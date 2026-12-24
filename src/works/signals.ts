@@ -41,6 +41,8 @@ export class Signals {
   /** Something that moves blocks, burns or turns was given a new value. */
   onValue: (k: number, key: string, v: number) => void = () => {}
   /** Extra outputs: how movers and the like stand. */
+  /** Seats whose passengers go flying after this step. */
+  private thrown: number[] = []
   constructor(private s: Session) {
     this.cables = new Cables(() => s.world)
     this.cables.made = (n) => { for (const e of n.ends) { const q = this.nodes.get(e.k); if (!q) continue; const v = this.gives(e.k, q, n, e.side); if (v !== undefined) n.from.set(e.k, v) } this.settle(n) }
@@ -164,6 +166,7 @@ export class Signals {
     this.pulled.clear()
     // All answers are given at once, after everyone has listened. So loops are only slow, never endless.
     for (const [k, v, o] of done) this.give(k, v, o)
+    for (const k of this.thrown.splice(0)) this.s.fleet?.eject(k)
     if (this.b) { const b = this.b.build(this.w); this.b = null; if (b.size) this.s.worldEdit(b) }
     this.first = false
   }
@@ -213,6 +216,7 @@ export class Signals {
         const m = this.keys.get(k) ?? 0, o: Record<string, number> = {}
         KEYS.forEach((q, i) => (o[q] = m & (1 << i) ? 100 : 0)); for (const [q, [a, b]] of Object.entries(LEVERS)) o[q] = o[a] - o[b]
         o.taken = [...this.s.seats.values()].some((q) => q === k) ? 100 : 0
+        if (c.role === 'eject') { const x = this.read(k), go = (x !== undefined && isOn(x)) || (!!c.own && !!o[String(c.own)]), was = n.mem.on; n.mem.on = go; if (go && was === false && o.taken) this.thrown.push(k) }
         const on = Object.values(o).some((q) => q) ? 100 : 0; done.push([k, on, o]); return
       }
     }

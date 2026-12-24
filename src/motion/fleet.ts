@@ -49,6 +49,8 @@ export class Fleet {
     const r = this.rigs.at(x, z); if (r) { this.lead(this.rigs.root(r)); if (!this.allowed && S.meta.get(k)?.cfg?.role === 'driver') this.no(p, 'Vehicles are turned off in this world') }
     S.works.signals?.touch(k)
   }
+  /** Throws out whoever sits there. */
+  eject(k: number) { for (const [pid, q] of [...this.s.seats]) { const p = q === k && this.s.players.get(pid); if (p) { this.stand(p, true); this.s.tellSeats(pid) } } }
   stand(p: Player, quiet = false) {
     const S = this.s, k = S.seats.get(p.pid); if (k === undefined) return
     S.seats.delete(p.pid); S.works.signals?.press(k, 0); S.works.signals?.touch(k); if (!quiet) S.tellSeats()
@@ -59,7 +61,7 @@ export class Fleet {
     if (r.kind === 'part') return
     const S = this.s, l: [number, string][] = []
     for (const [pid, k] of S.seats) { const o = keyPos(k), q = this.rigs.at(o[0], o[2]); if (q && this.rigs.root(q) === r) l.push([pid, String(S.meta.get(k)?.cfg?.role ?? '')]) }
-    const d = l.find((e) => e[1] === 'driver') ?? l.find((e) => e[0] === r.owner && !e[1]) ?? l.find((e) => !e[1])
+    const d = l.find((e) => e[1] === 'driver') ?? l.find((e) => e[0] === r.owner && !e[1]) ?? l.find((e) => !e[1]) ?? l.find((e) => e[1] === 'eject')
     r.pilot = this.allowed ? d?.[0] ?? 0 : 0; const all = S.ties.chain(r)
     if (all.length < 2) return this.give(r, r.pilot)
     // Things that hang together are moved by one computer: that of whoever drove first.

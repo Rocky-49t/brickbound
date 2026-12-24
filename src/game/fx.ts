@@ -80,13 +80,23 @@ export class Signs {
   sync(meta: MetaMap, w: World) {
     const seen = new Set<string>()
     for (const [k, m] of meta) {
-      if (!m.text && !m.bits?.includes('~')) continue
+      const label = m.cfg?.label; if (!m.text && !label && !m.bits?.includes('~')) continue
       const [x, y, z] = keyPos(k)
       if (!w.has(x, z)) continue
-      if (m.text) { seen.add(String(k)); this.one(String(k), m, w.get(x, y, z), x, y, z, 1, w) }
+      if (label) { const s = w.get(x, y, z); if (defOf(s).key === 'gauge') { seen.add(String(k)); this.gauge(String(k), String(label), s, x, y, z) } }
+      else if (m.text) { seen.add(String(k)); this.one(String(k), m, w.get(x, y, z), x, y, z, 1, w) }
       else for (const q of tagsIn(m.bits)) { const t = readTag(q.p.t); if (t.text) { const id = `${k}/${q.x},${q.y},${q.z}`; seen.add(id); this.one(id, t, q.p.s, x + q.x / 16, y + q.y / 16, z + q.z / 16, q.n / 16, w) } }
     }
     for (const [k, e] of this.made) if (!seen.has(k)) { freeSprite(e.o); this.made.delete(k) }
+  }
+  /** The small words below the scale of a gauge. */
+  private gauge(k: string, text: string, s: number, x: number, y: number, z: number) {
+    const sig = `${text}|${s}`; if (this.made.get(k)?.sig === sig) return
+    freeSprite(this.made.get(k)?.o)
+    const v = Math.min(5, variantOf(s) & 7), n = new THREE.Vector3(...DIR6[v]), up = v === 2 || v === 3 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0), { t, w: tw, h: th } = textTexture(text, { size: 48, color: '#ffe9b0', max: 700, outline: true, ui: true }), k2 = Math.min(0.96 / tw, 0.27 / th)
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(tw * k2, th * k2), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }))
+    p.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(up, n), up, n)); p.position.set(x + 0.5, y + 0.5, z + 0.5).addScaledVector(n, -0.29).addScaledVector(up, -0.34); p.renderOrder = 12
+    this.group.add(p); this.made.set(k, { sig, o: p, p: p.position, far: 40, on: boarded(p) })
   }
   /** One sign with its corner at x, y, z, `K` times the size of a block. */
   private one(k: string, m: Tag, s: number, x: number, y: number, z: number, K: number, w: World) {
