@@ -107,7 +107,7 @@ Notes under an item say how it was done or what to know about it.
 - [x] I3 2:1 worlds: make as many items and blocks as possible available, all door and trapdoor types included
 
 ## Site
-- [ ] S1 Admin can edit the changelog on the site (edit, add/remove points, text...)
+- [x] S1 Admin can edit the changelog on the site (edit, add/remove points, text...)
 - [ ] S2 This version is "Brickbound Alpha v0.1.2"
 
 ## Around it

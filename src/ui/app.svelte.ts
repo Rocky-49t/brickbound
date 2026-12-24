@@ -67,7 +67,7 @@ export async function loadMe() {
   api.channel('site', (x) => { if (x.to === m.id || x.k === 'lobby') { if (x.k === 'lobby' && parts()[0] !== 'lobby') app.lobby++; if (x.k !== 'lobby') void beat(); if (x.k === 'dm') sound.ui('chat'); heard.forEach((f) => f(x)) } }).then((c) => (site = c)).catch(() => {})
   void beat()
   // The site and its database are updated separately, so notice when the database is behind.
-  rpc<number>('bb_version').then((v) => (app.outdated = v < 3)).catch((e) => (app.outdated = saysMissing((e as Error).message)))
+  rpc<number>('bb_version').then((v) => (app.outdated = v < 4)).catch((e) => (app.outdated = saysMissing((e as Error).message)))
 }
 export async function beat() { if (!app.me || parts()[0] === 'play') return; const r = await rpc('bb_pulse').catch(() => null); if (r && app.me) { app.me.coins = r.coins; app.requests = r.requests; app.unread = r.unread; app.feedback = r.feedback ?? 0 } }
 setInterval(() => { if (!document.hidden) void beat() }, 60000)

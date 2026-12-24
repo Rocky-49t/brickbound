@@ -1,5 +1,25 @@
-/** What changed in each version, newest first. Shown on the Changelog page. */
+/** What changed in each version, newest first. Shown on the Changelog page, where the admin can rewrite it. */
 export interface Release { name: string; date: string; intro: string; parts: [string, string[]][] }
+/** An entry as the page shows it. `key` is the name it has in this file, or `own:…` for one written on the site; `after` is the entry it stands above. */
+export interface Entry extends Release { key: string; own: boolean; edited: boolean; after?: string }
+const line = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
+/** Whatever was stored, as a proper entry: empty points and sections are left out. */
+export function tidy(v: any): Release {
+  const parts = (Array.isArray(v?.parts) ? v.parts : []).filter(Array.isArray).map(([t, l]: any[]): [string, string[]] => [line(t, 120), (Array.isArray(l) ? l : []).map((x: unknown) => line(x, 2000)).filter(Boolean)])
+  return { name: line(v?.name, 120), date: line(v?.date, 60), intro: line(v?.intro, 2000), parts: parts.filter(([t, l]: [string, string[]]) => t || l.length) }
+}
+/** The entries of this file with what the admin changed on the site put over them. */
+export function entries(saved: Record<string, any> = {}, base = CHANGELOG): Entry[] {
+  const out: Entry[] = base.map((r) => { const s = saved[r.name], e = s && tidy(s); return e?.name ? { ...e, key: r.name, own: false, edited: true } : { ...r, key: r.name, own: false, edited: false } })
+  for (const key of Object.keys(saved).filter((k) => k.startsWith('own:')).sort()) {
+    const e = tidy(saved[key]), after = line(saved[key]?.after, 80); if (!e.name) continue
+    // Above the version it was written on top of, and above anything else added there before.
+    let i = out.findIndex((x) => x.key === after); if (i < 0) i = 0
+    while (i > 0 && out[i - 1].own && out[i - 1].after === after) i--
+    out.splice(i, 0, { ...e, key, own: true, edited: true, after })
+  }
+  return out
+}
 export const VERSION = 'Alpha v0.1.1'
 export const CHANGELOG: Release[] = [
   {

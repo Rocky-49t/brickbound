@@ -124,6 +124,16 @@ describe('database rules', () => {
     expect((await d.call(cat, 'bb_designs', { p_kind: 'flag', p_scope: 'public' })).map((x: any) => x.name)).toEqual(['Skull']); expect(await d.call(bob, 'bb_designs', { p_kind: 'flag' })).toHaveLength(2)
     await d.call(cat, 'bb_delete_design', { p_id: id }); expect(await d.call(cat, 'bb_designs', { p_kind: 'flag', p_scope: 'public' })).toHaveLength(1)
   })
+  it('lets the admin alone rewrite the changelog', async () => {
+    const note = { name: 'Version 1', date: 'Today', intro: '', parts: [['New', ['A thing']]] }
+    expect(await d.call(bob, 'bb_changelog')).toEqual({}); await no(d.call(null, 'bb_changelog'), /permission denied/)
+    await no(d.call(bob, 'bb_changelog_save', { p_key: 'Version 1', p_data: note }), /Admins only/)
+    await d.call(ann, 'bb_changelog_save', { p_key: 'Version 1', p_data: note }); await d.call(ann, 'bb_changelog_save', { p_key: 'Version 1', p_data: { ...note, date: 'Tomorrow' } })
+    expect(await d.call(bob, 'bb_changelog')).toEqual({ 'Version 1': { ...note, date: 'Tomorrow' } })
+    await no(d.call(ann, 'bb_changelog_save', { p_key: 'x', p_data: { name: ' ' } }), /title/); await no(d.call(ann, 'bb_changelog_save', { p_key: 'x', p_data: ['a'] }), /title/)
+    await no(d.call(ann, 'bb_changelog_save', { p_key: 'x', p_data: { name: 'x', intro: 'y'.repeat(100001) } }), /too long/)
+    await no(d.call(bob, 'bb_changelog_save', { p_key: 'Version 1' }), /Admins only/); await d.call(ann, 'bb_changelog_save', { p_key: 'Version 1' }); expect(await d.call(bob, 'bb_changelog')).toEqual({})
+  })
   it('admin tools work for the admin only', async () => {
     await no(d.call(bob, 'bb_admin_overview'), /Admins/); await no(d.call(bob, 'bb_admin_act', { p_action: 'ban', p: { user: 'ann' } }), /Admins/)
     expect((await d.call(ann, 'bb_admin_overview')).users).toBe(4)
@@ -150,6 +160,6 @@ describe('database rules', () => {
     const a = await d.call(ann, 'bb_enter', { p_game: g }), t = await d.call(ann, 'bb_enter', { p_game: g, p_guest: 'builder' }), look = await d.call(ann, 'bb_claim', { p_game: g, p_peer: '' }); expect(look.host).toBe(false); expect(look.peer).toBe(null)
     const h = await d.call(ann, 'bb_claim', { p_game: g, p_peer: 'one' }); expect(await d.call(ann, 'bb_claim', { p_game: g, p_peer: '' })).toMatchObject({ host: false, peer: 'one' })
     const who = await d.call(ann, 'bb_ticket', { p_game: g, p_token: h.token, p_ticket: t.ticket }); expect(who).toMatchObject({ id: t.id, username: 'TestPlayer', role: 'builder', admin: false, guest: true })
-    expect((await d.call(ann, 'bb_ticket', { p_game: g, p_token: h.token, p_ticket: a.ticket })).username).toBe('Ann'); expect((await d.call(ann, 'bb_game', { p_game: g })).plays).toBe(1); expect(await d.call(ann, 'bb_version')).toBe(3)
+    expect((await d.call(ann, 'bb_ticket', { p_game: g, p_token: h.token, p_ticket: a.ticket })).username).toBe('Ann'); expect((await d.call(ann, 'bb_game', { p_game: g })).plays).toBe(1); expect(await d.call(ann, 'bb_version')).toBe(4)
   })
 })

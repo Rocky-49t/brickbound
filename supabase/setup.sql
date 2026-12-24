@@ -124,6 +124,8 @@ create table if not exists bb.designs (
   data jsonb not null, created timestamptz not null default now()
 );
 create index if not exists designs_kind on bb.designs (kind, visibility, created desc);
+-- What the admin rewrote on the Changelog page, by version. Everything else on that page comes with the site itself.
+create table if not exists bb.changelog (key text primary key check (length(key) between 1 and 80), data jsonb not null, updated timestamptz not null default now());
 do $$ declare t text; begin
   for t in select tablename from pg_tables where schemaname = 'bb' loop
     execute format('alter table bb.%I enable row level security', t);
@@ -725,8 +727,24 @@ begin
   return '{"ok":true}';
 end $$;
 
+-- ------------------------------------------------------------------ changelog
+create or replace function public.bb_changelog() returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin perform bb.me(); return (select coalesce(jsonb_object_agg(key, data), '{}') from bb.changelog); end $$;
+/** Stores one version's entry. Without data, the site's own words come back, or an added entry goes away. */
+create or replace function public.bb_changelog_save(p_key text, p_data jsonb default null) returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  perform bb.admin();
+  if p_data is null or jsonb_typeof(p_data) = 'null' then delete from bb.changelog where key = p_key; return '{"ok":true}'; end if;
+  if jsonb_typeof(p_data) <> 'object' or length(trim(coalesce(p_data->>'name', ''))) = 0 then perform bb.fail('Give this entry a title'); end if;
+  if length(p_data::text) > 100000 then perform bb.fail('This entry is too long'); end if;
+  if length(coalesce(p_key, '')) not between 1 and 80 then perform bb.fail('Unknown entry'); end if;
+  if (select count(*) from bb.changelog where key <> p_key) >= 200 then perform bb.fail('There are too many entries'); end if;
+  insert into bb.changelog (key, data) values (p_key, p_data) on conflict (key) do update set data = excluded.data, updated = now();
+  return '{"ok":true}';
+end $$;
+
 /** Lets the site notice when this file needs to be run again. */
-create or replace function public.bb_version() returns int language sql immutable set search_path = '' as $$ select 3 $$;
+create or replace function public.bb_version() returns int language sql immutable set search_path = '' as $$ select 4 $$;
 
 -- Only signed-in players may call the API; the name check is the one exception.
 do $$ declare f record; begin

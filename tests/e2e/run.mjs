@@ -155,6 +155,11 @@ const all = [
     await a.goto(URL + '#/friends/' + b.who); await a.getByLabel('Message', { exact: true }).fill('hi friend'); await a.keyboard.press('Enter')
     await b.goto(URL + '#/friends/' + a.who); await b.waitForSelector('text=hi friend')
     await a.getByLabel('Message', { exact: true }).fill('second'); await a.keyboard.press('Enter'); await b.waitForSelector('text=second', { timeout: 5000 })
+    // the changelog, which only the admin can rewrite
+    await a.goto(URL + '#/changelog'); await a.waitForSelector('summary h2'); ok(!(await a.getByRole('button', { name: 'New entry' }).count()), 'players cannot edit the changelog')
+    await a.evaluate((w) => fetch('/__dev/sql', { method: 'POST', body: JSON.stringify({ sql: `select bb.make_admin('${w}')` }) }), a.who); await a.reload(); await a.getByRole('button', { name: 'Edit' }).first().click()
+    await a.locator('[data-p="0-0"]').fill('Rewritten on the site'); await a.locator('[data-p="0-0"]').press('Enter'); await a.keyboard.type('And one more'); await a.getByRole('button', { name: 'Save', exact: true }).click()
+    await b.goto(URL + '#/changelog'); await b.waitForSelector('li:text("Rewritten on the site")'); await b.waitForSelector('li:text("And one more")')
     // avatar, profile, lobby, settings, password
     await a.goto(URL + '#/avatar'); await a.getByRole('button', { name: 'Hats' }).click(); await a.locator('.items button').nth(1).click(); await a.locator('.save .btn').first().click(); await a.waitForTimeout(500)
     await a.goto(URL + '#/u/' + b.who); await a.waitForSelector('text=Unfriend'); await a.goto(URL + '#/lobby'); await a.getByLabel('Message', { exact: true }).fill('hello lobby'); await a.keyboard.press('Enter'); await a.waitForSelector('text=hello lobby')
