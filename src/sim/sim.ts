@@ -569,8 +569,9 @@ export class Sim {
       case 'ouch': return this.s.all({ t: 'ouch', pid: p.pid }, p.pid)
       case 'dug': this.mobs.noise(x, y, z, 8); return
       case 'bob': return this.s.all({ t: 'bob', pid: p.pid, x: m.x, y: m.y, z: m.z }, p.pid)
-      case 'way': { const q = this.players.find((o) => o.name.toLowerCase() === String(m.to).toLowerCase()); if (q && m.way) this.s.tell(q, { t: 'way', from: p.name, way: { name: String(m.way.name).slice(0, 30), x: +m.way.x, y: +m.way.y, z: +m.way.z, color: String(m.way.color).slice(0, 9) } }); return }
+      case 'way': { const to = (Array.isArray(m.to) ? m.to.slice(0, 40) : [m.to]).map((n: unknown) => String(n).toLowerCase()); if (!m.way || ![m.way.x, m.way.y, m.way.z].every((v) => Number.isFinite(+v)) || !/^#[0-9a-f]{6}$/i.test(m.way.color)) return; for (const q of this.players) if (q.pid !== p.pid && (to.includes('*') || to.includes(q.name.toLowerCase()))) this.s.tell(q, { t: 'way', from: p.name, way: { name: String(m.way.name).slice(0, 30), x: +m.way.x, y: +m.way.y, z: +m.way.z, color: String(m.way.color).slice(0, 9) } }); return }
       case 'mode': for (const q of this.players) if ((m.who === '*' || q.name.toLowerCase() === String(m.who).toLowerCase()) && rank >= 2 && ['survival', 'creative'].includes(m.mode)) { this.s.tell(q, { t: 'mode', mode: m.mode }); this.s.tell(p, { t: 'chat', kind: 'info', from: '', text: `${q.name} is now in ${m.mode} mode`, own: true }) } return
+      case 'douse': if (rank >= 1) { const n = this.blaze.douse(); this.s.tell(p, { t: 'chat', kind: 'info', from: '', text: n ? `Put out ${n} ${n === 1 ? 'fire' : 'fires'}` : 'Nothing is burning', own: true }) } return
       case 'clearmobs': if (rank >= 2) { let n = 0; for (const q of [...this.mobs.list.values()]) if (m.what === 'all' || q.def.mood === 'hostile') { this.mobs.list.delete(q.id); n++ } this.s.tell(p, { t: 'chat', kind: 'info', from: '', text: `Removed ${n} creatures`, own: true }) } return
     }
   }

@@ -84,15 +84,15 @@ Notes under an item say how it was done or what to know about it.
 - [x] G4 Easier to remove flags (e.g. Shift + left click anywhere on the flag), above all those on the floor
 
 ## Map, commands, chat
-- [ ] M1 Remove "Unsaved changes"/"Saved" from the coordinates bar
-- [ ] M2 Waypoints: custom RGB colour, on/off without deleting
-- [ ] M3 Setting (on by default) to show waypoints in the world with colour, name and distance
-- [ ] M4 Waypoints per player; share with one, several or all players
-- [ ] M5 Place waypoints anywhere on the map
-- [ ] M6 /tpbiome, /tpstructure etc: scroll through all options
-- [ ] M7 /gamerule groups the rule commands (`/gamerule pvp true`)
-- [ ] M8 Other command improvements
-- [ ] M9 More emoji, from a database or list
+- [x] M1 Remove "Unsaved changes"/"Saved" from the coordinates bar
+- [x] M2 Waypoints: custom RGB colour, on/off without deleting
+- [x] M3 Setting (on by default) to show waypoints in the world with colour, name and distance
+- [x] M4 Waypoints per player; share with one, several or all players
+- [x] M5 Place waypoints anywhere on the map
+- [x] M6 /tpbiome, /tpstructure etc: scroll through all options
+- [x] M7 /gamerule groups the rule commands (`/gamerule pvp true`)
+- [x] M8 Other command improvements
+- [x] M9 More emoji, from a database or list
 
 ## Moving
 - [x] V1 Swimming under water slightly slower; wading much slower

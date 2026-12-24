@@ -323,6 +323,7 @@ export class Session {
         for (const q of Array.isArray(m.list) ? m.list.slice(0, 60) : [m]) this.spill(String(q.id), q.n | 0, +q.x, +q.y, +q.z, +q.vx || 0, +q.vy || 0, +q.vz || 0, m.list ? 0 : p.pid, q.w | 0)
         return
       }
+      case 'cleardrops': { if (rank < 2) return sys('Only owners can do that'); const l = [...this.drops.keys()]; for (const d of l) { this.drops.delete(d); all({ t: 'taken', d, pid: 0 }) } return sys(`Removed ${l.length} ${l.length === 1 ? 'thing' : 'things'} from the ground`) }
       case 'take': { const d = this.drops.get(m.d); if (!d) return; return all({ t: 'taken', d: m.d, pid: p.pid }) }
       case 'refresh': if (rank >= 2) void this.refresh(); return
       case 'reload': if (rank >= 2) void this.reload(p.name); return

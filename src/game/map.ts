@@ -12,7 +12,7 @@ const OV = 4 // tiles across an overview, which shows them at a quarter of their
 const FAR = 0.35 // pixels per block below which overviews are drawn
 const ROOM = 96 // pictures kept in memory once nobody looks at them
 interface Tile { c: HTMLCanvasElement; g: CanvasRenderingContext2D; dirty: number; since: number; loaded: Promise<void> | null; done: Uint8Array; used: number }
-export interface Mark { x: number; z: number; color: string; name?: string; yaw?: number; me?: boolean; kind: 'player' | 'way' | 'bed' }
+export interface Mark { x: number; z: number; color: string; name?: string; yaw?: number; me?: boolean; /** The waypoint this is. */ id?: number; /** A gravestone of an earlier death. */ old?: boolean; kind: 'player' | 'way' | 'bed' | 'grave' }
 
 const hex = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]
 const TINT = biomes.map((b) => [hex(b.grass), hex(b.leaf), hex(b.water)])

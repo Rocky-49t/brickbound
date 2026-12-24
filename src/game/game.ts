@@ -196,7 +196,7 @@ export class Game {
     const rec = this.session.people[this.me.id], R = this.rules, S = this.session.world.scale
     this.mode = rec?.mode ?? (R.mode === 'survival' ? 'survival' : 'creative')
     if (rec?.pos && (this.mode === 'survival' || this.session.def.type === 'standard') && this.session.world.inside(Math.floor(rec.pos[0]), 1, Math.floor(rec.pos[2]))) { this.p.put(rec.pos[0], rec.pos[1], rec.pos[2]); this.p.yaw = rec.pos[3] || 0 }
-    this.ways = rec?.ways ?? (R.waypoints ?? []).map((w, i) => ({ id: i + 1, name: w.name, x: w.pos[0], y: w.pos[1], z: w.pos[2], color: '#f5c04f' }))
+    this.ways = rec?.ways ?? (this.rank >= 3 ? R.waypoints ?? [] : []).map((w, i) => ({ id: i + 1, name: w.name, x: w.pos[0], y: w.pos[1], z: w.pos[2], color: '#f5c04f' }))
     this.map.load(rec?.seen); void this.map.recall()
     this.loadInv(rec)
     this.survive.load(rec)
@@ -492,18 +492,29 @@ export class Game {
   }
   private showWays() { hud.ways = [...this.ways]; this.mine = true; this.keep(true) }
   addWay(name: string, x: number, y: number, z: number, color = WAY[this.ways.length % WAY.length], from?: string) {
+    const same = from && this.ways.find((w) => w.from === from && w.x === Math.round(x) && w.z === Math.round(z))
+    if (same) return this.setWay(same.id, { name: name.slice(0, 30), color })
     if (this.ways.filter((w) => !w.grave).length >= 60) return toast('That is as many waypoints as you can have')
     this.ways.push({ id: Math.max(0, ...this.ways.map((w) => w.id)) + 1, name: name.trim().slice(0, 30) || 'Marked place', x: Math.round(x), y: Math.round(y), z: Math.round(z), color, ...(from ? { from } : {}) }); this.showWays()
   }
   setWay(id: number, o: Partial<Waypoint>) { this.ways = this.ways.map((w) => (w.id === id ? { ...w, ...o } : w)); this.showWays() }
   removeWay(id: number) { this.ways = this.ways.filter((w) => w.id !== id); this.showWays() }
-  shareWay(w: Waypoint, to: string) { this.session.send({ t: 'way', to, way: { name: w.name, x: w.x, y: w.y, z: w.z, color: w.color } }); toast(`Shared ${w.name} with ${to}`) }
+  /** Sends a copy of a waypoint to some of the players here, or with `*` to all of them. */
+  shareWay(w: Waypoint, to: string[]) { if (!to.length) return; this.session.send({ t: 'way', to, way: { name: w.name, x: w.x, y: w.y, z: w.z, color: w.color } }); toast(`Shared ${w.name} with ${to[0] === '*' ? 'everyone here' : to.length > 2 ? `${to.length} players` : to.join(' and ')}`) }
+  /** Where a place shows on the screen, in pixels from the top left, and how many blocks away it is. Null when it is behind. */
+  onScreen(x: number, y: number, z: number): [number, number, number] | null {
+    const c = this.r.camera, v = this.seen.set(x, y, z), d = v.distanceTo(c.position)
+    if (v.applyMatrix4(c.matrixWorldInverse).z > -0.1) return null
+    v.applyMatrix4(c.projectionMatrix)
+    return [((v.x + 1) / 2) * this.canvas.clientWidth, ((1 - v.y) / 2) * this.canvas.clientHeight, d]
+  }
+  private seen = new THREE.Vector3()
   /** May this player jump straight to places on the map? */
   get jumps() { return this.mode === 'creative' && (this.rank >= 1 || this.rules.fly !== false) }
   goTo(w: { x: number; y: number; z: number }) { if (this.jumps) this.teleport(w.x + 0.5, w.y, w.z + 0.5) }
   /** Everyone and everything worth showing on the map. */
   marks(): Mark[] {
-    const out: Mark[] = this.ways.map((w) => ({ x: w.x + 0.5, z: w.z + 0.5, color: w.color, name: w.name, kind: 'way' })), s = this.survive.spawn
+    const newest = Math.max(0, ...this.ways.map((w) => w.grave ?? 0)), out: Mark[] = this.ways.filter((w) => !w.off).map((w) => ({ x: w.x + 0.5, z: w.z + 0.5, color: w.color, name: w.name, id: w.id, kind: w.grave ? 'grave' : 'way', ...(w.grave && w.grave < newest ? { old: true } : {}) })), s = this.survive.spawn
     if (s && this.mode === 'survival') out.push({ x: s[0] + 0.5, z: s[2] + 0.5, color: '#e0564f', name: 'Your bed', kind: 'bed' })
     if (this.rules.mapPlayers !== false) for (const p of this.session.players.values()) if (p.pid !== this.session.pid && !(p.flags & (F.hidden | F.dead))) out.push({ x: p.x, z: p.z, yaw: p.yaw, color: '#7cb8f5', name: p.name, kind: 'player' })
     out.push({ x: this.p.body.x, z: this.p.body.z, yaw: this.p.yaw, color: '#ffffff', me: true, kind: 'player' })
@@ -1082,7 +1093,7 @@ export class Game {
     hud.place = biomes[this.stream.biomeAt(hud.pos[0], hud.pos[2])]?.name ?? ''
     hud.unsaved = s.unsaved; if (s.unsaved && hud.saved === 'saved') hud.saved = ''
     hud.cool = this.survive.ready; hud.using = this.survive.using?.kind ?? ''
-    if (this.settings.showCompass || hud.screen === 'map') hud.points = this.ways.map((p) => ({ name: p.name, color: p.color, dist: Math.hypot(p.x - b.x, p.z - b.z) / this.scale, angle: (((Math.atan2(p.x - b.x, -(p.z - b.z)) * 180) / Math.PI - hud.heading + 540) % 360) - 180 }))
+    if (this.settings.showCompass || hud.screen === 'map') hud.points = this.ways.filter((p) => !p.off).map((p) => ({ name: p.name, color: p.color, dist: Math.hypot(p.x - b.x, p.z - b.z), angle: (((Math.atan2(p.x - b.x, -(p.z - b.z)) * 180) / Math.PI - hud.heading + 540) % 360) - 180 }))
     if (hud.debug.length) {
       const i = this.r.stats, L = this.lightAt(b.x, b.y + 1, b.z)
       hud.debug = [`Brickbound · ${hud.fps} fps (${(avg * 1000).toFixed(1)} ms) · graphics ${this.r.gpuMs ? this.r.gpuMs.toFixed(1) + ' ms' : '?'} · game ${this.work.toFixed(1)} ms${this.ease[0] || this.ease[1] ? ` · eased ${this.ease.join('/')}` : ''}`, `Block ${hud.pos.join(' ')} · chunk ${hud.pos[0] >> 5} ${hud.pos[1] >> 5} ${hud.pos[2] >> 5} · facing ${['north', 'east', 'south', 'west'][Math.round(hud.heading / 90) % 4]}`, `${hud.place || 'Superflat'} · hour ${this.hour().toFixed(1)} · ${s.env.weather}`, `Chunks ${i.chunks} · draws ${i.calls} · triangles ${(i.tris / 1000).toFixed(0)}k · columns ${s.world.cols.size}`, `Light sky ${Math.round(L[0] * 15)} lamp ${Math.round(L[1] * 15)} · creatures ${this.cast.mobs.size}`, `${s.hosting ? 'Running this room' : `Connected ${s.relayed ? 'through the relay' : 'directly'} · ${s.players.get(s.pid)?.ping ?? 0} ms`} · ${s.players.size} here`, hud.look ? `Looking at ${hud.look}` : '', this.gpu.slice(0, 60)]

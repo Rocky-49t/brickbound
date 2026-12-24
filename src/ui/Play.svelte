@@ -20,6 +20,7 @@
   import Menus from './play/Menus.svelte'
   import MapView from './play/MapView.svelte'
   import MiniMap from './play/MiniMap.svelte'
+  import Ways from './play/Ways.svelte'
   import { pip, row } from './play/pips'
   import Face from './Face.svelte'
   import { fade } from 'svelte/transition'
@@ -41,6 +42,8 @@
   onMount(() => { void start(); const t = setInterval(() => (now = Date.now()), 250); return () => { attemptNo++; clearInterval(t); game?.dispose() } })
   const spot = (deg: number) => 50 + (deg / 110) * 100
   const marks = $derived([['N', 0], ['E', 90], ['S', 180], ['W', 270]].map(([l, a]) => ({ l: l as string, d: ((((a as number) - hud.heading + 540) % 360) - 180) })).filter((m) => Math.abs(m.d) < 52))
+  // On the compass only the place closest to straight ahead has its name, or they would cover each other.
+  const ahead = $derived(hud.points.filter((p) => Math.abs(p.angle) < 52).sort((a, b) => Math.abs(a.angle) - Math.abs(b.angle)))
   const playing = $derived(!hud.loading && !hud.ended && !fail && info && game), St = $derived(app.settings), alive = $derived(hud.mode === 'survival' && !ed.on)
   // The browser's own menu only opens in text fields, and never from the click that opened a window over the pointer.
   let shownAt = 0
@@ -61,6 +64,7 @@
     {#if playing && game && info}
       {#if !hud.hidden}
         {#if alive}<div class="hurt" class:low={hud.hp <= 4 && hud.hp > 0} style="opacity:{hud.hp <= 4 ? 0.55 : flash * 0.8}"></div>{#if hud.burning}<div class="burn"></div>{/if}{/if}
+        {#if St.showWays && hud.screen !== 'map' && hud.screen !== 'loom'}<Ways {game} {zoom} />{/if}
         {#if !ed.on && hud.screen !== 'inventory' && hud.screen !== 'map'}
           {#if hud.screen === 'none' && hud.locked}<div class="x {St.crosshair}" class:aim={hud.aim}></div>{#if alive && hud.combat && hud.cool < 1}<div class="cool"><i style="width:{hud.cool * 100}%"></i></div>{/if}{/if}
           <div class="low">{#if hud.charge > 0}<div class="wind"><i style="width:{hud.charge * 100}%"></i></div>{/if}<div class="under">{#if hud.level || hud.size !== 1 || hud.merge}<span class="tiny">{#if hud.size !== 1}<b>You {sizeName(hud.size)}×</b>{/if}<b>Blocks {levelName(hud.level)}</b><small>{keyName(St.keys.smaller)} {keyName(St.keys.larger)}</small>{#if hud.level > 0 || hud.merge}<b class:join={hud.merge}>{hud.merge ? 'Joining' : 'Separate'}</b><small>{keyName(St.keys.merge)}</small>{/if}</span>{/if}{#if hud.link}<span class="pr">Linking {hud.link.count} {hud.link.count === 1 ? 'thing' : 'things'}. Click doors and lamps.</span>{/if}{#if hud.heldName && now - hud.heldAt < 1800}<span class="nm">{hud.heldName}</span>{/if}</div>
@@ -69,10 +73,10 @@
               <div class="r">{#if hud.air < 15}<span class="pips">{#each Array(10) as _, i}<img src={pip('air', 1, '', app.real)} alt="" style="visibility:{hud.air > (9 - i) * 1.5 ? 'visible' : 'hidden'}" />{/each}</span>{/if}{#if hud.hunger}<span class="pips" role="img" aria-label="Hunger {hud.food} of 20">{#each row(Math.ceil(hud.food)).toReversed() as v}<img src={pip('food', v, '', app.real)} alt="" />{/each}</span>{/if}</div></div>{/if}
             <div class="belt">{#if hud.slots[40]}{@const s = hud.slots[40]}<div class="bar off"><span class="sl"><Item id={s.id} n={s.n} w={s.w} size={42} /></span></div>{/if}<div class="bar" role="group" aria-label="Hotbar">{#each Array(9) as _, i}{@const s = hud.slots[i]}<button class="sl" class:on={i === hud.selected} onclick={() => game!.select(i)} aria-label={s ? s.id : `Slot ${i + 1}`}>{#if s}<Item id={s.id} n={s.n} w={s.w} size={42} />{/if}</button>{/each}</div></div></div>
         {/if}
-        {#if St.showCompass && hud.screen !== 'map'}<div class="compass" aria-hidden="true">{#each marks as m}<b style="left:{spot(m.d)}%">{m.l}</b>{/each}{#each hud.points.filter((p) => Math.abs(p.angle) < 52) as p}<span style="left:{spot(p.angle)}%"><i style="background:{p.color}"></i>{p.name}<small class="num">{Math.round(p.dist)} m</small></span>{/each}</div>{/if}
+        {#if St.showCompass && hud.screen !== 'map'}<div class="compass" aria-hidden="true">{#each marks as m}<b style="left:{spot(m.d)}%">{m.l}</b>{/each}{#each ahead as p, i}<span class:far={i > 0} style="left:{spot(p.angle)}%"><i style="background:{p.color}"></i>{#if !i}<em class="num">{p.name} {Math.round(p.dist).toLocaleString('en')}</em>{/if}</span>{/each}</div>{/if}
         {#if hud.screen !== 'map' && !ed.on}<div class="right">{#if St.minimap && hud.map}<MiniMap {game} />{/if}
           {#if hud.packing}<div class="corner num"><span>Drawing textures {Math.round(hud.packing * 100)}%</span></div>{/if}
-          {#if St.showCoords || St.showFps || St.showSaved}<div class="corner num">{#if St.showCoords}<span>{hud.pos.join(', ')}</span>{/if}{#if St.showFps}<span>{hud.fps} fps</span>{/if}{#if St.showSaved}{#if hud.canBuild}<span class:bad={hud.saved === 'failed'}>{hud.saved === 'failed' ? 'Not saved' : hud.unsaved ? 'Unsaved changes' : 'Saved'}</span>{:else}<span>Visiting</span>{/if}{/if}</div>{/if}
+          {#if St.showCoords || St.showFps || (hud.canBuild && hud.saved === 'failed')}<div class="corner num">{#if St.showCoords}<span>{hud.pos.join(', ')}</span>{/if}{#if St.showFps}<span>{hud.fps} fps</span>{/if}{#if hud.canBuild && hud.saved === 'failed'}<span class="bad">Not saved</span>{/if}</div>{/if}
           {#if now - hud.earnedAt < 3500}<div class="coin"><i class="bcoin"></i>+{hud.earned}</div>{/if}</div>{/if}
         <Chat {game} />
       {/if}
@@ -108,7 +112,7 @@
   .dead { position: absolute; z-index: 22; background: rgba(70, 8, 10, 0.62); align-content: center; gap: 14px; color: #fff; } .dead h1 { font-size: 2.6rem; } .dead p { margin-bottom: 8px; } .dead .btn { min-width: 210px; color: var(--text); } .dead .main { color: var(--on-brand); }
   .resume { position: absolute; left: 0; right: 0; top: calc(50% + 40px); text-align: center; color: #fff; font-weight: 700; font-size: 1.1rem; text-shadow: 0 1px 4px #000, 0 0 2px #000; pointer-events: none !important; }
   .roster { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 25; background: var(--hud, rgba(13, 15, 21, 0.82)); color: #fff; padding: 10px 14px; border-radius: var(--r); display: grid; gap: 7px; justify-items: center; pointer-events: none !important; } .roster b { font-size: 0.86rem; color: #c4ccdb; } .roster div { display: grid; gap: 4px; } .roster .many { grid-template-columns: 1fr 1fr; column-gap: 18px; } .roster span { display: flex; align-items: center; gap: 9px; min-width: 150px; font-weight: 600; } .roster .me { color: var(--brand-2); }
-  .compass { position: absolute; top: 12px; left: 50%; width: min(460px, 40%); height: 42px; transform: translateX(-50%); color: #fff; pointer-events: none !important; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); overflow: hidden; mask: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); } .compass > * { position: absolute; transform: translateX(-50%); } .compass span { top: 1px; display: flex; gap: 5px; align-items: center; font-size: 0.82rem; font-weight: 600; white-space: nowrap; margin-top: 20px; } .compass span i { width: 8px; height: 8px; border-radius: 2px; background: var(--brand-2); } .compass small { opacity: 0.85; }
+  .compass { position: absolute; top: 12px; left: 50%; width: min(460px, 40%); height: 52px; transform: translateX(-50%); color: #fff; pointer-events: none !important; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); overflow: hidden; mask: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); } .compass > * { position: absolute; transform: translateX(-50%); } .compass span { top: 22px; font-size: 0.82rem; font-weight: 600; } .compass span i { display: block; width: 9px; height: 9px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(12, 14, 20, 0.8); } .compass .far i { width: 7px; height: 7px; margin-top: 1px; } .compass em { position: absolute; top: 11px; left: 50%; transform: translateX(-50%); font-style: normal; white-space: nowrap; }
   .right { position: absolute; right: 12px; top: 12px; display: grid; gap: 8px; justify-items: end; pointer-events: none !important; } .corner { display: flex; gap: 12px; color: #fff; font-size: 0.86rem; font-weight: 500; background: var(--hud, rgba(13, 15, 21, 0.55)); padding: 5px 11px; border-radius: var(--r-s); } .corner .bad { color: #ff9a92; }
   .coin { color: #ffd77a; font-weight: 700; display: flex; align-items: center; gap: 8px; background: var(--hud, rgba(13, 15, 21, 0.7)); padding: 6px 12px; border-radius: var(--r-s); }
   .debug { position: absolute; left: 14px; top: 10px; margin: 0; color: #fff; font: 500 13px/1.5 var(--font); background: rgba(13, 15, 21, 0.62); padding: 9px 13px; border-radius: 8px; pointer-events: none !important; font-variant-numeric: tabular-nums; }

@@ -31,6 +31,8 @@ export class Blaze {
   constructor(private g: Draft, private r: Ties) {}
   get size() { return this.live.size }
   clear() { this.live.clear() }
+  /** Puts everything out. Returns how many fires there were. */
+  douse() { const n = this.live.size; for (const k of [...this.live.keys()]) this.out(...keyPos(k)); return n }
 
   /** Fires in land that has just been loaded. */
   column(w: World, cx: number, cz: number) {

@@ -71,7 +71,7 @@
       {@render slide('In-game size', () => s.uiScale, (v) => { app.settings.uiScale = v; set() }, 0.75, 1.5, 0.05, pct)}
       <h3>On screen while playing</h3>
       {@render flag('Coordinates', () => s.showCoords, (v) => { app.settings.showCoords = v; set() })}
-      {@render flag('Saved or unsaved', () => s.showSaved, (v) => { app.settings.showSaved = v; set() })}
+      {@render flag('Waypoints in the world', () => s.showWays, (v) => { app.settings.showWays = v; set() }, 'Colored points in the distance, with their name and how many blocks away they are')}
       {@render flag('Frames per second', () => s.showFps, (v) => { app.settings.showFps = v; set() })}
       {@render flag('Compass', () => s.showCompass, (v) => { app.settings.showCompass = v; set() })}
       {@render flag('Minimap', () => s.minimap, (v) => { app.settings.minimap = v; set() }, 'In worlds where the map is allowed')}
