@@ -1,12 +1,13 @@
 import type Rapier from '@dimforge/rapier3d-compat'
 import type { Collider, RigidBody, World as Room } from '@dimforge/rapier3d-compat'
-import { CUBE, SOLID } from '../content/blocks'
+import { CUBE, defOf, SOLID } from '../content/blocks'
 import { shapeAt } from '../engine/physics'
 import { chunkKey, forBatch, inYard, WY, type Batch, type World } from '../engine/world'
 import { combine, type Census } from './census'
 import { add, cross, len, qinv, qmul, spin, sub, type Quat, type V3 } from './math'
 import type { Rig, Rigs } from './rigs'
 
+const ROUND = new Set(['wheel', 'rail_truck'])
 export const GRAVITY = 20
 /** Land goes in and out in cubes of this size. */
 const SQ = 16
@@ -129,12 +130,14 @@ export class Physics {
     h.body.setAdditionalMassProperties(m.mass, { x: m.com[0], y: m.com[1], z: m.com[2] }, { x: I[0], y: I[1], z: I[2] }, { x: f[0], y: f[1], z: f[2], w: f[3] }, true)
   }
   private build(h: Held, r: Rig, c: Census) {
-    const vox: number[] = [], odd: [number, number, number, number][] = [], list: { c: Collider; at: V3 }[] = [], fx = Math.floor(r.pv[0]), fy = Math.floor(r.pv[1]), fz = Math.floor(r.pv[2])
-    for (let i = 0; i < c.n; i++) { const s = c.st[i]; if (!SOLID[s]) continue; const [x, y, z] = c.pos(i); if (CUBE[s]) vox.push(x - fx, y - fy, z - fz); else odd.push([x, y, z, s]) }
+    const vox: number[] = [], core: V3[] = [], odd: [number, number, number, number][] = [], list: { c: Collider; at: V3 }[] = [], fx = Math.floor(r.pv[0]), fy = Math.floor(r.pv[1]), fz = Math.floor(r.pv[2])
+    for (let i = 0; i < c.n; i++) { const s = c.st[i]; if (!SOLID[s]) continue; const [x, y, z] = c.pos(i); if (ROUND.has(defOf(s).key)) { core.push([x + 0.5 - r.pv[0], y + 0.5 - r.pv[1], z + 0.5 - r.pv[2]]); continue } if (CUBE[s]) vox.push(x - fx, y - fy, z - fz); else odd.push([x, y, z, s]) }
     let bs = boxesIn(this.w, odd)
     if (bs.length > 500) { for (const o of odd) vox.push(o[0] - fx, o[1] - fy, o[2] - fz); bs = [] }
     const put = (d: Rapier.ColliderDesc, at: V3) => list.push({ c: this.room.createCollider(d.setTranslation(...at).setDensity(0).setFriction(0.5), h.body), at })
     if (vox.length) put(R!.ColliderDesc.voxels(new Int32Array(vox), { x: 1, y: 1, z: 1 }), [fx - r.pv[0], fy - r.pv[1], fz - r.pv[2]])
+    // Wheels feel their way over the ground themselves; only their middle is hard.
+    for (const p of core) put(R!.ColliderDesc.ball(0.2), p)
     for (const b of bs) put(R!.ColliderDesc.cuboid((b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2), [(b[0] + b[3]) / 2 - r.pv[0], (b[1] + b[4]) / 2 - r.pv[1], (b[2] + b[5]) / 2 - r.pv[2]])
     return list
   }
