@@ -710,9 +710,11 @@ uniform sampler2D uTex; uniform vec2 uPx; in vec2 vUv; out vec4 o;
 void main() { float s = 0.0; for (int y = -2; y < 2; y++) for (int x = -2; x < 2; x++) s += textureLod(uTex, vUv + (vec2(x, y) + 0.5) * uPx, 0.0).r; o = vec4(s / 16.0); }`
 export const DOWN_FS = /* glsl */ `
 precision highp float;
-uniform sampler2D uTex; uniform vec2 uPx; uniform float uFirst; in vec2 vUv; out vec4 o;
+uniform sampler2D uTex; uniform vec2 uPx; uniform float uFirst, uWide; in vec2 vUv; out vec4 o;
 vec3 s(float x, float y) { vec3 c = textureLod(uTex, vUv + vec2(x, y) * uPx, 0.0).rgb; if (uFirst > 0.5) { if (!(c.r + c.g + c.b < 1e5)) return vec3(0.0); } if (uFirst > 0.5) { float b = max(c.r, max(c.g, c.b)); c *= smoothstep(0.95, 2.4, b); c = min(c, vec3(8.0)); } return c; }
-void main() { o = vec4(s(0.,0.) * 0.25 + (s(-1.,-1.) + s(1.,-1.) + s(-1.,1.) + s(1.,1.)) * 0.1875 * 0.6667 + (s(-2.,0.) + s(2.,0.) + s(0.,-2.) + s(0.,2.)) * 0.0625, 1.0); }`
+void main() {
+  if (uWide > 0.5) { o = vec4((s(-1.,-1.) + s(1.,-1.) + s(-1.,1.) + s(1.,1.)) * 0.15 + (s(-3.,0.) + s(3.,0.) + s(0.,-3.) + s(0.,3.)) * 0.1, 1.0); return; } // to a quarter at once
+  o = vec4(s(0.,0.) * 0.25 + (s(-1.,-1.) + s(1.,-1.) + s(-1.,1.) + s(1.,1.)) * 0.1875 * 0.6667 + (s(-2.,0.) + s(2.,0.) + s(0.,-2.) + s(0.,2.)) * 0.0625, 1.0); }`
 export const UP_FS = /* glsl */ `
 precision highp float;
 uniform sampler2D uTex; uniform vec2 uPx; in vec2 vUv; out vec4 o;

@@ -77,7 +77,9 @@ export class Sim {
     })
   }
   get rules() { return this.s.game.rules }
-  private get players() { return [...this.s.players.values()] }
+  private roll: Player[] = []
+  /** Everyone here, as a list made anew only when someone comes or goes. It is asked for very often. */
+  private get players() { const m = this.s.players, l = this.roll; let i = 0; for (const p of m.values()) if (l[i++] !== p) return (this.roll = [...m.values()]); return l.length === i ? l : (this.roll = [...m.values()]) }
   /** Unsupported things fall and break. */
   get physics() { return (this.rules.physics ?? this.rules.mode === 'survival') && this.s.world.scale === 1 }
   get creatures() { return this.rules.mobs !== false && this.s.world.scale === 1 && (this.s.world.def.type === 'standard' || this.rules.mode === 'survival') }

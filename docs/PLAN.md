@@ -102,6 +102,8 @@ A world is fully determined by its seed and settings, so every player builds the
 - **Trading:** villagers of eight professions buy and sell for Mosscoins, with better offers the more you trade.
 - **World settings and commands:** health, hunger, difficulty (Peaceful to Hard), keep inventory, player combat, mob spawning, day length, flowing fluids, combat style (modern cooldown or classic).
 - **Progress is saved with the world, per player**: position, health, hunger, inventory, armour, spawn point, waypoints and explored map.
+- **Fire** (`src/sim/blaze.ts`) burns what is flammable, spreads by chance to its neighbours, and dies out for want of fuel or in rain. How many blocks burn at once is limited, and a world rule stops the spreading.
+- **Gravestones** hold what a player carried and which slot it was in. They cannot be broken, anyone can open them, and they vanish when empty.
 
 ### Creatures
 Roughly twenty original blocky designs, simulated by the host.
@@ -121,6 +123,8 @@ Horses and wolves can be tamed, and horses ridden. Villagers sleep in beds, and 
 - **Asset library:** more than a hundred built-in models at 1:1 scale: trees, plants, rocks and mountains, houses, shops, roads, towers, street furniture and vehicles. They can be rotated, mirrored, recoloured by replacing blocks, and scattered with random rotation and variation.
 - **Any size:** blocks from a quarter to sixteen times the usual size, a chisel for small pieces, tools that shrink or grow the player, and library models that can be scaled.
 - **Flags** are drawn by players at a loom, from free drawing and stacked patterns. A design is stored in the item itself, so it works in every game.
+- **Joining:** a small piece of the same material, put into a gap that was cut out of a block, becomes part of that block again. Crouching keeps it separate.
+- **2:1 worlds** offer everything creative worlds do: doors and trapdoors of every wood and beds in every colour have versions made of half-metre blocks, and creatures, riding and shots are scaled to match.
 - **Scale conversion:** owners can turn a 2:1 game into a 1:1 copy, either shrunk to keep its size in metres or kept block for block. The original is not touched.
 
 ---
@@ -130,6 +134,8 @@ Horses and wolves can be tamed, and horses ridden. Villagers sleep in beds, and 
 A full-screen map and an optional minimap show the ground you have personally explored. Waypoints are private, can be sent to another player, and appear on the map and compass. The map and player markers are world settings, also available as commands.
 
 ---
+
+Waypoints have a colour of their own, can be hidden without being deleted, and are drawn in the world as points with a name and distance (a setting, on by default). Gravestones add one by themselves; the latest differs from older ones.
 
 ## 8. Interface
 
@@ -161,6 +167,8 @@ An admin can open any game as two players at once, side by side or stacked. The 
 - Creators can review their own games. Those reviews carry a "Creator" label and do not count towards the average.
 
 ---
+
+The changelog ships with the site. What the admin rewrites on its page is stored in `bb.changelog` and laid over it; only `bb_changelog_save`, which checks for the admin, writes there. `bb_version` tells the site when `setup.sql` has to be run again.
 
 ## 12. Quality
 

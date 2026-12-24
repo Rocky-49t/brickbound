@@ -4,7 +4,7 @@ Everything asked for in this update, split into items that can be ticked off. `[
 Notes under an item say how it was done or what to know about it.
 
 ## Performance and world
-- [ ] P1 More performance (target: laptop, 4 GB RAM, Intel N150 integrated graphics)
+- [x] P1 More performance (target: laptop, 4 GB RAM, Intel N150 integrated graphics)
 - [x] W1 Fix vertical lines of sand on cliffs (images 3 and 4: sand columns down badlands terracotta, and stone/sand stripes on a desert bank)
   - dithered biome borders plus deep fill; cliffs now show rock, also in worlds of the second edition
 - [x] W2 Terrain less smooth: more jagged/rough in height, mountains and shape
@@ -108,13 +108,13 @@ Notes under an item say how it was done or what to know about it.
 
 ## Site
 - [x] S1 Admin can edit the changelog on the site (edit, add/remove points, text...)
-- [ ] S2 This version is "Brickbound Alpha v0.1.2"
+- [x] S2 This version is "Brickbound Alpha v0.1.2"
 
 ## Around it
-- [ ] X1 Connect new features to the rest of the game (recipes, creative tabs, drops, sounds, commands, docs)
-- [ ] X2 Fix anything else found on the way
-- [ ] X3 Unit and browser tests, type check, build
-- [ ] X4 Changelog, README, design document
-- [ ] X5 Merge to main; say whether `setup.sql` must be run again
+- [x] X1 Connect new features to the rest of the game (recipes, creative tabs, drops, sounds, commands, docs)
+- [x] X2 Fix anything else found on the way
+- [x] X3 Unit and browser tests, type check, build
+- [x] X4 Changelog, README, design document
+- [x] X5 Merge to main; say whether `setup.sql` must be run again
 
 ## Found on the way

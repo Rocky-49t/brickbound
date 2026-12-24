@@ -20,8 +20,77 @@ export function entries(saved: Record<string, any> = {}, base = CHANGELOG): Entr
   }
   return out
 }
-export const VERSION = 'Alpha v0.1.1'
+export const VERSION = 'Alpha v0.1.2'
 export const CHANGELOG: Release[] = [
+  {
+    name: 'Brickbound Alpha v0.1.2', date: 'December 24, 2026',
+    intro: 'Fire, gravestones, rougher land, waypoints you can see in the world, and a long list of improvements to nearly everything else.',
+    parts: [
+      ['Fire', [
+        'Wood, leaves, wool and much else can burn. Flint and steel, lava and embers set it alight, fire spreads, and rain puts it out in the end.',
+        'World rules can switch the spreading off, and /douse puts out everything at once.',
+      ]],
+      ['Survival', [
+        'When you die, a gravestone keeps everything you carried. Open it to take things out one by one or all at once, back into the places they had. Anyone can open it, and it vanishes once it is empty.',
+        'Your gravestones are marked on the map, the latest one apart from older ones. World settings can switch gravestones off, and then your things drop on the ground.',
+        'Hunger lasts longer, and healing on a full stomach is a little slower.',
+        'Withering leaves sometimes drop a sapling of their tree.',
+      ]],
+      ['The land', [
+        'New worlds are rougher, with ridges, gullies and ledges. Oceans are larger, biomes are a bit bigger, and structures are slightly more common. New sliders set all of this.',
+        'Duskstone lies between stone and deepslate, so one no longer ends abruptly where the other begins.',
+        'No more lines of sand down cliffs, and dead trees in deserts are very rare.',
+        'Worlds made before this version keep their own land.',
+      ]],
+      ['Creatures and riding', [
+        'Villagers, pets and other creatures stay where they were, however far you go and whenever you come back.',
+        'Villagers walk through doors and close them behind them.',
+        'On a horse you see its health, speed and jump, and you can eat, use a spyglass, shoot and more. Feeding a horse heals it, and horses sound better.',
+        'Creatures that lie down no longer come apart.',
+        'Rafts and signs come in every kind of wood, and raft paddles move calmly.',
+      ]],
+      ['Building', [
+        'A small piece cut out of a block can be filled again: with the same block in hand, the new piece joins the big one. The outline turns green when it will. Crouch to keep it separate.',
+        'Signs, flags and other special blocks can be placed at small sizes.',
+        'In the editor, Biome look can paint the colors of any biome, and Replace works on a dragged area and can replace all blocks at once.',
+        'The creative inventory opens ready to search, and recipes stay hidden until you ask for them.',
+        'Worlds of half-size blocks have doors and trapdoors of every wood, beds in every color, food, tools, spawn eggs, rafts and creatures.',
+      ]],
+      ['Loom and flags', [
+        'Painting is smooth. Mix any color, or pick up one that is already on the flag.',
+        'Flags show exactly the colors you painted, without a pattern underneath.',
+        'Left Shift and left click takes a flag down wherever you hit it.',
+      ]],
+      ['Map and waypoints', [
+        'Waypoints have any color you like, can be hidden without deleting them, and can be placed anywhere on the map.',
+        'They show in the world too, with their name and distance. A setting turns that off.',
+        'Waypoints are your own. Share one with a player, several, or everyone.',
+        'The map you explored is kept between visits and opens faster.',
+      ]],
+      ['Commands and chat', [
+        '/gamerule holds all the rules of a world, as in /gamerule pvp true.',
+        'Lists of biomes, structures, items and more can be scrolled to the end.',
+        'Every common emoji is there now.',
+      ]],
+      ['Moving', [
+        'Jumping onto a block works the first time, also from right in front of it.',
+        'You swim where you look, wading is slower, and swimming looks calm from outside.',
+        'Nine new emotes: point, clap, spin, salute, shrug, laugh, flex, flip and lie down. Sitting lowers your view.',
+      ]],
+      ['Looks', [
+        'The realistic pack has new pictures for every item, finer cracks, and creatures with fur, feathers, scales and moss.',
+        'Tall grass is one tall plant. Particles show bits of the real block, flames and smoke.',
+        'Rain and snow stop at roofs.',
+        'Blocking with a sword looks right in first person, axes and hoes face forwards, and clothes no longer glow in the dark.',
+        'No more flickering when you are very small.',
+      ]],
+      ['Also', [
+        'A lighter glow on the lighter presets, and less memory for the realistic pack.',
+        'Trading and signs no longer open the menu of the browser.',
+        'This changelog can be edited on the site by its admin.',
+      ]],
+    ],
+  },
   {
     name: 'Brickbound Alpha v0.1.1', date: 'December 23, 2026',
     intro: 'Blocks of every size, a second edition of the generated worlds, trading and riding, flags you draw yourself, and a much lighter engine.',

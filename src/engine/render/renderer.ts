@@ -50,11 +50,11 @@ export function fineGeometry(data: Uint32Array) {
   return g
 }
 
-/** The pack with ground blocks whose sides look like their tops. */
-function greenPack(p: Pack): [Uint8Array, Uint8Array] {
-  const c = p.color.slice(), b = p.bump.slice(), B = p.size * p.size * 4
+/** Gives the ground blocks of a pack sides that look like their tops, and returns what puts them back. A second copy of the whole pack would take more than 60 MB. */
+function greenPack(p: Pack): () => void {
+  const c = p.color, b = p.bump, B = p.size * p.size * 4, was = GREEN_SIDES.map(([side]) => { const i = TILES.indexOf(side) * B; return [i, c.slice(i, i + B), b.slice(i, i + B)] as const })
   for (const [side, top, k] of GREEN_SIDES) { const i = TILES.indexOf(side) * B, j = TILES.indexOf(top) * B; c.copyWithin(i, j, j + B); b.copyWithin(i, j, j + B); for (let q = i; q < i + B; q += 4) { c[q] *= k; c[q + 1] *= k; c[q + 2] *= k } }
-  return [c, b]
+  return () => { for (const [i, x, y] of was) { c.set(x, i); b.set(y, i) } }
 }
 export class Renderer {
   gl: THREE.WebGLRenderer
@@ -164,7 +164,7 @@ export class Renderer {
     for (const [k, fs] of Object.entries({ ssao: S.SSAO_FS, blur: S.BLUR_FS, shaft: S.SHAFT_FS, down: S.DOWN_FS, up: S.UP_FS, final: S.FINAL_FS, fxaa: S.FXAA_FS })) {
       this.pass[k] = new THREE.RawShaderMaterial({
         glslVersion: THREE.GLSL3, vertexShader: S.FULL_VS, fragmentShader: fs, depthTest: false, depthWrite: false,
-        uniforms: { uTex: { value: null }, uDepth: { value: null }, uBloom: { value: null }, uAo: { value: null }, uPx: { value: new THREE.Vector2() }, uSize: { value: new THREE.Vector2() }, uInvP: { value: new THREE.Matrix4() }, uP: { value: new THREE.Matrix4() }, uFirst: { value: 0 }, uBloomK: { value: 0 }, uAoOn: { value: 0 }, uExposure: { value: 1 }, uSat: { value: 1.15 }, uShaft: { value: null }, uShaftCol: { value: v3() }, uSun: { value: new THREE.Vector2() }, uK: { value: 1 } },
+        uniforms: { uTex: { value: null }, uDepth: { value: null }, uBloom: { value: null }, uWide: { value: 0 }, uAo: { value: null }, uPx: { value: new THREE.Vector2() }, uSize: { value: new THREE.Vector2() }, uInvP: { value: new THREE.Matrix4() }, uP: { value: new THREE.Matrix4() }, uFirst: { value: 0 }, uBloomK: { value: 0 }, uAoOn: { value: 0 }, uExposure: { value: 1 }, uSat: { value: 1.15 }, uShaft: { value: null }, uShaftCol: { value: v3() }, uSun: { value: new THREE.Vector2() }, uK: { value: 1 } },
       })
     }
     this.pass.up.blending = THREE.AdditiveBlending
@@ -192,8 +192,9 @@ export class Renderer {
         const t = new THREE.DataArrayTexture(d as Uint8Array<ArrayBuffer>, p.size, p.size, n); if (srgb) t.colorSpace = THREE.SRGBColorSpace
         t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = srgb ? this.tiles.anisotropy : 2; t.needsUpdate = true; return t
       }
-      const [c, b] = this.green ? greenPack(p) : [p.color, p.bump]
-      this.hd = [make(c, true), make(b, false)]
+      const back = this.green ? greenPack(p) : null
+      this.hd = [make(p.color, true), make(p.bump, false)]
+      if (back) { for (const t of this.hd) this.gl.initTexture(t); back() }
     }
     this.u.uTiles.value = this.hd[0] ?? this.tiles; this.u.uBumps.value = this.hd[1] ?? null; this.u.uClouds.value = this.q.clouds && p ? 3 : this.q.clouds
     if (was !== !!p) for (const m of this.skins) { const d = { ...m.defines }; if (p) d.HD = 1; else delete d.HD; m.defines = d; m.needsUpdate = true }
@@ -279,7 +280,8 @@ export class Renderer {
     this.ao = new THREE.WebGLRenderTarget(W >> 1, H >> 1, { depthBuffer: false, generateMipmaps: false })
     this.ao2 = this.ao.clone()
     this.shaft = new THREE.WebGLRenderTarget(W >> 1, H >> 1, { depthBuffer: false, generateMipmaps: false })
-    this.bloom = [1, 2, 3, 4, 5].map((i) => new THREE.WebGLRenderTarget(Math.max(1, W >> i), Math.max(1, H >> i), hdr))
+    // The glow is soft anyway: the lighter presets begin it at a quarter of the size, which takes a third of the work.
+    this.bloom = (this.q.shadows > 1 ? [1, 2, 3, 4, 5] : [2, 3, 4, 5]).map((i) => new THREE.WebGLRenderTarget(Math.max(1, W >> i), Math.max(1, H >> i), hdr))
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
   }
@@ -567,7 +569,7 @@ export class Renderer {
     }
     if (q.bloom) {
       let src: THREE.WebGLRenderTarget = this.rt
-      this.bloom.forEach((b, i) => { const d = P.down.uniforms; d.uTex.value = src.texture; d.uPx.value.set(1 / src.width, 1 / src.height); d.uFirst.value = i ? 0 : 1; this.drawPass(P.down, b); src = b })
+      this.bloom.forEach((b, i) => { const d = P.down.uniforms; d.uTex.value = src.texture; d.uPx.value.set(1 / src.width, 1 / src.height); d.uFirst.value = i ? 0 : 1; d.uWide.value = i || this.bloom.length > 4 ? 0 : 1; this.drawPass(P.down, b); src = b })
       for (let i = this.bloom.length - 1; i > 0; i--) { const d = P.up.uniforms, b = this.bloom[i]; d.uTex.value = b.texture; d.uPx.value.set(1 / b.width, 1 / b.height); this.drawPass(P.up, this.bloom[i - 1]) }
     }
     const f = P.final.uniforms, sun = v3().copy(eye).addScaledVector(U.uRealSun.value, 500).project(this.flat(vp))
@@ -575,7 +577,7 @@ export class Renderer {
     f.uShaftCol.value.copy(U.uSunCol.value).multiplyScalar(shaft)
     if (shaft > 0) { const h = P.shaft.uniforms; h.uDepth.value = this.rt.depthTexture; h.uSun.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5); this.drawPass(P.shaft, this.shaft); f.uShaft.value = this.shaft.texture } else f.uShaft.value = this.black
     f.uSat.value = q.saturation
-    f.uTex.value = this.rt.texture; f.uBloom.value = q.bloom ? this.bloom[0].texture : this.black; f.uBloomK.value = 0.16; f.uAoOn.value = q.ssao ? 1 : 0; f.uAo.value = q.ssao ? this.ao2.texture : this.black
+    f.uTex.value = this.rt.texture; f.uBloom.value = q.bloom ? this.bloom[0].texture : this.black; f.uBloomK.value = this.bloom.length > 4 ? 0.16 : 0.2; f.uAoOn.value = q.ssao ? 1 : 0; f.uAo.value = q.ssao ? this.ao2.texture : this.black
     f.uExposure.value = 0.74 + U.uNight.value * 0.45
     if (q.aa === 'fxaa') {
       this.drawPass(P.final, this.ldr)
