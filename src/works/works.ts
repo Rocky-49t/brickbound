@@ -16,6 +16,7 @@ import { Movers, trackOf } from './movers'
 import { Drafts } from './plans'
 import { BURNS, CHARGE, GULP, NEEDS, Power, SMALL, stream, TANK, type Host, type PNet } from './power'
 import { Shop } from './shop'
+import { Belts } from '../factory/belts'
 import { HELM, Signals } from './signals'
 import { Autopilot, type Auto } from '../motion/autopilot'
 
@@ -25,7 +26,7 @@ const follows = (d: Drive, by: Rig, fwd: V3) => { const f = spin(by.O, fwd), m =
 export const BUSY = 0.625, HAND = 0.75
 /** Blocks that spring back once pressed. */
 const PRESSED = new Uint8Array(1024); for (const b of blocks) if (b.shape === 'button') PRESSED[b.id] = 1
-const POWERED = ['steam_engine', 'combustion_engine', 'motor', 'crank', 'generator', 'battery', 'solar_panel', 'hub', 'wheel', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'drill_head', 'pump', 'winch', 'burner', 'jet_engine', 'radar', 'sonar']
+const POWERED = ['steam_engine', 'combustion_engine', 'motor', 'crank', 'generator', 'battery', 'solar_panel', 'hub', 'wheel', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'drill_head', 'pump', 'winch', 'burner', 'jet_engine', 'radar', 'sonar', 'belt', 'arm']
 
 /**
  * Everything in a world that works by itself. Everyone knows where machines stand, who drives what and who gets how much power;
@@ -44,6 +45,7 @@ export class Works {
   drafts: Drafts
   /** Radars and sonars. */
   scopes: Scopes
+  belts: Belts
   private mine = new Set<number>()
   private near: number[] = []
   private nearT = 0; private powerT = 0
@@ -51,7 +53,7 @@ export class Works {
   /** Where to look from, for things that only matter close by. */
   eye: () => V3 = () => [0, 0, 0]
   constructor(private s: Session) {
-    this.drafts = new Drafts(s, () => this.finds); this.scopes = new Scopes(this, s)
+    this.drafts = new Drafts(s, () => this.finds); this.scopes = new Scopes(this, s); this.belts = new Belts(this, s)
     this.finds = new Finds(() => s.world)
     const me = this
     const host: Host = {
@@ -103,8 +105,8 @@ export class Works {
   }
   stop() { this.pops = []; if (this.signals) this.heard = new Map(this.signals.vals); this.signals = null; this.movers = null; this.shop = null; this.arms = null }
   /** After the world was read. */
-  load() { this.finds.load(); this.drafts.clear(); this.scopes.clear(); this.pops = []; if (this.signals) for (const [k, id] of this.finds.at) if (PRESSED[id]) this.pressed(k); this.s.ties.clear(); this.power.clear(); this.drives.clear(); this.mine.clear(); this.mills.clear(); this.near = []; this.nearT = 0; this.movers?.load(); this.signals?.load(); this.shop?.load(); this.arms?.load() }
-  change(b: Batch) { this.finds.change(b); this.power.change(b); this.signals?.change(b); this.mills.clear() }
+  load() { this.finds.load(); this.drafts.clear(); this.scopes.clear(); this.pops = []; if (this.signals) for (const [k, id] of this.finds.at) if (PRESSED[id]) this.pressed(k); this.s.ties.clear(); this.power.clear(); this.drives.clear(); this.mine.clear(); this.mills.clear(); this.near = []; this.nearT = 0; this.movers?.load(); this.signals?.load(); this.shop?.load(); this.arms?.load(); this.belts.load() }
+  change(b: Batch) { this.finds.change(b); this.belts.change(); this.power.change(b); this.signals?.change(b); this.mills.clear() }
   meta(list: [number, Meta | null][]) {
     this.signals?.meta(list)
     for (const [k] of list) if (this.finds.at.has(k)) {
@@ -114,7 +116,7 @@ export class Works {
     }
   }
   /** Blocks are about to go somewhere else with everything they are. */
-  moved(to: Map<number, number>) { this.signals?.moved(to); this.going = to }
+  moved(to: Map<number, number>) { this.belts.moved(to); this.signals?.moved(to); this.going = to }
   private going: Map<number, number> | null = null
   arrived() { const to = this.going; this.going = null; this.signals?.arrived(); if (to) { for (const p of this.pops) if (p.v) p.k = to.get(p.k) ?? p.k; this.s.ties.moved(to); this.movers?.moved(to); this.shop?.moved(to); this.arms?.moved(to); let any = false; for (const [p, k] of this.s.seats) { const n = to.get(k); if (n) { this.s.seats.set(p, n); any = true } } if (any) this.s.tellSeats() } }
   hear(l: (number | null)[]) { for (let i = 0; i < l.length; i += 2) { const k = l[i]!, v = l[i + 1]; if (v === null || !Number.isFinite(v)) this.heard.delete(k); else this.heard.set(k, v) } }
@@ -193,7 +195,7 @@ export class Works {
       this.shopOf(d)
     }
     this.powerT += dt; if (this.powerT >= 0.05) { this.power.step(Math.min(0.25, this.powerT)); this.powerT = 0 }
-    S.ties.update(dt)
+    S.ties.update(dt); S.loose.step(dt, S.drops, S.world); this.belts.step(dt)
     if (this.signals) { for (const [k, t] of this.hands) if (t <= dt) this.hand(k, false); else this.hands.set(k, t - dt); this.pop(dt); this.signals.step(dt); this.shop!.step(dt); this.drafts.step(dt); this.hubs(dt); this.arms!.step(Math.min(dt, 0.25)); this.scopes.step(dt); this.movers!.step(Math.min(dt, 0.1)) }
   }
   // ------------------------------------------------------------ autopilots
@@ -252,6 +254,7 @@ export class Works {
   // ------------------------------------------------------------ power
   private want(k: number, key: string): number {
     if (key === 'wheel' || key === 'hub' || key === 'rail_truck') { const r = this.root(k), d = r && this.drives.get(r.id); return d?.wants.get(k) ?? 0 }
+    if (key === 'belt') return this.belts.loaded(k) ? NEEDS.belt : NEEDS.belt / 5
     const b = this.val(k + BUSY); return b ? (NEEDS[key] ?? 0) * Math.min(1, b / 100) : 0
   }
   private day() { const h = hourOf(this.s.env), s = Math.max(0, Math.sin(((h - 6) / 12.6) * Math.PI)); return Math.min(1, s * 1.5) * (this.s.env.weather === 'clear' ? 1 : 0.35) }

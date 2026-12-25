@@ -144,6 +144,8 @@ const EMPTY = Array.from({ length: CY }, () => uniform(0))
 export class World {
   /** What a cell of small blocks holds. Kept by whoever owns the world. */
   fineAt: (x: number, y: number, z: number) => Fine | null = () => null
+  /** How fast the ground carries whoever stands on it: belts. */
+  flow: ((x: number, y: number, z: number) => [number, number] | null) | null = null
   chunks = new Map<number, Uint16Array>()
   mods = new Map<number, Mod>()
   cols = new Set<number>()

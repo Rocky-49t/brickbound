@@ -31,6 +31,7 @@ import { Cast, type Target } from './cast'
 import { oldMap, runCommand } from './commands'
 import { Editor } from './editor/editor'
 import { History, type Also } from './editor/ops'
+import { Freight } from './freight'
 import { fineSprites, DropsView, outlineFor, Particles, Signs } from './fx'
 import { Flags } from './flags'
 import { Hand } from './hand'
@@ -97,6 +98,7 @@ export class Game {
   private signs: Signs
   private flags: Flags
   private dropsView: DropsView
+  private freight: Freight
   hand: Hand
   private raf = 0
   private last = 0
@@ -181,10 +183,10 @@ export class Game {
     this.stream.fine = () => { const l: [number, string][] = []; for (const [k, m] of this.session.meta) if (m.bits) l.push([k, m.bits]); return l }
     this.map = new WorldMap(w, this.stream, `${gid}|${me.id}`)
     this.signs = new Signs(this.r); this.flags = new Flags(this.r); this.parts = new Particles(this.r)
-    this.dropsView = new DropsView(this.r, this.r.itemMaterial(), this.r.modelMaterial())
+    this.dropsView = new DropsView(this.r, this.r.itemMaterial(), this.r.modelMaterial()); this.freight = new Freight(this, this.r)
     this.hand = new Hand(this.r, avatar)
     this.motion = new Motion(this.session, { bodies: this.r.bodies, light: (x, y, z) => this.landLight(x, y, z), eye: () => ({ ...this.r.camera.position, far: this.r.q.viewDistance }) })
-    this.p.rigs = this.session.rigs; this.p.dry = (x, y, z) => this.session.works.dry(x, y, z); this.p.onRam = (v) => this.survive.landed(3 + (v - 6) * 0.6); this.dropsView.carried = new Carried(w, this.session.rigs)
+    this.p.rigs = this.session.rigs; this.p.dry = (x, y, z) => this.session.works.dry(x, y, z); this.p.onRam = (v) => this.survive.landed(3 + (v - 6) * 0.6); this.session.loose.carried = new Carried(w, this.session.rigs)
     sound.where = this.parts.where = this.session.rigs.real
     this.arms = new ArmsView(this); this.gadgets = new Gadgets(this, this.r); this.screens = new Screens(this, this.r); this.bilge = new Bilge(this, this.r); this.workshop = new Workshop(this); this.trails = new Trails(this)
     this.cast = new Cast(this); this.survive = new Survive(this)
@@ -323,7 +325,7 @@ export class Game {
       .then(async (p) => { if (this.dead || this.packSize !== want || !(await this.wearPack(p))) return; hud.packing = 0; this.drawIcons(p) })
       .catch(() => { if (this.packSize === want) { hud.packing = 0; this.packSize = 0; toast('The realistic texture pack could not be loaded') } })
   }
-  private async wearPack(p: Pack | null) { if (!(await this.r.setPack(p)) || this.dead) return false; fineSprites(p); this.dropsView?.redo(); this.hand?.redo(); this.cast?.redo(); this.survive?.redo(); void dressMenus(p); return true }
+  private async wearPack(p: Pack | null) { if (!(await this.r.setPack(p)) || this.dead) return false; fineSprites(p); this.dropsView?.redo(); this.freight?.redo(); this.hand?.redo(); this.cast?.redo(); this.survive?.redo(); void dressMenus(p); return true }
   private drawIcons(p: Pack | null) {
     void iconSheet(p).then((s) => {
       if (this.packSize !== (p?.full ?? 0) && !this.dead) { URL.revokeObjectURL(s.url); return }
@@ -965,7 +967,7 @@ export class Game {
   }
   private boom(x: number, y: number, z: number, p: number, wet = false) {
     const d = Math.hypot(x - this.p.body.x, y - this.p.body.y, z - this.p.body.z)
-    this.dropsView.push(x, y, z, p); this.arms.flash([x, y + 0.5, z], Math.min(1.2, 0.5 + p * 0.15), 0.25)
+    this.session.loose.push(x, y, z, p); this.arms.flash([x, y + 0.5, z], Math.min(1.2, 0.5 + p * 0.15), 0.25)
     sound.fx(wet ? 'deep' : 'boom', { x, y, z }, Math.min(1.4, 0.5 + p * 0.2)); this.shake = Math.max(this.shake, Math.min(1.6, (p * 5) / Math.max(4, d)))
     if (wet) this.parts.emit(x, y, z, [214, 236, 246], Math.round(10 + p * 8), p * 0.35, 3, 0.35 + p * 0.06, 1, p, 'smoke'); else this.parts.blast(x, y + 0.3, z, p)
   }
@@ -1029,7 +1031,7 @@ export class Game {
     this.tiny.update(dt); this.pilot.update(dt); this.motion.update(dt); this.move(dt); this.motion.draw(dt)
     if (this.settling && P.landed()) { this.settling = false; if (!ed.on) { this.land(); P.free() } }
     this.session.pose = { x: b.x, y: b.y, z: b.z, yaw: P.yaw, pitch: P.pitch, flags: P.flags() | this.survive.flags() | (ed.on ? F.editor : 0), hp: Math.round(this.survive.hp * 2), ...P.aboard(), lyaw: P.deck ? P.yaw - yawOf(P.deck.O) : undefined }
-    this.camera(dt); this.workshop.update(dt); this.bilge.update(dt); this.arms.update(dt); this.gadgets.update(dt); this.screens.update(dt); this.trails.update(dt); this.hearing.update(dt); this.pilot.panel(dt)
+    this.camera(dt); this.workshop.update(dt); this.bilge.update(dt); this.arms.update(dt); this.freight.update(dt); this.gadgets.update(dt); this.screens.update(dt); this.trails.update(dt); this.hearing.update(dt); this.pilot.panel(dt)
     this.stream.update(eye, this.r.q.viewDistance, this.session.hosting ? [...this.session.players.values()].filter((p) => p.pid !== this.session.pid) : [], this.pilot.going, this.session.works.arms?.rounds.far())
     if (ed.on) this.editor.update(dt)
     else this.interact(dt)
@@ -1037,7 +1039,7 @@ export class Game {
     const wind = P.ride?.charge ?? 0; if (Math.abs(wind - hud.charge) > 0.02 || (!wind && hud.charge)) hud.charge = wind
     if (hud.screen === 'trade') { const a = this.cast.mobs.get(hud.trade?.id ?? -1); if (!a || a.gone >= 0 || Math.hypot(a.x - b.x, a.z - b.z) > 7) this.resume() }
     this.cast.update(dt, now)
-    this.dropsView.update(dt, this.session.drops, w, b, this.session.pid, (d) => !this.survive.dead && this.inv.canHold(d.id, d.w ?? 0), (d) => this.session.send({ t: 'take', d }))
+    this.dropsView.update(dt, this.session.loose, this.session.drops, w.scale, b, this.session.pid, (d) => !this.survive.dead && this.inv.canHold(d.id, d.w ?? 0), (d) => this.session.send({ t: 'take', d }))
     this.parts.update(dt, w)
     // Signs can only be written once the land they stand on is there.
     if (this.signsT && (this.signsT = Math.max(0, this.signsT - dt)) === 0) { this.signs.sync(this.session.meta, w); this.flags.sync(this.session.meta, w); for (const [x, z] of this.stream.dress(this.session.meta)) this.map.column(x, z) }

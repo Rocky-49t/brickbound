@@ -266,15 +266,15 @@ export class Renderer {
   }
   /** Has everything drawn with the shaders that suit the look in use. */
   private dress() { for (const m of this.raws) { const d = this.suit(m, !!this.pack, this.q); if (Object.keys(d).sort().join() !== Object.keys(m.defines).sort().join()) { m.defines = d; m.needsUpdate = true } } }
-  modelMaterial(held = false) {
-    return this.raw(S.MODEL_VS, S.MODEL_FS, { defines: held ? { HELD: 1 } : {}, side: THREE.DoubleSide }, { uLight: { value: new THREE.Vector2(1, 0) }, uFlash: { value: 0 }, uGrain: { value: 0 } })
+  modelMaterial(held = false, many = false) {
+    return this.raw(S.MODEL_VS, S.MODEL_FS, { defines: { ...(held ? { HELD: 1 } : {}), ...(many ? { MANY: 1 } : {}) } as Record<string, unknown>, side: THREE.DoubleSide }, { uLight: { value: new THREE.Vector2(1, 0) }, uFlash: { value: 0 }, uGrain: { value: 0 } })
   }
   boneDepth(bones: THREE.Matrix4[], n: number) { return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: S.BONE_DEPTH_VS, fragmentShader: S.BONE_DEPTH_FS, defines: { BONES: n }, uniforms: { uBones: { value: bones } }, side: THREE.DoubleSide }) }
   /** Loose blocks: in a hand, dropped, or as a ghost. */
-  itemMaterial(held = false, ghost = false, fresh = false, fine = false) {
-    const m = this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { ITEM: 1, ...(fine ? { FINE: 1 } : {}), ...(held ? { HELD: 1 } : {}), ...(fresh ? { FRESH: 1 } : {}), ...(ghost ? {} : { CUT: 1 }) } as Record<string, unknown>, transparent: ghost }, { uHeldLight: { value: new THREE.Vector2(1, 0) }, uAlpha: { value: ghost ? 0.6 : 1 } })
+  itemMaterial(held = false, ghost = false, fresh = false, fine = false, many = false) {
+    const m = this.raw(S.CHUNK_VS, S.CHUNK_FS, { defines: { ITEM: 1, ...(fine ? { FINE: 1 } : {}), ...(held ? { HELD: 1 } : {}), ...(fresh ? { FRESH: 1 } : {}), ...(many ? { MANY: 1 } : {}), ...(ghost ? {} : { CUT: 1 }) } as Record<string, unknown>, transparent: ghost }, { uHeldLight: { value: new THREE.Vector2(1, 0) }, uAlpha: { value: ghost ? 0.6 : 1 } })
     // The same for blocks made of small pieces, sharing the light.
-    if (!fine) m.userData.twin = () => { const f = this.itemMaterial(held, ghost, fresh, true); f.uniforms = m.uniforms; return f }
+    if (!fine) m.userData.twin = () => { const f = this.itemMaterial(held, ghost, fresh, true, many); f.uniforms = m.uniforms; return f }
     return m
   }
   private makeMaterials() {

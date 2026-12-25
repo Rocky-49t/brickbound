@@ -1,6 +1,6 @@
 import { noseState, pinState, ROT_DIR } from '../content/blocks'
 import { machineOf } from '../content/machines'
-import { AIR, aquatic, B, blockId, byKey, hanging, connectMask, defOf, DIR6, DIR_ROT, SOLID, stateOf, variantOf, boxesOf } from '../content/blocks'
+import { AIR, aquatic, B, blockId, BOXES, byKey, hanging, connectMask, defOf, DIR6, DIR_ROT, SOLID, stateOf, variantOf, boxesOf } from '../content/blocks'
 import type { Hit } from '../engine/physics'
 import type { World } from '../engine/world'
 import { isRail, lay } from '../motion/rails'
@@ -16,7 +16,7 @@ export const soft = (s: number) => s === AIR || (SOFT.has(defOf(s).shape) && def
 const SOIL = new Set(['grass', 'dirt', 'moss', 'podzol', 'coarse', 'snowy_grass', 'mud', 'farmland', 'clay', 'ash'])
 
 /** Machines that look the way the builder looks; the others turn their front to the builder. */
-const AHEAD = new Set(['helm', 'wheel', 'rail_truck', 'plow'])
+const AHEAD = new Set(['helm', 'wheel', 'rail_truck', 'plow', 'belt'])
 
 /** Which cells to change when placing `state` at a hit, or null when it does not fit. */
 export function placeCells(w: World, state: number, h: Hit, yaw: number, vertical: boolean): Cell[] | null {
@@ -48,6 +48,8 @@ export function placeCells(w: World, state: number, h: Hit, yaw: number, vertica
       v = t === 'dir' ? h.dir : t === 'axis' ? h.dir >> 1 : t === 'rot' ? (AHEAD.has(d.key) ? f : (f + 2) & 3) : 0
       if (d.key === 'headlight' && hd.id === id) v |= variantOf(h.state) & 48
       if (d.key === 'logic') v = noseState(h.dir, vertical ? ROT_DIR[f] : 2)
+      if (d.key === 'belt') v = lean(w, x, y, z, f)
+      if (d.key === 'chute' && v === 2) v = 3
       if (d.key === 'hinge') v = pinState(h.dir, h.dir >> 1 === 1 ? (f & 1 ? 2 : 0) : vertical ? (h.dir >> 1 ? 0 : 2) : 1)
       break
     }
@@ -150,4 +152,11 @@ export function repaint(old: number, item: string): number | null {
   if (!to || blockId(old) === 0) return null
   const key = d.shape === 'cube' || d.shape === 'log' ? to.key : `${to.key}_${d.shape}`, t = byKey.get(key)
   return t && ['cube', 'log', 'slab', 'stairs', 'slope', 'pane', 'fence'].includes(d.shape) ? stateOf(t.id, t.shape === d.shape ? variantOf(old) : 0) : null
+}
+/** A belt laid against a step climbs it, and one laid below the end of another comes down from there. */
+function lean(w: World, x: number, y: number, z: number, f: number): number {
+  const [i, , k] = DIR6[ROT_DIR[f]], a = w.get(x + i, y, z + k), up = w.get(x + i, y + 1, z + k), back = w.get(x - i, y + 1, z - k), BELT = byKey.get('belt')!.id, FULL = new Set(['cube', 'log', 'slab', 'slope', 'stairs'])
+  if (back >> 6 === BELT && (variantOf(back) & 3) === f && w.get(x - i, y, z - k) >> 6 !== BELT) return f | 8
+  if ((up >> 6 === BELT && (variantOf(up) & 3) === f) || (SOLID[a] && FULL.has(defOf(a).shape) && !BOXES.has(defOf(a).key) && soft(up))) return f | 4
+  return f
 }

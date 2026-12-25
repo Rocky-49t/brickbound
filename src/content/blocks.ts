@@ -419,6 +419,11 @@ function machBoxes(d: BlockDef, v: number, mask: number): Box[] {
     for (let i = 0; i < 6; i++) if (mask & (1 << i)) { const b = [a, a, a, e, e, e, t, t], n = i >> 1; if (straight) { b[n] = 0; b[n + 3] = 16 } else if (i & 1) { b[n] = 0; b[n + 3] = a } else { b[n] = e; b[n + 3] = 16 } out.push(b as unknown as Box); if (straight) break }
     return out
   }
+  if (m.key === 'belt' && (v >> 2) & 3) { // a sloped belt, in steps low enough to walk up
+    const key = (d.id << 6) | v, had = built.get(key); if (had) return had
+    const s = tile('belt_side'), t = tile('belt'), up = ((v >> 2) & 3) === 1, out = [0, 1, 2, 3].map((i) => [...rotBox([0, up ? Math.max(0, i * 4 - 3) : Math.max(0, 9 - i * 4), i * 4, 16, Math.min(16, up ? 7 + i * 4 : 19 - i * 4), i * 4 + 4], v & 3), s, t] as unknown as Box)
+    built.set(key, out); return out
+  }
   const bare = !!(mask & BARE) && !!m.loose, key = (d.id << 6) | v | (bare ? 1 << 20 : 0), had = built.get(key)
   if (had) return had
   const swap = m.key === 'hinge' && !!(v & 8)
@@ -633,9 +638,9 @@ export const SIGNAL = new Uint8Array(1024), CURRENT = new Uint8Array(1024), LIQU
   const set = (t: Uint8Array, l: string) => { for (const k of l.split(' ')) t[byKey.get(k)!.id] = 1 }
   for (const b of blocks) if (['button', 'lever', 'door', 'door1', 'trapdoor', 'trapdoor1', 'gate'].includes(b.shape)) SIGNAL[b.id] = 1
   set(SIGNAL, 'lamp lamp_off tnt logic sensor gauge radio sounder piston slider hinge hub coupling winch wheel flap gearbox pump steam_engine combustion_engine motor crusher press saw mixer refinery drill_head helm seat burner headlight rail_switch breech hardpoint shell gun_mount targeting radar sonar camera screen ballast jet_engine belt chute arm keeper')
-  set(CURRENT, 'power_cable motor generator battery solar_panel crusher press saw mixer refinery drill_head pump winch hinge hub piston slider radar sonar arm belt keeper')
+  set(CURRENT, 'power_cable motor generator battery solar_panel crusher press saw mixer refinery drill_head pump winch hinge hub piston slider radar sonar arm belt')
   set(LIQUID, 'pipe tank pump combustion_engine steam_engine refinery burner hinge hub jet_engine')
-  set(TURNS, 'shaft gearbox crank steam_engine combustion_engine motor generator hub wheel rail_truck crusher press saw mixer refinery drill_head pump winch')
+  set(TURNS, 'shaft gearbox crank steam_engine combustion_engine motor generator hub wheel rail_truck crusher press saw mixer refinery drill_head pump winch belt')
 }
 const PIPE = byKey.get('pipe')!.id, WIRE = byKey.get('power_cable')!.id, BUNDLE = byKey.get('cable_bundle')!.id
 /** Does the cable lying on face `f` of a cell carry on in direction `d`? Says where to: 0 no, 1 the same cell, 2 next door, 3 around the outer edge. */

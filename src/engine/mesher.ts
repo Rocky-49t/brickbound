@@ -401,6 +401,7 @@ export function shapeMesh(out: VertexBuf, s: number, x: number, y: number, z: nu
     for (const p of q.reverse()) out.v(p[0], p[1], p[2], 3, hiBits(10 + ((r + 2) & 3), d.side, light, d, v & 1))
     return
   }
+  if (d.key === 'belt' && (v >> 2) & 3) return beltRamp(out, d, v, x, y, z, light)
   const L4 = [0, 0, 0, 0], o = [0, 0, 0], up = sh === 'mach' ? upAxis(d.key, v) : 1
   boxesOf(s, mask).forEach((b, bi) => {
     for (let dir = 0; dir < 6; dir++) {
@@ -409,12 +410,25 @@ export function shapeMesh(out: VertexBuf, s: number, x: number, y: number, z: nu
       if (edge && hidden(dir)) continue
       o[0] = x + b[0]; o[1] = y + b[1]; o[2] = z + b[2]
       if (pos) o[na] += b[na + 3] - b[na]
-      const [t, turn] = sh === 'mach' ? [(b as number[])[dir >> 1 === up ? 7 : 6], 0] : faceTile(s, dir, bi)
+      const [t, turn] = sh === 'mach' ? [(b as number[])[dir >> 1 === up ? 7 : 6], d.key === 'belt' && dir >> 1 === 1 ? v & 1 : 0] : faceTile(s, dir, bi)
       L4.fill(edge || sh === 'farmland' ? max2(light, nl(dir)) : light)
       quad(out, dir, o[0], o[1], o[2], b[ua + 3] - b[ua], b[va + 3] - b[va], NONE, L4, hiBits(dir, t, 0, d, turn) | (sh === 'candle' && bi & 1 || sh === 'mach' && SHINES.has(t) ? 1 << 27 : 0))
     }
   })
   if (sh === 'campfire') { const h = hiBits(4, d.top, light, d, 0, 1) | (1 << 27); sheet(h, 2, 2, 14, 14); sheet(h, 2, 14, 14, 2) }
+}
+
+/** A belt that rises or falls by one block: two rails and the belt between them, all leaning. */
+function beltRamp(out: VertexBuf, d: BlockDef, v: number, x: number, y: number, z: number, light: number) {
+  const r = v & 3, D = ROT_DIR[r], fall = (v >> 2 & 3) === 2, top = 6 + (fall ? (r + 2) & 3 : r), low = 10 + (fall ? r : (r + 2) & 3), side = tile('belt_side'), belt = tile('belt')
+  const p = (u: number, h: number, s: number): number[] => { const Y = y + h + (fall ? 16 - u : u); return D === 0 ? [x + u, Y, z + s] : D === 1 ? [x + 16 - u, Y, z + 16 - s] : D === 4 ? [x + 16 - s, Y, z + u] : [x + s, Y, z + 16 - u] }
+  const L = D === 0 ? 5 : D === 1 ? 4 : D === 4 ? 0 : 1, face = (n: number, t: number, turned: number, ...q: number[][]) => { const h = hiBits(n, t, light, d, turned); for (const c of q) out.v(c[0], c[1], c[2], 3, h) }
+  const bar = (s0: number, s1: number, h0: number, h1: number, t: number) => {
+    face(top, t, t === belt ? r & 1 : 0, p(0, h1, s0), p(0, h1, s1), p(16, h1, s1), p(16, h1, s0)); face(low, side, 0, p(0, h0, s0), p(16, h0, s0), p(16, h0, s1), p(0, h0, s1))
+    face(L, side, 0, p(16, h0, s0), p(0, h0, s0), p(0, h1, s0), p(16, h1, s0)); face(L ^ 1, side, 0, p(0, h0, s1), p(16, h0, s1), p(16, h1, s1), p(0, h1, s1))
+    face(D ^ 1, side, 0, p(0, h0, s0), p(0, h0, s1), p(0, h1, s1), p(0, h1, s0)); face(D, side, 0, p(16, h0, s1), p(16, h0, s0), p(16, h1, s0), p(16, h1, s1))
+  }
+  bar(0, 2, 0, 6, side); bar(14, 16, 0, 6, side); bar(2, 14, 1, 5, belt)
 }
 
 function wedge(out: VertexBuf, s: number, d: BlockDef, v: number, x: number, y: number, z: number, light: number, hidden: (dir: number) => boolean) {

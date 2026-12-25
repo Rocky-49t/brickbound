@@ -89,7 +89,7 @@ export function machineTiles(R: Record<string, Recipe | ((t: Tex) => void)>, { h
   R.jet_hot = nozzle(false); R.jet_hot_on = nozzle(true)
   // moving things about
   R.belt_side = on(plate('#5d6670', false), (t) => { for (let x = 1; x < 16; x += 4) { t.set(x, 11, hex(STEEL)); t.set(x + 1, 11, hex(STEEL)); t.set(x, 12, hex(DARK)); t.set(x + 1, 12, hex(DARK)) } })
-  R.belt = (t) => t.each((x, y) => mul(hex((y + Math.abs(x - 7.5)) % 8 < 2 ? '#8b8f98' : '#33363c'), 0.88 + t.r() * 0.16))
+  R.belt = (t) => t.each((x, y) => mul(hex(y % 4 === 0 ? '#24262b' : '#383b42'), 0.88 + t.r() * 0.16))
   R.chute = on(plate('#7d8894', false), (t) => { for (let i = 0; i < 4; i++) for (let k = -i; k <= i; k++) t.set(7 + k, 11 - i, hex('#e9bd49')); rect(t, 6, 3, 8, 7, hex('#e9bd49')) })
   R.chute_in = on(plate('#7d8894', false), (t) => { rect(t, 2, 2, 13, 13, hex('#1d2026')); frame(t, 1, 1, 14, 14, hex(STEEL)) })
   const heart = (lit: boolean) => on(plate('#3d434c', false), (t: Tex) => { rect(t, 2, 2, 13, 13, hex(lit ? '#1b5a63' : '#20353a')); disc(t, 7.5, 7.5, 5, (d) => (d > 4 ? hex(lit ? '#5fe0d8' : '#35646a') : d > 2 ? hex(lit ? '#1b7a80' : '#24444a') : hex(lit ? '#e8fffb' : '#5b8f94'))) })

@@ -7,6 +7,7 @@ import { early } from '../engine/gen/make'
 import { touched } from '../engine/kept'
 import { BatchBuilder, batchSize, chunkPos, colKey, forBatch, inYard, keyPos, LEGACY, Mod, posKey, World, yardCol, type Batch, type WorldDef } from '../engine/world'
 import { Sim } from '../sim/sim'
+import { Loose } from '../sim/loose'
 import { Fleet } from '../motion/fleet'
 import { hear, Rigs, type Live, type Rig, type RigSave } from '../motion/rigs'
 import { Ties } from '../motion/ties'
@@ -112,6 +113,8 @@ export class Session {
   sim: Sim | null = null
   players = new Map<number, Player>()
   drops = new Map<number, Drop>()
+  /** Where they lie by now. */
+  loose = new Loose()
   /** What has been said here, whispers aside. Everyone keeps it, so it outlives the host. */
   log: Said[] = []
   env: Env = { off: 0, fixed: null, weather: 'clear', locked: false, speed: 1 }
@@ -239,7 +242,7 @@ export class Session {
     this.cast({ t: 'left', pid: p.pid, id: p.id, rec: this.people[p.id] }); this.on.players()
     this.info(`${p.name} left`)
   }
-  private cast(m: unknown, except = 0) { const d = json(m); for (const [pid, r] of this.remotes) if (pid !== except) r.conn.send(d) }
+  cast(m: unknown, except = 0) { const d = json(m); for (const [pid, r] of this.remotes) if (pid !== except) r.conn.send(d) }
   private info(text: string) { this.all({ t: 'chat', kind: 'info', from: '', text }) }
   private note(m: any) { if (m.kind === 'whisper' || m.own) return; this.log.push({ at: Date.now(), from: m.from, text: m.text, kind: m.kind, ...(m.role ? { role: m.role } : {}) }); if (this.log.length > 500) this.log.splice(0, this.log.length - 500); if (this.hosting && m.kind !== 'info') this.touchSave() }
   private pub = (p: Player) => ({ pid: p.pid, id: p.id, name: p.name, role: p.role, admin: p.admin, avatar: p.avatar, held: p.held, gear: p.gear, size: p.size, hp: p.hp, x: p.x, y: p.y, z: p.z, yaw: p.yaw, rig: p.rig, lx: p.lx, ly: p.ly, lz: p.lz, lyaw: p.lyaw })
@@ -345,7 +348,7 @@ export class Session {
   worldMeta(list: [number, Meta | null][]) { this.setMeta(list); this.cast({ t: 'meta', list }); this.touchDirty() }
   /** Host only: something that is saved but is not a building change. */
   touchSave() { if (!this.soft) this.soft = performance.now() }
-  extras(): Extras { const s = this.sim; return { meta: this.meta, people: this.people, mobs: s ? s.saveMobs() : this.mobs, pop: s ? s.savePop() : this.pop, time: hourOf(this.env), rigs: [...this.rigs].map((r) => r.save()), kept: this.kept } }
+  extras(): Extras { const s = this.sim; if (s) this.works.belts.stow(); return { meta: this.meta, people: this.people, mobs: s ? s.saveMobs() : this.mobs, pop: s ? s.savePop() : this.pop, time: hourOf(this.env), rigs: [...this.rigs].map((r) => r.save()), kept: this.kept } }
   /** Host only: to one player, or to everyone (including the host's own game). */
   tell(p: Player, x: any) { if (p.pid === this.pid) this.handle(x); else this.remotes.get(p.pid)?.conn.send(json(x)) }
   all(x: any, except = 0) { this.cast(x, except); if (except !== this.pid) this.handle(x) }
@@ -438,6 +441,7 @@ export class Session {
       case 'aim': return this.works.arms?.aim(p, m)
       case 'fire': return this.works.arms?.mounts.fire(p, m)
       case 'lob': return this.works.arms?.lob(p, m)
+      case 'grab': return this.works.belts.grab(p, Number(m.k))
       case 'mend': { // a wrench on a cracked block
         const k = Number(m.k), A = this.works.arms; if (!A || !Number.isSafeInteger(k)) return; const c = keyPos(k) as [number, number, number], q = this.rigs.real(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5)
         if (Math.hypot(q[0] - p.x, q[1] - p.y - 1, q[2] - p.z) < 14 && A.harm.mend(k)) all({ t: 'puff', x: q[0], y: q[1], z: q[2], k: 'clank' }); return
@@ -608,6 +612,7 @@ export class Session {
       case 'meta': this.setMeta(m.list); return
       case 'rig': { const r = this.rigs.add(m.r); if (m.own !== undefined) r.owner = m.own; if (m.tow !== undefined) r.towed = m.tow; if (m.r.p && !this.mine(r)) { r.heard = []; hear(r, performance.now(), r.p, r.q, r.t) } this.on.yard(); return this.on.act(m) }
       case 'sig': return this.works.hear(m.l)
+      case 'belt': return this.works.belts.hear(m)
       case 'shove': { const r = this.rigs.get(m.id); if (r) this.shove(r, m.v, m.w); return }
       case 'seats': this.seats = new Map(m.l); return this.on.act(m)
       case 'unrig': this.rigs.remove(m.id); this.on.yard(); return

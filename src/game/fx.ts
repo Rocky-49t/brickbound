@@ -14,6 +14,7 @@ import { gunLook, UNIT } from '../weapons/gunlook'
 import { gunId, readGun, type Gun } from '../weapons/guns'
 import { boxGeometry, PX } from '../engine/render/figure'
 import { quadGeometry, type Renderer } from '../engine/render/renderer'
+import { STEP, type Loose } from '../sim/loose'
 import * as S from '../engine/render/shaders'
 import { inYard, keyPos, type World } from '../engine/world'
 import type { Rigs } from '../motion/rigs'
@@ -225,47 +226,23 @@ export function freeMesh(o: THREE.Object3D | null) { if (!o) return; o.removeFro
 const shapes = new Map<string, THREE.BufferGeometry>()
 function gunGeometry(d: Gun) { const id = gunId({ ...d, name: undefined }); let g = shapes.get(id); if (!g) { if (shapes.size > 60) { for (const q of shapes.values()) q.dispose(); shapes.clear() } shapes.set(id, (g = boxGeometry(gunLook(d).boxes.map((b) => ({ b, c: ['', ''] }))))); g.userData.shared = true } return g }
 
-const STEP = 1 / 60
-/** Items lying in the world. Everyone simulates the same throw. */
+/** Draws the items lying in the world, and picks them up. */
 export class DropsView {
-  private v = new Map<number, { o: THREE.Object3D; d: Drop; from: [number, number, number]; rest: boolean; t: number; due: number }>()
+  private v = new Map<number, { o: THREE.Object3D; t: number }>()
   constructor(private r: Renderer, private block: THREE.Material, private model: THREE.Material) {}
-  /** Items lying on things that move. */
-  carried: Carried | null = null
   /** Builds every model anew, after the texture pack changed. */
   redo() { for (const e of this.v.values()) freeMesh(e.o); this.v.clear() }
-  update(dt: number, drops: Map<number, Drop>, w: World, me: { x: number; y: number; z: number }, pid: number, wants: (d: Drop) => boolean, take: (d: number) => void) {
-    const S = w.scale
-    for (const [k, e] of this.v) if (!drops.has(k)) { freeMesh(e.o); this.v.delete(k) }
-    for (const [k, d] of drops) {
-      if (Date.now() - d.at > 300000) { drops.delete(k); continue }
-      let e = this.v.get(k)
-      if (!e) { const o = itemMesh(d.id, this.block, this.model); if (!o) { drops.delete(k); continue } o.scale.setScalar((o.userData.gun ? 0.85 : o.userData.flat ? 0.4 : 0.25) * S); this.r.models.add(o); this.v.set(k, (e = { o, d: { ...d }, from: [d.x, d.y, d.z], rest: false, t: 0, due: 0 })) }
+  update(dt: number, loose: Loose, drops: Map<number, Drop>, S: number, me: { x: number; y: number; z: number }, pid: number, wants: (d: Drop) => boolean, take: (d: number) => void) {
+    for (const [k, e] of this.v) if (!loose.v.has(k)) { freeMesh(e.o); this.v.delete(k) }
+    for (const [k, p] of loose.v) {
+      const q = p.d; let e = this.v.get(k)
+      if (!e) { const o = itemMesh(q.id, this.block, this.model); if (!o) { drops.delete(k); continue } o.scale.setScalar((o.userData.gun ? 0.85 : o.userData.flat ? 0.4 : 0.25) * S); this.r.models.add(o); this.v.set(k, (e = { o, t: 0 })) }
       e.t += dt
-      const q = e.d
-      if (!e.rest) {
-        if (!w.has(Math.floor(q.x), Math.floor(q.z))) continue
-        // Steps of equal length: an item has to come to rest at the same spot for everyone, however fast their computer draws.
-        for (e.due = Math.min(e.due + dt, 0.5); e.due >= STEP && !e.rest; e.due -= STEP) { e.from = [q.x, q.y, q.z]; e.rest = this.slide(q, w, S) }
-      } else if (this.carried?.of(q)) { this.carried.lift(q); if (!this.carried.blocked(q.x, q.y - 0.05, q.z, 0.1 * S, 0.2 * S)) e.rest = false; e.from = [q.x, q.y, q.z] }
-      else if (!overlaps(w, q.x, q.y - 0.05, q.z, 0.1 * S, 0.2 * S) || this.carried?.near(q)) e.rest = false
-      const k1 = e.rest ? 1 : e.due / STEP, at = (a: number, b: number) => a + (b - a) * k1
-      e.o.position.set(at(e.from[0], q.x), at(e.from[1], q.y) + (0.2 + Math.sin(e.t * 2.4) * 0.04) * S, at(e.from[2], q.z)); e.o.rotation.y = e.t * 1.4
+      const k1 = p.rest ? 1 : p.due / STEP, at = (a: number, b: number) => a + (b - a) * k1
+      e.o.position.set(at(p.from[0], q.x), at(p.from[1], q.y) + (0.2 + Math.sin(e.t * 2.4) * 0.04) * S, at(p.from[2], q.z)); e.o.rotation.y = e.t * 1.4
       const dist = Math.hypot(q.x - me.x, q.y - me.y - 0.6 * S, q.z - me.z)
-      if (e.t > (d.by === pid ? 1.6 : 0.5) && dist < 1.5 * S && wants(d)) { e.t = -1; take(k) }
+      if (e.t > (q.by === pid ? 1.6 : 0.5) && dist < 1.5 * S && wants(q)) { e.t = -1; take(k) }
     }
-  }
-  /** A blast sends what lies around flying, the same way for everyone. */
-  push(x: number, y: number, z: number, p: number) { for (const e of this.v.values()) { const d = e.d, a = d.x - x, b = d.y + 0.4 - y, c = d.z - z, l = Math.hypot(a, b, c), far = p * 2.4 + 1; if (l > far) continue; const k = ((1 - l / far) * (4 + p * 2.4)) / (l || 1); d.vx += a * k; d.vy += Math.abs(b) * k + (1 - l / far) * 4; d.vz += c * k; if (e.rest) { e.rest = false; e.from = [d.x, d.y, d.z] } } }
-  /** One step of a thrown item. Returns whether it has come to rest. */
-  private slide(q: Drop, w: World, S: number) {
-    const dt = STEP, from = this.carried?.lift(q)
-    let rest = false
-    const wet = fluidAt(w, q.x, q.y + 0.1 * S, q.z)
-    if (wet) { const [fx, fz] = flowAt(w, q.x, q.y + 0.1, q.z); q.vy += ((fluidAt(w, q.x, q.y + 0.3 * S, q.z) ? 1.6 : 0) * S - q.vy) * Math.min(1, dt * 4); q.vx += (fx * 1.4 * S - q.vx) * Math.min(1, dt * 2); q.vz += (fz * 1.4 * S - q.vz) * Math.min(1, dt * 2) } else q.vy -= 20 * S * dt
-    for (const a of ['x', 'z', 'y'] as const) { const n = { x: q.x, y: q.y, z: q.z }; n[a] += (a === 'x' ? q.vx : a === 'y' ? q.vy : q.vz) * dt; if (!overlaps(w, n.x, n.y, n.z, 0.1 * S, 0.2 * S)) q[a] = n[a]; else if (a === 'y') { if (q.vy < 0) { q.vx *= 0.8; q.vz *= 0.8; if (Math.hypot(q.vx, q.vz) < 0.3) rest = true } q.vy = 0 } else if (a === 'x') q.vx = 0; else q.vz = 0 }
-    if (from && this.carried!.near(q)) { const b = Object.assign(q, { w: 0.2 * S, h: 0.2 * S, ground: false }); this.carried!.land(b, from, dt, 0); if (this.carried!.of(q)) { q.vx *= 0.8; q.vz *= 0.8; return b.ground && Math.hypot(q.vx, q.vz) < 0.3 } }
-    return rest
   }
 }
 /** Wireframe around the block under the crosshair, following its real shape. */

@@ -3,6 +3,8 @@ import { readFine } from '../../src/engine/fine'
 import { BatchBuilder, posKey, World, type WorldDef } from '../../src/engine/world'
 import { Crashes } from '../../src/motion/crash'
 import { Fleet } from '../../src/motion/fleet'
+import { Carried } from '../../src/motion/carry'
+import { Loose } from '../../src/sim/loose'
 import type { Shift } from '../../src/motion/gather'
 import { Physics, loadRapier } from '../../src/motion/physics'
 import { Rigs, type Rig, type RigSave } from '../../src/motion/rigs'
@@ -26,11 +28,17 @@ export async function kit(def: Partial<WorldDef> = {}) {
   const phys = new Physics(w, rigs)
   const s: any = {
     may: () => true, world: w, meta, rigs, env: { locked: false, off: 0, fixed: 12, weather: 'clear', speed: 1 }, game: { rules: { mode: 'creative' } }, players: new Map(), said, log: [],
-    tell: (_: unknown, m: any) => { said.push(m.text) }, all: (m: any) => { if (m.t === 'unrig') rigs.remove(m.id); if (m.t === 'rig') rigs.add(m.r); s.log.push(m) },
-    worldEdit: (b: any) => { w.apply(b); rigs.touched(b); phys.touched(b) }, worldMeta: (l: any) => setMeta(l), touchSave() {}, spill: (id: string, n: number) => s.log.push({ t: 'spill', id, n }),
+    tell: (_: unknown, m: any) => { said.push(m.text) }, all: (m: any) => { if (m.t === 'unrig') rigs.remove(m.id); if (m.t === 'rig') rigs.add(m.r); if (m.t === 'taken') s.drops.delete(m.d); s.log.push(m) }, cast() {}, loose: new Loose(),
+    worldEdit: (b: any) => { w.apply(b); rigs.touched(b); phys.touched(b) }, worldMeta: (l: any) => setMeta(l), touchSave() {}, spill: (id: string, n: number, x = 0, y = -99, z = 0, vx = 0, vy = 0, vz = 0, _by = 0, wear = 0) => {
+      s.log.push({ t: 'spill', id, n }); if (y < 0 || !id) return
+      if (x > 100000) { const r = rigs.at(x, z); if (!r) return; [x, y, z] = r.real(x, y, z) }
+      for (const o of s.drops.values()) if (o.id === id && o.n + n <= 64 && Math.abs(o.x - x) + Math.abs(o.y - y) + Math.abs(o.z - z) < 1.6) { o.n += n; return }
+      const d = ++s.seq; s.drops.set(d, { d, id, n, x, y, z, vx, vy, vz, by: 0, at: Date.now(), ...(wear ? { w: wear } : {}) })
+    }, seq: 0,
     shift(o: { add?: RigSave[]; gone?: number[] }, x: Shift) { const b = x.cells.build(w); for (const r of o.add ?? []) rigs.add(r); yard(); w.apply(b); rigs.touched(b); phys.touched(b); setMeta(x.meta); for (const id of o.gone ?? []) rigs.remove(id); s.log.push({ t: 'shift', ...o }) },
   }
   // Signals, power and movers, for tests that ask for them.
+  s.loose.carried = new Carried(w, rigs)
   const works: Works = (s.works = new Works(s)); s.ties = new Ties(s); s.seats = new Map(); s.ctl = { ...REST }; s.drops = new Map(); s.lightAt = () => 0xf0; s.hosting = true; s.tellSeats = () => {}; s.mine = () => true
   s.crashes = new Crashes(s); s.shove = (r: Rig, v: number[], q: number[]) => { r = rigs.root(r); for (let i = 0; i < 3; i++) { r.v[i] += v[i]; r.w[i] += q[i] } r.still = 0; const h = phys.held.get(r.id); if (h) phys.throw(h) }
   { const e = s.worldEdit, m = s.worldMeta, h = s.shift; s.worldEdit = (b: any) => { e(b); works.change(b) }; s.worldMeta = (l: any) => { m(l); works.meta(l) }; s.shift = (o: any, x: Shift) => { const b = x.cells.build(w); works.moved(x.to); h(o, x); works.change(b); works.meta(x.meta); works.arrived() } }

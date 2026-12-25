@@ -1,6 +1,7 @@
 import { boxesOf, connectMask, defOf, DIR6, HUE, noseOf, noseState, pinOf, pinState, rotateState, SIGNAL, SOLID, stateOf, variantOf } from '../content/blocks'
 import { COLORS } from '../content/flags'
 import { machineOf } from '../content/machines'
+import { BELT, formOf } from '../factory/belts'
 import { BatchBuilder, keyPos, posKey } from '../engine/world'
 import { bond, DIR, gather, loose, MOST, setBond } from '../motion/gather'
 import { groupOf, MOVERS, moverDir } from '../motion/groups'
@@ -31,7 +32,7 @@ import { copyRig } from '../works/copies'
 import { copyRegion, SKIP, type Clip } from './editor/ops'
 
 /** Machines whose window only opens with an empty hand or the wrench, so that one can build on them. */
-const QUIET = new Set(['shaft', 'pipe', 'power_cable', 'cable_bundle', 'gearbox', 'wheel', 'flap', 'battery', 'solar_panel', 'tank', 'generator', 'motor', 'rail_truck', 'burner', 'coupling', 'plow', 'steam_engine', 'combustion_engine', 'headlight'])
+const QUIET = new Set(['shaft', 'pipe', 'power_cable', 'cable_bundle', 'gearbox', 'wheel', 'flap', 'battery', 'solar_panel', 'tank', 'generator', 'motor', 'rail_truck', 'burner', 'coupling', 'plow', 'steam_engine', 'combustion_engine', 'headlight', 'belt', 'chute'])
 /** What a cable of each color looks like while it carries a signal. */
 export const HUES = COLORS.map((c) => { const n = parseInt(c.hex.slice(1), 16), up = (v: number) => Math.round(v + (255 - v) * (c.key === 'black' || c.key === 'gray' ? 0.5 : 0.22)); return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((v) => up(v).toString(16).padStart(2, '0')).join('') })
 export interface View { title: string; lines: { name: string; value: string; part?: number }[]; notes: Survey['notes'] }
@@ -63,23 +64,29 @@ export class Workshop {
     if (!FORMS[key] && key !== 'logic' && key !== 'sensor' && key !== 'helm' && key !== 'rail_switch' && key !== 'blueprint_table') return false
     if (!sure && QUIET.has(key) && this.g.inv.held) return false
     if (!sure && key === 'crank') return false
+    if (!sure && key === 'belt' && this.s.works.belts.loaded(k)) { this.s.send({ t: 'grab', k }); sound.ui('pop'); this.g.swing(); return true }
     if (key === 'rail_switch') { if (sure || this.g.inv.held) return false; this.s.send({ t: 'use', x: h.x, y: h.y, z: h.z }); return true }
     if (!sure && key === 'coupling') { this.s.send({ t: 'use', x: h.x, y: h.y, z: h.z }); return true }
     if (!this.s.can) { toast('Only builders can change this'); return true }
     if (key === 'headlight' && !sure) return false
     hud.machine = { k, key, x: h.x, y: h.y, z: h.z }; this.g.open('machine'); sound.ui('click'); this.outline(); return true
   }
-  cfg(k: number): Cfg { return this.s.meta.get(this.whole(k))?.cfg ?? {} }
+  cfg(k: number): Cfg { const c = this.s.meta.get(this.whole(k))?.cfg ?? {}, s = this.w.get(...keyPos(k)); return s >> 6 === BELT && formOf(s) ? { ...c, form: String(formOf(s)) } : c }
   /** The breech that counts of the four that close a wide tube. */
   private whole(k: number) { const p = keyPos(k); if (defOf(this.w.get(...p)).key !== 'breech') return k; const b = barrelOf(this.w, ...p); return 'main' in b ? b.main : k }
   /** Writes settings down. Those that are left at their usual value are not kept. */
+  /** All of a belt runs at one speed; how a piece of it leans belongs to the block. */
+  private saveBelt(k: number, c: Cfg) {
+    if ('form' in c) { const p = keyPos(k), s = this.w.get(...p), b = new BatchBuilder(this.w); b.set(...p, (s & ~12) | (Number(c.form ?? 0) << 2)); this.g.commit(b.build(this.w), 'turn') }
+    if ('speed' in c) this.g.commit(new Map(), 'settings', this.s.works.belts.whole(k).map((q) => { const { cfg, ...rest } = this.s.meta.get(q) ?? {}, n: Cfg = { ...cfg, speed: c.speed }; if (c.speed === undefined) delete n.speed; return [q, Object.keys(n).length ? { ...rest, cfg: n } : Object.keys(rest).length ? rest : null] }))
+  }
   /** Screens that make up one picture have one setting. */
   private saveScreens(k: number, c: Cfg) {
     const cells = this.g.screens.joined(k).cells, n: Cfg = { ...this.g.screens.cfg(cells) }; for (const [q, v] of Object.entries(c)) if (v === undefined || v === '') delete n[q]; else n[q] = v
     this.g.commit(new Map(), 'settings', cells.map((q) => { const { cfg: _, ...rest } = this.s.meta.get(q) ?? {}; return [q, Object.keys(n).length ? { ...rest, cfg: n } : Object.keys(rest).length ? rest : null] }))
   }
   save(k: number, c: Cfg) {
-    k = this.whole(k); if (defOf(this.w.get(...keyPos(k))).key === 'screen') return this.saveScreens(k, c)
+    k = this.whole(k); if (defOf(this.w.get(...keyPos(k))).key === 'screen') return this.saveScreens(k, c); if (this.w.get(...keyPos(k)) >> 6 === BELT) return this.saveBelt(k, c)
     const m = this.s.meta.get(k), n: Cfg = { ...m?.cfg }; for (const [q, v] of Object.entries(c)) if (v === undefined || v === '') delete n[q]; else n[q] = v
     const { cfg: _, ...rest } = m ?? {}, out: Meta | null = Object.keys(n).length ? { ...rest, cfg: n } : Object.keys(rest).length ? rest : null
     this.g.commit(new Map(), 'settings', [[k, out]]); this.judged = null; this.outline()
@@ -201,6 +208,8 @@ export class Workshop {
     else if (d.key === 'rail_switch') n = stateOf(d.id, (v & 3) === 3 ? (v & ~3) ^ 8 : v + 1)
     else if (d.key === 'logic') { let i = noseOf(v); for (let j = 0; j < 6; j++) { i = (i + 1) % 6; if (i >> 1 !== (v & 7) >> 1) { const q = noseState(v, i); if (q !== v) { n = stateOf(d.id, q); break } } } }
     else if (d.key === 'hinge') { const p = pinOf(v), f = v & 7, q = pinState(f, [0, 1, 2].find((a) => a !== p && a !== f >> 1) ?? p); n = q !== v && (v & 8) === 0 ? stateOf(d.id, q) : stateOf(d.id, (f + 1) % 6) }
+    else if (d.key === 'chute') n = stateOf(d.id, (v & ~7) | [1, 3, 3, 4, 5, 0][v & 7])
+    else if (d.key === 'belt' && this.g.p.crouch) n = s & 8 ? s & ~12 : s + 4
     else if (m?.turns === 'dir') n = stateOf(d.id, (v & ~7) | ((v & 7) + 1) % 6)
     else if (m?.turns === 'axis') n = stateOf(d.id, (v & ~3) | ((v & 3) + 1) % 3)
     else n = rotateState(s)

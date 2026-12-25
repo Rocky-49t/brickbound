@@ -86,7 +86,10 @@ export class Shop {
     const had = S.meta.get(k), open = sim.busy(...p), m: Meta = { ...had, items: had?.items ? [...had.items] : new Array(MILL).fill(null) }, it = m.items!
     // The chest in front of it is for what comes out. With only one chest beside it, that one is for both.
     const boxes = open ? [] : this.boxes(p), f = DIR6[ROT_DIR[variantOf(this.w.get(...p)) & 3]], isFront = (b: V3) => b[0] === p[0] + f[0] && b[1] === p[1] && b[2] === p[2] + f[2], from = boxes.length > 1 ? boxes.filter((b) => !isFront(b)) : boxes, to = [...boxes].sort((a, b) => +isFront(b) - +isFront(a)); let moved = false
-    for (let i = MILL_IN; i < MILL; i++) { const e = it[i]; if (e && to.length) { const left = this.store(to.length > 1 && !isFront(to[0]) ? to.filter((b) => !this.gave(b, k)) : to, e[0], e[1]); if (left !== e[1]) { it[i] = left ? [e[0], left] : null; moved = true } } }
+    // A belt that leads away from its front takes everything.
+    const fd = ROT_DIR[variantOf(this.w.get(...p)) & 3], way = open ? null : this.works.belts.route(posKey(p[0] + f[0], p[1], p[2] + f[2])), away = !!way && way.d !== (fd ^ 1)
+    if (away) for (let i = MILL_IN; i < MILL; i++) { const e = it[i]; if (e) { const left = this.onto(p, fd, e[0], e[1]); if (left !== e[1]) { it[i] = left ? [e[0], left] : null; moved = true } } }
+    for (let i = MILL_IN; i < MILL; i++) { const e = it[i]; if (e && to.length && !away) { const left = this.store(to.length > 1 && !isFront(to[0]) ? to.filter((b) => !this.gave(b, k)) : to, e[0], e[1]); if (left !== e[1]) { it[i] = left ? [e[0], left] : null; moved = true } } }
     let r = pick(key, it)
     if ((!r || r.in.some(([q, n]) => have(it, q, 0, MILL_IN) < n * 2)) && from.length && (this.pull.get(k) ?? 0) < this.now) { this.pull.set(k, this.now + 0.4); if (this.fetch(key, it, from, k)) { moved = true; r = pick(key, it) } }
     const tanks = r?.drink ? this.tanks(k) : undefined, ready = !!r && fits(r, it) && (!r.drink || tanks!.has(...r.drink)) && (!r.pour || tanks!.room(...r.pour)), share = this.works.power.share(k)
@@ -95,6 +98,8 @@ export class Shop {
     if (moved) S.worldMeta([[k, m]]); else if (m.cook !== had?.cook) S.meta.set(k, m)
     return ready
   }
+  /** Puts what a machine made on the belt or into the chute in front of it. */
+  private onto(p: V3, d: number, id: string, n: number) { const q: V3 = [p[0] + DIR6[d][0], p[1] + DIR6[d][1], p[2] + DIR6[d][2]]; return this.works.belts.accept(q, id, n, 0, d ^ 1) }
   private from = new Map<number, number>()
   private gave(b: V3, k: number) { return this.from.get(posKey(...b)) === k }
   /** Takes what the first thing it could make needs. */
@@ -162,7 +167,7 @@ export class Shop {
     if (n <= SMALL * 3) for (const q of fam) { const c = R.of(q); for (const key of ['chest', 'chest2', 'barrel']) for (const i of c.list(key)) l.push(c.pos(i)) }
     return l
   }
-  private keep(k: number, p: V3, loot: [string, number][], at: V3) { const h = loot.length ? this.hold(k, p) : []; for (const [id, n] of loot) { const left = this.store(h, id, n); if (left) this.s.spill(id, left, at[0], at[1], at[2], (Math.random() - 0.5) * 2, 1.5, (Math.random() - 0.5) * 2) } }
+  private keep(k: number, p: V3, loot: [string, number][], at: V3) { const h = loot.length ? this.hold(k, p) : []; for (const [id, n] of loot) { let left = this.store(h, id, n); for (let d = 0; d < 6 && left; d++) left = this.onto(p, d, id, left); if (left) this.s.spill(id, left, at[0], at[1], at[2], (Math.random() - 0.5) * 2, 1.5, (Math.random() - 0.5) * 2) } }
   /** Cells of the land right in front of one side of a machine. */
   private ahead(p: V3, d: V3, r: Rig | null, reach = 0.55): V3[] {
     if (!r) return [add(p, d)]

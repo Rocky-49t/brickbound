@@ -162,6 +162,9 @@ layout(location = 0) in uvec4 fine;
 layout(location = 0) in uvec2 data;
 #endif
 out vec3 vUv; out vec3 vWorld; out vec3 vLight; flat out vec3 vN; flat out uint vFlag;
+#ifdef MANY
+in mat4 instanceMatrix; in vec2 lit2; flat out vec2 vLit;
+#endif
 #ifdef BODY
 out vec3 vAt; flat out vec3 vNl; uniform vec2 uBody;
 #endif
@@ -180,6 +183,9 @@ void main() {
   vNl = vN; vAt = p; p = swayed(p, p, (data.y >> 25) & 3u); // everything that must not swim over the blocks is worked out in their own grid
   #endif
   #if defined(ITEM) || defined(BODY)
+  #ifdef MANY
+  vN = mat3(instanceMatrix) * vN; vLit = lit2;
+  #endif
   vN = normalize(mat3(modelMatrix) * vN);
   #endif
   #ifdef FINE
@@ -208,6 +214,9 @@ void main() {
     vFlag = (vFlag & 7u) | 64u;
     vUv.z += float((int(uTime * 13.0) + int(ao) * 2) & 7);
   }
+  #ifdef MANY
+  p = (instanceMatrix * vec4(p, 1.0)).xyz;
+  #endif
   vec4 w = modelMatrix * vec4(p, 1.0);
   #ifdef BODY
   vLight.x *= uBody.x; vLight.y = max(vLight.y, uBody.y);
@@ -244,6 +253,12 @@ void main() {
 }`
 export const CHUNK_FS = /* glsl */ `
 ${COMMON}
+#ifdef MANY
+flat in vec2 vLit;
+#define HELDLIGHT vLit
+#else
+#define HELDLIGHT uHeldLight
+#endif
 uniform sampler2DArray uTiles, uTint;
 uniform float uAlpha;
 uniform vec2 uHeldLight;
@@ -347,7 +362,7 @@ void main() {
   #endif
   vec3 light = vLight;
   #ifdef ITEM
-  light = vec3(uHeldLight, 1.0);
+  light = vec3(HELDLIGHT, 1.0);
   #endif
   vec3 c;
   if (kind == 3u) { // lava: slow bright veins

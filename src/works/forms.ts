@@ -7,7 +7,8 @@ export type Field = { id: string; name: string; when?: (c: Cfg) => boolean } & (
   | { type: 'num'; min: number; max: number; step?: number; unit?: string; def: number | ((c: Cfg) => number) }
   | { type: 'yes'; def: boolean }
   | { type: 'text'; def: string; hint?: string; most?: number }
-  | { type: 'item'; hint?: string })
+  | { type: 'item'; hint?: string }
+  | { type: 'items' })
 export interface Form { text: string; fields: Field[] }
 const yn = (id: string, name: string, auto: string, yes: string, no: string): Field => ({ id, name, type: 'pick', def: '', of: [['', auto], ['yes', yes], ['no', no]] })
 const spins = (c: Cfg) => !c.mode || c.mode === 'spin'
@@ -61,6 +62,8 @@ export const FORMS: Record<string, Form> = {
     { id: 'mobs', name: 'Creatures that attack', type: 'yes', def: true }, { id: 'animals', name: 'Other wild creatures', type: 'yes', def: false }, { id: 'people', name: 'Players', type: 'yes', def: false }, { id: 'craft', name: 'Vehicles with someone in them', type: 'yes', def: false }, { id: 'shells', name: 'Shells, bombs and missiles that come closer', type: 'yes', def: false },
     { id: 'spare', name: 'Spares these players', type: 'text', def: '', hint: 'Names with commas between them', most: 200 }, { id: 'range', name: 'Sees as far as', type: 'num', min: 8, max: 160, step: 4, unit: 'blocks', def: 40 }, { id: 'keep', name: 'Works', type: 'pick', def: '', of: [['', 'by itself'], ['sig', 'only while a signal is on']] }] },
   shell: { text: 'A shell that lies there. A signal sets it off; a mine does that by itself when something comes near.', fields: [] },
+  belt: { text: 'Carries things along, into whatever stands at its end, and out of a chest or a machine behind it. It turns with a shaft or with current, and passes both on to the next belt. A signal of 0 stops it.', fields: [{ id: 'form', name: 'This piece', type: 'pick', def: '', of: [['', 'runs level'], ['1', 'rises by a block'], ['2', 'comes down by a block']] }, { id: 'speed', name: 'Speed of all of it', type: 'num', min: 0.5, max: 8, step: 0.5, unit: 'blocks a second', def: 2 }] },
+  chute: { text: 'Takes things out of what is at its wide end: a chest, a machine, a belt or the ground. They fall out of the narrow end, into whatever is there. It needs no power. A signal of 0 shuts it.', fields: [{ id: 'but', name: 'Lets through', type: 'pick', def: '', of: [['', 'only these, or everything'], ['yes', 'everything but these']] }, { id: 'only', name: 'These', type: 'items' }] },
   crank: { text: 'Hold the right mouse button to turn it.', fields: [] },
 }
 /** Outputs with names of their own, besides the plain one. */

@@ -50,6 +50,7 @@ function sweep(b: Body, bs: AABB[], axis: 0 | 1 | 2, d: number): number {
 /** Moves a body with collision; climbs ledges up to `step` when grounded, and scrapes over an edge up to `lip` above the feet in mid-air. */
 export function moveBody(w: World, b: Body, dt: number, step: number, sneak = false, lip = 0) {
   let dx = b.vx * dt, dz = b.vz * dt
+  if (w.flow && b.ground) { const f = w.flow(b.x, b.y, b.z); if (f) { dx += f[0] * dt; dz += f[1] * dt } }
   const dy = b.vy * dt, r = b.w / 2
   const near = (up: number) => solidsIn(w, b.x - r - Math.abs(dx), b.y + Math.min(0, dy) - 0.1, b.z - r - Math.abs(dz), b.x + r + Math.abs(dx), b.y + b.h + Math.max(0, dy) + up, b.z + r + Math.abs(dz))
   if (sneak && b.ground) { // hold back from ledges

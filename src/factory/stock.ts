@@ -1,8 +1,11 @@
-import { CHESTS, defOf, DIR6 } from '../content/blocks'
+import { CHESTS, chestTwin, defOf, DIR6, MILLS } from '../content/blocks'
 import { posKey } from '../engine/world'
 import type { V3 } from '../motion/math'
+import { fuelOf, SMELT } from '../game/items'
+import { accepts } from '../game/recipes'
 import type { Slots } from '../net/codec'
 import type { Session } from '../net/session'
+import { MAKES, MILL_IN } from '../works/makes'
 import { SMALL } from '../works/power'
 import { gives, mostIn, roomIn, takes } from './slots'
 
@@ -21,6 +24,16 @@ export function store(s: Session, boxes: Iterable<V3>, id: string, n: number, we
     if (any) s.sim!.restock(...b, it)
   }
   return n
+}
+/** Hands something to a container the way a belt or an arm does: a machine takes only what it can use, one place for each kind, and fuel goes under the furnace. */
+export function feed(s: Session, p: V3, id: string, n: number, wear = 0): number {
+  const key = defOf(s.world.get(...p)).key, it = s.sim?.stock(...p)?.slice(); if (!it) return n
+  if (!MILLS.has(key) && !key.startsWith('furnace')) { const t = chestTwin(s.world.get, ...p); return store(s, t ? [p, t] : [p], id, n, wear) }
+  let i: number
+  if (key.startsWith('furnace')) { i = SMELT[id] ? 0 : fuelOf(id) ? 1 : -1; if (i < 0 || (it[i] && it[i]![0] !== id)) return n }
+  else { if (!MAKES[key]?.some((r) => r.in.some(([q]) => accepts(q, id)))) return n; i = it.findIndex((e, j) => j < MILL_IN && e?.[0] === id); if (i < 0) i = it.findIndex((e, j) => j < MILL_IN && !e); if (i < 0) return n }
+  const had = it[i]?.[1] ?? 0, g = Math.min(n, mostIn(key, id) - had); if (g <= 0) return n
+  it[i] = [id, had + g]; s.sim!.restock(...p, it); return n - g
 }
 /** Takes up to `n` of what is asked for out of these containers. Says what it got. */
 export function pull(s: Session, boxes: Iterable<V3>, want: (id: string) => boolean, n = 1, any = false): [string, number, number?] | null {

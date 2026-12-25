@@ -90,6 +90,7 @@ const SHAPES: Record<string, () => Shape> = {
   spoke: () => { const o = shape(); hoop(o, 7.9, 6.7, -1.4, 1.6, STEEL, M, 24); hoop(o, 8.4, 7.9, 0.8, 1.6, STEEL, M, 24); hoop(o, 6.8, 5.9, -1, 1.2, RED, M, 24); ring(o, 12, 1.6, 6.1, 0.7, -0.6, 0.7, RED, M); drum(o, 1.9, -1.6, 1.8, RED, M, 12); drum(o, 0.9, -1.9, 2.4, STEEL, M, 8); boxes(o, [[-1, -6.2, -3, 1.3, -4.2, 3, RED, M], [-0.8, 0, -0.9, 1.4, 4.6, 0.9, RED, M]]); return o },
   cart: () => { const o = shape(); hoop(o, 8, 7.4, -1.6, 1.6, DARK, M, 20); hoop(o, 7.5, 6, -1.4, 1.4, WOOD, 0, 20); ring(o, 10, 1.6, 6.2, 1, -0.8, 0.8, '#a27d50', 0); drum(o, 2, -2.4, 2.4, '#6e5133', 0, 12); return drum(o, 0.9, -2.9, 2.9, DARK, M, 8) },
   roller: () => { const o = shape(); drum(o, 6.4, -3, 3, DARK, M, 16); drum(o, 4.2, -3.3, 3.3, STEEL, M, 12); drum(o, 1.6, -3.8, 3.8, BRASS, M, 8); return ring(o, 6, 2, 3.8, 1, -3.5, 3.5, DARK, M) },
+  rib: () => boxes(shape(), [0, 1, 2].flatMap((i) => [[-1.9 * i - 1.9, 0, -i * 0.9 - 0.6, -1.9 * i, 0.35, -i * 0.9 + 0.6, '#8d939d'], [1.9 * i, 0, -i * 0.9 - 0.6, 1.9 * i + 1.9, 0.35, -i * 0.9 + 0.6, '#8d939d']] as ABox[])),
   link: () => boxes(shape(), [[-3.6, 0, -1.8, 3.6, 0.9, 1.8, '#3a3f47', M], [-3.6, 0.9, -0.5, 3.6, 1.7, 0.5, '#565e69', M]]),
   rail: () => { const o = shape(); drum(o, 5, -1, 1, STEEL, M, 16); drum(o, 5.8, 0.6, 1.2, STEEL, M, 16); drum(o, 1.4, -1.5, 1.6, DARK, M, 8); return ring(o, 4, 1.4, 4.6, 0.9, -1.2, 1.3, DARK, M) },
   dish: () => boxes(shape(), [[-7, -3, -0.5, 7, 5, 0.6, '#c2cbd3'], ...[-5, -1, 3].flatMap((x) => [[x, -2, 0.55, x + 2.6, 0, 0.75, '#59616c'], [x, 1, 0.55, x + 2.6, 3.6, 0.75, '#59616c']] as [number, number, number, number, number, number, string][]), [-8, -2.4, 0.4, -6.6, 4.4, 1.6, '#aab4be'], [6.6, -2.4, 0.4, 8, 4.4, 1.6, '#aab4be'], [-1, -4, -2, 1, 1, -0.5, '#3a4149'], [-1.2, -0.4, 0.8, 1.2, 1.6, 3.8, '#e0564f']]),
@@ -137,7 +138,7 @@ const SHAPES: Record<string, () => Shape> = {
 const geometry = (o: Shape) => { const g = new THREE.BufferGeometry(); for (const [n, l, k] of [['position', o.pos, 3], ['normal', o.nor, 3], ['color', o.col, 3], ['cell', o.cell, 4]] as const) g.setAttribute(n, new THREE.Float32BufferAttribute(l, k)); return g }
 
 /** Many copies of one shape, drawn together. */
-class Many {
+export class Many {
   mesh: THREE.InstancedMesh; n = 0
   private lit: THREE.InstancedBufferAttribute; private room = 32
   constructor(private g: THREE.BufferGeometry, private mat: THREE.Material, private into: THREE.Object3D, private plain = false) { this.mesh = this.make(); this.lit = this.g.getAttribute('lit2') as THREE.InstancedBufferAttribute }

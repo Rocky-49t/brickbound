@@ -1,4 +1,4 @@
-import { B, CURRENT, defOf, DIR6, LIQUID, SOLID, TURNS, variantOf } from '../content/blocks'
+import { B, CURRENT, defOf, DIR6, LIQUID, ROT_DIR, SOLID, TURNS, variantOf } from '../content/blocks'
 import { keyPos, posKey, type Batch, type World } from '../engine/world'
 import { forBatch } from '../engine/world'
 import { flowAt, fluidAt } from '../engine/physics'
@@ -11,7 +11,7 @@ const FLAG = [TURNS, CURRENT, LIQUID]
 /** Units an engine gives at full power. */
 export const GIVES: Record<string, number> = { crank: 5, steam_engine: 160, combustion_engine: 100, motor: 60 }
 /** Units a machine needs while it works. */
-export const NEEDS: Record<string, number> = { crusher: 24, press: 20, saw: 20, mixer: 16, refinery: 20, drill_head: 25, pump: 8, winch: 24, generator: 60, radar: 8, sonar: 5 }
+export const NEEDS: Record<string, number> = { crusher: 24, press: 20, saw: 20, mixer: 16, refinery: 20, drill_head: 25, pump: 8, winch: 24, generator: 60, radar: 8, sonar: 5, belt: 0.5, arm: 6 }
 /** Seconds of work at full power: a piece of coal in a steam engine, a bucket of fuel in a combustion engine. */
 export const COAL = 80, BUCKET = 90, /** And in a jet engine. */ GULP = 30
 /** What a tank and a battery hold: buckets, and units times seconds. */
@@ -92,6 +92,8 @@ export class Power {
         this.join(n, q, t, Math.max(0.0625, Math.min(16, e))); list.push(q)
       }
       for (let d = 0; d < 6; d++) go(x + DIR6[d][0], y + DIR6[d][1], z + DIR6[d][2], d)
+      // Belts pass it on up and down their slopes.
+      if (key === 'belt') for (const [X, Y, Z, d] of leaning(w, x, y, z, s)) go(X, Y, Z, d)
       // Across a mover to what it carries, and back.
       if (MOVES.has(key)) for (const r of this.h.rigs.map.values()) if (r.at === k) { const p = r.cfg.plate as number | undefined; if (p !== undefined) go(...keyPos(p), Math.min(5, variantOf(s) & 7)) }
       const r = this.h.rigs.at(x, z); if (r?.at && r.cfg.plate === k) { const p = keyPos(r.at); go(...p, Math.min(5, variantOf(w.get(...p)) & 7) ^ 1) }
@@ -101,8 +103,9 @@ export class Power {
   /** Takes nets apart that a change could have joined or cut. */
   change(b: Batch) {
     let n = 0
-    forBatch(b, (x, y, z) => {
+    forBatch(b, (x, y, z, s) => {
       if (n++ > 20000) return
+      if (s >> 6 === BELT) for (const [X, Y, Z] of leaning(this.h.world, x, y, z, s)) for (const kind of [0, 1] as Kind[]) { const e = this.nets[kind].get(posKey(X, Y, Z)); if (e) this.drop(e) }
       for (const kind of [0, 1, 2] as Kind[]) { if (!this.nets[kind].size) continue; for (let d = -1; d < 6; d++) { const q = d < 0 ? posKey(x, y, z) : posKey(x + DIR6[d][0], y + DIR6[d][1], z + DIR6[d][2]), e = this.nets[kind].get(q); if (e) this.drop(e) } }
     })
   }
@@ -219,6 +222,14 @@ export class Power {
 const RANK: Record<string, number> = { crank: 0, steam_engine: 1, combustion_engine: 2, motor: 3 }
 /** The side a gearbox turns faster, or −1. */
 export const sideOf = (v: unknown) => (v === undefined || v === '' ? -1 : Number(v))
+/** The belts that a belt meets one step up or down. */
+function leaning(w: World, x: number, y: number, z: number, s: number): [number, number, number, number][] {
+  const out: [number, number, number, number][] = [], end = (q: number): number => { const f = (variantOf(q) >> 2) & 3, d = ROT_DIR[variantOf(q) & 3]; return f === 1 ? d : f === 2 ? d ^ 1 : -1 }, up = end(s)
+  if (up >= 0) out.push([x + DIR6[up][0], y + 1, z + DIR6[up][2], up])
+  for (const d of [0, 1, 4, 5]) { const X = x + DIR6[d][0], Z = z + DIR6[d][2], q = w.get(X, y - 1, Z); if (q >> 6 === BELT && end(q) === (d ^ 1)) out.push([X, y - 1, Z, d]) }
+  return out
+}
+const BELT = B.belt >> 6
 const NOCFG: Cfg = {}, PLAIN = new Set(['shaft', 'pipe', 'power_cable', 'gearbox']), MOVES = new Set(['hinge', 'hub', 'piston', 'slider'])
 const EMPTYNET: PNet = { id: 0, kind: 2, cells: new Map(), parts: [], whole: 0, give: 0, need: 0, ratio: 1, speed: 0 }
 const NORIG = { id: 0, parent: 0 } as Rig
