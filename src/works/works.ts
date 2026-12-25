@@ -1,6 +1,6 @@
 import { B, blocks, chestTwin, defOf, DIR6, FLUID, SOLID, variantOf } from '../content/blocks'
 import { BatchBuilder, inYard, keyPos, posKey, type Batch } from '../engine/world'
-import { Drive, LIFT, REST } from '../motion/drive'
+import { Drive, LIFT, REST, type Ctl } from '../motion/drive'
 import { floorAt } from '../motion/land'
 import { Arms } from '../weapons/arms'
 import { follow } from '../motion/rails'
@@ -17,6 +17,7 @@ import { Drafts } from './plans'
 import { BURNS, CHARGE, GULP, NEEDS, Power, SMALL, stream, TANK, type Host, type PNet } from './power'
 import { Shop } from './shop'
 import { HELM, Signals } from './signals'
+import { Autopilot, type Auto } from '../motion/autopilot'
 
 /** Numbers told next to a block's own value: what it is busy with, and whether somebody turns it by hand. */
 /** The front wheels of something that is towed turn to where the one ahead of it goes. */
@@ -179,10 +180,12 @@ export class Works {
       if (own && !this.mine.has(r.id)) { this.mine.add(r.id); d.hull.fill(L.wet, r); d.take(L.heat) } else if (!own) this.mine.delete(r.id)
       if (own) {
         const by = r.towed ? R.get(r.towed) : undefined; d.ctl = by ? { ...REST, steer: follows(d, by, this.drives.get(by.id)?.fwd ?? [0, 0, -1]), brake: by.live.driver ? Math.max(0, by.live.brake) : 1 } : r.owner === S.pid && r.owner ? S.ctl : { ...REST }
-        // Signals at the helm steer it, with or without somebody in it.
-        const h = d.helm; if (h) { const at = (q: string) => this.val(h.k + HELM[q]), g = at('gas'), st = at('steer'), li = at('lift'), br = at('brake'); if (g !== undefined || st !== undefined || li !== undefined || br !== undefined) { const c = d.ctl; d.ctl = { ...c, driver: c.driver || g !== undefined, gas: g !== undefined ? g / 100 : c.gas, steer: st !== undefined ? st / 100 : c.steer, up: li !== undefined ? li / 100 : c.up, brake: br !== undefined ? Math.max(0, br / 100) : c.driver ? c.brake : 0 } } }
+        const A = r.cfg.auto as Auto | undefined; if (A?.on && !by) d.ctl = this.steers(r, d, A, dt); else this.autos.delete(r.id)
+        // Signals at the helm steer it, with or without somebody in it. One that is off leaves it to the driver.
+        const h = d.helm; if (h) { const c0 = d.ctl.driver, at = (q: string) => { const v = this.val(h.k + HELM[q]); return v === 0 && c0 ? undefined : v }, g = at('gas'), st = at('steer'), li = at('lift'), br = at('brake'); if (g !== undefined || st !== undefined || li !== undefined || br !== undefined) { const c = d.ctl; d.ctl = { ...c, driver: c.driver || g !== undefined, gas: g !== undefined ? g / 100 : c.gas, steer: st !== undefined ? st / 100 : c.steer, up: li !== undefined ? li / 100 : c.up, brake: br !== undefined ? Math.max(0, br / 100) : c.driver ? c.brake : 0 } } }
         const c = d.ctl; L.gas = c.gas; L.steer = c.steer; L.up = c.up; L.brake = c.brake; L.driver = c.driver; L.roll = d.cmd[1]; L.pitch = d.cmd[0]; L.yaw = d.cmd[2]; L.heat = d.heat; L.wet = d.hull.water
       } else { d.ctl = { gas: L.gas, steer: L.steer, up: L.up, roll: 0, brake: L.brake, aim: null, driver: L.driver }; d.heat = L.heat; if (Math.abs(d.hull.water - L.wet) > 0.4) d.hull.fill(L.wet, r) }
+      if (S.hosting && d.helm) this.told(r, d.helm.k)
       d.demand(); if (this.signals && L.driver && d.wants.size) this.crew(d)
       if (!own || r.still >= 1.5) this.guess(d, dt, Math.hypot(m[0] - e[0], m[1] - e[1], m[2] - e[2]) < 90)
       if (d.jets.length) { if (!own) for (const j of d.jets) j.burn += clamp(j.want * this.got(j.k) - j.burn, -dt * 1.6, dt); if (this.signals) for (const j of d.jets) { if (!this.free && j.burn > 0.01) this.power.sip(j.k, (j.burn * dt) / GULP); const p = keyPos(j.k); this.signals.lit(p, S.world.get(...p), j.burn > (S.world.get(...p) & ON.dir ? 0.03 : 0.08)) } }
@@ -192,6 +195,32 @@ export class Works {
     this.powerT += dt; if (this.powerT >= 0.05) { this.power.step(Math.min(0.25, this.powerT)); this.powerT = 0 }
     S.ties.update(dt)
     if (this.signals) { for (const [k, t] of this.hands) if (t <= dt) this.hand(k, false); else this.hands.set(k, t - dt); this.pop(dt); this.signals.step(dt); this.shop!.step(dt); this.drafts.step(dt); this.hubs(dt); this.arms!.step(Math.min(dt, 0.25)); this.scopes.step(dt); this.movers!.step(Math.min(dt, 0.1)) }
+  }
+  // ------------------------------------------------------------ autopilots
+  autos = new Map<number, { p: Autopilot; steer: boolean; up: boolean; gas: boolean }>(); private autoSig = new Map<number, boolean>()
+  /** Changes what an autopilot is told, and lets everybody know. */
+  setAuto(r: Rig, a: Auto) { r.cfg = { ...r.cfg, auto: a }; this.s.send({ t: 'rig', op: 'cfg', id: r.id, cfg: { auto: a } }) }
+  /** Switches it on or off. Without a route it keeps the course, the height and the speed of this moment. */
+  switchAuto(r: Rig, on: boolean, o: Auto = {}) {
+    const d = this.drive(r), a = { ...(r.cfg.auto as Auto | undefined), ...o }; d.scan(); if (!on) return this.setAuto(r, { ...a, on: false })
+    if (a.route && !a.to?.length) a.route = false; if (a.route && !a.loop && (a.i ?? 0) >= a.to!.length - 1) a.i = 0; this.setAuto(r, Autopilot.now(d, a))
+  }
+  /** What the autopilot does, and what the driver's keys change about it. */
+  private steers(r: Rig, d: Drive, a: Auto, dt: number): Ctl {
+    let q = this.autos.get(r.id); if (!q) this.autos.set(r.id, (q = { p: new Autopilot(d, this.s.world, this.s.rigs, r.live.gas), steer: false, up: false, gas: false }))
+    const u = d.ctl, c = q.p.step(a, dt, (i) => this.setAuto(r, { ...(r.cfg.auto as Auto), i })); if (!u.driver) return c
+    if (d.kind === 'land' && u.brake > 0.5) { this.setAuto(r, { ...a, on: false }); return u }
+    // While a key is held, the driver has it. What they let go of is what it keeps from then on.
+    const steer = Math.abs(u.steer) > 0.08, up = Math.abs(u.up) > 0.05, gas = Math.abs(u.gas) > 0.05, head = Autopilot.heading(d), n: Auto = {}
+    if (steer) { if (c.aim) c.aim = [-(head + u.steer * 0.8), c.aim[1]]; else c.steer = u.steer } else if (q.steer && !a.route) n.yaw = Math.round((head * 180) / Math.PI + 360) % 360
+    if (up) { if (c.aim) c.aim = [c.aim[0], u.up * 0.28]; else c.up = u.up } else if (q.up) n.y = Math.round(r.middle()[1])
+    if (gas) a.v = clamp((a.v ?? d.speed) + u.gas * 9 * dt, d.kind === 'air' ? 12 : 0, 45); else if (q.gas) n.v = Math.round(a.v ?? 0)
+    q.steer = steer; q.up = up; q.gas = gas; if (Object.keys(n).length) this.setAuto(r, { ...a, ...n }); return c
+  }
+  /** The host: a signal at the helm switches it on and off. */
+  private told(r: Rig, k: number) {
+    const v = this.val(k + HELM.auto), on = v === undefined ? undefined : Math.abs(v) >= 0.5, was = this.autoSig.get(k); if (on === was) return
+    if (on === undefined) this.autoSig.delete(k); else this.autoSig.set(k, on); if (on || was) this.switchAuto(r, !!on)
   }
   private hubT = 0
   /** Hubs that something makes turn are taken off the grid: wheels and propellers, windmills, and whatever hangs on a shaft. */

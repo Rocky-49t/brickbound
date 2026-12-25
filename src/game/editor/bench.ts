@@ -87,6 +87,16 @@ export class Bench {
     for (const [key, lvl, x0, y0, z0, x1, y1, z1] of l) { if (!(key in B)) throw new Error(`No block called ${key}`); f.pal.push({ s: S(key), l: lvl, raw: true }); for (let b = y0; b < y1; b++) for (let c = z0; c < z1; c++) for (let a = x0; a < x1; a++) f.vox[(b << 8) | (c << 4) | a] = f.pal.length - 1 }
     this.m.set(x, y, z, stateFor(f)); this.note([x, y, z], { bits: packFine(f) })
   }
+  /** Carves a shape out of small blocks, 4 to a side unless told otherwise. `f` names the block for each of them; the middle of the cell 0, 0 is at x = z = 0, and its floor at y = 0. */
+  sculpt([x0, y0, z0, x1, y1, z1]: Box6, f: (x: number, y: number, z: number) => string | null, lvl = 2) {
+    const N = 1 << lvl, L = 16 >> lvl
+    for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+      const keys: string[] = [], vox = new Uint8Array(4096); let n = 0
+      for (let j = 0; j < N; j++) for (let k = 0; k < N; k++) for (let i = 0; i < N; i++) { const key = f(x + (i + 0.5) / N - 0.5, y + (j + 0.5) / N, z + (k + 0.5) / N - 0.5); if (!key) continue; if (!(key in B)) throw new Error(`No block called ${key}`); let q = keys.indexOf(key); if (q < 0) q = keys.push(key) - 1; n++; for (let b = 0; b < L; b++) for (let c = 0; c < L; c++) for (let a = 0; a < L; a++) vox[((j * L + b) << 8) | ((k * L + c) << 4) | (i * L + a)] = q + 1 }
+      if (!n) continue; if (n === N ** 3 && keys.length === 1) { this.put(x, y, z, keys[0]); continue }
+      const d: Fine = { pal: [{ s: 0, l: 0, raw: true }, ...keys.map((q) => ({ s: S(q), l: lvl, raw: true }))], vox }; this.m.set(x, y, z, stateFor(d)); this.note([x, y, z], { bits: packFine(d) })
+    }
+  }
   // ------------------------------------------------------------ parts of signals
   /** A logic block mounted on the side `dir` points away from, with its nose towards `nose`. */
   logic(x: number, y: number, z: number, fn: string, more: Cfg = {}, dir = 2, nose = 0): At { return this.put(x, y, z, 'logic', noseState(dir, nose), { fn, ...more }) }

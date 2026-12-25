@@ -651,8 +651,8 @@ Raiders and other enemies, new villager jobs, factory ruins, wrecks and other wo
 **Step 9, advanced vehicles**
 - [x] H1 Ballast tanks, submarines
 - [x] H2 Rotors, helicopters, jet engine
-- [ ] H3 Radar, sonar, camera, screens
-- [ ] H4 Autopilot
+- [x] H3 Radar, sonar, camera, screens
+- [x] H4 Autopilot
 
 **Step 10, automation**
 - [ ] T1 Belts, chutes, filters

@@ -48,4 +48,10 @@ describe('on rails and in the air', () => {
   it('the balloon rises, is driven by hand, and glows', T, async () => {
     const g = await garage('balloon_with_a_basket'), { k, r } = g; k.go(1); whole(g); const y = r.P[1], d = g.drive(r); expect(d.kind).toBe('ship'); g.ctl({ up: 1 }); k.go(4); expect(r.P[1]).toBeGreaterThan(y + 8); g.ctl({ gas: 1 }); k.go(5); expect(d.speed).toBeGreaterThan(2.5); g.keys('1'); expect(k.works.val(g.find('logic', r).find((l) => l.cfg.fn === 'toggle')!.k)).toBe(100)
   })
+  it('the Moon rocket counts down, climbs by itself, hovers, and comes down softly', T, async () => {
+    const g = await garage('moon_rocket', { before: field(-120) }), { k, r } = g; k.go(1); whole(g); const y = r.P[1], d = g.drive(r); expect(d.kind).toBe('heli'); g.ctl(); k.go(1); expect(r.P[1]).toBeCloseTo(y, 1)
+    g.keys('2'); k.go(2); expect(r.P[1]).toBeLessThan(y + 0.5); k.go(16); expect(r.middle()[1]).toBeGreaterThan(130); k.go(4); const top = r.P[1]; k.go(3); expect(Math.abs(r.P[1] - top)).toBeLessThan(2); expect(upright(r)).toBeGreaterThan(0.99)
+    g.keys('2'); g.ctl({ gas: 1 }); k.go(4); expect(d.speed).toBeGreaterThan(8); g.ctl(); k.go(5); g.ctl({ up: -1 }); k.go(26); expect(d.grounded).toBe(true); expect(Math.abs(r.P[1] - y)).toBeLessThan(0.3); expect(upright(r)).toBeGreaterThan(0.99); expect(k.rigs.of(r).n).toBe(g.count)
+    expect(g.find('camera', r).length).toBe(1); expect(g.find('screen', r).length).toBe(2)
+  })
 })

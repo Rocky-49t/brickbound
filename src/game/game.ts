@@ -489,6 +489,7 @@ export class Game {
       case 'smaller': case 'larger': if (!ed.on) this.tiny.step(a === 'larger' ? 1 : -1); break
       case 'merge': if (!ed.on) this.tiny.toggleMerge(); break
       case 'handbook': this.read(); break
+      case 'auto': this.pilot.auto(); break
       case 'reload': if (!ed.on) this.guns.reload(); break
       case 'overlay': hud.overlay = !hud.overlay; if (!hud.overlay) hud.view = null; sound.ui('click'); break
       case 'debug': hud.debug = hud.debug.length ? [] : ['…']; break

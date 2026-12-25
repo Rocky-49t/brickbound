@@ -21,9 +21,9 @@ const card = new THREE.PlaneGeometry(1, 1)
 const PICTURE_FS = /* glsl */ `
 ${S.COMMON}
 ${S.SKYFN}
-uniform sampler2D uMap; uniform float uLit; in vec2 vUv; in vec3 vWorld; out vec4 o;
+uniform sampler2D uMap; uniform float uLit, uFlip; in vec2 vUv; in vec3 vWorld; out vec4 o;
 void main() {
-  vec3 c = texture(uMap, vUv).rgb; c = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+  vec3 c = texture(uMap, vec2(vUv.x, mix(vUv.y, 1.0 - vUv.y, uFlip))).rgb; c = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
   float line = 0.93 + 0.07 * sin(vUv.y * uLit * 6.2832);
   o = vec4(applyFog(c * line * 1.12 / (0.74 + uNight * 0.45) + vec3(0.004, 0.006, 0.008), vWorld, 1.0), 1.0);
 }`
@@ -64,12 +64,14 @@ export class Screens {
       const old = this.list.get(id); if (old) { old.d = d; const p = keyPos(k); old.r = this.s.rigs.at(p[0], p[2]) ?? null; continue }
       const p = keyPos(j.cells[0]), last = keyPos(j.cells[j.cells.length - 1]), f = DIR6[ROT_DIR[variantOf(this.s.world.get(...p)) & 3]] as V3, mid: V3 = [(p[0] + last[0]) / 2 + 0.5 - f[0] * 0.306, (p[1] + last[1]) / 2 + 0.5, (p[2] + last[2]) / 2 + 0.5 - f[2] * 0.306]
       const c = document.createElement('canvas'), k0 = Math.min(1, 640 / (Math.max(j.w, j.h) * PX)); c.width = Math.round(j.w * PX * k0); c.height = Math.round(j.h * PX * k0)
-      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.NoColorSpace; tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false
-      const mesh = new THREE.Mesh(card, this.r.raw(PICTURE_VS, PICTURE_FS, {}, { uMap: { value: tex }, uLit: { value: j.h * 24 } })); mesh.scale.set(j.w - 0.13, j.h - 0.13, 1); mesh.userData.noShadow = true; this.group.add(mesh)
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.NoColorSpace; tex.flipY = false; tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false
+      const mesh = new THREE.Mesh(card, this.r.raw(PICTURE_VS, PICTURE_FS, {}, { uMap: { value: tex }, uLit: { value: j.h * 24 }, uFlip: { value: 1 } })); mesh.scale.set(j.w - 0.13, j.h - 0.13, 1); mesh.userData.noShadow = true; this.group.add(mesh)
       this.list.set(id, { id, ...j, r: this.s.rigs.at(p[0], p[2]) ?? null, mid, f, q: about([0, 1, 0], Math.atan2(f[0], f[2])), d, mesh, c, g: c.getContext('2d')!, tex, rt: null, t: 0, cam: 0, shot: 0, past: [], pastT: 0, seen: 0 })
     }
     for (const [id, p] of this.list) if (!keep.has(id)) { this.drop(p); this.list.delete(id) }
   }
+  /** A drawing begins at the top, a picture from a camera at the bottom. */
+  private shows(p: Panel, camera: boolean) { const u = p.mesh.material.uniforms; u.uMap.value = camera ? p.rt!.texture : p.tex; u.uFlip.value = camera ? 0 : 1 }
   private drop(p: Panel) { p.mesh.removeFromParent(); p.mesh.material.dispose(); p.tex.dispose(); p.rt?.dispose() }
 
   // ------------------------------------------------------------ what they show
@@ -106,7 +108,7 @@ export class Screens {
       if (!shown || !p.mesh.visible) continue
       const c = this.cfg(p.cells), m = this.mode(p.cells, c)
       if (m === 'cam') { p.t -= dt; wants.push(p); continue }
-      if (p.mesh.material.uniforms.uMap.value !== p.tex) p.mesh.material.uniforms.uMap.value = p.tex
+      this.shows(p, false)
       if ((p.t -= dt) > 0) continue
       p.t = far > 14 ? 0.5 : m === 'radar' || m === 'sonar' ? (low ? 0.12 : 0.06) : m === 'map' ? (low ? 0.25 : 0.1) : 0.12
       this.draw(p, m, c); p.tex.needsUpdate = true
@@ -119,7 +121,7 @@ export class Screens {
   private pictures(l: Panel[], low: boolean) {
     l.sort((a, b) => a.d - b.d); let one = false
     for (const [i, p] of l.entries()) {
-      const c = this.cfg(p.cells), from = this.sources('camera', p.cells), v = this.signal(p.cells); if (!from.length) { if (p.t <= 0) { p.t = 0.5; p.mesh.material.uniforms.uMap.value = p.tex; this.blank(p, 'No camera', 'Link one to this screen'); p.tex.needsUpdate = true } continue }
+      const c = this.cfg(p.cells), from = this.sources('camera', p.cells), v = this.signal(p.cells); if (!from.length) { if (p.t <= 0) { p.t = 0.5; this.shows(p, false); this.blank(p, 'No camera', 'Link one to this screen'); p.tex.needsUpdate = true } continue }
       // A signal chooses between several cameras; without one they take turns.
       const n = v !== undefined && Math.round(Math.abs(v)) >= 1 && Math.abs(v) <= from.length ? Math.round(Math.abs(v)) - 1 : Math.floor(this.clock / clamp(Number(c.each ?? 6), 1, 60)) % from.length, k = from[n], cut = p.cam !== k
       if (p.t > 0 && !cut) continue; if (one) continue; one = true
@@ -128,9 +130,9 @@ export class Screens {
   }
   private shoot(p: Panel, k: number) {
     const g = this.g, h = Math.min(288, p.h * 110), w = Math.round(Math.min(512, (h * p.w) / p.h)); if (!p.rt || p.rt.width !== w) { p.rt?.dispose(); p.rt = new THREE.WebGLRenderTarget(w, Math.round((w * p.h) / p.w), { depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }) }
-    const e = this.eye(k); if (!this.s.world.has(Math.floor(e.p[0]), Math.floor(e.p[2]))) { this.blank(p, 'No picture', 'It is too far away'); p.mesh.material.uniforms.uMap.value = p.tex; p.tex.needsUpdate = true; return }
+    const e = this.eye(k); if (!this.s.world.has(Math.floor(e.p[0]), Math.floor(e.p[2]))) { this.blank(p, 'No picture', 'It is too far away'); this.shows(p, false); p.tex.needsUpdate = true; return }
     const a = g.around(e.p); g.r.peek({ p: e.p, q: e.q, fov: clamp(70 / this.zoom(k), 8, 90), to: p.rt, far: g.settings.preset === 'low' ? 80 : 128, medium: a.medium, deep: a.deep, hide: [this.group, g.r.overlay] }, g.time)
-    p.mesh.material.uniforms.uMap.value = p.rt.texture
+    this.shows(p, true)
   }
   zoom(k: number) { return clamp(Number(this.s.meta.get(k)?.cfg?.zoom ?? 1), 1, 8) }
   /** Where a camera is and how it is turned. */
@@ -159,8 +161,8 @@ export class Screens {
   private map(p: Panel, W: number, H: number, c: Cfg) {
     const g = p.g, at = this.here(p), far = clamp(Number(c.far ?? 120), 24, 600), z = Math.min(W, H) / 2 / far, a = this.turn(p, c), v = this.craft(p), u = Math.min(W, H) / 96
     g.fillStyle = '#20242f'; g.fillRect(0, 0, W, H); this.g.map.draw(g, W, H, at[0], at[2], z, a)
-    const own = v ? -Math.atan2(spin(v.r.O, v.d.fwd)[0], -spin(v.r.O, v.d.fwd)[2]) : 0, to = v?.r.cfg.auto as { on?: boolean; to?: number[][]; i?: number } | undefined
-    if (to?.on && to.to?.length) { g.strokeStyle = '#ffd35a'; g.lineWidth = 1.6 * u; g.setLineDash([4 * u, 3 * u]); g.beginPath(); g.moveTo(W / 2, H / 2); for (const q of to.to.slice(to.i ?? 0)) { const [x, y] = this.spot(q[0] - at[0], q[1] - at[2], z, a, W, H); g.lineTo(x, y) } g.stroke(); g.setLineDash([]) }
+    const own = v ? -Math.atan2(spin(v.r.O, v.d.fwd)[0], -spin(v.r.O, v.d.fwd)[2]) : 0, to = v?.r.cfg.auto as { on?: boolean; route?: boolean; to?: number[][]; i?: number } | undefined
+    if (to?.on && to.route && to.to?.length) { g.strokeStyle = '#ffd35a'; g.lineWidth = 1.6 * u; g.setLineDash([4 * u, 3 * u]); g.beginPath(); g.moveTo(W / 2, H / 2); for (const q of to.to.slice(to.i ?? 0)) { const [x, y] = this.spot(q[0] - at[0], q[1] - at[2], z, a, W, H); g.lineTo(x, y) } g.stroke(); g.setLineDash([]) }
     drawMarks(g, W, H, at[0], at[2], z, a, this.g.marks().filter((q) => !q.me && (!v || q.kind !== 'player' || Math.hypot(q.x - at[0], q.z - at[2]) > v.r.radius)), { clamp: true, k: u * 0.8 })
     const scan = this.scans('radar', p); if (scan) for (const b of scan.l) { const [x, y] = this.spot(b.p[0] - at[0], b.p[2] - at[2], z, a, W, H); if (x < 0 || y < 0 || x > W || y > H) continue; this.blip(g, x, y, b.kind, u * 0.9, '#ff5a4a', b.p[1] - at[1]) }
     if (v) { g.save(); g.translate(W / 2, H / 2); g.rotate(-own + a); g.fillStyle = '#fff'; g.strokeStyle = '#12141b'; g.lineWidth = 1.6 * u; g.beginPath(); g.moveTo(0, -7 * u); g.lineTo(5 * u, 6 * u); g.lineTo(0, 3 * u); g.lineTo(-5 * u, 6 * u); g.closePath(); g.stroke(); g.fill(); g.restore() }
@@ -209,7 +211,7 @@ export class Screens {
     }
     const { r, d } = v, f = spin(r.O, d.fwd), head = ((Math.atan2(f[0], -f[2]) * 180) / Math.PI + 360) % 360, fuel = this.s.works.fuel(r), rows: [string, string, number | null][] = [['Speed', `${Math.round(len(r.v))}`, len(r.v) / 45]]
     if (d.tanks.length && d.afloat) rows.push(['Depth', `${Math.max(0, Math.round(d.deep))}`, clamp(d.deep / 40, 0, 1)], ['Ballast', `${Math.round(r.live.heat * 100)}%`, r.live.heat]); else if (d.kind === 'air' || d.kind === 'heli' || d.kind === 'ship') rows.push(['Height', `${Math.round(r.middle()[1])}`, clamp(r.middle()[1] / 250, 0, 1)], ['Climb', `${r.v[1] < -0.5 ? '−' : ''}${Math.abs(Math.round(r.v[1]))}`, null])
-    rows.push(['Heading', `${Math.round(head)}° ${['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(head / 45) % 8]}`, null]); if (fuel !== null) rows.push(['Fuel', `${Math.round(fuel)}%`, fuel / 100]); if (r.live.wet > 0.5) rows.push(['Water aboard', `${Math.round(r.live.wet)}`, null])
+    rows.push(['Heading', `${Math.round(head) % 360}° ${['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(head / 45) % 8]}`, null]); if (fuel !== null) rows.push(['Fuel', `${Math.round(fuel)}%`, fuel / 100]); { const a = r.cfg.auto as { on?: boolean; route?: boolean; yaw?: number; i?: number; to?: unknown[] } | undefined; if (a?.on) rows.push(['Autopilot', a.route ? `${(a.i ?? 0) + 1} of ${a.to?.length ?? 0}` : `${a.yaw ?? 0}°`, null]) } if (r.live.wet > 0.5) rows.push(['Water aboard', `${Math.round(r.live.wet)}`, null])
     const cols = W > H * 1.6 ? 2 : 1, per = Math.ceil(rows.length / cols), h = Math.min(34 * u, (H - 6 * u) / per), w = W / cols
     rows.forEach(([a, b, q], i) => { const X = Math.floor(i / per) * w + 7 * u, y = 3 * u + (i % per) * h, R = X + w - 14 * u; g.textAlign = 'left'; g.fillStyle = '#95a0ad'; g.font = `550 ${Math.min(10 * u, h * 0.36)}px ${this.face}`; g.fillText(a, X, y + h * 0.42); g.textAlign = 'right'; g.fillStyle = a === 'Fuel' && q! < 0.15 ? TINTS.red : tint; g.font = `700 ${Math.min(17 * u, h * 0.58)}px ${this.face}`; g.fillText(b, R, y + h * 0.42); if (q !== null) { g.globalAlpha = 0.22; g.fillRect(X, y + h * 0.8, R - X, h * 0.1); g.globalAlpha = 1; g.fillRect(X, y + h * 0.8, (R - X) * clamp(q, 0, 1), h * 0.1) } })
   }

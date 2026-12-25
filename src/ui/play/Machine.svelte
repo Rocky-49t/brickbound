@@ -4,6 +4,7 @@
   import { pageFor } from '../../content/handbook'
   import { FORMS, INS, OUTS, type Field } from '../../works/forms'
   import { LOGIC, SENSES } from '../../works/logic'
+  import type { Auto } from '../../motion/autopilot'
   import type { Cfg } from '../../net/codec'
   import type { Game } from '../../game/game'
   import { hud } from '../../game/hud.svelte'
@@ -15,6 +16,7 @@
   const M = hud.machine!, W = game.workshop, form = FORMS[M.key], page = pageFor(M.key), block = byKey.get(M.key)!
   let c = $state<Cfg>({ ...(M.key === 'screen' ? game.screens.cfg(game.screens.joined(M.k).cells) : W.cfg(M.k)) }), v = $state.raw<View>(W.about(M.k)), j = $state.raw<Survey | null>(null), why = $state(''), name = $state(''), cables = $state(false)
   const rig = $derived.by(() => { void v; return W.rig(M.k) }), helm = M.key === 'helm', lost = $derived.by(() => { void v; return rig ? W.plans.lost(rig) : 0 })
+  const auto = $derived.by(() => { void v; return (rig?.cfg.auto ?? {}) as Auto }), plan = () => { hud.route = rig!.id; game.resume(); game.open('map') }
   const look = () => { v = W.about(M.k); if (helm) { why = W.rig(M.k) ? '' : W.trouble(M.k); j = why ? null : W.judge(M.k) } }
   look(); name = W.rig(M.k)?.name ?? ''
   $effect(() => { const t = setInterval(() => { if (game.session.world.get(M.x, M.y, M.z) >> 6 !== block.id) return game.resume(); look() }, 250); return () => clearInterval(t) })
@@ -44,6 +46,9 @@
       {#if rig}
         <div class="f"><span>Quiet help</span><span class="seg" role="group" aria-label="Quiet help">{#each ['Off', 'Normal', 'Strong'] as t, i}<button class="btn small" class:on={(rig.cfg.steady ?? 1) === i} onclick={() => { W.send('cfg', M.k, { cfg: { steady: i } }); setTimeout(look, 120) }}>{t}</button>{/each}</span></div>
         <div class="row"><button class="btn main" onclick={() => { W.send('dock', M.k); game.resume() }}>Set down</button><button class="btn" onclick={() => { W.send('right', M.k); game.resume() }}>Set upright</button></div>
+        <div class="f"><span>Autopilot</span><span class="seg" role="group" aria-label="Autopilot">{#each [['', 'Off'], ['hold', 'Course'], ['route', 'Route']] as [q, t]}<button class="btn small" class:on={(auto.on ? (auto.route ? 'route' : 'hold') : '') === q} onclick={() => { if (q === 'route' && !auto.to?.length) return plan(); game.session.works.switchAuto(rig!, !!q, { route: q === 'route' }); setTimeout(look, 120) }}>{t}</button>{/each}</span></div>
+        {#if auto.on}{#each [['v', 'Speed', 0, 45, 'blocks a second'], ...(auto.route ? [] : [['yaw', 'Course', 0, 359, 'degrees from north']]), ...(auto.y !== undefined ? [['y', 'Height', 1, 380, '']] : [])] as [q, t, min, max, unit]}<label class="f"><span>{t}</span><span class="row"><input class="num" type="number" {min} {max} value={(auto as Record<string, number>)[q as string] ?? 0} onchange={(e) => { const n = Number(e.currentTarget.value); if (Number.isFinite(n)) game.session.works.setAuto(rig!, { ...auto, [q as string]: Math.max(min as number, Math.min(max as number, n)) }); setTimeout(look, 120) }} /><small>{unit}</small></span></label>{/each}{/if}
+        <button class="btn small" style="justify-self:start" onclick={plan}>{auto.to?.length ? `Change the route on the map (${auto.to.length} ${auto.to.length === 1 ? 'place' : 'places'})` : 'Draw a route on the map'}</button>
         {#if lost}<div class="f"><span>Damage</span><span class="row"><span class="num">{lost} {lost === 1 ? 'block is' : 'blocks are'} gone</span><button class="btn small" onclick={() => { W.plans.repair(rig!, true, null); setTimeout(look, 200) }}>Repair</button></span></div>{/if}
         <p class="dim small">Setting it down lines it up with the land and makes it ordinary blocks again.</p>
       {:else}

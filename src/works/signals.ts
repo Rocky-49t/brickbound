@@ -230,7 +230,7 @@ export class Signals {
       }
     }
     // Everything else only listens.
-    if (d.key === 'helm') { for (const q of ['gas', 'steer', 'lift', 'brake']) { const x = this.read(k, q); const id = k + HELM[q]; if (x === undefined) { if (this.vals.delete(id)) this.news.set(id, NaN) } else this.show(id, x) } return }
+    if (d.key === 'helm') { for (const q of ['gas', 'steer', 'lift', 'brake', 'auto']) { const x = this.read(k, q); const id = k + HELM[q]; if (x === undefined) { if (this.vals.delete(id)) this.news.set(id, NaN) } else this.show(id, x) } return }
     const x = this.read(k)
     if (LIT.has(d.key)) { if (x !== undefined) this.lit(p, s, isOn(x)); return }
     if (SHOWN.has(d.key)) {
@@ -294,7 +294,7 @@ const ONLYNAMED = new Set(['piston', 'slider', 'hinge', 'hub', 'winch', 'couplin
 const MORE: Record<string, [string, number][]> = { hardpoint: [['all', 0.125]] }
 const NAMED = new Set(['seat', 'flap', 'rail_switch'])
 /** The helm has several inputs; each gets a number of its own next to the block's. */
-export const HELM: Record<string, number> = { gas: 0.125, steer: 0.25, lift: 0.375, brake: 0.5 }
+export const HELM: Record<string, number> = { gas: 0.125, steer: 0.25, lift: 0.375, brake: 0.5, auto: 0.625 }
 /** Order of the inputs of a logic block, seen from behind: left and back first, the right one last. */
 const SIDE = (nose: number, d: number) => { const r = [5, 0, 4, 1]; const n = r.indexOf(nose), i = r.indexOf(d); if (n < 0 || i < 0) return d; const t = (i - n + 4) & 3; return t === 1 ? 9 : t }
 export { inYard, SIGNAL }

@@ -36,6 +36,7 @@ export async function kit(def: Partial<WorldDef> = {}) {
   { const e = s.worldEdit, m = s.worldMeta, h = s.shift; s.worldEdit = (b: any) => { e(b); works.change(b) }; s.worldMeta = (l: any) => { m(l); works.meta(l) }; s.shift = (o: any, x: Shift) => { const b = x.cells.build(w); works.moved(x.to); h(o, x); works.change(b); works.meta(x.meta); works.arrived() } }
   const fleet = (s.fleet = new Fleet(s)), who: any = { pid: 1, name: 'Test', role: 'owner', admin: false, x: 0, y: 900, z: 0, flags: 0 }
   s.players.set(1, who); s.pid = 1; s.hosting = true
+  s.send = (m: any) => { if (m.t === 'rig') fleet.request(who, m) }
   const build = (f: (put: (x: number, y: number, z: number, s: number) => void) => void) => { const b = new BatchBuilder(w); f((x, y, z, q) => b.set(x, y, z, q)); s.worldEdit(b.build(w)) }
   const box = (put: (x: number, y: number, z: number, s: number) => void, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, q: number, hollow = false) => { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (!hollow || x === x0 || x === x1 || y === y0 || z === z0 || z === z1) put(x, y, z, q) }
   const free = () => [...rigs].filter((r) => !r.parent), run = (sec: number, each?: (t: number) => void) => { for (let i = 0; i < sec * 60; i++) { const l = free(); for (const r of l) load(Math.floor(r.P[0]), Math.floor(r.P[2]), 2); phys.step(1 / 60, l, []); rigs.settle(); each?.(i / 60) } }

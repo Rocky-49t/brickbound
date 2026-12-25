@@ -39,6 +39,8 @@ const START = {
   /** The animal being ridden: its health, and speed and jump from 0 to 1. */
   mount: null as null | { hp: number; full: number; speed: number; jump: number; pace: number; leap: number; tame: boolean; hurt: number },
   /** The vehicle one sits in, and where on the screen its nose points. */
+  /** The vehicle whose route is drawn on the map, 0 for the one I drive. */
+  route: 0,
   drive: null as null | Panel, /** The frame around what a camera sees. */ lookout: null as null | Lookout, nose: null as null | [number, number],
   /** The machine whose window is open, whether the overlay is on, and what it says. */
   machine: null as null | { k: number; key: string; x: number; y: number; z: number }, overlay: false, view: null as null | View,

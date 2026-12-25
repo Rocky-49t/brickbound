@@ -7,10 +7,10 @@ import { clamp, len, mad, sub, unspin, type V3 } from './math'
 import type { Rig, Rigs } from './rigs'
 
 /** The nearest thing along a line, in the land or on something that moves. Cells and points on a rig are given in the yard. */
-export function probe(w: World, rigs: Rigs, o: V3, d: V3, max: number, skip?: (s: number) => boolean, but?: Rig | null): Hit | null {
+export function probe(w: World, rigs: Rigs, o: V3, d: V3, max: number, skip?: (s: number) => boolean, but?: Rig | null | ((r: Rig) => boolean)): Hit | null {
   let best = raycast(w, ...o, ...d, max, skip); if (!rigs.size) return best
   for (const r of rigs) {
-    if (!rigs.of(r).n || (but && rigs.root(r) === but)) continue
+    if (!rigs.of(r).n || (but && (typeof but === 'function' ? but(r) : rigs.root(r) === but))) continue
     const m = r.middle(), t = Math.max(0, Math.min(max, (m[0] - o[0]) * d[0] + (m[1] - o[1]) * d[1] + (m[2] - o[2]) * d[2]))
     if (Math.hypot(o[0] + d[0] * t - m[0], o[1] + d[1] * t - m[1], o[2] + d[2] * t - m[2]) > r.radius + 0.1) continue
     const h = raycast(w, ...r.local(...o), ...unspin(r.O, d), Math.min(max, best?.dist ?? max), skip); if (h && (!best || h.dist < best.dist)) best = h

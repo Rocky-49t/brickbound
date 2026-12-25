@@ -182,7 +182,7 @@ export class Drive {
     const c = this.ctl, W = this.wants; W.clear()
     const gas = Math.abs(c.gas), dr = this.wheels.filter((w) => w.drives)
     for (const w of dr) { const g = Math.min(1, Math.max(Math.abs(this.sig(w.k) ?? c.gas), w.track ? Math.abs(c.steer) * 0.7 : 0)); if (g > 0.01) { /* Wheels make use of strong engines. */ const own = w.rail ? 32 : 30 + w.R * 20; W.set(w.k, clamp(this.give / dr.length, own, own * (w.rail ? 8 : 2.5)) * g) } }
-    for (const j of this.jets) { const s = this.sig(j.k), a = dot(j.axis, this.fwd); j.want = clamp(s !== undefined ? s : j.up ? (this.hovers ? (c.driver ? this.use : 0) : Math.max(0, c.up)) : Math.abs(a) > 0.5 ? c.gas * Math.sign(a) : 0, 0, 1) }
+    for (const j of this.jets) { const s = this.sig(j.k), a = dot(j.axis, this.fwd); j.want = clamp(s !== undefined ? s : j.up ? (this.hovers ? (c.driver ? Math.max(0.02, this.use) : 0) : Math.max(0, c.up)) : Math.abs(a) > 0.5 ? c.gas * Math.sign(a) : 0, 0, 1) }
     // Two rotors turn against each other, so that the body stays still between them.
     if (this.hovers) { let i = 0; for (const p of this.props) if (p.kind === 'rotor' || p.kind === 'tail') { const s = this.sig(p.k), on = s !== undefined ? Math.abs(s) : c.driver ? 1 : 0; p.want = on * (p.kind === 'rotor' && i++ % 2 ? -1 : 1); if (on > 0.01) W.set(p.k, p.kind === 'tail' ? 8 : thirst(p) * Math.max(0.1, this.use) * on) } }
     for (const p of this.props) { if (p.kind === 'tail' || (this.hovers && p.kind === 'rotor')) continue; const s = this.sig(p.k), g = s !== undefined ? Math.abs(s) : p.kind === 'rotor' ? 0.5 + c.up * 0.5 : gas; p.want = s ?? (p.kind === 'rotor' ? (c.driver ? 0.6 + c.up * 0.4 : 0) : c.gas); if (g > 0.01 && (p.kind !== 'rotor' || c.driver || s !== undefined)) W.set(p.k, Math.min(200, p.blades * 40) * g) }
@@ -269,7 +269,7 @@ export class Drive {
     if (!on || Math.abs(c.up) > 0.05 || down) this.hold = null; else if (this.hold === null && Math.abs(vy) < 0.7) this.hold = h.cw[1]
     const wish = c.up > 0.05 ? c.up * 8 : c.up < -0.05 ? c.up * clamp(1 + this.over * 0.55, 1, 9) : this.hold !== null ? clamp((this.hold - h.cw[1]) * 1.4, -2, 2) : 0
     const need = !on || (down && c.up <= 0.05) ? 0 : clamp(m * g + m * (wish - vy) * (this.level ? 2.4 : 1.2), 0, m * g * 2.2) / Math.max(0.55, up[1])
-    const total = Math.min(can, need), part = can > 1 ? total / can : 0, asks = all ? (Math.min(need, rotors.reduce((a, p) => a + p.blades * BLADE, 0)) * (rotors.reduce((a, p) => a + airy(p.R), 0) / rotors.length + Math.max(0, vy) * 0.45)) / (PULL * UNIT * all) : part
+    const total = Math.min(can, need), part = can > 1 ? total / can : 0, asks = all ? (Math.min(need, rotors.reduce((a, p) => a + p.blades * BLADE, 0)) * (rotors.reduce((a, p) => a + airy(p.R), 0) / rotors.length + Math.max(0, vy) * 0.45)) / (PULL * UNIT * all) : jets.length ? need / (jets.length * JET) : part
     this.use += (clamp(asks, 0, 1) - this.use) * Math.min(1, dt * 7)
     for (const e of each) if (e.f > 1) { const d = sub(e.at, h.cw), flat = sub(d, mul(up, dot(d, up))), F = e.f * part; if (e.j) e.j.burn = clamp(F / JET, 0, 1); push(mul(up, F), sub(e.at, mul(flat, 0.92 * Math.min(1, this.level)))) } else if (e.j) e.j.burn = 0
     // Without power the air keeps the rotors turning, and they let it down gently.

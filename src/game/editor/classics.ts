@@ -177,4 +177,31 @@ export const CLASSICS: Preset[] = [
       b.link(seat, lit, '1'); b.link(lit, glow); b.link(seat, wind, '3'); b.link(seat, wind, '4', 'b'); b.link(wind, rope); b.link(seat, rope, '3', 'grab'); b.link(seat, rope, '5', 'drop'); b.link(alt, high); void fire
     }, up: 1,
   },
+  {
+    name: 'Moon rocket', group: 'Working vehicles', text: 'Eight jets and room for three. Jump lifts it off, sneak sets it down, and W leans it over. 1 lamps, 2 counts down and climbs by itself, 3 the lamps under it for landing. The screen shows the ground below.',
+    draw(b) {
+      const [c, t] = b.r.pick([['red', 'white'], ['blue', 'white'], ['orange', 'cream'], ['teal', 'white'], ['yellow', 'black']] as [string, string][]), E = `enamel_${c}`, W = `enamel_${t}`, R = 2.5
+      // ---- the hull: round, thin, with a pointed nose
+      const rad = (y: number) => (y < 2.5 ? 2.1 + (y - 2) * 0.8 : y < 13.5 ? R : R * Math.sqrt(Math.max(0, 1 - ((y - 13.5) / 6) ** 1.7))), skin = (x: number, y: number, z: number) => { const d = Math.hypot(x, z), r = rad(y); return d <= r && (d > r - 0.25 || d > rad(y + 0.26)) }
+      const pane = (x: number, y: number, z: number) => (y > 12.9 && y < 14 && Math.abs(x) < 1.3 && z < 0) || (y > 8.9 && y < 9.8 && Math.abs(z) < 0.45)
+      b.sculpt([-2, 2, -2, 2, 19, 2], (x, y, z) => { if (!skin(x, y, z) || (Math.abs(x) < 0.5 && z < -1.4 && y > 4 && y < 6)) return null; if (pane(x, y, z)) return 'glass'; return y < 3 ? 'steel' : y > 16 || (y > 3.2 && y < 3.8) || (y > 11.2 && y < 11.8) || (y > 7 && y < 8.4 && Math.floor((Math.atan2(z, x) / Math.PI) * 6 + 6) % 2) ? E : W })
+      // ---- four fins to stand on
+      const fin = (a: number, y: number) => a > 2.2 && a < 4.5 && y < 6.6 - (a - 2.2) * 1.25 && y > (a - 4.5) * -1.5 - 2.2
+      b.sculpt([-4, 0, 0, 4, 6, 0], (x, y, z) => (Math.abs(z) < 0.25 && Math.abs(x) > 2.4 && fin(Math.abs(x), y) ? (y < 0.25 ? 'rubber' : Math.abs(x) > 4 ? W : E) : null)); b.sculpt([0, 0, -4, 0, 6, -3], (x, y, z) => (Math.abs(x) < 0.25 && fin(-z, y) ? (y < 0.25 ? 'rubber' : -z > 4 ? W : E) : null)); b.sculpt([0, 0, 3, 0, 6, 4], (x, y, z) => (Math.abs(x) < 0.25 && fin(z, y) ? (y < 0.25 ? 'rubber' : z > 4 ? W : E) : null))
+      // ---- engines and fuel
+      b.box(-1, 2, -1, 1, 2, 1, (x, _, z) => (x || z ? ['jet_engine', UP] : null)); for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) b.tank(x, 3, z); for (const [x, z] of [[1, 0], [-1, 0]]) b.put(x, 3, z, 'grate')
+      // ---- the hold, the cabin and the cockpit, with a ladder through all of them
+      for (const y of [7, 11]) b.box(-1, y, -1, 1, y, 1, 'aluminum_slab', 1); b.box(0, 4, 1, 0, 12, 1, 'ladder', 2); b.door(0, 4, -2, 'steel', 2); b.put(0, 3, -1, 'aluminum'); b.box(0, 3, 0, 0, 3, 1, 'aluminum')
+      b.chest(1, 4, 1, NORTH, [['parachute', 1], ['parachute', 1], ['parachute', 1], ['grappling_hook', 1], ['torch', 16]]); b.put(-1, 4, 1, 'barrel'); b.put(-1, 6, 0, 'lamp'); b.sign(1, 5, 1, NORTH, 'Mind the\njets')
+      b.put(-1, 8, 0, 'bed', 0); b.put(-1, 8, 1, 'bed', 4); b.put(1, 8, 1, 'furnace', 2); b.chest(1, 8, 0, WEST, [['bread', 12], ['apple', 12], ['cookie', 12], ['water_bucket', 1]]); b.put(1, 8, -1, 'craft'); b.put(-1, 10, 1, 'lamp'); b.put(1, 9, 1, 'pot', 10)
+      b.put(0, 12, -1, 'helm', 2, { name: 'Moon rocket' }); const seat = b.put(0, 12, 0, 'seat', 2 | dye(c), { role: 'driver' }); for (const x of [-1, 1]) b.put(x, 12, 0, 'seat', 2 | dye(c), { role: 'passenger' })
+      // ---- a camera between the jets, and the screens that show the ground and the instruments
+      const eye = b.put(0, 2, 0, 'camera', DOWN, { label: 'Below' }), see = b.put(-1, 12, -1, 'screen', 0, { look: 'cam' }); b.put(1, 12, -1, 'screen', 0, { look: 'gauge', tint: 'green' }); b.link(eye, see); b.sign(1, 13, 1, NORTH, '1 lamps\n2 countdown\n3 landing')
+      // ---- what the keys do, in the hold
+      const lit = b.logic(-1, 6, 1, 'toggle', {}, UP, NORTH), low = b.logic(1, 6, 1, 'toggle', {}, UP, NORTH), start = b.logic(-1, 6, -1, 'toggle', {}, UP, NORTH), tick = b.logic(1, 6, -1, 'timer', { t: 0.5 }, UP, NORTH), wait = b.logic(1, 6, 0, 'delay', { t: 3 }, UP, NORTH), still = b.logic(-1, 10, -1, 'not', {}, UP, NORTH), ring = b.logic(0, 10, -1, 'and', {}, UP, NORTH), rise = b.logic(1, 10, -1, 'and', {}, UP, NORTH)
+      const high = b.put(1, 10, 1, 'sensor', UP, { what: 'height', mode: 'value' }), below = b.logic(1, 10, 0, 'compare', { cmp: '<', n: 100 }, UP, NORTH), beep = b.put(-1, 13, 1, 'sounder', SOUTH, { sound: 'beep' })
+      const eyes = [b.put(-1, 7, -3, 'headlight', NORTH), b.put(1, 7, -3, 'headlight', NORTH)], tip = b.put(0, 20, 0, 'headlight', UP | RED), down = [b.put(-2, 1, -2, 'headlight', DOWN), b.put(2, 1, 2, 'headlight', DOWN)]
+      b.link(seat, lit, '1'); b.link(lit, [...eyes, tip, [-1, 6, 0], [-1, 10, 1]]); b.link(seat, low, '3'); b.link(low, down); b.link(seat, start, '2'); b.link(start, [wait, tick]); b.link(wait, [rise, still]); b.link(still, ring); b.link(tick, ring); b.link(ring, beep); b.link(high, below); b.link(below, rise); b.link(rise, [0, 12, -1], '', 'lift')
+    },
+  },
 ]

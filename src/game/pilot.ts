@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { defOf, DIR6, FLUID, ROT_DIR, SOLID } from '../content/blocks'
 import { keyPos, posKey } from '../engine/world'
+import type { Auto } from '../motion/autopilot'
 import { REST } from '../motion/drive'
 import { len, spin, yawOf } from '../motion/math'
 import type { Rig } from '../motion/rigs'
@@ -27,6 +28,8 @@ export interface Panel {
   wet: number
   /** How far its top is under water, and how full the ballast tanks are, in percent. Only where it has some. */
   deep: number | null; ballast: number
+  /** What the autopilot is doing, or nothing. */
+  auto: string
   /** Blocks lost since it was launched, in percent. */
   worn: number
 }
@@ -167,13 +170,14 @@ export class Pilot {
     const d = s.works.drive(r), kind = d.kind, w = +down('forward') - +down('back'), a = +down('right') - +down('left'), up = +down('jump') - +down('crouch'), plane = kind === 'air', heli = kind === 'heli', fly = (plane || heli) && !d.grounded && !d.afloat
     C.driver = true
     if (plane) { this.lever = Math.max(0, Math.min(1, this.lever + (w > 0 ? 0.65 : w < 0 ? -0.9 : 0) * dt)); C.gas = this.lever } else { this.lever = 0; C.gas = w }
+    const auto = !!(r.cfg.auto as Auto | undefined)?.on; if (auto) { this.lever = Math.max(0, r.live.gas); C.gas = w }
     // The wheel turns a little faster back than away, like a real one that is let go.
     const k = dt * (a ? (kind === 'land' ? 3.4 : 2.6) : 5); C.steer += Math.max(-k, Math.min(k, a - C.steer))
-    C.roll = plane || heli ? C.steer : 0; C.up = plane || kind === 'land' ? 0 : up
+    C.roll = plane || heli ? C.steer : 0; C.up = (plane && !auto) || kind === 'land' ? 0 : up
     C.brake = kind === 'land' ? (up ? 1 : 0) : plane && !fly ? (down('jump') || (w < 0 && !this.lever) ? 1 : 0) : 0
     P.seat.loose = this.view === 2 || fly
     if (this.view !== 2) this.aim = [P.yaw, P.pitch]
-    C.aim = plane || (heli && fly) ? this.aim : null
+    C.aim = !auto && (plane || (heli && fly)) ? this.aim : null; if (auto && plane) C.brake = 0
   }
 
   /** Places the camera. False when it is up to the game. */
@@ -200,6 +204,17 @@ export class Pilot {
     return true
   }
 
+  /** Autopilot on or off. */
+  auto() {
+    const r = this.rig, W = this.s.works; if (!r || !this.leads) return; const a = r.cfg.auto as Auto | undefined, kind = W.drive(r).kind; if (kind === 'none') return toast('This has nothing to drive it')
+    if (a?.on) { this.lever = Math.max(0, r.live.gas); const P = this.g.p, d = W.drive(r); if (kind === 'air') { const f = spin(r.O, d.fwd); P.yaw = Math.atan2(-f[0], -f[2]); P.pitch = Math.asin(Math.max(-1, Math.min(1, f[1]))) } W.switchAuto(r, false); toast('Autopilot off') }
+    else { W.switchAuto(r, true); toast('Autopilot on. ' + this.autoText(r)) }
+    sound.ui('click')
+  }
+  private autoText(r: Rig) {
+    const a = r.cfg.auto as Auto | undefined; if (!a?.on) return ''; const s = this.s.works.autos.get(r.id)?.p.snag, n = a.to?.length ?? 0
+    return s === 'wall' ? 'Something is in the way' : s === 'drop' ? 'It stops here' : s === 'land' ? 'Waits for the land' : s === 'there' ? (this.s.works.drive(r).kind === 'air' ? 'Circles here' : 'It is there') : a.route && n ? `To place ${(a.i ?? 0) + 1} of ${n}` : `Course ${a.yaw ?? 0}°${a.y !== undefined ? `, height ${a.y}` : ''}`
+  }
   private tick = 0
   /** The panel, and the mark that shows where a plane's nose points. */
   panel(dt: number) {
@@ -213,7 +228,7 @@ export class Pilot {
     hud.drive = {
       name: r.name ?? '', kind: d.kind, lead: this.leads, view: this.view, speed: len(r.v), climb: r.v[1], height: r.middle()[1], heading: ((Math.atan2(f[0], -f[2]) * 180) / Math.PI + 360) % 360,
       gas: r.live.gas, fuel: this.s.works.fuel(r), power: wants.length + d.jets.length ? (wants.reduce((a, k) => a + d.got(k), 0) + d.jets.reduce((a, j) => a + d.got(j.k), 0)) / (wants.length + d.jets.length) : 1, wet: cap ? Math.min(100, (r.live.wet / cap) * 100) : 0, worn: whole ? Math.max(0, Math.round((1 - n / whole) * 100)) : 0,
-      deep: d.tanks.length ? d.deep : null, ballast: d.tanks.length ? r.live.heat * 100 : 0,
+      auto: this.autoText(r), deep: d.tanks.length ? d.deep : null, ballast: d.tanks.length ? r.live.heat * 100 : 0,
     }
   }
   /** Where the hand is on a seat's cell, for a click on it. */
