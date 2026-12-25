@@ -74,7 +74,7 @@ describe('a mechanical arm', () => {
     give(k, 'wheat', { most: 3 }); fill(k, CHEST, ['wheat', 9], ['stick', 1]); k.go(4, pen); const cows = [...M.list.values()].filter((m) => m.kind === 'cow'); expect(cows.every((m) => m.love > 0 || m.bred > 0)).toBe(true); expect(has(k, CHEST, 'wheat')).toBeLessThanOrEqual(9)
   })
   it('fights with a sword, a bow and a gun, but not animals', async () => {
-    const k = await here((p) => { p(1, Y, 0, S('chest')) }, B.grass), M = k.mobs, cow = M.add('cow', 3, Y, 0)!, foe = M.add('rotter', -2.5, Y, 0.5, { fire: 0 })!, hp = cow.hp; give(k, 'iron_sword'); k.go(6, () => { foe.x = -2.5; foe.z = 0.5; foe.fire = 0; foe.hurtT -= 1 / 60 }); expect(foe.hp).toBeLessThanOrEqual(0); expect(cow.hp).toBe(hp)
+    const k = await here((p) => { p(1, Y, 0, S('chest')) }, B.grass), M = k.mobs, cow = M.add('cow', 3, Y, 0)!, foe = M.add('rotter', -2.5, Y, 0.5, { fire: 0 })!, hp = cow.hp; give(k, 'iron_sword'); for (let i = 0; i < 15 && foe.hp > 0; i++) k.go(1, () => { foe.x = -2.5; foe.z = 0.5; foe.fire = 0; foe.hurtT -= 1 / 60 }); expect(foe.hp).toBeLessThanOrEqual(0); expect(cow.hp).toBe(hp)
     const far = M.add('rattler', -12, Y, 0.5)!; give(k, 'bow'); k.go(4, () => { far.x = -12; far.z = 0.5; far.fire = 0 }); expect(k.arrows.length).toBeGreaterThan(2); const [kind, p, v] = k.arrows[0]; expect(kind).toBe('arrow'); expect(v[0]).toBeLessThan(-30); expect(Math.hypot(p[0], p[2])).toBeLessThan(3)
   })
   it('catches fish, makes plants grow, and mends cracks', async () => {

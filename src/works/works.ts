@@ -10,6 +10,7 @@ import type { Rig } from '../motion/rigs'
 import type { Meta } from '../net/codec'
 import { hourOf, type Session } from '../net/session'
 import { ON } from '../content/machines'
+import { Keepers } from '../factory/keep'
 import { Finds } from './finds'
 import { Scopes } from './scopes'
 import { Movers, trackOf } from './movers'
@@ -35,6 +36,7 @@ const POWERED = ['steam_engine', 'combustion_engine', 'motor', 'crank', 'generat
  */
 export class Works {
   finds: Finds
+  keepers: Keepers
   power: Power
   drives = new Map<number, Drive>()
   /** What the host said about machines. On the host itself the signals keep the list. */
@@ -55,7 +57,7 @@ export class Works {
   /** Where to look from, for things that only matter close by. */
   eye: () => V3 = () => [0, 0, 0]
   constructor(private s: Session) {
-    this.drafts = new Drafts(s, () => this.finds); this.scopes = new Scopes(this, s); this.belts = new Belts(this, s)
+    this.drafts = new Drafts(s, () => this.finds); this.scopes = new Scopes(this, s); this.belts = new Belts(this, s); this.keepers = new Keepers(this, s)
     this.finds = new Finds(() => s.world)
     const me = this
     const host: Host = {
@@ -107,7 +109,7 @@ export class Works {
   }
   stop() { this.pops = []; if (this.signals) this.heard = new Map(this.signals.vals); this.signals = null; this.movers = null; this.shop = null; this.arms = null; this.hands = null }
   /** After the world was read. */
-  load() { this.finds.load(); this.drafts.clear(); this.scopes.clear(); this.pops = []; if (this.signals) for (const [k, id] of this.finds.at) if (PRESSED[id]) this.pressed(k); this.s.ties.clear(); this.power.clear(); this.drives.clear(); this.mine.clear(); this.mills.clear(); this.near = []; this.nearT = 0; this.movers?.load(); this.signals?.load(); this.shop?.load(); this.arms?.load(); this.hands?.load(); this.poses.clear(); this.belts.load() }
+  load() { this.finds.load(); this.keepers.clear(); this.drafts.clear(); this.scopes.clear(); this.pops = []; if (this.signals) for (const [k, id] of this.finds.at) if (PRESSED[id]) this.pressed(k); this.s.ties.clear(); this.power.clear(); this.drives.clear(); this.mine.clear(); this.mills.clear(); this.near = []; this.nearT = 0; this.movers?.load(); this.signals?.load(); this.shop?.load(); this.arms?.load(); this.hands?.load(); this.poses.clear(); this.belts.load() }
   change(b: Batch) { this.finds.change(b); this.belts.change(); this.power.change(b); this.signals?.change(b); this.mills.clear() }
   meta(list: [number, Meta | null][]) {
     this.signals?.meta(list)
@@ -200,7 +202,7 @@ export class Works {
       this.shopOf(d)
     }
     this.powerT += dt; if (this.powerT >= 0.05) { this.power.step(Math.min(0.25, this.powerT)); this.powerT = 0 }
-    S.ties.update(dt); S.loose.step(dt, S.drops, S.world); this.belts.step(dt)
+    S.ties.update(dt); S.loose.step(dt, S.drops, S.world); this.belts.step(dt); if (S.hosting) this.keepers.step(dt)
     if (this.signals) { for (const [k, t] of this.cranks) if (t <= dt) this.hand(k, false); else this.cranks.set(k, t - dt); this.pop(dt); this.signals.step(dt); this.shop!.step(dt); this.drafts.step(dt); this.hubs(dt); this.arms!.step(Math.min(dt, 0.25)); this.hands!.step(Math.min(dt, 0.25)); this.scopes.step(dt); this.movers!.step(Math.min(dt, 0.1)) }
   }
   // ------------------------------------------------------------ autopilots

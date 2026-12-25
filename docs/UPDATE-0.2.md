@@ -655,9 +655,9 @@ Raiders and other enemies, new villager jobs, factory ruins, wrecks and other wo
 - [x] H4 Autopilot
 
 **Step 10, automation**
-- [ ] T1 Belts, chutes, filters
-- [ ] T2 Mechanical arm
-- [ ] T3 Area keepers
+- [x] T1 Belts, chutes, filters
+- [x] T2 Mechanical arm
+- [x] T3 Area keepers
 
 **Step 11, finishing v0.3**
 - [ ] Z1 Presets 22 to 38 and the exhibition

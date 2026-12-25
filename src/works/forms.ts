@@ -71,6 +71,7 @@ export const FORMS: Record<string, Form> = {
     { id: 'side', name: 'Works', type: 'pick', def: '', of: [['', 'all around it'], ['2', 'above it'], ['3', 'below it'], ['0', 'to the east'], ['1', 'to the west'], ['4', 'to the south'], ['5', 'to the north']], when: (c) => SIDED.has(c.use as Use) }, { id: 'till', name: 'Makes new fields', type: 'yes', def: true, when: (c) => c.use === 'hoe' }, { id: 'cull', name: 'Slaughters animals too, and leaves two of a kind', type: 'yes', def: false, when: (c) => c.use === 'sword' },
     { id: 'most', name: 'Stops at', type: 'num', min: 2, max: 40, unit: 'animals of a kind', def: 12, when: (c) => c.use === 'food' }, { id: 'n', name: 'At a time', type: 'num', min: 1, max: 64, unit: 'pieces', def: 16, when: (c) => c.use === 'carry' },
     { id: 'but', name: 'Handles', type: 'pick', def: '', of: [['', 'only these, or everything'], ['yes', 'everything but these']], when: (c) => LISTS.has(c.use as Use) }, { id: 'only', name: 'These', type: 'items', when: (c) => LISTS.has(c.use as Use) }] },
+  keeper: { text: 'Keeps the land around it awake while anyone is in the game: machines run, crops grow and animals live on, wherever you are. It covers 96 × 96 blocks and needs no power. A signal of 0 lets it sleep.', fields: [] },
   crank: { text: 'Hold the right mouse button to turn it.', fields: [] },
 }
 /** Outputs with names of their own, besides the plain one. */

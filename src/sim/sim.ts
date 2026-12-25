@@ -1,3 +1,4 @@
+import { AROUND } from '../factory/keep'
 import { aquatic, B, BOXES, MILLS, byKey, chestTwin, defOf, FLUID, hanging, isWater, ROOM, OPAQUE, S, SOLID, stateOf, variantOf, WOODS } from '../content/blocks'
 import { dropsOf, FALLS, mineOf } from '../content/survival'
 import { MOB } from '../content/mobs'
@@ -78,7 +79,7 @@ export class Sim {
       world: s.world, light: (x, y, z) => s.lightAt(x, y, z), biome: (x, z) => s.biomeAt(x, z), hour: () => hourOf(s.env), wet: () => s.env.weather !== 'clear', diff: () => (this.rules.mode === 'survival' || this.rules.diff !== undefined ? this.rules.diff ?? 2 : 2),
       horde: () => ([0.4, 1, 2][this.rules.horde ?? 1] ?? 1),
       spawning: () => this.creatures && this.rules.mode === 'survival' || (this.creatures && this.players.some((p) => p.flags & F.survival)),
-      players: () => this.players, all: (m) => s.all(m), tell: (p, m) => s.tell(p, m), spill: (id, n, x, y, z) => s.spill(id, n, x, y, z, (R() - 0.5) * 2, 2.6, (R() - 0.5) * 2),
+      players: () => this.players, kept: (x, z) => this.s.works.keepers.has(x, z), all: (m) => s.all(m), tell: (p, m) => s.tell(p, m), spill: (id, n, x, y, z) => s.spill(id, n, x, y, z, (R() - 0.5) * 2, 2.6, (R() - 0.5) * 2),
       boom: (x, y, z, p, by) => this.explode(x, y, z, p, by, this.rules.grief !== false), shoot: (k, m, x, y, z, vx, vy, vz, n) => { const u = s.world.scale; this.fire(k, x, y, z, vx * u, vy * u, vz * u, n, null, m) }, door: (x, y, z, open) => this.door(x, y, z, open),
     })
     this.mobs.carried = new Carried(s.world, s.rigs)
@@ -125,9 +126,9 @@ export class Sim {
   private meet(dt: number) {
     if ((this.meetT -= dt) > 0) return
     this.meetT = 0.35
-    for (const p of this.players) {
+    for (const [p, r] of [...this.players.map((q) => [q, 3] as const), ...this.s.works.keepers.list.map((q) => [q, AROUND] as const)]) {
       const px = Math.floor(p.x) >> 5, pz = Math.floor(p.z) >> 5
-      for (let z = pz - 3; z <= pz + 3; z++) for (let x = px - 3; x <= px + 3; x++) {
+      for (let z = pz - r; z <= pz + r; z++) for (let x = px - r; x <= px + r; x++) {
         const k = colKey(x, z)
         if (!this.s.world.cols.has(k)) continue
         this.mobs.column(k)
@@ -269,9 +270,10 @@ export class Sim {
     if (w.scale !== 1 || this.rules.growth === 0) return
     // 3 looks per 16³ blocks, 20 times a second, as in the game this follows.
     const per = Math.min(140, Math.round(3 * 8 * 20 * dt * (this.rules.growth ?? 1)))
-    for (const p of this.players) {
-      const px = Math.floor(p.x) >> 5, pz = Math.floor(p.z) >> 5, py = Math.floor(p.y) >> 5
-      for (let cz = pz - 2; cz <= pz + 2; cz++) for (let cx = px - 2; cx <= px + 2; cx++) for (let cy = Math.max(0, py - 2); cy <= Math.min(CY - 1, py + 2); cy++) {
+    const spots = this.players.map((p) => [p.x, p.y, p.z, 2, 2]); for (const q of this.s.works.keepers.list) spots.push([q.x, 0, q.z, AROUND, CY])
+    for (const [x, y, z, r, up] of spots) {
+      const px = Math.floor(x) >> 5, pz = Math.floor(z) >> 5, py = Math.floor(y) >> 5
+      for (let cz = pz - r; cz <= pz + r; cz++) for (let cx = px - r; cx <= px + r; cx++) for (let cy = Math.max(0, py - up); cy <= Math.min(CY - 1, py + up); cy++) {
         const k = chunkKey(cx, cy, cz)
         if (seen.has(k)) continue
         seen.add(k)

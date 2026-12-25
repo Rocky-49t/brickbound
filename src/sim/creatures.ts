@@ -23,6 +23,8 @@ export interface Realm {
   horde(): number
   spawning(): boolean
   players(): Player[]
+  /** Is the land here kept awake by an Area Keeper? */
+  kept?(x: number, z: number): boolean
   all(m: { t: string; [k: string]: unknown }): void
   tell(p: Player, m: { t: string; [k: string]: unknown }): void
   spill(id: string, n: number, x: number, y: number, z: number): void
@@ -581,6 +583,8 @@ export class Creatures {
       for (const p of ps) { const d = D3(p, m); if (d < nd) { nd = d; near = p } }
       if (this.r.diff() === 0 && m.def.mood === 'hostile') { this.list.delete(m.id); continue }
       if (m.def.mood === 'hostile' && !m.kept) { if (nd > 100 || (nd > 40 && !m.foe && this.t - m.born > 30 && R() < dt / 35)) { this.list.delete(m.id); continue } }
+      // Around an Area Keeper life goes on, at the pace of things far off.
+      if (nd > 60 && this.r.kept?.(m.x, m.z)) nd = 60
       if (nd > 136 && ps.length && !m.seats.length) { this.list.delete(m.id); if (m.def.mood !== 'hostile' || m.kept) this.store(this.keep(m)); continue }
       if (nd > 84 || !w.has(Math.floor(m.x), Math.floor(m.z))) continue
       m.think -= dt

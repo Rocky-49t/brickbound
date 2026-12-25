@@ -128,6 +128,14 @@ describe('the examples of the handbook work: weapons', () => {
   })
   it('the bench stands ready', async () => { const q = await ex('ex_weapon_bench'); expect(q.key(0, 0, 0)).toBe('weapon_bench'); expect(count(q, [-1, 0, 0], 'blast_powder')).toBe(64) })
 })
+describe('the examples of the handbook work: by themselves', () => {
+  it('the belt carries everything over the bridge until its lever stops it', async () => {
+    const q = await ex('ex_belt'); q.k.go(16); const n = items(q, 4, 0, 3).reduce((a, e) => a + (e?.[1] ?? 0), 0); expect(n).toBeGreaterThan(20); q.lever(-5, 0, -1, false); q.k.go(0.5); const m = items(q, 4, 0, 3).reduce((a, e) => a + (e?.[1] ?? 0), 0); q.k.go(3); expect(items(q, 4, 0, 3).reduce((a, e) => a + (e?.[1] ?? 0), 0)).toBe(m); q.lever(-5, 0, -1, true); q.k.go(60); expect(items(q, 4, 0, 3).reduce((a, e) => a + (e?.[1] ?? 0), 0)).toBe(84); expect(q.k.s.drops.size).toBe(0)
+  })
+  it('the chutes sort', async () => { const q = await ex('ex_chute'); q.k.go(70); for (const [x, id, n] of [[-2, 'iron_ingot', 32], [0, 'gold_ingot', 16], [2, 'coal', 32]] as const) { expect(count(q, [x, 0, 0], id)).toBe(n); expect(items(q, x, 0, 0).filter((e) => e && e[0] !== id)).toEqual([]) } expect(count(q, [5, 2, 0], 'apple')).toBe(9); expect(count(q, [5, 2, 0], 'bone')).toBe(7) })
+  it('three arms use three tools', async () => { const q = await ex('ex_arm'); q.k.go(45); expect(count(q, [-8, 0, 1], 'wheat')).toBeGreaterThan(20); expect(items(q, 2, 0, 1).slice(0, 2).map((e) => e?.[0])).toEqual(['raw_iron', 'coal']); expect(items(q, 9, 0, 2).some((e) => e)).toBe(true) })
+  it('the keeper keeps the field awake', async () => { const q = await ex('ex_keeper'); q.k.go(1.5); expect(q.k.works.keepers.list.length).toBe(1); expect(q.get(0, 1, 0) & 63).toBe(1); q.lever(0, 0, -2, false); q.k.go(1.5); expect(q.k.works.keepers.list.length).toBe(0); expect(q.get(0, 1, 0) & 63).toBe(0) })
+})
 it('nothing in a chest is unknown', () => { for (const a of ASSETS) if (['Examples', 'Contraptions', 'Working vehicles'].includes(a.group)) for (const [, n] of a.make(0).meta ?? []) for (const i of n.items ?? []) if (i) expect(itemInfo(i[0]), `${a.id}: ${i[0]}`).toBeTruthy() })
 it('each example was tried', () => expect(EXAMPLES.map((e) => e.id).filter((e) => !tried.has(e!))).toEqual([]))
 

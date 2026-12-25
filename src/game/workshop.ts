@@ -2,6 +2,7 @@ import { BOXES, byKey, boxesOf, connectMask, defOf, DIR6, HUE, noseOf, noseState
 import { COLORS } from '../content/flags'
 import { machineOf } from '../content/machines'
 import { REACH } from '../factory/arm'
+import { AROUND, KEEPERS } from '../factory/keep'
 import { BELT, formOf } from '../factory/belts'
 import { DOES, useOf } from '../factory/uses'
 import { BatchBuilder, keyPos, posKey } from '../engine/world'
@@ -149,6 +150,10 @@ export class Workshop {
       }
     }
     if (key === 'hardpoint') { const n = noseAt(S, W, k), r = this.rigOf(k), dir = ['east', 'west', 'up', 'down', 'south', 'north'][DIR6.findIndex((q) => q[0] === n[0] && q[1] === n[1] && q[2] === n[2])], c0 = (m?.items ?? []).filter((e) => e).length; l.push({ name: 'Carries', value: c0 ? `${c0}` : 'nothing yet' }, { name: 'They point', value: r && !c.nose ? 'ahead' : dir }, { name: '', value: 'The driver or gunner lets go of one with the right mouse button. Joined to a signal, only the signal does.' }) }
+    if (key === 'keeper') {
+      const most = this.g.rules.areakeepers ?? KEEPERS, all = W.keepers.all().filter((q) => q === k || !W.keepers.off(q)), i = all.indexOf(k)
+      l.push({ name: 'Now', value: W.keepers.off(k) ? 'asleep, because of a signal' : i < most ? 'keeps this land awake' : 'asleep' }, { name: 'At work', value: `${Math.min(most, all.filter((q) => !W.keepers.off(q)).length)} of ${most} in this world` }); if (i >= most && !W.keepers.off(k)) l.push({ name: '', value: 'The oldest ones go first. An owner can allow more in the world settings, or with /gamerule areakeepers.' })
+    }
     if (key === 'arm') {
       const id = m?.items?.[0]?.[0] ?? '', u = useOf(id); l.push({ name: 'Does', value: u ? DOES[u] : 'nothing with this' }, { name: 'Now', value: v !== undefined && Math.abs(v) < 0.5 ? 'stopped by a signal' : W.power.share(k) < 0.02 ? 'waits for power' : W.val(k + BUSY) ? 'at work' : 'has nothing to do' })
       if (u === 'carry' && !this.places(k, 'take') && !this.places(k, 'put')) l.push({ name: '', value: 'Choose where it puts things. Without a place to take them from it picks up what lies on the ground.' })
@@ -306,6 +311,11 @@ export class Workshop {
       if ((this.seenT -= dt) <= 0) { this.seenT = 0.35; this.bondsNear(); const id = h ? posKey(h.x, h.y, h.z) + '' : ''; if (id !== this.groupKey) { this.groupKey = id; const gl = h && this.s.meta.get(+id)?.g; if (h && gl && gl & 63) { const f = gather(this.w, this.s.meta, [[h.x, h.y, h.z]], { glued: true, most: 2000 }); M.around('glued', f.cells, '#ffd35a', () => this.s.rigs.at(h.x, h.z) ?? null) } else M.around('glued', null) } }
       for (const q of this.bonds) { const r = this.rigOf(q.k), a = r ? r.real(...q.a) : q.a, b = r ? r.real(...q.b) : q.b; M.line(a, b, q.on ? '#ffd35a' : '#ff5a4a') }
     } else if (this.groupKey) { this.groupKey = ''; M.around('glued', null) }
+    // ---- the land an Area Keeper keeps awake
+    if (h && defOf(h.state).key === 'keeper') {
+      const c = this.at(h), x0 = ((Math.floor(c.x) >> 5) - AROUND) * 32, z0 = ((Math.floor(c.z) >> 5) - AROUND) * 32, n = (AROUND * 2 + 1) * 32, on = !!(h.state & 63), col = on ? '#ffd35a' : '#8a8f98', q: V3[] = [[x0, 0, z0], [x0 + n, 0, z0], [x0 + n, 0, z0 + n], [x0, 0, z0 + n]]
+      for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; for (const y of [-1, 0, 1, 2, 4, 7, 11]) M.line([a[0], c.y + y, a[2]], [b[0], c.y + y, b[2]], col); for (let j = 0; j < 3; j++) { const X = a[0] + ((b[0] - a[0]) * j) / 3, Z = a[2] + ((b[2] - a[2]) * j) / 3; M.line([X, c.y - 24, Z], [X, c.y + (j ? 11 : 40), Z], col) } }
+    }
     // ---- links
     if (held === 'tool:link') {
       const f = this.from, e = g.r.camera.position

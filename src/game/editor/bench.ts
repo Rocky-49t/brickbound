@@ -46,6 +46,11 @@ export class Bench {
       this.m.notes.set(k, { ...o, links, ...(ends.some((e) => e[0] || e[1]) ? { ends } : {}) })
     }
   }
+  /** A mechanical arm with a tool in its claw, and where it takes things from and puts them. */
+  arm(x: number, y: number, z: number, tool: string | null, o: { cfg?: Cfg; take?: At[]; put?: At[]; has?: [string, number][] } = {}): At {
+    const p = this.put(x, y, z, 'arm', 0, o.cfg), items: Slots = [tool ? [tool, 1] : null, null, null, null, null]; o.has?.forEach((e, i) => (items[i + 1] = e)); this.note(p, { items })
+    if (o.take) this.link(p, o.take, 'take'); if (o.put) this.link(p, o.put, 'put'); return p
+  }
   private drops: Box6[][] = []
   /** Glues everything inside some boxes together, across them as well. Counts for what is put there later, too. */
   glue(...boxes: Box6[]) { this.drops.push(boxes.map(sorted)) }
