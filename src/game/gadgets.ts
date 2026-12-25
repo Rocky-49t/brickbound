@@ -82,7 +82,7 @@ function shellShape(id: string, falls: boolean): Shape {
   if (L.horns) for (const [x, y, z] of [[1, 0.35, 0], [-1, 0.35, 0], [0, 0.35, 1], [0, 0.35, -1], [0.7, 0.8, 0.7], [-0.7, 0.8, 0.7], [0.7, 0.8, -0.7], [-0.7, 0.8, -0.7]]) { const k = L.r / Math.hypot(x, y, z), w = Math.max(0.5, L.r * 0.13), c = [x * k, y * k, z * k]; boxes(o, [[c[0] - w, c[1] - w, c[2] - w, c[0] + w, c[1] + w, c[2] + w, L.horns, M]]) }
   return o
 }
-const RED = '#a8322a', RUB = '#2c2d31', LUG = '#212226', STEEL = '#9aa4ae', DARK = '#434a54', BRASS = '#c9a04a', WOOD = '#8a6842', M = MAT.metal, L = MAT.leather
+const RED = '#a8322a', RUB = '#2c2d31', LUG = '#212226', STEEL = '#9aa4ae', DARK = '#434a54', BRASS = '#c9a04a', WOOD = '#8a6842', PAINT = '#dc9a2c', M = MAT.metal, L = MAT.leather
 const SHAPES: Record<string, () => Shape> = {
   // One block across, five sixteenths wide.
   tire: () => { const o = shape(); drum(o, 7.5, -3, 3, RUB, 0, 18); ring(o, 18, 7.2, 8.1, 1.5, -3.2, -0.3, LUG, 0); ring(o, 18, 7.2, 8.1, 1.5, 0.3, 3.2, LUG, 0, 0.5); drum(o, 5, -3.25, 3.25, STEEL, M, 14); drum(o, 3.8, -3.4, 3.4, DARK, M, 12); drum(o, 1.6, -4, 4, BRASS, M, 8); return ring(o, 5, 2.2, 3.2, 1, -3.7, 3.7, STEEL, M) },
@@ -91,6 +91,11 @@ const SHAPES: Record<string, () => Shape> = {
   cart: () => { const o = shape(); hoop(o, 8, 7.4, -1.6, 1.6, DARK, M, 20); hoop(o, 7.5, 6, -1.4, 1.4, WOOD, 0, 20); ring(o, 10, 1.6, 6.2, 1, -0.8, 0.8, '#a27d50', 0); drum(o, 2, -2.4, 2.4, '#6e5133', 0, 12); return drum(o, 0.9, -2.9, 2.9, DARK, M, 8) },
   roller: () => { const o = shape(); drum(o, 6.4, -3, 3, DARK, M, 16); drum(o, 4.2, -3.3, 3.3, STEEL, M, 12); drum(o, 1.6, -3.8, 3.8, BRASS, M, 8); return ring(o, 6, 2, 3.8, 1, -3.5, 3.5, DARK, M) },
   rib: () => boxes(shape(), [0, 1, 2].flatMap((i) => [[-1.9 * i - 1.9, 0, -i * 0.9 - 0.6, -1.9 * i, 0.35, -i * 0.9 + 0.6, '#8d939d'], [1.9 * i, 0, -i * 0.9 - 0.6, 1.9 * i + 1.9, 0.35, -i * 0.9 + 0.6, '#8d939d']] as ABox[])),
+  turret: () => { const o = shape(); drum(o, 4.6, 0, 2.2, DARK, M, 12); return boxes(o, [[-3.6, 1.6, -2.6, -2.4, 6, 2.6, PAINT, M], [2.4, 1.6, -2.6, 3.6, 6, 2.6, PAINT, M]]) },
+  sleeve: () => boxes(shape(), [[-2.2, 0.6, -2.2, 2.2, 13, 2.2, PAINT, M], [-2.5, 12, -2.5, 2.5, 13.6, 2.5, DARK, M], [-2.5, 1, -2.5, 2.5, 2.2, 2.5, DARK, M]]),
+  knuckle: () => { const o = shape(); drum(o, 2.7, -3, 3, '#7c8793', M, 12); return drum(o, 1.4, -3.5, 3.5, BRASS, M, 8) },
+  grip: () => boxes(shape(), [[-1.6, 0, -1.6, 1.6, 2.4, 1.6, DARK, M], [-1.9, 2, -0.9, -1.1, 5, 0.9, STEEL, M], [1.1, 2, -0.9, 1.9, 5, 0.9, STEEL, M]]),
+  fingers: () => boxes(shape(), [[-1.8, 0, -1.8, 1.8, 2, 1.8, DARK, M], [-3, 1.4, -0.7, -1, 2.4, 0.7, STEEL, M], [1, 1.4, -0.7, 3, 2.4, 0.7, STEEL, M], [-3.2, 2, -0.7, -2.2, 6.2, 0.7, STEEL, M], [2.2, 2, -0.7, 3.2, 6.2, 0.7, STEEL, M], [-2.4, 5.4, -0.6, -1.4, 6.4, 0.6, STEEL, M], [1.4, 5.4, -0.6, 2.4, 6.4, 0.6, STEEL, M], [-0.7, 1.4, -3, 0.7, 2.4, -1, STEEL, M], [-0.7, 2, -3.2, 0.7, 5.6, -2.2, STEEL, M]]),
   link: () => boxes(shape(), [[-3.6, 0, -1.8, 3.6, 0.9, 1.8, '#3a3f47', M], [-3.6, 0.9, -0.5, 3.6, 1.7, 0.5, '#565e69', M]]),
   rail: () => { const o = shape(); drum(o, 5, -1, 1, STEEL, M, 16); drum(o, 5.8, 0.6, 1.2, STEEL, M, 16); drum(o, 1.4, -1.5, 1.6, DARK, M, 8); return ring(o, 4, 1.4, 4.6, 0.9, -1.2, 1.3, DARK, M) },
   dish: () => boxes(shape(), [[-7, -3, -0.5, 7, 5, 0.6, '#c2cbd3'], ...[-5, -1, 3].flatMap((x) => [[x, -2, 0.55, x + 2.6, 0, 0.75, '#59616c'], [x, 1, 0.55, x + 2.6, 3.6, 0.75, '#59616c']] as [number, number, number, number, number, number, string][]), [-8, -2.4, 0.4, -6.6, 4.4, 1.6, '#aab4be'], [6.6, -2.4, 0.4, 8, 4.4, 1.6, '#aab4be'], [-1, -4, -2, 1, 1, -0.5, '#3a4149'], [-1.2, -0.4, 0.8, 1.2, 1.6, 3.8, '#e0564f']]),
@@ -360,6 +365,6 @@ export class Gadgets {
   dispose() { for (const m of this.many.values()) m.dispose(); this.many.clear(); this.mat.dispose(); this.beamMat.dispose(); this.poolMat.dispose(); this.r.models.remove(this.group); this.r.models.remove(this.glow) }
 }
 /** A turn that lays x along the side of a vehicle and −z towards its front. */
-const basis = (side: V3, up: V3, fwd: V3): Quat => { const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...side), new THREE.Vector3(...up), new THREE.Vector3(-fwd[0], -fwd[1], -fwd[2]))); return [q.x, q.y, q.z, q.w] }
+export const basis = (side: V3, up: V3, fwd: V3): Quat => { const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...side), new THREE.Vector3(...up), new THREE.Vector3(-fwd[0], -fwd[1], -fwd[2]))); return [q.x, q.y, q.z, q.w] }
 export function frame(side: V3, fwd: V3): Quat { const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...side), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-fwd[0], -fwd[1], -fwd[2]))); return [q.x, q.y, q.z, q.w] }
 export { B, moverAxis, moverDir, L }

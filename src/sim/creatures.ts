@@ -507,6 +507,14 @@ export class Creatures {
   }
 
   // ------------------------------------------------------------ hands on
+  /** Would it eat this now, and have young? */
+  willing(m: Mob, item: string) { return m.def.food.includes(item) && m.baby <= 0 && m.love <= 0 && m.bred <= 0 && !m.foe && !m.seats.length && this.list.get(m.id) === m }
+  /** A machine shears or feeds a creature. Whether that came to anything. */
+  tend(m: Mob, item: string): boolean {
+    if (item === 'shears') { if (m.kind !== 'sheep' || m.bare || m.baby > 0) return false; m.bare = m.kept = true; this.r.all({ t: 'mob', id: m.id, e: 'shear' }); return true }
+    if (!this.willing(m, item)) return false
+    m.love = 30; m.nap = m.sit = false; m.kept = true; this.r.all({ t: 'mob', id: m.id, e: 'love' }); return true
+  }
   /** A player uses what they hold on a creature. */
   touch(p: Player, id: number, item: string): void {
     const m = this.list.get(id)

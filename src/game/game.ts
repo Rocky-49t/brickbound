@@ -619,6 +619,7 @@ export class Game {
   get reach() { return this.mode === 'survival' ? 4.8 : (this.scale === 2 ? 14 : 6) * this.p.size ** 0.8 }
   private press(button: number) {
     if (this.survive.asleep || this.survive.dead) return
+    if (this.workshop.choosing && button !== 1) { this.workshop.chosen(button, this.hit); return }
     if (button === 1) { this.pick(); return }
     const i = button ? 1 : 0
     this.mouse[i] = true
@@ -881,7 +882,9 @@ export class Game {
       case 'blips': { const W = this.session.works; if (!this.session.hosting) W.scopes.take(m as any); if (m.g) sound.fx('ping', { x: m.at[0], y: m.at[1], z: m.at[2] }, 0.8); return }
       case 'hiss': sound.fx('hiss', at, m.g ?? 1); this.parts.smoke(m.x, m.y, m.z, 7, 0.3, 0.9, 0.26); return
       case 'puff': if (m.k === 'clank' || m.k === 'unclank') { sound.fx(m.k === 'clank' ? 'clank' : 'snap', at); if (m.k === 'clank') this.parts.emit(m.x, m.y, m.z, [255, 200, 120], 6, 0.2, 2.2, 0.05, 1); return }
-        if (m.k === 'place') { sound.block(defOf(m.s).sound, 'place', at); return }
+        if (m.k === 'place' || m.k === 'sow') { sound.block(defOf(m.s).sound, 'place', at); return }
+        if (m.k === 'milk' || m.k === 'pour' || m.k === 'fill') { sound.fx(m.k, at, 0.7); return }
+        if (m.k === 'grow') { sound.fx('grow', at, 0.6); this.parts.emit(m.x, m.y + 0.3, m.z, [140, 230, 110], 12, 0.4, 1.2, 0.07, 1.4); return }
         if (m.k === 'dig') { this.parts.block(m.x - 0.5, m.y - 0.3, m.z - 0.5, m.s, Math.max(0.3, this.lightAt(m.x, m.y + 0.5, m.z)[0])); sound.block(defOf(m.s).sound, 'break', at); return }
         sound.fx('puff', at, 0.6); if (m.k === 'ember') this.parts.emit(m.x, m.y + 0.4, m.z, [255, 150, 60], 14, 0.35, 1.6, 0.1, 2); else this.parts.smoke(m.x, m.y + 0.4, m.z, 14, 0.35, m.k === 'grave' ? 0.6 : 0.95, 0.24); return
       case 'creak': return m.k === 'button' || m.k === 'lever' ? sound.ui('click') : sound.door(m.open, at)
@@ -1200,7 +1203,7 @@ export class Game {
       if (h && key && !this.tiny.framing) { const S = this.settings; this.outline = outlineFor(h.state, connectMask(w.get, h.x, h.y, h.z, h.state), S.colorblind ? 0xffd000 : S.contrast ? 0xffffff : 0x0c0e14, S.contrast || S.colorblind); this.outline.position.set(h.x, h.y, h.z); this.r.root.add(this.outline) }
       hud.look = h ? this.tiny.name(h) : ''
     }
-    hud.want = on ? this.workshop.plans.text : ''
+    hud.want = on ? this.workshop.hint || this.workshop.plans.text : ''
     if (this.banner) hud.look = 'Take down'; else if (hud.look === 'Take down') hud.look = h ? this.tiny.name(h) : ''
     this.tiny.outline(h, !!key); this.tiny.hide(hud.hidden)
     if (this.outline) { this.outline.visible = !hud.hidden; if (h) this.fix(this.outline, h.x, h.y, h.z) }

@@ -69,7 +69,7 @@ export class Signals {
   private link(k: number, m: Meta | undefined) {
     this.unlink(k); if (!m?.links?.length) return
     const to: number[] = []
-    m.links.forEach((t, i) => { const e = m.ends?.[i] ?? ['', '']; let l = this.into.get(t); if (!l) this.into.set(t, (l = [])); l.push({ k, out: e[0], in: e[1] }); to.push(t); this.wake.add(t) })
+    m.links.forEach((t, i) => { const e = m.ends?.[i] ?? ['', '']; if (PLACES.has(e[0])) return; let l = this.into.get(t); if (!l) this.into.set(t, (l = [])); l.push({ k, out: e[0], in: e[1] }); to.push(t); this.wake.add(t) })
     this.linked.set(k, to)
   }
   /** Settings or links were changed. */
@@ -287,6 +287,8 @@ export class Signals {
 const NOCFG: Cfg = {}
 const TWO = new Set(['compare', 'hold', 'count', 'add', 'sub'])
 /** Machines that say something themselves. */
+/** Links of a mechanical arm that say where it takes things and where it puts them. */
+const PLACES = new Set(['take', 'put'])
 const GIVES = new Set(['sensor', 'radio', 'seat', 'piston', 'slider', 'hinge', 'hub', 'winch', 'coupling', 'helm', 'breech', 'hardpoint', 'gun_mount', 'targeting', 'radar', 'sonar', 'camera', 'ballast', 'arm', 'belt'])
 /** Those that only speak at the outputs chosen for it, because their cables usually lead in. */
 const ONLYNAMED = new Set(['piston', 'slider', 'hinge', 'hub', 'winch', 'coupling', 'helm', 'breech', 'hardpoint', 'gun_mount', 'targeting', 'radar', 'sonar', 'camera', 'ballast', 'arm', 'belt'])

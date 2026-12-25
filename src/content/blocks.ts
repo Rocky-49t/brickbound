@@ -356,11 +356,11 @@ add('oil_shale', 'Oil Shale', 'Stone', { sound: 'deep' })
 for (const m of LATER) machine(m)
 
 /** Blocks with things inside them. */
-export const BOXES = new Set(['chest', 'chest2', 'barrel', 'furnace', 'furnace_lit', 'grave', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'breech', 'hardpoint', 'gun_mount'])
+export const BOXES = new Set(['chest', 'chest2', 'barrel', 'furnace', 'furnace_lit', 'grave', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'breech', 'hardpoint', 'gun_mount', 'arm'])
 /** What just keeps things, without doing anything to them. */
 export const CHESTS = new Set(['chest', 'chest2', 'barrel'])
 /** How many piles fit into each, where it is not the usual 27. */
-export const ROOM: Record<string, number> = { furnace: 3, furnace_lit: 3, crusher: 6, press: 6, saw: 6, mixer: 6, refinery: 6, breech: 2, hardpoint: 4, gun_mount: 2 }
+export const ROOM: Record<string, number> = { furnace: 3, furnace_lit: 3, crusher: 6, press: 6, saw: 6, mixer: 6, refinery: 6, breech: 2, hardpoint: 4, gun_mount: 2, arm: 5 }
 /** Machines with room for what goes in and what comes out. */
 export const MILLS = new Set(['crusher', 'press', 'saw', 'mixer', 'refinery'])
 /** The other half of a double chest, or null when it stands alone. */

@@ -16,6 +16,7 @@ import { Movers, trackOf } from './movers'
 import { Drafts } from './plans'
 import { BURNS, CHARGE, GULP, NEEDS, Power, SMALL, stream, TANK, type Host, type PNet } from './power'
 import { Shop } from './shop'
+import { Hands } from '../factory/arm'
 import { Belts } from '../factory/belts'
 import { HELM, Signals } from './signals'
 import { Autopilot, type Auto } from '../motion/autopilot'
@@ -42,6 +43,7 @@ export class Works {
   movers: Movers | null = null
   shop: Shop | null = null
   arms: Arms | null = null
+  hands: Hands | null = null
   drafts: Drafts
   /** Radars and sonars. */
   scopes: Scopes
@@ -74,7 +76,7 @@ export class Works {
   /** This computer looks after the world now. */
   start() {
     const old = this.heard
-    this.signals = new Signals(this.s); this.movers = new Movers(this.s); this.shop = new Shop(this.s, this); this.arms = new Arms(this.s, this); this.arms.marks = (r, at) => this.scopes.marks(r, at); const g = this.signals, m = this.movers
+    this.signals = new Signals(this.s); this.movers = new Movers(this.s); this.shop = new Shop(this.s, this); this.arms = new Arms(this.s, this); this.hands = new Hands(this.s, this); this.arms.marks = (r, at) => this.scopes.marks(r, at); const g = this.signals, m = this.movers
     this.finds.seen.push((k, id) => { if (PRESSED[id]) this.pressed(k) })
     g.onValue = (k, key, v) => { if (MOVERS.has(key)) m.value(k, key, v); this.shop?.value(k, key, v) }
     g.aboard = (id) => this.s.rigs.get(id)?.live.wet ?? 0; g.fill = (x, y, z) => this.fill(x, y, z)
@@ -103,9 +105,9 @@ export class Works {
       if (p.v) this.s.tap(...at, p.v, true); else if (PRESSED[s >> 6] && s & 8) { const b = new BatchBuilder(this.s.world); b.set(...at, s & ~8); this.s.worldEdit(b.build(this.s.world)) }
     }
   }
-  stop() { this.pops = []; if (this.signals) this.heard = new Map(this.signals.vals); this.signals = null; this.movers = null; this.shop = null; this.arms = null }
+  stop() { this.pops = []; if (this.signals) this.heard = new Map(this.signals.vals); this.signals = null; this.movers = null; this.shop = null; this.arms = null; this.hands = null }
   /** After the world was read. */
-  load() { this.finds.load(); this.drafts.clear(); this.scopes.clear(); this.pops = []; if (this.signals) for (const [k, id] of this.finds.at) if (PRESSED[id]) this.pressed(k); this.s.ties.clear(); this.power.clear(); this.drives.clear(); this.mine.clear(); this.mills.clear(); this.near = []; this.nearT = 0; this.movers?.load(); this.signals?.load(); this.shop?.load(); this.arms?.load(); this.belts.load() }
+  load() { this.finds.load(); this.drafts.clear(); this.scopes.clear(); this.pops = []; if (this.signals) for (const [k, id] of this.finds.at) if (PRESSED[id]) this.pressed(k); this.s.ties.clear(); this.power.clear(); this.drives.clear(); this.mine.clear(); this.mills.clear(); this.near = []; this.nearT = 0; this.movers?.load(); this.signals?.load(); this.shop?.load(); this.arms?.load(); this.hands?.load(); this.poses.clear(); this.belts.load() }
   change(b: Batch) { this.finds.change(b); this.belts.change(); this.power.change(b); this.signals?.change(b); this.mills.clear() }
   meta(list: [number, Meta | null][]) {
     this.signals?.meta(list)
@@ -118,7 +120,7 @@ export class Works {
   /** Blocks are about to go somewhere else with everything they are. */
   moved(to: Map<number, number>) { this.belts.moved(to); this.signals?.moved(to); this.going = to }
   private going: Map<number, number> | null = null
-  arrived() { const to = this.going; this.going = null; this.signals?.arrived(); if (to) { for (const p of this.pops) if (p.v) p.k = to.get(p.k) ?? p.k; this.s.ties.moved(to); this.movers?.moved(to); this.shop?.moved(to); this.arms?.moved(to); let any = false; for (const [p, k] of this.s.seats) { const n = to.get(k); if (n) { this.s.seats.set(p, n); any = true } } if (any) this.s.tellSeats() } }
+  arrived() { const to = this.going; this.going = null; this.signals?.arrived(); if (to) { for (const p of this.pops) if (p.v) p.k = to.get(p.k) ?? p.k; this.s.ties.moved(to); this.movers?.moved(to); this.shop?.moved(to); this.arms?.moved(to); this.hands?.moved(to); for (const k of to.keys()) this.poses.delete(k); let any = false; for (const [p, k] of this.s.seats) { const n = to.get(k); if (n) { this.s.seats.set(p, n); any = true } } if (any) this.s.tellSeats() } }
   hear(l: (number | null)[]) { for (let i = 0; i < l.length; i += 2) { const k = l[i]!, v = l[i + 1]; if (v === null || !Number.isFinite(v)) this.heard.delete(k); else this.heard.set(k, v) } }
   /** Everything a newcomer needs to know. */
   all(): number[] { const l: number[] = []; for (const [k, v] of this.signals?.vals ?? []) l.push(k, v); return l }
@@ -132,9 +134,9 @@ export class Works {
   }
   /** What of its power a machine on a vehicle gets. A burner only needs something to burn. */
   private got(k: number): number { if (this.finds.is(k, 'jet_engine')) return this.power.fueled(k, 'jet_engine', undefined) ? 1 : 0; if (!this.finds.is(k, 'burner')) return this.power.share(k); const v = this.val(k); return (v === undefined || Math.abs(v) >= 0.5) && (this.free || (this.s.meta.get(k)?.fire ?? 0) > 0) ? 1 : 0 }
-  private hands = new Map<number, number>()
+  private cranks = new Map<number, number>()
   /** Somebody turns a crank, for as long as they keep saying so. */
-  hand(k: number, on: boolean) { if (!this.signals || defOf(this.s.world.get(...keyPos(k))).key !== 'crank') return; if (on) { this.hands.set(k, 0.9); this.signals.show(k + HAND, 100) } else if (this.hands.delete(k)) this.signals.hide(k + HAND) }
+  hand(k: number, on: boolean) { if (!this.signals || defOf(this.s.world.get(...keyPos(k))).key !== 'crank') return; if (on) { this.cranks.set(k, 0.9); this.signals.show(k + HAND, 100) } else if (this.cranks.delete(k)) this.signals.hide(k + HAND) }
   /** Is a real place inside something that keeps the water out? */
   dry(x: number, y: number, z: number): boolean { return !!this.within(x, y, z) }
   /** The vehicle whose hull keeps the water out of a place. */
@@ -144,7 +146,7 @@ export class Works {
   }
   /** Whoever sits right beside a crank turns it while the vehicle is told to go: oars, pedals and the like. */
   private crew(d: Drive) {
-    for (const e of d.engines) { if (!this.finds.is(e.k, 'crank') || (this.hands.get(e.k) ?? 0) > 0.4) continue; const a = keyPos(e.k); for (const k of this.s.seats.values()) { const b = keyPos(k); if (Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2 && Math.abs(a[2] - b[2]) < 2) { this.hand(e.k, true); break } } }
+    for (const e of d.engines) { if (!this.finds.is(e.k, 'crank') || (this.cranks.get(e.k) ?? 0) > 0.4) continue; const a = keyPos(e.k); for (const k of this.s.seats.values()) { const b = keyPos(k); if (Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2 && Math.abs(a[2] - b[2]) < 2) { this.hand(e.k, true); break } } }
   }
   /** What is left to burn on a vehicle, in percent, or null where nothing runs out. */
   fuel(r: Rig): number | null {
@@ -166,6 +168,9 @@ export class Works {
   root(k: number): Rig | null { const p = keyPos(k), r = this.s.rigs.at(p[0], p[2]); return r ? this.s.rigs.root(r) : null }
   /** Is this hub a wheel or a propeller of a vehicle? */
   isOwn(k: number): boolean { const r = this.root(k); if (!r || r.kind === 'part') return false; const d = this.drives.get(r.id); return !!d && (d.props.some((p) => p.k === k) || d.wheels.some((w) => w.k === k)) }
+  /** Where the claw of each arm is, in the grid of its block, and what it points at. */
+  poses = new Map<number, { p: V3; see: V3 | null }>()
+  pose(k: number, p: V3, see: V3 | null) { this.poses.set(k, { p, see }); const f = (v: V3) => v.map((n) => Math.round(n * 100) / 100); this.s.cast({ t: 'arm', k, p: f(p), ...(see ? { see: f(see) } : {}) }) }
   /** Called every frame, before anything moves. */
   update(dt: number) {
     const S = this.s, R = S.rigs, e = this.eye()
@@ -196,7 +201,7 @@ export class Works {
     }
     this.powerT += dt; if (this.powerT >= 0.05) { this.power.step(Math.min(0.25, this.powerT)); this.powerT = 0 }
     S.ties.update(dt); S.loose.step(dt, S.drops, S.world); this.belts.step(dt)
-    if (this.signals) { for (const [k, t] of this.hands) if (t <= dt) this.hand(k, false); else this.hands.set(k, t - dt); this.pop(dt); this.signals.step(dt); this.shop!.step(dt); this.drafts.step(dt); this.hubs(dt); this.arms!.step(Math.min(dt, 0.25)); this.scopes.step(dt); this.movers!.step(Math.min(dt, 0.1)) }
+    if (this.signals) { for (const [k, t] of this.cranks) if (t <= dt) this.hand(k, false); else this.cranks.set(k, t - dt); this.pop(dt); this.signals.step(dt); this.shop!.step(dt); this.drafts.step(dt); this.hubs(dt); this.arms!.step(Math.min(dt, 0.25)); this.hands!.step(Math.min(dt, 0.25)); this.scopes.step(dt); this.movers!.step(Math.min(dt, 0.1)) }
   }
   // ------------------------------------------------------------ autopilots
   autos = new Map<number, { p: Autopilot; steer: boolean; up: boolean; gas: boolean }>(); private autoSig = new Map<number, boolean>()

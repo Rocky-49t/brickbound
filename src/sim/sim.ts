@@ -36,7 +36,7 @@ const DRY = new Set(['desert', 'badlands', 'ashlands', 'oasis'])
 const SOIL = new Set(['grass', 'dirt', 'coarse', 'podzol', 'snowy_grass', 'moss', 'mud', 'farmland'])
 
 /** Machines that hold a few things of their own. */
-const HOLDS = new Set(['breech', 'hardpoint', 'gun_mount'])
+const HOLDS = new Set(['breech', 'hardpoint', 'gun_mount', 'arm'])
 /** A list of item piles from another player's game, with everything odd taken out. */
 const clean = (l: any[], n: number): Slots => Array.from({ length: n }, (_, i) => { const e = l[i]; return Array.isArray(e) && itemInfo(e[0]) && e[1] > 0 ? (e[2] ? [e[0], Math.min(64, e[1] | 0), e[2] | 0] : [e[0], Math.min(64, e[1] | 0)]) : null })
 interface Shot { id: number; k: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; n: number; by: Player | null; m: Mob | null; keep: boolean; t: number }
@@ -317,8 +317,11 @@ export class Sim {
     return true
   }
   private meal(p: Player, x: number, y: number, z: number) {
+    if (this.near(p, x, y, z)) this.richen(x, y, z)
+  }
+  /** Bone meal: things grow at once. */
+  richen(x: number, y: number, z: number) {
     const g = this.draft, s = g.get(x, y, z), d = defOf(s), v = variantOf(s)
-    if (!this.near(p, x, y, z)) return
     if (d.shape === 'crop' && v < 7) g.set(x, y, z, stateOf(d.id, Math.min(7, v + 2 + Math.floor(R() * 3))))
     else if (d.key.endsWith('_sapling')) { if (R() < 0.45) this.tree(x, y, z) }
     else if (d.key === 'grass') { const f = ['tuft', 'tuft', 'tuft', 'tall_grass', 'poppy', 'daisy', 'bluebell', 'tulip', 'fern']; for (let i = 0; i < 34; i++) { const X = x + Math.round((R() + R() - 1) * 4), Z = z + Math.round((R() + R() - 1) * 4); for (let Y = y + 2; Y >= y - 2; Y--) if (g.get(X, Y, Z) === B.grass && !g.get(X, Y + 1, Z)) { const k = f[Math.floor(R() * f.length)], q = byKey.get(k); if (!q) break; if (q.shape === 'tall') { if (!g.get(X, Y + 2, Z)) { g.set(X, Y + 1, Z, q.id << 6); g.set(X, Y + 2, Z, stateOf(q.id, 1)) } } else g.set(X, Y + 1, Z, q.id << 6); break } } }
@@ -354,8 +357,11 @@ export class Sim {
   private tap(p: Player, x: number, y: number, z: number) {
     const k = posKey(x, y, z), now = performance.now(); if (!this.near(p, x, y, z) || defOf(this.s.world.get(x, y, z)).key !== 'kapok_log') return
     if ((this.taps.get(k) ?? 0) > now) return this.s.tell(p, { t: 'note', text: 'This log has to rest for a while' })
-    this.taps.set(k, now + 240e3); const d = Math.hypot(p.x - x - 0.5, p.z - z - 0.5) || 1; this.s.spill('rubber_item', 1 + (R() < 0.4 ? 1 : 0), x + 0.5 + ((p.x - x - 0.5) / d) * 0.75, y + 0.5, z + 0.5 + ((p.z - z - 0.5) / d) * 0.75, ((p.x - x - 0.5) / d) * 1.5, 1, ((p.z - z - 0.5) / d) * 1.5)
+    const n = this.bleed(x, y, z), d = Math.hypot(p.x - x - 0.5, p.z - z - 0.5) || 1; this.s.spill('rubber_item', n, x + 0.5 + ((p.x - x - 0.5) / d) * 0.75, y + 0.5, z + 0.5 + ((p.z - z - 0.5) / d) * 0.75, ((p.x - x - 0.5) / d) * 1.5, 1, ((p.z - z - 0.5) / d) * 1.5)
   }
+  /** Does a log still have to rest? */
+  dry(x: number, y: number, z: number) { return (this.taps.get(posKey(x, y, z)) ?? 0) > performance.now() }
+  bleed(x: number, y: number, z: number): number { if (this.dry(x, y, z)) return 0; this.taps.set(posKey(x, y, z), performance.now() + 240e3); return 1 + (R() < 0.4 ? 1 : 0) }
   /** Puts back what a machine has changed in there. */
   restock(x: number, y: number, z: number, items: Slots) { const k = posKey(x, y, z), m = this.s.meta.get(k), q = { ...m, items }; this.s.worldMeta([[k, q]]); if (defOf(this.s.world.get(x, y, z)).key.startsWith('furnace') && !idle(q)) this.fires.add(k) }
   /** The half of a double chest that speaks for both. */
@@ -457,6 +463,8 @@ export class Sim {
     this.s.all({ t: 'shot', id, k, x, y, z, vx, vy, vz, pid: by?.pid ?? 0 })
     if (k === 'arrow' && by) this.mobs.noise(x, y, z, 9)
   }
+  /** A machine shoots something. */
+  launch(k: string, p: V3, v: V3, n: number, keep = false) { this.fire(k, ...p, ...v, n, null, null, keep) }
   private fly(dt: number) {
     const w = this.s.world
     for (const s of [...this.shots.values()]) {

@@ -45,7 +45,7 @@ export class Belts {
   private get host() { return !!this.W.signals }
 
   // ------------------------------------------------------------ keeping
-  clear() { this.cells.clear(); this.where.clear(); this.routes.clear(); this.mouths.clear(); this.mapped = false; this.rolls.clear(); this.wait.clear(); this.out = { on: [], off: [], n: [] } }
+  clear() { this.cells.clear(); this.where.clear(); this.routes.clear(); this.mouths.clear(); this.mapped = false; this.back = null; this.rolls.clear(); this.wait.clear(); this.out = { on: [], off: [], n: [] } }
   /** After the world was read: what was on the belts lies in their data. */
   load() {
     this.clear()
@@ -57,7 +57,7 @@ export class Belts {
     for (const [k, m] of M) if (m.load && !this.cells.get(k)?.length) { const { load: _, ...rest } = m; if (Object.keys(rest).length) M.set(k, rest); else M.delete(k) }
     for (const [k, l] of this.cells) if (l.length) M.set(k, { ...M.get(k), load: l.map((c) => (c.w ? [c.id, c.c, r2(c.t), c.from, c.w] : [c.id, c.c, r2(c.t), c.from])) })
   }
-  change() { this.routes.clear(); this.mapped = false }
+  change() { this.routes.clear(); this.mapped = false; this.back = null }
   /** Vehicles come and go with what is on their belts. */
   moved(to: Map<number, number>) {
     this.change(); const l: [number, Cargo[]][] = []
@@ -83,9 +83,16 @@ export class Belts {
     else if (!belt) { if (q >> 6 === BELT) { const t = posKey(...P); if (this.route(t)?.next !== k) r.tap = t } else if (!SOLID[q]) r.mouth = P }
     this.routes.set(k, r); return r
   }
+  /** What leads to each cell. */
+  private back: Map<number, number[]> | null = null
+  private behind() { if (this.back) return this.back; const m = (this.back = new Map<number, number[]>()); for (const key of ['belt', 'chute']) for (const q of this.W.finds.of(key)) { const n = this.route(q)?.next; if (n) m.set(n, [...(m.get(n) ?? []), q]) } return m }
+  /** Is something that is wanted on a cell, or about to come there? */
+  coming(k: number, want: (id: string) => boolean, far = 5): boolean {
+    let l = [k]; for (let i = 0; i < far && l.length; i++) { if (l.some((q) => this.cells.get(q)?.some((c) => want(c.id)))) return true; l = l.flatMap((q) => this.behind().get(q) ?? []) } return false
+  }
   /** Every piece of the belt that a piece belongs to. */
   whole(k: number): number[] {
-    const l = [k], seen = new Set(l), behind = new Map<number, number[]>(); for (const q of this.W.finds.of('belt')) { const n = this.route(q)?.next; if (n) behind.set(n, [...(behind.get(n) ?? []), q]) }
+    const l = [k], seen = new Set(l), behind = this.behind()
     for (let i = 0; i < l.length && l.length < 2000; i++) for (const q of [this.route(l[i])?.next ?? 0, ...(behind.get(l[i]) ?? [])]) if (q && !seen.has(q) && this.W.finds.is(q, 'belt')) { seen.add(q); l.push(q) }
     return l
   }
@@ -113,6 +120,8 @@ export class Belts {
     if (this.w.get(...keyPos(k)) >> 6 === CHUTE && !this.passes(k, id)) return false
     const l = this.cells.get(k); return !l || (l.length < 4 && l.every((c) => Math.abs(c.t - t) >= GAP - 0.02))
   }
+  /** Would it take one of these right now? */
+  lets(k: number, id: string) { const r = this.route(k); return !!r && this.room(k, r.belt ? 0.45 : 0, id) }
   private place(c: Cargo, k: number) { let l = this.cells.get(k); if (!l) this.cells.set(k, (l = [])); let i = l.length; while (i && l[i - 1].t < c.t) i--; l.splice(i, 0, c); this.where.set(c.n, k) }
   private lift(c: Cargo, k: number) { const l = this.cells.get(k), i = l?.indexOf(c) ?? -1; if (i >= 0) l!.splice(i, 1); this.where.delete(c.n) }
   private line = (c: Cargo, k: number): Line => [c.n, k, c.id, c.c, r2(c.t), c.from, c.w]

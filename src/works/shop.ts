@@ -212,13 +212,17 @@ export class Shop {
   private fell(k: number, p: V3, dt: number): boolean {
     const on = this.s.rigs.at(p[0], p[2]) ?? null, d = DIR6[ROT_DIR[variantOf(this.w.get(...p)) & 3]] as unknown as V3, c = this.ahead(p, d, on, 0.4).find((q) => /_log$/.test(defOf(this.w.get(...q)).key)); if (!c) { this.saws.delete(k); return false }
     const t = (this.saws.get(k) ?? 0) + dt * this.works.power.share(k); if (t < 1.6) { this.saws.set(k, t); return true } this.saws.delete(k)
+    const kind = this.w.get(...c), l = this.tree(c, true)!; this.keep(k, p, l, [c[0] + 0.5, c[1] + 0.6, c[2] + 0.5]); this.s.all({ t: 'puff', x: c[0] + 0.5, y: c[1] + 0.8, z: c[2] + 0.5, k: 'dig', s: kind }); return true
+  }
+  /** Cuts down the tree that a log belongs to, and says what is left of it. A log without leaves is a post: it goes alone, or not at all. */
+  tree(c: V3, post = false): [string, number][] | null {
     const kind = this.w.get(...c) >> 6, list: V3[] = [c], seen = new Set([posKey(...c)]), edit = new BatchBuilder(this.w), leaves: V3[] = []; let leafy = false
     for (let i = 0; i < list.length && list.length < 400; i++) { const q = list[i]; for (let x = -1; x <= 1; x++) for (let y = 0; y <= 1; y++) for (let z = -1; z <= 1; z++) { const v: V3 = [q[0] + x, q[1] + y, q[2] + z], K = posKey(...v); if (seen.has(K) || Math.abs(v[0] - c[0]) > 8 || Math.abs(v[2] - c[2]) > 8) continue; const s = this.w.get(...v); if (s >> 6 === kind) { seen.add(K); list.push(v) } else if (defOf(s).sound === 'leaves') { leafy = true; if (leaves.length < 900) { seen.add(K); leaves.push(v) } } } }
-    if (!leafy) { list.length = 1; leaves.length = 0 }
+    if (!leafy) { if (!post) return null; list.length = 1; leaves.length = 0 }
     // Leaves that belong to this tree go with it, those a little further out as well.
     for (let i = 0, end = leaves.length; i < leaves.length && leaves.length < 900; i++) { if (i >= end * 6) break; const q = leaves[i]; for (const [x, y, z] of DIR6) { const v: V3 = [q[0] + x, q[1] + y, q[2] + z], K = posKey(...v); if (seen.has(K) || !list.some((o) => Math.abs(o[0] - v[0]) + Math.abs(o[1] - v[1]) + Math.abs(o[2] - v[2]) <= 4)) continue; if (defOf(this.w.get(...v)).sound === 'leaves') { seen.add(K); leaves.push(v) } } }
     const loot = new Map<string, number>(), take = (v: V3) => { if (!this.w.inside(...v)) return; for (const [id, n] of dropsOf(this.w.get(...v), AXE)) loot.set(id, (loot.get(id) ?? 0) + n); edit.set(...v, 0) }
-    list.forEach(take); leaves.forEach(take); this.s.worldEdit(edit.build(this.w)); this.keep(k, p, [...loot], [c[0] + 0.5, c[1] + 0.6, c[2] + 0.5]); this.s.all({ t: 'puff', x: c[0] + 0.5, y: c[1] + 0.8, z: c[2] + 0.5, k: 'dig', s: this.w.get(...c) || (kind << 6) }); return true
+    list.forEach(take); leaves.forEach(take); this.s.worldEdit(edit.build(this.w)); return [...loot]
   }
 }
 const TOOL = { kind: 'pick', tier: 'diamond' }, SPADE = { kind: 'shovel', tier: 'iron' }, AXE = { kind: 'axe', tier: 'iron' }

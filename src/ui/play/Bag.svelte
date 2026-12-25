@@ -74,7 +74,7 @@
   const wear = $derived(over?.slot !== undefined ? hud.slots[over.slot]?.w ?? 0 : 0)
   const facts = $derived.by(() => { const i = info; if (!i) return []; const o: string[] = []; if (i.dmg) o.push(`${i.dmg} attack damage`); if (i.rate && hud.combat) o.push(`${i.rate} attack speed`); if (i.armor) o.push(`${i.armor} armor`); if (i.food) o.push(`Restores ${i.food[0] / 2} hunger`); if (i.dur) o.push(`${i.dur - wear} of ${i.dur} uses left`); return o })
   /** Places in weapons, and what goes there. */
-  const HELD: Record<string, [number, string][]> = { breech: [[1, 'Shell'], [1, 'Blast powder']], hardpoint: [[4, 'One heavy, two medium or four light']], gun_mount: [[1, 'Gun'], [1, 'Ammunition']] }
+  const HELD: Record<string, [number, string][]> = { breech: [[1, 'Shell'], [1, 'Blast powder']], hardpoint: [[4, 'One heavy, two medium or four light']], gun_mount: [[1, 'Gun'], [1, 'Ammunition']], arm: [[1, 'Tool, or nothing'], [4, 'What it carries']] }
   const TITLE: Record<string, string> = { self: 'Crafting', table: 'Crafting table', chest: 'Chest', chest2: 'Large chest', barrel: 'Barrel', furnace: 'Furnace', grave: 'Gravestone' }
   const setCat = (c: string) => { over = null; cat = c; top = 0; box.querySelector('.list')?.scrollTo(0, 0) }
 </script>

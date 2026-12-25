@@ -612,6 +612,7 @@ export class Session {
       case 'meta': this.setMeta(m.list); return
       case 'rig': { const r = this.rigs.add(m.r); if (m.own !== undefined) r.owner = m.own; if (m.tow !== undefined) r.towed = m.tow; if (m.r.p && !this.mine(r)) { r.heard = []; hear(r, performance.now(), r.p, r.q, r.t) } this.on.yard(); return this.on.act(m) }
       case 'sig': return this.works.hear(m.l)
+      case 'arm': if (!this.hosting && Array.isArray(m.p)) this.works.poses.set(Number(m.k), { p: m.p, see: Array.isArray(m.see) ? m.see : null }); return
       case 'belt': return this.works.belts.hear(m)
       case 'shove': { const r = this.rigs.get(m.id); if (r) this.shove(r, m.v, m.w); return }
       case 'seats': this.seats = new Map(m.l); return this.on.act(m)

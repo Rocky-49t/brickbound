@@ -16,8 +16,8 @@ export function store(s: Session, boxes: Iterable<V3>, id: string, n: number, we
   const l = [...boxes]
   for (const fresh of [false, true]) for (const b of l) {
     if (n <= 0) return 0
-    const key = defOf(s.world.get(...b)).key, had = s.sim?.stock(...b); if (!had) continue; const it = had.slice(); let any = false
-    for (let i = 0; i < it.length && n > 0; i++) {
+    const key = defOf(s.world.get(...b)).key, last = key === 'arm' ? 1 : 99, had = s.sim?.stock(...b); if (!had) continue; const it = had.slice(); let any = false
+    for (let i = 0; i < it.length && i < last && n > 0; i++) {
       const e = it[i], most = wear ? 1 : mostIn(key, id); if ((e ? wear || e[0] !== id || e[2] || e[1] >= most : !fresh) || !takes(key, i, id, it)) continue
       const g = Math.min(n, most - (e?.[1] ?? 0)); it[i] = wear ? [id, 1, wear] : [id, (e?.[1] ?? 0) + g]; n -= g; any = true
     }
@@ -34,6 +34,14 @@ export function feed(s: Session, p: V3, id: string, n: number, wear = 0): number
   else { if (!MAKES[key]?.some((r) => r.in.some(([q]) => accepts(q, id)))) return n; i = it.findIndex((e, j) => j < MILL_IN && e?.[0] === id); if (i < 0) i = it.findIndex((e, j) => j < MILL_IN && !e); if (i < 0) return n }
   const had = it[i]?.[1] ?? 0, g = Math.min(n, mostIn(key, id) - had); if (g <= 0) return n
   it[i] = [id, had + g]; s.sim!.restock(...p, it); return n - g
+}
+/** Would a container take one of these, if it were handed to it? */
+export function takesIn(s: Session, p: V3, id: string): boolean {
+  const key = defOf(s.world.get(...p)).key, it = s.sim?.stock(...p); if (!it) return false
+  if (key.startsWith('furnace')) { const i = SMELT[id] ? 0 : fuelOf(id) ? 1 : -1; return i >= 0 && (!it[i] || (it[i]![0] === id && it[i]![1] < mostIn(key, id))) }
+  if (MILLS.has(key)) { if (!MAKES[key]?.some((r) => r.in.some(([q]) => accepts(q, id)))) return false; const e = it.find((e, j) => j < MILL_IN && e?.[0] === id); return e ? e[1] < mostIn(key, id) : it.some((e, j) => j < MILL_IN && !e) }
+  const t = chestTwin(s.world.get, ...p), last = key === 'arm' ? 1 : 99
+  return [it, t && s.sim!.stock(...t)].some((l) => l?.some((e, i) => i < last && (!e || (e[0] === id && !e[2] && e[1] < mostIn(key, id))) && takes(key, i, id, l)))
 }
 /** Takes up to `n` of what is asked for out of these containers. Says what it got. */
 export function pull(s: Session, boxes: Iterable<V3>, want: (id: string) => boolean, n = 1, any = false): [string, number, number?] | null {

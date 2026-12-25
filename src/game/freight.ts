@@ -7,6 +7,7 @@ import { about, add, NOTURN, qmul, spin, type Quat, type V3 } from '../motion/ma
 import type { Rig } from '../motion/rigs'
 import { itemMesh } from './fx'
 import { Many } from './gadgets'
+import { Limbs } from './limbs'
 import type { Game } from './game'
 
 const FAR = 44, MOST = 320, Y: V3 = [0, 1, 0], FLAT = about([1, 0, 0], -Math.PI / 2)
@@ -17,9 +18,10 @@ interface Model { parts: { many: Many; at: V3; k: number }[]; flat: boolean; siz
 export class Freight {
   private group = new THREE.Group(); private models = new Map<string, Model | null>()
   private near: { k: number; r: Rig | null }[] = []; private t = 0
+  private limbs: Limbs
   private block: THREE.RawShaderMaterial; private model: THREE.RawShaderMaterial
   constructor(private g: Game, private r: Renderer) {
-    this.block = r.itemMaterial(false, false, false, false, true); this.model = r.modelMaterial(false, true); r.models.add(this.group)
+    this.block = r.itemMaterial(false, false, false, false, true); this.model = r.modelMaterial(false, true); r.models.add(this.group); this.limbs = new Limbs(g, this)
   }
   /** Builds every model anew, after the texture pack changed. */
   redo() { for (const m of this.models.values()) for (const p of m?.parts ?? []) p.many.dispose(); this.models.clear() }
@@ -31,15 +33,20 @@ export class Freight {
     o.traverse((q) => { const s = q as THREE.Mesh; if (!s.isMesh) return; const e = s.matrixWorld.elements, g = new THREE.BufferGeometry(); for (const [n, a] of Object.entries(s.geometry.attributes)) g.setAttribute(n, a); g.setIndex(s.geometry.index); g.drawRange = { ...s.geometry.drawRange }; m!.parts.push({ many: new Many(g, s.material as THREE.Material, this.group, true), at: [e[12], e[13], e[14]], k: Math.hypot(e[0], e[1], e[2]) }) })
     this.models.set(id, m); return m
   }
-  update(dt: number) {
-    const g = this.g, W = g.session.works, B = W.belts, R = g.session.rigs, cam = g.r.camera.position, w = g.session.world
+  /** Is it a flat picture rather than a block? */
+  flat(id: string) { return !!this.of(id)?.flat }
+  /** Draws one more thing before the frame is done. */
+  show(id: string, p: V3, q: Quat, size: number, lit: [number, number]) { for (const e of this.of(id)?.parts ?? []) e.many.put(add(p, spin(q, [e.at[0] * size, e.at[1] * size, e.at[2] * size])), q, e.k * size, e.k * size, e.k * size, lit[0], lit[1]) }
+  update(dt: number) { this.limbs.update(dt); this.belts(dt); for (const m of this.models.values()) for (const p of m?.parts ?? []) p.many.done() }
+  private belts(dt: number) {
+    const g = this.g, W = g.session.works, B = W.belts, R = g.session.rigs, cam = g.r.camera.position
     if ((this.t -= dt) <= 0) {
       this.t = 0.4; this.near = []
       const l: { k: number; r: Rig | null; d: number }[] = []
       for (const key of ['belt', 'chute']) for (const k of W.finds.of(key)) { const p = keyPos(k), r = R.at(p[0], p[2]) ?? null, q = r ? r.real(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5) : [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5], d = Math.hypot(q[0] - cam.x, q[1] - cam.y, q[2] - cam.z); if (d < FAR) l.push({ k, r, d }) }
       this.near = l.sort((a, b) => a.d - b.d).slice(0, 500)
     }
-    if (!this.near.length && !this.models.size) return
+    if (!this.near.length) return
     let n = 0
     for (const { k, r } of this.near) {
       const way = B.route(k); if (!way) continue
@@ -63,6 +70,5 @@ export class Freight {
         }
       }
     }
-    for (const m of this.models.values()) for (const p of m?.parts ?? []) p.many.done(); void w
   }
 }

@@ -1,7 +1,9 @@
-import { boxesOf, connectMask, defOf, DIR6, HUE, noseOf, noseState, pinOf, pinState, rotateState, SIGNAL, SOLID, stateOf, variantOf } from '../content/blocks'
+import { BOXES, byKey, boxesOf, connectMask, defOf, DIR6, HUE, noseOf, noseState, pinOf, pinState, rotateState, SIGNAL, SOLID, stateOf, variantOf } from '../content/blocks'
 import { COLORS } from '../content/flags'
 import { machineOf } from '../content/machines'
+import { REACH } from '../factory/arm'
 import { BELT, formOf } from '../factory/belts'
+import { DOES, useOf } from '../factory/uses'
 import { BatchBuilder, keyPos, posKey } from '../engine/world'
 import { bond, DIR, gather, loose, MOST, setBond } from '../motion/gather'
 import { groupOf, MOVERS, moverDir } from '../motion/groups'
@@ -32,6 +34,7 @@ import { copyRig } from '../works/copies'
 import { copyRegion, SKIP, type Clip } from './editor/ops'
 
 /** Machines whose window only opens with an empty hand or the wrench, so that one can build on them. */
+const ARM = byKey.get('arm')!.id
 const QUIET = new Set(['shaft', 'pipe', 'power_cable', 'cable_bundle', 'gearbox', 'wheel', 'flap', 'battery', 'solar_panel', 'tank', 'generator', 'motor', 'rail_truck', 'burner', 'coupling', 'plow', 'steam_engine', 'combustion_engine', 'headlight', 'belt', 'chute'])
 /** What a cable of each color looks like while it carries a signal. */
 export const HUES = COLORS.map((c) => { const n = parseInt(c.hex.slice(1), 16), up = (v: number) => Math.round(v + (255 - v) * (c.key === 'black' || c.key === 'gray' ? 0.5 : 0.22)); return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((v) => up(v).toString(16).padStart(2, '0')).join('') })
@@ -146,6 +149,10 @@ export class Workshop {
       }
     }
     if (key === 'hardpoint') { const n = noseAt(S, W, k), r = this.rigOf(k), dir = ['east', 'west', 'up', 'down', 'south', 'north'][DIR6.findIndex((q) => q[0] === n[0] && q[1] === n[1] && q[2] === n[2])], c0 = (m?.items ?? []).filter((e) => e).length; l.push({ name: 'Carries', value: c0 ? `${c0}` : 'nothing yet' }, { name: 'They point', value: r && !c.nose ? 'ahead' : dir }, { name: '', value: 'The driver or gunner lets go of one with the right mouse button. Joined to a signal, only the signal does.' }) }
+    if (key === 'arm') {
+      const id = m?.items?.[0]?.[0] ?? '', u = useOf(id); l.push({ name: 'Does', value: u ? DOES[u] : 'nothing with this' }, { name: 'Now', value: v !== undefined && Math.abs(v) < 0.5 ? 'stopped by a signal' : W.power.share(k) < 0.02 ? 'waits for power' : W.val(k + BUSY) ? 'at work' : 'has nothing to do' })
+      if (u === 'carry' && !this.places(k, 'take') && !this.places(k, 'put')) l.push({ name: '', value: 'Choose where it puts things. Without a place to take them from it picks up what lies on the ground.' })
+    }
     if (key === 'gun_mount') { const e = m?.items?.[0], q = readGun(e?.[0]), u = unpack(e?.[2]), z = m?.items?.[1]; l.push({ name: 'Holds', value: q ? gunName(q) : 'no gun yet. Use it with one in your hand' }); if (q && q.act !== 't') l.push({ name: 'Rounds', value: W.free ? 'never runs out' : `${u.n} loaded${z ? `, ${z[1]} beside them` : ''}` }); l.push({ name: '', value: 'Whoever sits in the gunner’s seat aims and fires it, or else the driver.' }) }
     if (key === 'radar' || key === 'sonar') { const q = W.scopes.live(k), D = q ? q.l.map((b) => Math.round(Math.hypot(...sub(b.p, S.rigs.real(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5) as V3)))).sort((a, b) => a - b) : []; l.push({ name: 'Finds', value: !q ? 'nothing without current' : D.length ? `${D.length}, the nearest ${D[0]} blocks away` : key === 'sonar' && !W.wet(k) ? 'nothing. It has to be under water' : 'nothing right now' }) }
     if (key === 'screen') { const j = this.g.screens.joined(k), n = this.g.screens.sources('camera', j.cells).length; if (j.cells.length > 1) l.push({ name: 'Size', value: `${j.w} × ${j.h} screens` }); if (this.g.screens.mode(j.cells) === 'cam') l.push({ name: 'Cameras', value: n ? `${n}` : 'none. Link one to it' }) }
@@ -247,6 +254,8 @@ export class Workshop {
     if (button === 0 && f) { this.from = null; this.told(); return }
     if (!f) { if (!this.says(s)) { toast('Start with something that gives a signal: a button, lever, sensor, seat or logic block'); return } this.from = { k, out: 0 }; sound.ui('click'); this.told(); return }
     if (f.k === k) { const n = this.outs(k).length; f.out = (f.out + 1) % (n + 1); if (f.out === n) this.from = null; sound.ui('click'); this.told(); return }
+    const spot = defOf(this.w.get(...keyPos(f.k))).key === 'arm' && f.out < 2
+    if (spot) { this.choosing = { k: f.k, what: f.out ? 'put' : 'take' }; this.chosen(2, h); this.choosing = null; this.told(); return }
     if (!this.hears(s)) { if (this.says(s)) { this.from = { k, out: 0 }; sound.ui('click'); this.told() } else toast('That does not listen to signals'); return }
     const a = this.rigOf(f.k), b = this.rigOf(k), same = a && b && this.s.rigs.root(a) === this.s.rigs.root(b), p = this.at(h), o = this.at(posOf(f.k))
     if (!same && Math.hypot(p.x - o.x, p.y - o.y, p.z - o.z) > 32) { toast('Too far away. Links reach 32 blocks; use a radio for more'); return }
@@ -259,7 +268,24 @@ export class Workshop {
     this.g.commit(new Map(), 'link', [[f.k, Object.keys(n).length ? n : null]]); sound.ui('pop'); toast(said); this.g.swing(); this.told()
   }
   private told() { const f = this.from; if (!f) { hud.link = null; return } const o = this.outs(f.k), m = this.s.meta.get(f.k); hud.link = { count: m?.links?.length ?? 0, from: defOf(this.w.get(...keyPos(f.k))).name, out: o.length > 1 ? o[f.out][1] : '', more: o.length > 1 } }
-  drop() { if (this.from) { this.from = null; hud.link = null } if (this.glue) { this.glue = null; this.marks.around('box', null) } }
+  /** Somebody is choosing where an arm takes things from, or where it puts them. */
+  choosing: { k: number; what: 'take' | 'put' } | null = null
+  get hint() { const c = this.choosing; return c ? `Right-click ${c.what === 'take' ? 'what it takes things from' : 'where it puts things'}: chests, machines, belts or chutes. Left-click when you are done` : '' }
+  choose(k: number, what: 'take' | 'put') { this.choosing = { k, what }; this.seenT = 0 }
+  chosen(button: number, h: Hit | null) {
+    const c = this.choosing!, p = keyPos(c.k); if (button === 0 || this.w.get(...p) >> 6 !== ARM) { this.choosing = null; sound.ui('click'); return }
+    if (!h) return; const key = defOf(h.state).key
+    if (key === 'grave' || (!BOXES.has(key) && key !== 'belt' && key !== 'chute') || posKey(h.x, h.y, h.z) === c.k) { toast('Choose a chest, a machine, a belt or a chute'); return }
+    const a = this.at({ x: p[0], y: p[1], z: p[2] }), b = this.at(h); if (Math.hypot(a.x - b.x, a.y + 0.5 - b.y, a.z - b.z) > REACH + 1.4) { toast(`Too far away. It reaches ${REACH} blocks`); return }
+    const m = this.s.meta.get(c.k) ?? {}, q = posKey(h.x, h.y, h.z), links = [...(m.links ?? [])], ends = links.map((_, i) => m.ends?.[i] ?? ['', '']) as [string, string][], at = links.findIndex((l, i) => l === q && ends[i][0] === c.what)
+    if (at >= 0) { links.splice(at, 1); ends.splice(at, 1) } else { if (links.length >= 48) return; links.push(q); ends.push([c.what, '']) }
+    const { links: _, ends: __, ...rest } = m; this.g.commit(new Map(), 'link', [[c.k, { ...rest, ...(links.length ? { links, ends } : {}) }]]); sound.ui('pop'); this.g.swing(); this.seenT = 0
+    toast(at >= 0 ? 'Not this one any more' : c.what === 'take' ? 'It takes things from here' : 'It puts things here')
+  }
+  /** How many places an arm has been given. */
+  places(k: number, what: string) { const m = this.s.meta.get(k); return m?.links?.filter((_, i) => m.ends?.[i]?.[0] === what).length ?? 0 }
+  forget(k: number, what: string) { const m = this.s.meta.get(k); if (!m?.links) return; const i = m.links.map((_, j) => j).filter((j) => m.ends?.[j]?.[0] !== what), { links, ends, ...rest } = m; this.g.commit(new Map(), 'link', [[k, { ...rest, ...(i.length ? { links: i.map((j) => links![j]), ends: i.map((j) => ends?.[j] ?? ['', '']) as [string, string][] } : {}) }]]) }
+  drop() { this.choosing = null; if (this.from) { this.from = null; hud.link = null } if (this.glue) { this.glue = null; this.marks.around('box', null) } }
 
   // ------------------------------------------------------------ every frame
   private seenT = 0; private bonds: { a: V3; b: V3; on: boolean; k: number }[] = []; private viewT = 0; private groupKey = ''
