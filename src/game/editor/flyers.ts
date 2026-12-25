@@ -1,4 +1,4 @@
-import { CLOTH, pinState } from '../../content/blocks'
+import { bedOf, CLOTH, pinState } from '../../content/blocks'
 import { COLORS, example } from '../../content/flags'
 import type { At, Bench, Preset } from './bench'
 
@@ -126,7 +126,7 @@ export const FLYING: Preset[] = [
       b.put(0, 2, 1, 'helm', 2, { name: 'Airship' }); const seat = b.put(0, 2, 2, 'seat', 2 | A, { role: 'driver' }), high = b.put(-1, 2, 1, 'gauge', SOUTH, { look: 'number', label: 'Height' }), fast = b.put(1, 2, 1, 'gauge', SOUTH, { look: 'number', label: 'Speed' }), way = b.put(2, 2, 1, 'gauge', SOUTH, { label: 'Heading' }); b.put(-2, 2, 1, 'pot', 1); b.sign(1, 4, 1, SOUTH, '1 lamps\n2 searchlight\nClick whistle'); b.sign(-1, 4, 1, SOUTH, '3 4 5 mooring\nJump: up\nSneak: down')
       // the saloon, the kitchen, the bunks
       b.put(-2, 2, 4, 'seat', 0 | A, { role: 'passenger' }); b.put(-2, 2, 7, 'seat', 2 | A, { role: 'passenger' }); b.put(2, 2, 7, 'craft'); b.put(2, 2, 8, 'furnace', 1); b.put(2, 2, 9, 'barrel'); b.chest(-2, 2, 9, EAST, [['bread', 16], ['apple', 12], ['steak', 8], ['parachute', 1], ['parachute', 1], ['grappling_hook', 1]]); b.put(-2, 2, 8, 'shelf', 3); b.put(2, 4, 8, 'hand_lantern', 1); b.put(-2, 4, 4, 'hand_lantern', 1); b.box(0, 2, 4, 0, 2, 9, 'rug_' + c1)
-      for (const s of [-1, 1]) for (const y of [2, 3]) { b.put(s * 2, y, 10, 'bed_' + c1, 2 | 4); b.put(s * 2, y, 11, 'bed_' + c1, 2) }
+      for (const s of [-1, 1]) for (const y of [2, 3]) { b.put(s * 2, y, 10, bedOf(c1), 2 | 4); b.put(s * 2, y, 11, bedOf(c1), 2) }
       b.battery(1, 0, 1); b.put(-1, 0, 1, P + '_slab', 1)
       // the burners on the roof, and what the balloon hangs on
       for (const x of [-1, 1]) for (const z of [2, 5, 8, 11]) b.put(x, 6, z, 'burner'); for (const s of [-1, 1]) for (const z of [0, 4, 8, 12]) for (let y = 6; y < Y && !inside(s * 3, y, z); y++) b.put(s * 3, y, z, 'chain')

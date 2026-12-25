@@ -226,7 +226,7 @@ export const CONTRAPTIONS: Preset[] = [
       b.link(seat, h2, 'w'); b.link(seat, h2, 's', 'b'); b.link(seat, o2, 'w'); b.link(seat, o2, 's'); b.link(o2, n2); b.link(h2, out); b.link(n2, out, '', 'stop')
       b.link(seat, rev, 'lift'); b.link(rev, hook); b.link(seat, hook, '1', 'drop'); const horn = b.put(-3, 12, -4, 'sounder', UP, { sound: 'beep' }); b.link(beep, horn); b.sign(-2, 10, -5, SOUTH, 'A D turn  W S hook\nSpace Ctrl rope\n1 let go');
       // two containers: hollow, with a handle inside so that they can be lifted
-      ;[['red', 0], ['teal', 5]].forEach(([c, z], i) => { const z0 = Number(z) - 1, K = `enamel_${c}`; b.box(9, 0, z0, 11, 2, z0 + 3, (x, y, q) => (x === 10 && y === 1 && (q === z0 + 1 || q === z0 + 2) ? 'air' : (x === 9 || x === 11) && (q === z0 || q === z0 + 3) ? 'steel' : y === 1 ? K : K)); b.put(10, 1, z0 + 2, 'helm', 2); b.chest(10, 1, z0 + 1, NORTH, i ? [['oak_planks', 64], ['glass', 32]] : [['iron_ingot', 32], ['copper_ingot', 32]]); b.part([9, 0, z0, 11, 2, z0 + 3]) })
+      ;[['red', 0], ['teal', 5]].forEach(([c, z], i) => { const z0 = Number(z) - 1, K = `enamel_${c}`; b.box(9, 0, z0, 11, 2, z0 + 3, (x, y, q) => (x === 10 && y === 1 && (q === z0 + 1 || q === z0 + 2) ? 'air' : (x === 9 || x === 11) && (q === z0 || q === z0 + 3) ? 'steel' : y === 1 ? K : K)); b.put(10, 1, z0 + 2, 'helm', 2, { name: 'Container' }); b.chest(10, 1, z0 + 1, NORTH, i ? [['oak_planks', 64], ['glass', 32]] : [['iron_ingot', 32], ['copper_ingot', 32]]); b.part([9, 0, z0, 11, 2, z0 + 3]) })
       b.post(6, 0, 7, SOUTH, 'Harbor crane. The ladder is on the side of the water'); b.put(12, 0, -3, 'barrel'); b.put(12, 0, -2, 'crate'); for (const x of [-4, 6, 12]) b.put(x, 0, -4, 'steel_fence')
     },
   },

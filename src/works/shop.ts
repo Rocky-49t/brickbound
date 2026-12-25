@@ -91,7 +91,8 @@ export class Shop {
     if (away) for (let i = MILL_IN; i < MILL; i++) { const e = it[i]; if (e) { const left = this.onto(p, fd, e[0], e[1]); if (left !== e[1]) { it[i] = left ? [e[0], left] : null; moved = true } } }
     for (let i = MILL_IN; i < MILL; i++) { const e = it[i]; if (e && to.length && !away) { const left = this.store(to.length > 1 && !isFront(to[0]) ? to.filter((b) => !this.gave(b, k)) : to, e[0], e[1]); if (left !== e[1]) { it[i] = left ? [e[0], left] : null; moved = true } } }
     let r = pick(key, it)
-    if ((!r || r.in.some(([q, n]) => have(it, q, 0, MILL_IN) < n * 2)) && from.length && (this.pull.get(k) ?? 0) < this.now) { this.pull.set(k, this.now + 0.4); if (this.fetch(key, it, from, k)) { moved = true; r = pick(key, it) } }
+    // It also looks beside it when it could only make something plainer: what is left over of the brass is for cartridges, not for gears.
+    if ((!r || r !== MAKES[key][0] || r.in.some(([q, n]) => have(it, q, 0, MILL_IN) < n * 2)) && from.length && (this.pull.get(k) ?? 0) < this.now) { this.pull.set(k, this.now + 0.4); if (this.fetch(key, it, from, k)) { moved = true; r = pick(key, it) } }
     const tanks = r?.drink ? this.tanks(k) : undefined, ready = !!r && fits(r, it) && (!r.drink || tanks!.has(...r.drink)) && (!r.pour || tanks!.room(...r.pour)), share = this.works.power.share(k)
     if (open) return ready // whoever has it open lets it work
     if (ready && share > 0.01) { if (toil(key, m, dt, share, tanks)) { moved = true; if (key === 'press') this.crush(p) } } else if (!ready) m.cook = 0

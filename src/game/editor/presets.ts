@@ -8,10 +8,13 @@ import { BOATS } from './boats'
 import { EXAMPLES } from './examples'
 import { COPTERS } from './copters'
 import { DEEP } from './deep'
+import { PLANTS } from './plants'
 import { SHIPS } from './navy'
 import { FLYING } from './flyers'
 import { FORTS } from './forts'
+import { shows } from './shows'
 import { STRIKE } from './strike'
 import { DRIVING } from './vehicles'
 
-for (const p of [...CONTRAPTIONS, ...DRIVING, ...BOATS, ...FLYING, ...CLASSICS, ...ARMED, ...FORTS, ...STRIKE, ...COPTERS, ...SHIPS, ...DEEP, ...EXAMPLES]) preset(p, () => new Model(), (n) => new Rng(n))
+const all = [...CONTRAPTIONS, ...DRIVING, ...BOATS, ...FLYING, ...CLASSICS, ...ARMED, ...FORTS, ...STRIKE, ...COPTERS, ...SHIPS, ...DEEP, ...PLANTS]
+for (const p of [...all, ...EXAMPLES, ...shows(all)]) preset(p, () => new Model(), (n) => new Rng(n))
