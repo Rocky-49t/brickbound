@@ -4,10 +4,11 @@ import { BatchBuilder, chunkKey, inYard, keyPos, posKey, type World } from '../e
 import type { Meta, MetaMap } from '../net/codec'
 import { heldBy } from './groups'
 import type { V3 } from './math'
+import { MOST, WIDEST } from './rigs'
 
 // Finds out what belongs together, and carries it from one place to another with everything it holds.
 export const DIR: V3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
-export const MOST = 4000, WIDEST = 96
+export { MOST, WIDEST }
 /** A quarter turn takes +x to +z to −x to −z. */
 export const turned = (d: number, r: number) => { for (let i = 0; i < (r & 3); i++) d = [4, 5, 2, 3, 1, 0][d]; return d }
 

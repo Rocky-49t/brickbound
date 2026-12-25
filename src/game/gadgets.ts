@@ -237,6 +237,8 @@ export class Gadgets {
       const v = t.ra && g.r.bodies.views.get(t.ra.id), lit: [number, number] = v ? [v.light.x, v.light.y] : g.lightAt(...a)
       if (t.kind === 'rope') { const l = len(sub(b, a)); this.line(a, b, Math.min(3, Math.sqrt(Math.max(0, t.len * t.len - l * l)) * 0.4), lit); this.put('hook', [b[0], b[1] - 0.05, b[2]], NOTURN, lit) } else { const d = norm(sub(b, a)); this.line(mad(a, d, -0.28), mad(b, d, 0.28), 0, lit, 'bar') }
     }
+    // The cable that stops a plane, from both sides of the deck to its tail.
+    for (const [id, d] of W.drives) { const h = d.hook, r = h && R.get(id); if (!h || !r) continue; const b = r.box, f = d.fwd, tail = r.real((b[0] + b[3]) / 2 - (f[0] * (b[3] - b[0])) / 4, b[1] + 0.35, (b[2] + b[5]) / 2 - (f[2] * (b[5] - b[2])) / 4); for (const e of h.ends) this.line(h.on ? h.on.real(...e) : e, tail, 0, g.lightAt(...tail), 'rope', 0.8) }
     // Water that got into a hull.
     for (const q of g.bilge.pools()) { const v = g.r.bodies.views.get(q.d.r.id), l = Math.hypot(q.yaw[0], q.yaw[2]) || 1, a = Math.atan2(-q.yaw[2] / l, q.yaw[0] / l); this.put('pool', q.p, about(Y, a), v ? [v.light.x, v.light.y] : g.lightAt(...q.p)) }
     // Grappling hooks of everyone close by.

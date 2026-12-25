@@ -65,6 +65,11 @@ export const CHANGELOG: Release[] = [
         'Four Exhibitions show all of them side by side: on land, in the air, in the harbor, and the works and weapons.',
         'The Handbook has new chapters for weapons and exhibitions, and a page for everything new.',
       ]],
+      ['Ships that planes land on', [
+        'Vehicles can have up to 32,000 blocks and be 160 blocks long. Before, it was 4,000 and 96.',
+        'A Catapult Track throws a plane off a short deck, and an Arresting Cable stops one that lands. Both work on a ship under way.',
+        'Blueprints can be files: open one in the library under “From a file”, from your computer or from a link, and download your own to share.',
+      ]],
       ['World rules', [
         'Weapons can hurt everything, only creatures, or nothing, and so can turrets. Players are only hurt where players can hurt each other.',
       ]],

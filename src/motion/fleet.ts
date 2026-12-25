@@ -4,7 +4,7 @@ import { soft } from '../game/placing'
 import type { Player, Session } from '../net/session'
 import { carry, gather, loose, MOST, natural, part, refill, soil, WIDEST, type Shift } from './gather'
 import { len, NOTURN, quarter, spin, type V3 } from './math'
-import { CORNER, FLOOR, type Rig, type RigSave } from './rigs'
+import { FLOOR, inset, type Rig, type RigSave } from './rigs'
 
 /** What one hears when something cannot be done. */
 const TOO = { many: `That is more than ${MOST.toLocaleString('en')} blocks. The Glue Brush can part it from whatever it touches.`, wide: `That is more than ${WIDEST} blocks across. The Glue Brush can part it from whatever it touches.` }
@@ -71,7 +71,7 @@ export class Fleet {
   tell(r: Rig) { this.s.all({ t: 'rig', r: r.save(), own: r.owner, tow: r.towed }) }
 
   /** Where the first corner of a new rig goes in the yard. */
-  corner(id: number, wide: number, deep: number): V3 { const [x, z] = slotAt(id); return [x + CORNER + (wide <= 24 ? 4 : 0), FLOOR, z + CORNER + (deep <= 24 ? 4 : 0)] }
+  corner(id: number, wide: number, deep: number): V3 { const [x, z] = slotAt(id); return [x + inset(wide), FLOOR, z + inset(deep)] }
 
   /** `box` keeps it from taking along what lies outside, `tag` marks it, to be found again. */
   launch(p: Player, at: V3, name?: string, box?: number[], tag?: string): Rig | null {

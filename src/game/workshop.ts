@@ -6,7 +6,7 @@ import { AROUND, KEEPERS } from '../factory/keep'
 import { BELT, formOf } from '../factory/belts'
 import { DOES, useOf } from '../factory/uses'
 import { BatchBuilder, keyPos, posKey } from '../engine/world'
-import { bond, DIR, gather, loose, MOST, setBond } from '../motion/gather'
+import { bond, DIR, gather, loose, MOST, setBond, WIDEST } from '../motion/gather'
 import { groupOf, MOVERS, moverDir } from '../motion/groups'
 import { add, clamp, mul, sub, type V3 } from '../motion/math'
 import type { Rig } from '../motion/rigs'
@@ -117,7 +117,7 @@ export class Workshop {
     this.judged = { id, s, at: now }; return s
   }
   /** Why a helm cannot be launched here, or nothing. */
-  trouble(k: number): string { const p = keyPos(k) as V3; if (this.s.game.rules.vehicles === false) return 'Vehicles are turned off in this world.'; if (this.w.scale !== 1) return 'Vehicles need full-size blocks. In this world everything is smaller.'; const f = this.found(p); return f.over === 'many' ? `More than ${MOST.toLocaleString('en')} blocks hang together here. Part it from its surroundings with the Glue Brush.` : f.over === 'wide' ? 'It is more than 96 blocks across. Part it from its surroundings with the Glue Brush.' : f.cells.length < 2 ? 'Build something around the helm first.' : '' }
+  trouble(k: number): string { const p = keyPos(k) as V3; if (this.s.game.rules.vehicles === false) return 'Vehicles are turned off in this world.'; if (this.w.scale !== 1) return 'Vehicles need full-size blocks. In this world everything is smaller.'; const f = this.found(p); return f.over === 'many' ? `More than ${MOST.toLocaleString('en')} blocks hang together here. Part it from its surroundings with the Glue Brush.` : f.over === 'wide' ? `It is more than ${WIDEST} blocks across. Part it from its surroundings with the Glue Brush.` : f.cells.length < 2 ? 'Build something around the helm first.' : '' }
   launch(k: number, name: string) { const p = keyPos(k); this.s.send({ t: 'rig', op: 'launch', x: p[0], y: p[1], z: p[2], ...(name ? { name } : {}) }); this.g.resume(); sound.ui('pop') }
   /** Takes a copy of a vehicle, launched or not, to be saved under a name. */
   saveRig(k: number) {

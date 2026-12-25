@@ -9,7 +9,7 @@ import { volumeOf, WATER } from './weights'
 const THIN = new Set(['fence', 'gate', 'ladder', 'chain', 'cable', 'track', 'flat', 'sign', 'flag', 'torch', 'lever', 'button', 'candle', 'seat', 'flap', 'cross', 'tall', 'crop', 'layer', 'rocks', 'fire', 'text', 'pot', 'smalllamp', 'bed', 'bed2', 'campfire', 'cactus'])
 const LEAKY = new Set(['grate', 'cage', 'web', 'sponge']), SHUT = new Set(['door', 'door1', 'trapdoor', 'trapdoor1'])
 /** Machines that fill their cell well enough to keep water out. */
-const STOUT = new Set(['cable_bundle', 'piston', 'slider', 'hub', 'steam_engine', 'gearbox', 'tank', 'crusher', 'press', 'mixer', 'refinery', 'saw', 'breech', 'ballast', 'weapon_bench', 'sonar', 'hardpoint'])
+const STOUT = new Set(['cable_bundle', 'piston', 'slider', 'hub', 'steam_engine', 'gearbox', 'tank', 'crusher', 'press', 'mixer', 'refinery', 'saw', 'breech', 'ballast', 'weapon_bench', 'sonar', 'hardpoint', 'catapult', 'arrester'])
 const TIGHT = new Int8Array(65536).fill(-1)
 /** Does this block keep water and air on their side? Doors do while they are shut. */
 export function tight(w: World, x: number, y: number, z: number, s: number): boolean {
@@ -58,6 +58,8 @@ export class Hull {
   /** Cells that push water aside: x, y, z and share, four numbers each. */
   bulk = new Float32Array(0)
   bulkN = 0
+  /** The same for the sums of every step: in something large, eight cells at a time. `lump` is how wide each one is. */
+  private mass = new Float32Array(0); private massN = 0; private lump = 1
   /** Which room a cell is in, plus one. */
   private inside = new Map<number, number>()
   private o: V3 = [0, 0, 0]; private n: V3 = [0, 0, 0]
@@ -79,7 +81,7 @@ export class Hull {
     const old = this.rooms, was = this.inside, oldKey = this.key, [x0, y0, z0, x1, y1, z1] = c.box, o0 = this.o, n0 = this.n
     this.o = [x0, y0, z0]; this.n = [x1 - x0, y1 - y0, z1 - z0]; this.inside = new Map(); this.rooms = []
     const o = this.o, n = this.n, [X, Y, Z] = n, W = X + 2, D = Z + 2; this.key = (x, y, z) => ((y - o[1]) * n[2] + (z - o[2])) * n[0] + (x - o[0]); void oldKey
-    if (!c.n) { this.bulkN = 0; return }
+    if (!c.n) { this.bulkN = this.massN = 0; return }
     const wall = new Uint8Array(X * Y * Z); for (let i = 0; i < c.n; i++) { const x = c.at[i * 3], y = c.at[i * 3 + 1], z = c.at[i * 3 + 2]; if (tight(w, x, y, z, c.st[i])) wall[this.key(x, y, z)] = 1 }
     const lvl = rims((x, y, z) => !!wall[(y * Z + z) * X + x], n, true), L = (x: number, y: number, z: number) => lvl[((y + 1) * D + z + 1) * W + x + 1]
     const oldAt = (x: number, y: number, z: number) => { const [a, b, e] = [x - o0[0], y - o0[1], z - o0[2]]; return a < 0 || b < 0 || e < 0 || a >= n0[0] || b >= n0[1] || e >= n0[2] ? 0 : was.get((b * n0[2] + e) * n0[0] + a) ?? 0 }
@@ -115,8 +117,16 @@ export class Hull {
     const b: number[] = []; let total = 0
     for (let i = 0; i < c.n; i++) { const x = c.at[i * 3], y = c.at[i * 3 + 1], z = c.at[i * 3 + 2], v = this.inside.has(this.key(x, y, z)) ? 0 : c.vol[i]; if (v > 0.01) { b.push(x + 0.5, y + 0.5, z + 0.5, v); total += v } }
     for (const q of this.rooms) for (let k = 0; k < q.cells.length; k += 3) { b.push(q.cells[k] + x0 + 0.5, q.cells[k + 1] + y0 + 0.5, q.cells[k + 2] + z0 + 0.5, 1); total++ }
-    this.bulk = Float32Array.from(b); this.bulkN = b.length / 4; this.total = total
+    this.bulk = Float32Array.from(b); this.bulkN = b.length / 4; this.total = total; this.gather()
     this.warm(w, c, wall)
+  }
+  /** A big ship is a hundred thousand cells, most of them full of air. Cubes of two by two by two float just as well. */
+  private gather() {
+    this.mass = this.bulk; this.massN = this.bulkN; this.lump = 1; if (this.bulkN < 9000) return
+    const m = new Map<number, number>(), [X, Y, Z] = this.o, [W, , D] = this.n, w = (W >> 1) + 1, d = (D >> 1) + 1, b = this.bulk
+    for (let i = 0; i < this.bulkN; i++) { const j = i * 4, k = (((Math.floor(b[j + 1]) - Y) >> 1) * d + ((Math.floor(b[j + 2]) - Z) >> 1)) * w + ((Math.floor(b[j]) - X) >> 1); m.set(k, (m.get(k) ?? 0) + b[j + 3]) }
+    const l = new Float32Array(m.size * 4); let n = 0; for (const [k, v] of m) { l[n++] = X + (k % w) * 2 + 1; l[n++] = Y + Math.floor(k / (w * d)) * 2 + 1; l[n++] = Z + (Math.floor(k / w) % d) * 2 + 1; l[n++] = v }
+    this.mass = l; this.massN = m.size; this.lump = 2
   }
   /** Counts balloon blocks and the space they close off above. */
   private warm(w: World, c: Census, wall: Uint8Array) {
@@ -145,7 +155,7 @@ export class Hull {
 
   /** One step of floating: adds the push of the water, lets it in and out. `level` tells how high water stands at a real place. */
   step(r: Rig, dt: number, level: (x: number, z: number) => number, push: (f: V3, at: V3) => void, g: number, load: (kg: number, at: V3) => void) {
-    const O = r.O, ax = spin(O, [1, 0, 0]), ay = spin(O, [0, 1, 0]), az = spin(O, [0, 0, 1]), b = this.bulk, P = r.P, pv = r.pv
+    const O = r.O, ax = spin(O, [1, 0, 0]), ay = spin(O, [0, 1, 0]), az = spin(O, [0, 0, 1]), b = this.mass, K = this.lump, P = r.P, pv = r.pv
     const m = r.middle(), half = r.radius + 1
     this.sunk = 0; this.depth = 0; this.inflow = 0
     // The water around: five places are enough, and in between it is a plane.
@@ -155,12 +165,12 @@ export class Hull {
     const H = (x: number, z: number) => { const dx = clamp((x - m[0]) / e, -1, 1), dz = clamp((z - m[2]) / e, -1, 1), a = dx > 0 ? hx1 : hx0, c = dz > 0 ? hz1 : hz0, u = Math.abs(dx), v = Math.abs(dz), use = u > v ? a : c, k = Math.max(u, v); return k < 0.5 ? (h0 > -1e8 ? h0 : use) : use > -1e8 ? use : h0 }
     const flat = near.length === 5 && near.every((v) => Math.abs(v - h0) < 0.01)
     let V = 0, X = 0, Y = 0, Z = 0
-    for (let i = 0; i < this.bulkN; i++) {
+    for (let i = 0; i < this.massN; i++) {
       const j = i * 4, lx = b[j] - pv[0], ly = b[j + 1] - pv[1], lz = b[j + 2] - pv[2], y = P[1] + ax[1] * lx + ay[1] * ly + az[1] * lz
-      if (flat && y - 0.5 > h0) continue
-      const x = P[0] + ax[0] * lx + ay[0] * ly + az[0] * lz, z = P[2] + ax[2] * lx + ay[2] * ly + az[2] * lz, top = flat ? h0 : H(x, z), s = top - y + 0.5
+      if (flat && y - K / 2 > h0) continue
+      const x = P[0] + ax[0] * lx + ay[0] * ly + az[0] * lz, z = P[2] + ax[2] * lx + ay[2] * ly + az[2] * lz, top = flat ? h0 : H(x, z), s = top - y + K / 2
       if (s <= 0) continue
-      const v = b[j + 3] * (s < 1 ? s : 1); V += v; X += x * v; Y += (s < 1 ? y - 0.5 + s / 2 : y) * v; Z += z * v; if (s > this.depth) this.depth = s
+      const v = b[j + 3] * (s < K ? s / K : 1); V += v; X += x * v; Y += (s < K ? y - K / 2 + s / 2 : y) * v; Z += z * v; if (s > this.depth) this.depth = s
     }
     if (V > 0.001) { this.sunk = V; this.mid = [X / V, Y / V, Z / V]; push([0, V * WATER * g, 0], this.mid) }
     this.sortT -= dt; const sort = this.sortT <= 0; if (sort) this.sortT = 0.25

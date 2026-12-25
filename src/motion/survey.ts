@@ -9,7 +9,7 @@ import { turnMeta } from './gather'
 import { spunOn } from './groups'
 import { add, dot, mul, sub, type V3 } from './math'
 import { GRAVITY } from './physics'
-import { CORNER, FLOOR, Rigs, type Rig } from './rigs'
+import { CORNER, FLOOR, inset, Rigs, type Rig } from './rigs'
 import { cargo, WATER } from './weights'
 
 export interface Note { k: 'good' | 'info' | 'bad'; t: string }
@@ -32,8 +32,8 @@ const N = (v: number) => (Math.round(v * 10) / 10).toString()
 
 /** Copies cells into a small world of their own, so that a build can be judged as if it had been launched. */
 export function mock(w: World, meta: MetaMap, cells: number[], box: number[]): { w: World; meta: MetaMap; rigs: Rigs; r: Rig; off: V3 } {
-  const W = new World(), rigs = new Rigs(W, (x, y, z) => cargo(M.get(posKey(x, y, z)))), [sx, sz] = slotAt(1), off: V3 = [sx + CORNER - box[0], FLOOR - box[1], sz + CORNER - box[2]], b = new BatchBuilder(), M: MetaMap = new Map()
-  for (let x = (sx + CORNER - 32) >> 5; x <= (sx + CORNER + box[3] - box[0] + 32) >> 5; x++) for (let z = (sz + CORNER - 32) >> 5; z <= (sz + CORNER + box[5] - box[2] + 32) >> 5; z++) W.clear(x, z)
+  const W = new World(), rigs = new Rigs(W, (x, y, z) => cargo(M.get(posKey(x, y, z)))), [sx, sz] = slotAt(1), cx = sx + Math.min(CORNER, inset(box[3] - box[0])), cz = sz + Math.min(CORNER, inset(box[5] - box[2])), off: V3 = [cx - box[0], FLOOR - box[1], cz - box[2]], b = new BatchBuilder(), M: MetaMap = new Map()
+  for (let x = (cx - 32) >> 5; x <= (cx + box[3] - box[0] + 32) >> 5; x++) for (let z = (cz - 32) >> 5; z <= (cz + box[5] - box[2] + 32) >> 5; z++) W.clear(x, z)
   W.fineAt = (x, y, z) => w.fineAt(x - off[0], y - off[1], z - off[2])
   for (const k of cells) { const p = keyPos(k), m = meta.get(k); b.set(p[0] + off[0], p[1] + off[1], p[2] + off[2], w.get(...p)); if (m) M.set(posKey(p[0] + off[0], p[1] + off[1], p[2] + off[2]), turnMeta(m, 0) as Meta) }
   W.apply(b.build())

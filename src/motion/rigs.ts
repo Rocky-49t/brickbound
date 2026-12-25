@@ -26,7 +26,11 @@ export interface RigSave {
 }
 export interface RigCfg { steady?: 0 | 1 | 2; /** Lies still until someone drives it. */ parked?: boolean; [k: string]: unknown }
 /** Where in its slot a rig is built, so that it uses few chunks and has room to grow. */
-export const CORNER = 96, FLOOR = 132
+export const FLOOR = 132, CORNER = 96
+/** How many blocks may move as one, and how far they may reach. Long enough for a ship that planes can land on. */
+export const MOST = 32000, WIDEST = 160
+/** Along one side: what is wide starts further out, so that all of it stays inside the slot. */
+export const inset = (wide: number) => (wide > 120 ? 48 : CORNER + (wide <= 24 ? 4 : 0))
 
 export interface Live { gas: number; steer: number; up: number; roll: number; pitch: number; yaw: number; brake: number; driver: boolean; heat: number; wet: number }
 export class Rig implements RigSave {
@@ -156,7 +160,7 @@ export class Rigs {
     const r = this.at(x, z); if (!r) return false
     this.of(r); const [sx, sz] = slotAt(r.id), b = r.count ? r.box : [x, y, z, x, y, z]
     if (x < sx + 34 || z < sz + 34 || x >= sx + SLOT - 34 || z >= sz + SLOT - 34 || y < 2 || y > 380) return false
-    return Math.max(b[3], x + 1) - Math.min(b[0], x) <= 96 && Math.max(b[4], y + 1) - Math.min(b[1], y) <= 96 && Math.max(b[5], z + 1) - Math.min(b[2], z) <= 96
+    return Math.max(b[3], x + 1) - Math.min(b[0], x) <= WIDEST && Math.max(b[4], y + 1) - Math.min(b[1], y) <= WIDEST && Math.max(b[5], z + 1) - Math.min(b[2], z) <= WIDEST
   }
 }
 

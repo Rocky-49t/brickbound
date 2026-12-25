@@ -9,6 +9,7 @@ import { floorAt, grip } from '../motion/land'
 import { add, clamp, cross, dot, len, mad, norm, spin, sub, type V3 } from '../motion/math'
 import type { Rig } from '../motion/rigs'
 import { flues } from '../works/flues'
+import { sound } from './audio'
 import { upTo } from './gadgets'
 import type { Game } from './game'
 
@@ -117,6 +118,7 @@ export class Trails {
       if (d.kind === 'air' && !d.grounded && v > 16) this.vapor(d, r, v)
       for (const j of d.jets) if (j.burn > 0.04) this.jet(j, r, far, dt)
       if (d.hovers && far < 70) this.gust(d, r, dt)
+      this.deck(d, r, dt)
     }
     this.strips.update(dt); this.disks.done()
   }
@@ -133,6 +135,14 @@ export class Trails {
     P.drift = [v[0] * 0.55 + up[0], Math.max(-2, v[1] * 0.55), v[2] * 0.55 + up[2]]
     P.stay = e.steam ? 2.1 : 1.5; if (e.steam) { P.smoke(...p, 2, 0.16, 0.22 + Math.random() * 0.1, 0.6 * wide, l, 2.6 + load * 2.2); P.smoke(...p, 3, 0.2, 0.95, 0.5 * wide, l, 3 + load * 2.4) } else P.smoke(...p, 1, 0.06, 0.45 - load * 0.27, (0.26 + load * 0.2) * wide, l, 0.7 + load * 0.8)
     P.drift = null; P.stay = 1
+  }
+
+  private decks = new Map<number, number>()
+  /** Steam along a catapult, and what both it and a cable sound like when they take hold. */
+  private deck(d: Drive, r: Rig, dt: number) {
+    const now = (d.flung > 0.9 ? 1 : 0) | (d.hook ? 2 : 0), was = this.decks.get(r.id) ?? 0, m = r.middle(), p = { x: m[0], y: m[1], z: m[2] }; if (now) this.decks.set(r.id, now); else this.decks.delete(r.id)
+    if (now & 1 && !(was & 1)) sound.fx('hiss', p, 1.3); if (now & 2 && !(was & 2)) { sound.fx('twang', p, 1.2); sound.fx('clank', p, 0.8) }
+    if (!(now & 1)) return; const P = this.g.parts, a = d.flungAt, l = this.lit(a); P.stay = 1.7; for (let n = dt * 40; n > 0; n--) { if (n < 1 && Math.random() > n) break; P.smoke(a[0] + (Math.random() - 0.5) * 0.6, a[1] + 0.15, a[2] + (Math.random() - 0.5) * 0.6, 1, 0.25, 0.95, 0.6, l, 1.3) } P.stay = 1
   }
 
   /** The flame behind a jet engine, and the hot haze it leaves. */

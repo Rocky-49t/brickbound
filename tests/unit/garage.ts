@@ -43,6 +43,6 @@ export async function garage(id: string, o: Parameters<typeof place>[1] = {}) {
 }
 type Kit = Awaited<ReturnType<typeof garage>>['k']
 /** A lake or a sea, 14 deep, with its surface at 64. */
-export const lake = (z0 = -170, x = 34) => (k: Kit) => { for (let z = 0; z > z0 - 64; z -= 64) k.load(0, z, 5); k.build((p) => { for (let y = 50; y < 64; y++) for (let a = -x; a <= x; a++) for (let z = z0; z <= 40; z++) p(a, y, z, k.B.water) }) }
+export const lake = (z0 = -170, x = 34, z1 = 40) => (k: Kit) => { for (let z = z1 - 40; z > z0 - 64; z -= 64) k.load(0, z, 5); k.build((p) => { for (let y = 50; y < 64; y++) for (let a = -x; a <= x; a++) for (let z = z0; z <= z1; z++) p(a, y, z, k.B.water) }) }
 /** Ground that stays flat a long way ahead. */
 export const field = (z0 = -200) => (k: Kit) => { for (let z = 0; z > z0 - 64; z -= 64) k.load(0, z, 5) }

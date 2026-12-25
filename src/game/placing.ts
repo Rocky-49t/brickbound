@@ -16,7 +16,7 @@ export const soft = (s: number) => s === AIR || (SOFT.has(defOf(s).shape) && def
 const SOIL = new Set(['grass', 'dirt', 'moss', 'podzol', 'coarse', 'snowy_grass', 'mud', 'farmland', 'clay', 'ash'])
 
 /** Machines that look the way the builder looks; the others turn their front to the builder. */
-const AHEAD = new Set(['helm', 'wheel', 'rail_truck', 'plow', 'belt'])
+const AHEAD = new Set(['helm', 'wheel', 'rail_truck', 'plow', 'belt', 'catapult'])
 
 /** Which cells to change when placing `state` at a hit, or null when it does not fit. */
 export function placeCells(w: World, state: number, h: Hit, yaw: number, vertical: boolean): Cell[] | null {

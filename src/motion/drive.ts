@@ -1,4 +1,4 @@
-import { defOf, DIR6, ROT_DIR, SOLID } from '../content/blocks'
+import { byKey, defOf, DIR6, ROT_DIR, SOLID } from '../content/blocks'
 import { fluidAt, raycast } from '../engine/physics'
 import { keyPos, posKey, type World } from '../engine/world'
 import { GIVES } from '../works/power'
@@ -39,6 +39,8 @@ export interface Prop extends Part { axis: V3; blades: number; R: number; kind: 
 export interface Jet extends Part { axis: V3; up: boolean; want: number; burn: number }
 export interface Flap extends Part { n: V3; pitch: number; roll: number; yaw: number; d: number; wet: boolean }
 interface Wing { r: Rig; p: V3; n: V3 }
+/** A wheel over a catapult or a cable: the block, what it is on, and where. */
+interface Deck { s: number; on: Rig | null; at: V3 }
 
 /** Everything about one vehicle that makes it go, and the forces that follow from it. */
 /** Where along its width a wheel feels the ground, and where when it is fast. */
@@ -49,6 +51,12 @@ export const LIFT = 0.2
 export const climbs = (w: { R: number; track: boolean }) => clamp(w.R * 2, w.track ? 2 : 1.25, 3)
 /** How high a step it takes in its stride. Anything higher costs speed. */
 const easily = (w: { R: number; track: boolean }) => (w.track ? 1.2 : w.R * 1.3)
+/** What a deck can do for planes: a track that throws them, and a cable that stops them. Both by block id. */
+const TRACK = byKey.get('catapult')!.id, WIRE = byKey.get('arrester')!.id
+/** How hard they do it, in blocks per second squared: a jet is off the bow of a ship after forty blocks. */
+const THROW = 22, HAUL = 45
+/** How fast a catapult throws and within how many blocks a cable stops, unless they are set. */
+export const FLING = 42, RUN = 26
 export class Drive {
   hull = new Hull()
   wheels: Wheel[] = []; /** The big wheels of an engine on rails: they turn with it and carry nothing. */ idle: Wheel[] = []; props: Prop[] = []; flaps: Flap[] = []; wings: Wing[] = []; jets: Jet[] = []; /** Ballast tanks. */ tanks: Part[] = []; burners: Part[] = []; engines: Part[] = []; /** Upright cloth. */ sails: Part[] = []; /** How strong the wind is. */ gale = 1
@@ -73,8 +81,12 @@ export class Drive {
   grounded = false; afloat = false; speed = 0; airborne = false
   /** Below this height, in the yard, the body gives way to steps while the wheels carry it, and the places there that feel the ground. */
   gives: ((x: number, z: number) => number) | null = null; private belly: V3[] = []; /** The highest ground its wheels stand on. */ private stands = 0; private most = 0; /** Which way a wall stands right before its wheels: 1 ahead, −1 behind. */ private wall = 0; private off = 1; private hard = false
+  /** Being thrown by a catapult, 0–1, and where. */
+  flung = 0; flungAt: V3 = [0, 0, 0]
+  /** The cable that holds it back: what that is on, where it was caught there, how fast it came in, and how long the cable is. */
+  hook: { on: Rig | null; at: V3; v: number; run: number; /** Where the cable is held at both sides. */ ends: [V3, V3] } | null = null
   /** Its wheels stand on something that can move itself. */
-  private aboard = false
+  aboard = false
   /** Couplings to something else, so the brakes stay open. */
   towed = false
   level = 1
@@ -380,7 +392,7 @@ export class Drive {
     const { m, up, fw, g } = q, c = this.ctl, r = this.r, n = this.wheels.length, V = Math.abs(this.speed), long = Math.max(2, this.size[2]), lim = Math.min(0.62, Math.atan((long * 0.7 * 9) / Math.max(4, V * V)) + 0.015), park = !c.driver && !this.towed
     const others = this.rigs.near(...r.middle(), r.radius + 2).filter((o) => this.rigs.root(o) !== r), brake = park ? 1 : Math.max(c.brake, c.gas && Math.sign(c.gas) !== Math.sign(this.speed) && V > 1.5 ? 0.8 : 0)
     if (up[1] < 0.35) { for (const w of this.wheels) { w.on = false; w.drop *= 0.9 } return }
-    const ahead = this.wall || (c.driver && c.gas && V < 3 ? this.meets(Math.sign(c.gas)) : 0); this.stands = -1e9; let tracks = 0, hold = 0, wall = 0; const shares = this.loads(h, fw, norm(cross(up, fw)))
+    const ahead = this.wall || (c.driver && c.gas && V < 3 ? this.meets(Math.sign(c.gas)) : 0); this.stands = -1e9; let tracks = 0, hold = 0, wall = 0; const decks: Deck[] = []; const shares = this.loads(h, fw, norm(cross(up, fw)))
     const on = this.wheels.some((w) => w.rail) ? this.onRails(h, dt, shares, park, q, push) : 0
     for (const [i, w] of this.wheels.entries()) {
       if (w.rail && w.line) continue
@@ -403,6 +415,7 @@ export class Drive {
       }
       this.stands = Math.max(this.stands, y0, at[1] - w.R - 1); const d = at[1] - E, x = w.R + S0 + LIFT - d, was = w.on; w.on = x > 0 && ground > 0; w.ground = ground
       w.drop += (clamp(d - w.R, -0.6, S0 + LIFT) - w.drop) * Math.min(1, dt * 18)
+      if (d < w.R + S0 + LIFT + 0.5 && (ground >> 6 === TRACK || ground >> 6 === WIRE)) decks.push({ s: ground, on, at: [at[0], E, at[2]] })
       if (!w.on) { w.slip = 0; w.stiff = 1 + ((w.stiff ?? 1) - 1) * Math.max(0, 1 - dt); w.roll += ((this.speed * dt) / w.R) * 0.6; continue }
       this.grounded = true; if (on) this.aboard = true
       w.stiff = clamp((w.stiff ?? 1) + clamp(x / S0 - 1, -0.5, 0.5) * dt * 1.2, 0.6, 5)
@@ -427,8 +440,37 @@ export class Drive {
       w.roll += (vl * dt) / w.R + (F && w.slip > 0.2 ? Math.sign(go || 0) * dt * 6 * w.slip : 0)
       if (both) { tracks++; hold += max }
     }
+    this.deck(h, dt, decks, push, q)
     this.wall = wall; if (tracks && c.driver) { const want = -c.steer * 1.15 * (c.gas < 0 ? -1 : 1), I = q.spinUp(up), now = dot(r.w, up); q.twist(mul(up, clamp((want - now) * I * 6, -hold * this.size[0] * 0.5, hold * this.size[0] * 0.5) * (this.got(this.wheels[0].k) || 0))) }
   }
+
+  /** Catapults and arresting cables under its wheels. Both work against the deck they are on, however fast that moves. */
+  private deck(h: Held, dt: number, l: Deck[], push: (f: V3, at: V3) => void, q: { m: number; up: V3; fw: V3; twist: (t: V3) => void; spinUp: (a: V3) => number }) {
+    const { m, up, fw } = q, c = this.ctl, plane = this.wings.length >= 4, speed = (on: Rig | null) => { const v = add(this.r.v, cross(this.r.w, sub(h.cw, this.r.P))); return on ? sub(v, on.speedAt(...h.cw)) : v }, cell = (d: Deck) => (d.on ? d.on.local(d.at[0], d.at[1] - 0.05, d.at[2]) : [d.at[0], d.at[1] - 0.05, d.at[2]]).map(Math.floor) as V3
+    this.flung = Math.max(0, this.flung - dt * 2)
+    // ---- thrown: whatever has its throttle open is taken along the arrow, and held in the middle of the track
+    if (c.driver && c.gas > 0.5 && !this.hook) {
+      const rt = norm(cross(fw, up)); let best: Deck | null = null, off = 1e9
+      for (const d of l) if (d.s >> 6 === TRACK) { const e = Math.abs(dot(sub(d.at, h.cw), rt)); if (e < off) { off = e; best = d } }
+      if (best) {
+        const n = DIR6[ROT_DIR[best.s & 3]] as V3, dir = best.on ? spin(best.on.O, n) : n, k = cell(best), s = this.fired(k, n), v = speed(best.on), along = dot(v, dir), top = clamp(Number(this.cfgAt(posKey(...k))?.speed ?? FLING), 10, 60)
+        if (s !== false && dot(dir, fw) > 0.8 && along < top) {
+          push(mul(dir, m * THROW * clamp((top - along) / 3, 0, 1)), h.cw); this.flung = 1; this.flungAt = best.at
+          const side = norm(cross(dir, [0, 1, 0])), mid: V3 = best.on ? best.on.real(k[0] + 0.5, k[1], k[2] + 0.5) : [k[0] + 0.5, k[1], k[2] + 0.5], e = off < 1.2 ? dot(sub(best.at, mid), side) : 0, turn = Math.asin(clamp(cross(fw, dir)[1], -1, 1))
+          push(mul(side, m * clamp(-e * 14 - dot(v, side) * 6, -14, 14)), h.cw); q.twist(mul(up, q.spinUp(up) * clamp(turn * 30 - dot(this.r.w, up) * 9, -6, 6)))
+        }
+      }
+    }
+    // ---- caught: a plane that comes in with its throttle back. Full throttle again, and the cable lets go
+    if (!this.hook && plane && c.gas < 0.6) for (const d of l) if (d.s >> 6 === WIRE) { const v = speed(d.on), V = Math.hypot(v[0], v[2]); if (V < 9) continue; this.hook = { on: d.on, at: d.on ? d.on.local(...h.cw) : [...h.cw], v: V, run: clamp(Number(this.cfgAt(posKey(...cell(d)))?.run ?? RUN), 10, 80), ends: this.held(cell(d), d.s) }; break }
+    const k = this.hook; if (!k) return
+    const v = speed(k.on), V = Math.hypot(v[0], v[2]), out = len(sub(h.cw, k.on ? k.on.real(...k.at) : k.at)); if (V < 0.7 || c.gas > 0.6 || out > k.run * 2 || (k.on && this.rigs.get(k.on.id) !== k.on)) { this.hook = null; return }
+    const a = Math.min(clamp((k.v * k.v) / (2 * k.run) + Math.max(0, out - k.run) * 2, 5, HAUL), (V * 0.6) / dt); push([(-v[0] / V) * a * m, -m * 5, (-v[2] / V) * a * m], h.cw)
+  }
+  /** The two ends of a cable, as far as its pieces lie in one line. */
+  private held(k: V3, s: number): [V3, V3] { const n = DIR6[ROT_DIR[s & 3]], e = [n[2], n[0]], end = (o: number): V3 => { let i = 0; while (i < 40 && this.w.get(k[0] + e[0] * o * (i + 1), k[1], k[2] + e[1] * o * (i + 1)) >> 6 === WIRE) i++; return [k[0] + 0.5 + e[0] * o * i, k[1] + 1.05, k[2] + 0.5 + e[1] * o * i] }; return [end(-1), end(1)] }
+  /** Whether a signal anywhere along a track lets it go. Without one it goes by the throttle alone. */
+  private fired(k: V3, n: V3): boolean | undefined { let r: boolean | undefined; for (const e of [1, -1]) for (let i = e > 0 ? 0 : 1; i < 80; i++) { const p: V3 = [k[0] + n[0] * i * e, k[1], k[2] + n[2] * i * e]; if (this.w.get(...p) >> 6 !== TRACK) break; const s = this.sig(posKey(...p)); if (s !== undefined) { if (Math.abs(s) >= 0.5) return true; r = false } } return r }
 
   /** Trucks on their rails: held to the line, pulled along it, and slowed down in time for bends. Says how many are on one. */
   private onRails(h: Held, dt: number, shares: number[], park: boolean, q: { m: number; up: V3; fw: V3; g: number; twist: (t: V3) => void; spinUp: (a: V3) => number }, push: (f: V3, at: V3) => void): number {

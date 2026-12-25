@@ -73,7 +73,7 @@ Each release is built in steps that end in something playable (see the [work lis
 
 **On a moving vehicle you can** walk around, open chests, craft, use doors and levers, and place or break blocks, small ones included. Passengers, creatures and dropped items are carried along. Loose things slide once a deck tilts too steeply.
 
-**Limits:** 4,000 blocks, and 96 blocks in any direction. Small blocks count by the space they fill.
+**Limits:** 4,000 blocks, and 96 blocks in any direction (since then raised to 32,000 and 160). Small blocks count by the space they fill.
 
 ### Weight
 Every block has a weight. It is based on its material, but a "solid" steel block counts as a hollow plate, or no steel ship could ever float. Water weighs 1,000 kg a block.

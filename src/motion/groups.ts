@@ -6,7 +6,7 @@ import { add, mad, sub, type V3 } from './math'
 import type { Rig, Rigs } from './rigs'
 import { volumeOf } from './weights'
 
-export const GROUP = 512
+export const GROUP = 1024
 export const MOVERS = new Set(['piston', 'slider', 'hinge', 'hub'])
 /** The way a mover faces: away from what it stands on. */
 export const moverDir = (s: number): V3 => [...DIR6[Math.min(5, s & 7)]] as V3

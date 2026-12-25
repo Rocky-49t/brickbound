@@ -89,6 +89,9 @@ export const LATER: Machine[] = [
   { key: 'chute', name: 'Chute', cat: 'Machines', turns: 'dir', parts: [[1, 0, 1, 15, 6, 15, 'chute', 'chute_in'], [4, 6, 4, 12, 16, 12, 'chute', 'chute_in']] },
   { key: 'arm', name: 'Mechanical Arm', cat: 'Machines', turns: '', parts: [[1, 0, 1, 15, 3, 15, D, S], [4, 3, 4, 12, 7, 12, B, G]], loose: [[7, 7, 7, 9, 15, 9, S], [6, 13, 6, 10, 16, 14, B]] },
   { key: 'keeper', name: 'Area Keeper', cat: 'Machines', turns: '', emit: 14, parts: [[1, 0, 1, 15, 4, 15, D], [3, 4, 3, 13, 13, 13, 'keeper'], [1, 13, 1, 15, 16, 15, D, B]], lit: [[1, 0, 1, 15, 4, 15, D], [3, 4, 3, 13, 13, 13, 'keeper_on'], [1, 13, 1, 15, 16, 15, D, B]] },
+  // for ships that planes land on: both lie flush with the deck. The arrow points where the catapult throws
+  { key: 'catapult', name: 'Catapult Track', cat: 'Vehicles', turns: 'rot', parts: [[0, 0, 0, 16, 15, 16, D], [0, 15, 0, 5, 16, 16, 'gunmetal'], [11, 15, 0, 16, 16, 16, 'gunmetal'], [6, 15, 1, 10, 16, 8, S], [5, 15, 8, 11, 16, 11, B], [6, 15, 11, 10, 16, 13, B], [7, 15, 13, 9, 16, 15, B]] },
+  { key: 'arrester', name: 'Arresting Cable', cat: 'Vehicles', turns: 'rot', parts: [[0, 0, 0, 16, 14, 16, D], [0, 14, 0, 16, 16, 5, 'gunmetal'], [0, 14, 11, 16, 16, 16, 'gunmetal'], [0, 14, 7, 16, 16, 9, 'rope']] },
 ]
 export const ALL_MACHINES = [...MACHINES, ...LATER]
 export const machineOf = new Map(ALL_MACHINES.map((m) => [m.key, m]))

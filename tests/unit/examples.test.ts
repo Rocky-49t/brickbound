@@ -137,6 +137,12 @@ describe('the examples of the handbook work: by themselves', () => {
   it('three arms use three tools', async () => { const q = await ex('ex_arm'); q.k.go(45); expect(count(q, [-8, 0, 1], 'wheat')).toBeGreaterThan(20); expect(items(q, 2, 0, 1).slice(0, 2).map((e) => e?.[0])).toEqual(['raw_iron', 'coal']); expect(items(q, 9, 0, 2).some((e) => e)).toBe(true) })
   it('the keeper keeps the field awake', async () => { const q = await ex('ex_keeper'); q.k.go(1.5); expect(q.k.works.keepers.list.length).toBe(1); expect(q.get(0, 1, 0) & 63).toBe(1); q.lever(0, 0, -2, false); q.k.go(1.5); expect(q.k.works.keepers.list.length).toBe(0); expect(q.get(0, 1, 0) & 63).toBe(0) })
 })
+describe('the examples of the handbook work: short runways', () => {
+  it('the track waits for its lever', async () => {
+    const q = await ex('ex_catapult'), lever = q.k.meta.get(q.id(3, 0, 2)); expect(lever?.links?.length).toBe(1); expect(q.key(0, -1, -26)).toBe('catapult'); q.k.go(0.3); expect(q.k.works.val(q.id(0, -1, 2))).toBe(0); q.lever(3, 0, 2, true); q.k.go(0.4); expect(q.k.works.val(q.id(0, -1, 2))).toBe(100)
+  })
+  it('the cables lie from side to side', async () => { const q = await ex('ex_arrester'); for (const z of [-4, 0, 4]) for (const x of [-5, 0, 5]) expect(q.key(x, -1, z)).toBe('arrester') })
+})
 it('nothing in a chest is unknown, and what holds things opens', () => { for (const a of ASSETS) if (['Examples', 'Contraptions', 'Working vehicles', 'Weapons'].includes(a.group)) { const c = a.make(0); for (const [q, n] of c.meta ?? []) if (n.items) { const key = defOf(c.data[q]).key; expect(BOXES.has(key), `${a.id}: things in a ${key}`).toBe(true); for (const i of n.items) if (i) expect(itemInfo(i[0]), `${a.id}: ${i[0]}`).toBeTruthy() } } })
 it('each example was tried', () => expect(EXAMPLES.map((e) => e.id).filter((e) => !tried.has(e!))).toEqual([]))
 

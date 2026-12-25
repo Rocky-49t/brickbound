@@ -1022,6 +1022,12 @@ export class Game {
     this.step(now)
     if (this.last !== was) this.work += (performance.now() - t0 - this.work) * 0.06
   }
+  /** Places along a ship that is longer than the land around the player reaches: all of the sea under it has to be there, or it would stop. */
+  private under(e: { x: number; z: number }): { x: number; z: number }[] {
+    const l: { x: number; z: number }[] = []
+    for (const r of this.session.rigs) { if (r.parent || r.radius < 44) continue; const m = r.middle(); if (Math.hypot(m[0] - e.x, m[2] - e.z) > r.radius + 24) continue; const [x0, , z0, x1, , z1] = r.box, y = r.box[1]; for (const [a, b] of x1 - x0 > z1 - z0 ? [[0.1, 0.5], [0.9, 0.5]] : [[0.5, 0.1], [0.5, 0.9]]) { const p = r.real(x0 + (x1 - x0) * a, y, z0 + (z1 - z0) * b); l.push({ x: p[0] + r.v[0], z: p[2] + r.v[2] }) } }
+    return l
+  }
   private step(now: number) {
     const lim = seat && !document.hasFocus() ? 24 : this.settings.fpsLimit
     if (lim && now - this.last < 1000 / lim - 1.5) return
@@ -1035,7 +1041,7 @@ export class Game {
     if (this.settling && P.landed()) { this.settling = false; if (!ed.on) { this.land(); P.free() } }
     this.session.pose = { x: b.x, y: b.y, z: b.z, yaw: P.yaw, pitch: P.pitch, flags: P.flags() | this.survive.flags() | (ed.on ? F.editor : 0), hp: Math.round(this.survive.hp * 2), ...P.aboard(), lyaw: P.deck ? P.yaw - yawOf(P.deck.O) : undefined }
     this.camera(dt); this.workshop.update(dt); this.bilge.update(dt); this.arms.update(dt); this.freight.update(dt); this.gadgets.update(dt); this.screens.update(dt); this.trails.update(dt); this.hearing.update(dt); this.pilot.panel(dt)
-    this.stream.update(eye, this.r.q.viewDistance, this.session.hosting ? [...this.session.players.values()].filter((p) => p.pid !== this.session.pid) : [], this.pilot.going, this.session.works.arms?.rounds.far(), this.session.hosting ? this.session.works.keepers.list : [])
+    this.stream.update(eye, this.r.q.viewDistance, [...(this.session.hosting ? [...this.session.players.values()].filter((p) => p.pid !== this.session.pid) : []), ...this.under(eye)], this.pilot.going, this.session.works.arms?.rounds.far(), this.session.hosting ? this.session.works.keepers.list : [])
     if (ed.on) this.editor.update(dt)
     else this.interact(dt)
     this.survive.tick(dt); this.boxTick(dt)
