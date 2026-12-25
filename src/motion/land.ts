@@ -7,6 +7,11 @@ const GRIP: Record<string, [number, number]> = { stone: [1, 0], brick: [1, 0], d
 const SLICK = new Set(['ice', 'packed_ice', 'blue_ice'])
 export function grip(s: number): [number, number] { const d = defOf(s); if (SLICK.has(d.key)) return [0.13, 0]; if (d.key === 'asphalt' || d.key.startsWith('asphalt')) return [1.1, 0]; return GRIP[d.sound] ?? [0.9, 0.1] }
 
+/** How high whatever a point lies buried in goes on above it, up to `most` blocks. */
+export function heightAt(w: World, x: number, y: number, z: number, most: number): number {
+  const X = Math.floor(x), Z = Math.floor(z); let Y = Math.floor(y); while (Y - y < most && SOLID[w.get(X, Y, Z)]) Y++
+  const s = w.get(X, Y - 1, Z); let top = 0; for (const b of shapeAt(w, X, Y - 1, Z, s, true)) top = Math.max(top, b[4] / 16); return Math.max(y, Y - 1 + top)
+}
 /** The top of the ground below a point, down to `down` blocks, or null. Looks no higher than the point itself. */
 export function floorAt(w: World, x: number, y: number, z: number, down: number): [number, number] | null {
   const X = Math.floor(x), Z = Math.floor(z); if (!w.has(X, Z)) return null

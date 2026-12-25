@@ -122,6 +122,12 @@ export class Drafts {
       this.build(at, e.wants)
     }
   }
+  /** Something was set going. If it was built after an outline, that outline has done its work, and must not come back around it. */
+  gone(cells: number[]) {
+    const own = new Set(cells), l: [number, Meta | null][] = []
+    for (const [k, e] of this.known) if (e.wants.some((q) => q.item === 'helm' && own.has(posKey(...(q.cells[0].slice(0, 3) as V3))))) { const { plan: _, ...m } = this.s.meta.get(k) ?? {}; this.known.delete(k); l.push([k, Object.keys(m).length ? m : null]) }
+    if (l.length) this.s.worldMeta(l)
+  }
   private build(at: V3, wants: Want[]) {
     const S = this.s, w = S.world, sim = S.sim; if (!sim) return
     const boxes: V3[] = []; for (const [i, j, k] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) { const b: V3 = [at[0] + i, at[1] + j, at[2] + k]; if (sim.stock(...b) && !sim.busy(...b) && !defOf(w.get(...b)).key.startsWith('furnace')) boxes.push(b) }

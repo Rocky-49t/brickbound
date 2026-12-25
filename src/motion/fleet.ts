@@ -80,6 +80,7 @@ export class Fleet {
     const f = gather(this.w, this.s.meta, [at], box ? { stop: (x, y, z) => x < box[0] || y < box[1] || z < box[2] || x >= box[3] || y >= box[4] || z >= box[5] } : {})
     if (f.over) { this.no(p, TOO[f.over]); return null }
     const left = this.behind(f.cells, f.box), r = this.lift(f.cells, f.box, { kind: 'craft', name, by: p.name, cfg: { whole: f.cells.length, ...(tag ? { tag } : {}) } })
+    if (r) this.s.works.drafts.gone(f.cells)
     if (r && left && !box) this.no(p, `${left === 1 ? 'One block touches' : `${left} blocks touch`} nothing on it and ${left === 1 ? 'stays' : 'stay'} behind`)
     return r
   }

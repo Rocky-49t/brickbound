@@ -5,7 +5,7 @@ import { GIVES } from '../works/power'
 import type { Cfg } from '../net/codec'
 import type { Census } from './census'
 import { Hull, waterAt } from './hull'
-import { floorAt, grip } from './land'
+import { floorAt, grip, heightAt } from './land'
 import { follow, pace, rails, type Line } from './rails'
 import type { Spun } from './groups'
 import { about, add, clamp, cross, dot, len, mad, mul, norm, qmul, spin, sub, unspin, type V3 } from './math'
@@ -45,7 +45,7 @@ interface Wing { r: Rig; p: V3; n: V3 }
 const FEEL = [-1, -0.72, -0.42, 0, 0.42, 0.72, 1], AHEAD = [...FEEL, 1.04, 1.08]
 /** How far the body stands above where its wheels were built, so that it does not scrape along the ground. */
 export const LIFT = 0.2
-/** How high a step a wheel gets over: single blocks with every size, two blocks from size 2 on. */
+/** How high a step a wheel gets over: single blocks with every size, two blocks from size 1.75 on. */
 export const climbs = (w: { R: number; track: boolean }) => clamp(w.R * 2, w.track ? 2 : 1.25, 3)
 /** How high a step it takes in its stride. Anything higher costs speed. */
 const easily = (w: { R: number; track: boolean }) => (w.track ? 1.2 : w.R * 1.3)
@@ -72,7 +72,7 @@ export class Drive {
   /** Any wheel on the ground; in the water; how fast it goes ahead. */
   grounded = false; afloat = false; speed = 0; airborne = false
   /** Below this height, in the yard, the body gives way to steps while the wheels carry it, and the places there that feel the ground. */
-  gives: ((x: number, z: number) => number) | null = null; private belly: V3[] = []; private off = 1; private hard = false
+  gives: ((x: number, z: number) => number) | null = null; private belly: V3[] = []; /** The highest ground its wheels stand on. */ private stands = 0; private most = 0; /** Which way a wall stands right before its wheels: 1 ahead, −1 behind. */ private wall = 0; private off = 1; private hard = false
   /** Its wheels stand on something that can move itself. */
   private aboard = false
   /** Couplings to something else, so the brakes stay open. */
@@ -159,6 +159,7 @@ export class Drive {
   private feel(C: Census) {
     this.gives = null; this.belly = []; if (!this.wheels.length || this.wheels.some((w) => w.rail)) return
     const l = this.fwd, s = this.side, W = this.wheels.map((w) => ({ p: w.r === this.r ? w.p : this.r.local(...w.r.real(...w.p)), w })), foot = Math.min(...W.map((q) => q.p[1] - q.w.R)), under = Math.min(...W.map((q) => q.p[1] - q.w.R + climbs(q.w))), most = foot + Math.ceil(under - foot - 0.55) + 0.6, f0 = Math.min(...W.map((q) => dot(q.p, l))), f1 = Math.max(...W.map((q) => dot(q.p, l)))
+    this.most = Math.max(...this.wheels.map(climbs))
     // Ahead of the front wheels and behind the rear ones it gives way a little higher up, like a bumper that is cut back.
     const gives = (this.gives = (x: number, z: number) => { const f = x * l[0] + z * l[2], d = Math.max(f - f1, f0 - f), near = Math.min(...W.map((q) => Math.abs(dot(q.p, l) - f))); const y = under + clamp((d - 0.5) * 0.4, 0, 0.6) + (this.wings.length > 3 ? 0 : clamp((near - 2.5) * 0.25, 0, 0.8)); return d > 0 && !this.towed ? Math.min(y, Math.max(under, most)) : y })
     const a: [number, V3][] = []; let lo = 1e9, hi = -1e9, ls = 1e9, hs = -1e9
@@ -188,6 +189,11 @@ export class Drive {
     for (const p of this.props) { if (p.kind === 'tail' || (this.hovers && p.kind === 'rotor')) continue; const s = this.sig(p.k), g = s !== undefined ? Math.abs(s) : p.kind === 'rotor' ? 0.5 + c.up * 0.5 : gas; p.want = s ?? (p.kind === 'rotor' ? (c.driver ? 0.6 + c.up * 0.4 : 0) : c.gas); if (g > 0.01 && (p.kind !== 'rotor' || c.driver || s !== undefined)) W.set(p.k, Math.min(p.kind === 'prop' && p.wet > 0.3 ? 600 : 200, p.blades * 40) * g) }
   }
 
+  /** Whether something stands before its bumper that is too high for it: 1 ahead, −1 behind. */
+  private meets(way: number): number {
+    const b = this.r.box, l = this.fwd, s = this.side, m: V3 = [(b[0] + b[3]) / 2, b[1], (b[2] + b[5]) / 2], long = Math.abs((b[3] - b[0]) * l[0] + (b[5] - b[2]) * l[2]) / 2 + 0.35, wide = Math.abs((b[3] - b[0]) * s[0] + (b[5] - b[2]) * s[2]) * 0.3, y = Math.floor(this.stands + this.most + 0.2)
+    for (const q of [-wide, wide]) { const p = this.r.real(...mad(mad(m, l, long * way), s, q)); if (SOLID[this.w.get(Math.floor(p[0]), y, Math.floor(p[2]))]) return way } return 0
+  }
   /** All forces for one step. */
   forces(h: Held, dt: number, phys: Physics, push = (f: V3, at: V3) => phys.push(h, f, at)) {
     const r = this.r, O = r.O, c = this.ctl, m = h.mass, g = GRAVITY, up = spin(O, [0, 1, 0]), fw = spin(O, this.fwd), rt = spin(O, this.side), v = add(r.v, cross(r.w, spin(O, h.com))), V = len(v), n = this.wheels.length
@@ -334,6 +340,7 @@ export class Drive {
     const soft = !this.hard && !!this.gives; phys.rolls(h, soft); if (!soft) return
     for (const p of this.belly) {
       const at = this.r.real(...p), hit = floorAt(this.w, at[0] + v[0] * 0.05, at[1] + 1.05, at[2] + v[2] * 0.05, 1.1); if (!hit) continue
+      if ((hit[0] === at[1] + 1.05 ? heightAt(this.w, at[0] + v[0] * 0.05, hit[0], at[2] + v[2] * 0.05, 3.5) : hit[0]) - this.stands > this.most + 0.26) continue
       const deep = hit[0] - at[1]; if (deep <= 0) continue; this.off = Math.min(this.off, 0.2)
       const vy = v[1] + h.r.w[2] * (at[0] - h.cw[0]) - h.r.w[0] * (at[2] - h.cw[2]); push([0, clamp(m * GRAVITY * Math.min(2.2, deep * 2.6) - m * vy * 3, 0, m * 60) / 4, 0], at)
     }
@@ -373,7 +380,7 @@ export class Drive {
     const { m, up, fw, g } = q, c = this.ctl, r = this.r, n = this.wheels.length, V = Math.abs(this.speed), long = Math.max(2, this.size[2]), lim = Math.min(0.62, Math.atan((long * 0.7 * 9) / Math.max(4, V * V)) + 0.015), park = !c.driver && !this.towed
     const others = this.rigs.near(...r.middle(), r.radius + 2).filter((o) => this.rigs.root(o) !== r), brake = park ? 1 : Math.max(c.brake, c.gas && Math.sign(c.gas) !== Math.sign(this.speed) && V > 1.5 ? 0.8 : 0)
     if (up[1] < 0.35) { for (const w of this.wheels) { w.on = false; w.drop *= 0.9 } return }
-    let tracks = 0, hold = 0; const shares = this.loads(h, fw, norm(cross(up, fw)))
+    const ahead = this.wall || (c.driver && c.gas && V < 3 ? this.meets(Math.sign(c.gas)) : 0); this.stands = -1e9; let tracks = 0, hold = 0, wall = 0; const shares = this.loads(h, fw, norm(cross(up, fw)))
     const on = this.wheels.some((w) => w.rail) ? this.onRails(h, dt, shares, park, q, push) : 0
     for (const [i, w] of this.wheels.entries()) {
       if (w.rail && w.line) continue
@@ -385,11 +392,16 @@ export class Drive {
       for (const k of V > 4 ? AHEAD : FEEL) {
         const far = Math.abs(k) > 1, o = far ? Math.sign(this.speed) * (Rv + V * (k - 1)) : k * Rv * 0.985, x = at[0] + flat[0] * o, z = at[2] + flat[2] * o, sag = far ? Math.abs(o) * 0.38 : Rv - Math.sqrt(Math.max(0, Rv * Rv - o * o)), top = at[1] + over + (f0[1] || 0) * o, hit = floorAt(this.w, x, top, z, reach + 1.6)
         let y = hit ? hit[0] : -1e9, s = hit ? hit[1] : 0, u: Rig | null = null
+        // What rises higher than this wheel can climb is a wall, and stops it.
+        if (k && hit && hit[0] > at[1] - w.R + climbs(w) - 0.9) {
+          const near = o - Math.sign(o), b = floorAt(this.w, at[0] + flat[0] * near, top, at[2] + flat[2] * near, reach + 1.6), foot = Math.max(at[1] - w.R - 1, floorAt(this.w, at[0], at[1], at[2], 5)?.[0] ?? -1e9, b && b[0] < top ? b[0] : -1e9)
+          if ((hit[0] === top ? heightAt(this.w, x, top, z, 3.5) : hit[0]) - foot > climbs(w) + 0.26) { y = -1e9; s = 0; if (!far) wall = Math.sign(o) }
+        }
         for (const g of others) { const d = unspin(g.O, [0, -1, 0]), t = raycast(this.w, ...g.local(x, top, z), ...d, reach + 1.6); if (t && t.dist > 0 && top - t.dist > y) { y = top - t.dist; s = t.state; u = g } }
         if (k === 0) y0 = y; else if (!far && k * this.speed > 0 && y > y1) y1 = y
         if (y - sag > E) { E = y - sag; ground = s; on = u }
       }
-      const d = at[1] - E, x = w.R + S0 + LIFT - d, was = w.on; w.on = x > 0 && ground > 0; w.ground = ground
+      this.stands = Math.max(this.stands, y0, at[1] - w.R - 1); const d = at[1] - E, x = w.R + S0 + LIFT - d, was = w.on; w.on = x > 0 && ground > 0; w.ground = ground
       w.drop += (clamp(d - w.R, -0.6, S0 + LIFT) - w.drop) * Math.min(1, dt * 18)
       if (!w.on) { w.slip = 0; w.stiff = 1 + ((w.stiff ?? 1) - 1) * Math.max(0, 1 - dt); w.roll += ((this.speed * dt) / w.R) * 0.6; continue }
       this.grounded = true; if (on) this.aboard = true
@@ -401,6 +413,8 @@ export class Drive {
       const s = this.sig(w.k), gas = s !== undefined ? s : c.gas, pw = (this.wants.get(w.k) ?? 0) * this.got(w.k) * UNIT * 0.85
       const both = w.track || w.skid, go = both ? clamp(gas + c.steer * w.left * (gas < 0 ? -1 : 1) * 0.9, -1, 1) : gas
       if (w.drives && pw > 1 && !w.rail) { const top = w.track ? (gas < 0 ? 7 : 13) : gas < 0 ? 9 : 60; F += Math.sign(go) * Math.min(pw / Math.max(3.5, Math.abs(vl)), max) * (Math.abs(vl) > top && Math.sign(vl) === Math.sign(go) ? 0 : 1) * (both ? Math.abs(go) : 1) * (1 - clamp(c.brake, 0, 1)) }
+      // Pushing against a wall with all its might would only make it rear up.
+      if (ahead && F * ahead > 0 && V < 3) F *= 1 - clamp((fw[1] * ahead - 0.02) * 12, 0, 0.88)
       if (w.rail) F -= clamp(vl * (m / n) * 9, -N * 0.45, N * 0.45) // off the rails it only scrapes along
       F -= clamp(vl * (m / n) * 3, -N * (0.012 + drag * 0.11 * (w.track ? 0.3 : 1 / wide)), N * (0.012 + drag * 0.11 * (w.track ? 0.3 : 1 / wide)))
       // A step that is high for this wheel takes away speed, but never all of it.
@@ -413,7 +427,7 @@ export class Drive {
       w.roll += (vl * dt) / w.R + (F && w.slip > 0.2 ? Math.sign(go || 0) * dt * 6 * w.slip : 0)
       if (both) { tracks++; hold += max }
     }
-    if (tracks && c.driver) { const want = -c.steer * 1.15 * (c.gas < 0 ? -1 : 1), I = q.spinUp(up), now = dot(r.w, up); q.twist(mul(up, clamp((want - now) * I * 6, -hold * this.size[0] * 0.5, hold * this.size[0] * 0.5) * (this.got(this.wheels[0].k) || 0))) }
+    this.wall = wall; if (tracks && c.driver) { const want = -c.steer * 1.15 * (c.gas < 0 ? -1 : 1), I = q.spinUp(up), now = dot(r.w, up); q.twist(mul(up, clamp((want - now) * I * 6, -hold * this.size[0] * 0.5, hold * this.size[0] * 0.5) * (this.got(this.wheels[0].k) || 0))) }
   }
 
   /** Trucks on their rails: held to the line, pulled along it, and slowed down in time for bends. Says how many are on one. */

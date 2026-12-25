@@ -74,7 +74,7 @@ export const DRIVING: Preset[] = [
   {
     name: 'Truck and trailer', group: 'Working vehicles', text: 'A low trailer with a folding ramp (3) that carries the Roadster. 2 is for the lamps, 4 lets go of the trailer. Back up to it slowly and it joins again.',
     draw(b) {
-      const [e, t] = b.r.pick(HAUL), E = `enamel_${e}`, T = `enamel_${t}`, big = { size: 1.5, soft: 1.2 }
+      const [e, t] = b.r.pick(HAUL), E = `enamel_${e}`, T = `enamel_${t}`, big = { size: 1.75, soft: 1.2 }
       // the frame with its wheels, engines and tanks
       b.box(-1, 0, 0, 1, 0, 9, (x, _, z) => (x === 0 && z > 3 && z < 9 ? null : z < 1 || z > 8 ? 'steel' : 'aluminum')); for (const s of [-1, 1]) { wheel(b, s * 2, 0, 1, s, big); wheel(b, s * 2, 0, 6, s, big); wheel(b, s * 2, 0, 8, s, big); b.put(s * 2, 0, 0, E); b.tank(s * 2, 0, 3); b.tank(s * 2, 0, 4) }
       b.box(-1, 1, 4, 1, 1, 4, 'combustion_engine', 2); b.put(0, 1, 5, 'combustion_engine', 2); for (const s of [-1, 1]) { b.put(s, 1, 5, 'steel_slab'); for (const z of [6, 8]) b.put(s * 2, 1, z, 'steel_slab', 1); b.put(s * 2, 1, 7, 'steel_slab', 1); b.box(s, 1, 6, s, 1, 8, 'steel_slab') } b.box(0, 1, 6, 0, 1, 7, 'steel_slab')

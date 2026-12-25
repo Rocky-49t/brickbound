@@ -50,6 +50,10 @@ describe('cars', () => {
     const z0 = r.P[2], n = k.rigs.of(r).n; g.drive(r); k.go(9, () => { const f = spin(r.O, [0, 0, -1]), yaw = Math.atan2(f[0], -f[2]); g.ctl({ gas: 1, steer: Math.max(-1, Math.min(1, -r.P[0] * 0.15 - yaw * 2)) }) }); expect(z0 - r.P[2]).toBeGreaterThan(80); expect(k.rigs.of(r).n).toBe(n); expect(upright(r)).toBeGreaterThan(0.6)
     const o = await garage('off_roader', { before: field(-200) }); o.k.go(1); o.k.build((p) => { for (let z = -30; z > -90; z--) for (let x = -8; x <= 8; x++) for (let y = 64; y < 66; y++) p(x, y, z, B.stone) }); o.drive(o.r); o.ctl({ gas: 1 }); o.k.go(5); expect(o.r.P[2]).toBeLessThan(-40)
   })
+  it('road cars get over one block, off-road ones over two, and a wall of three stops everybody', { timeout: 60000 }, async () => {
+    const over = async (id: string, high: number, name?: string) => { const g = await garage(id, { before: field(-120) }), { k } = g, r = g.rigs.find((q) => q.name === name) ?? g.r; k.go(1); const z0 = Math.floor(r.P[2]) - 28; k.build((p) => { for (let x = -8; x <= 8; x++) for (let j = 0; j < high; j++) for (let z = 0; z < 12; z++) p(x, 64 + j, z0 - z, k.B.stone) }); const n = k.rigs.of(r).n; g.drive(r); g.ctl({ gas: 0.5 }); k.go(8); expect(k.rigs.of(r).n, id).toBe(n); return r.P[2] < z0 }
+    for (const [id, most, name] of [['roadster', 1], ['family_car', 1], ['lorry_with_a_tail_lift', 1], ['truck_and_trailer', 2, 'Truck'], ['off_roader', 2], ['farm_cart', 2]] as [string, number, string?][]) { expect(await over(id, most, name), `${id} over ${most}`).toBe(true); expect(await over(id, most + 1, name), `${id} over ${most + 1}`).toBe(false) }
+  })
   it('the truck pulls its trailer with a car on it, and the ramp comes down', T, async () => {
     const g = await garage('truck_and_trailer', { before: field(-150) }), { k } = g; k.go(2); whole(g); expect(g.rigs.length).toBe(3)
     const by = (n: string) => g.rigs.find((r) => r.name === n)!, truck = by('Truck'), trailer = by('Trailer'), car = by('Roadster'), d = g.drive(truck); expect(k.s.ties.list.length).toBe(1)

@@ -42,6 +42,11 @@ describe('blueprints', () => {
     const left = wants.filter((q) => fitOf(k.w.get, q) !== 'right'); expect(left.map((q) => defOf(q.cells[0][3]).key)).toEqual([])
     for (const b of [posKey(-1, 64, 0), posKey(0, 65, 0)]) expect(k.meta.get(b)!.items!.every((e: unknown) => !e)).toBe(true) // to the last piece
   })
+  it('takes the outline of a vehicle away once that has been launched', async () => {
+    const k = await shop(); k.load(0, 0, 4); const at: [number, number, number] = [0, 64, 0], plan: Plan = { name: 'Car', id: 'roadster', at: [6, 0, 0] }, wants = planned(plan, at); k.build((p) => { p(0, 64, 0, S('blueprint_table')); p(-6, 64, 0, S('blueprint_table')); for (const q of wants) for (const c of q.cells) p(...c) }); const other = posKey(-6, 64, 0)
+    k.s.worldMeta([[posKey(...at), { plan, text: 'Mine' }], [other, { plan: { ...plan, at: [6, 0, 30] } }]]); k.go(0.5); const helm = wants.find((q) => q.item === 'helm')!.cells[0]; expect(k.fleet.launch(k.who, helm.slice(0, 3) as [number, number, number], 'Car')).toBeTruthy(); k.go(0.5)
+    expect(k.meta.get(posKey(...at))).toEqual({ text: 'Mine' }); expect(k.meta.get(other)!.plan).toBeTruthy()
+  })
   it('gives nothing away that has worth', () => {
     for (const a of ASSETS) if (a.goes || a.group === 'Contraptions') for (const q of planned({ name: '', id: a.id, at: [0, 80, 0] }, [0, 0, 0])) for (const [, m] of q.meta) expect(m.items ?? m.tank ?? m.fire).toBeUndefined()
   })
