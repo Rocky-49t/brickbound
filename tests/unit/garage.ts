@@ -1,11 +1,19 @@
 import { keyPos, posKey } from '../../src/engine/world'
 import { REST, type Ctl } from '../../src/motion/drive'
-import { spin } from '../../src/motion/math'
+import { len, norm, spin, sub, type V3 } from '../../src/motion/math'
 import type { Rig } from '../../src/motion/rigs'
 import { KEYS } from '../../src/works/signals'
 import { board, place } from './presetkit'
 
 export const upright = (r: Rig) => spin(r.O, [0, 1, 0])[1]
+/** Puts somebody into the seat at a place, and lets them look around, click, and press keys. They stay in it wherever it goes. */
+export function man(k: Awaited<ReturnType<typeof place>>['k'], at: V3, pid = 1) {
+  if (!k.s.players.get(pid)) k.s.players.set(pid, { ...k.who, pid, name: 'Player ' + pid }); const p = k.s.players.get(pid)!, mid = (c: V3, up: number): V3 => { const q = c.map((v, i) => v + (i === 1 ? up : 0.5)) as V3, r = k.rigs.at(c[0], c[2]); return r ? r.real(...q) : q }, set = (q: V3, flags: number) => Object.assign(p, { x: q[0], y: q[1], z: q[2], flags })
+  set(mid(at, 0.5), 0); k.fleet.sit(p, ...at); if (k.s.seats.get(pid) !== posKey(...at)) throw new Error('Cannot sit there: ' + k.s.said.at(-1))
+  const eye = () => { const a = mid(keyPos(k.s.seats.get(pid)!) as V3, 0.3); set(a, 2048); return [a[0], a[1] + 1.2, a[2]] as V3 }
+  const look = (to: V3) => { const o = eye(), d = sub(to, o); k.works.arms!.aim(p, { o, d: norm(d), n: len(d) }) }, click = (l: string) => { let m = 0; for (const q of l.split(' ').filter((q) => q)) m |= 1 << KEYS.indexOf(q as (typeof KEYS)[number]); k.works.signals!.press(k.s.seats.get(pid)!, m); k.works.arms!.press(pid, m) }
+  return { p, look, aim: (to: V3, sec: number) => k.go(sec, () => look(to)), click, tap: (l: string, sec = 0.3) => { click(l); k.go(sec); click(''); k.go(0.1) }, leave: () => k.fleet.stand(p) }
+}
 /** Places a vehicle from the library ready to go, as the editor does. */
 export async function garage(id: string, o: Parameters<typeof place>[1] = {}) {
   const q = await place(id, { now: true, ...o }), k = q.k, c = q.clip, at = q.real(...(c.from as [number, number, number])), box = [Math.min(at[0], at[0]), at[1], at[2], at[0] + c.size[0], at[1] + c.size[1], at[2] + c.size[2]]
@@ -25,7 +33,11 @@ export async function garage(id: string, o: Parameters<typeof place>[1] = {}) {
   const find = (key: string, n = r) => { const l: { k: number; at: [number, number, number]; v: number; cfg: Record<string, unknown>; rig: Rig }[] = []; for (const f of k.rigs.family(n)) { const c = k.rigs.of(f); for (let i = 0; i < c.n; i++) { const p = c.pos(i) as [number, number, number]; if (k.key(...p) === key) l.push({ k: posKey(...p), at: p, v: k.w.get(...p) & 63, cfg: (k.meta.get(posKey(...p))?.cfg ?? {}) as Record<string, unknown>, rig: f }) } } return l }
   /** Where something stands seen from one of them, in the coordinates it was drawn in. */
   const seen = (p: [number, number, number], n = r) => n.local(...p).map((v: number, i: number) => v - n.box[i]) as [number, number, number]
-  return { ...q, left, rigs, seen, solid, count, drive, ctl, keys, find, keyPos, get r() { return r } }
+  /** Puts somebody into a seat with a role of its own, the nth of them, and lets them look at a place and click. */
+  const crew = (role: string, nth = 0, pid = 1, n = r) => {
+    const e = find('seat', n).filter((f) => f.cfg.role === role)[nth]; if (!e) throw new Error('No seat for ' + role); return man(k, e.at, pid)
+  }
+  return { ...q, left, rigs, seen, solid, count, drive, ctl, keys, find, crew, keyPos, get r() { return r } }
 }
 type Kit = Awaited<ReturnType<typeof garage>>['k']
 /** A lake or a sea, 14 deep, with its surface at 64. */

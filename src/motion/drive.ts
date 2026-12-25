@@ -400,7 +400,7 @@ export class Drive {
       let F = 0
       const s = this.sig(w.k), gas = s !== undefined ? s : c.gas, pw = (this.wants.get(w.k) ?? 0) * this.got(w.k) * UNIT * 0.85
       const both = w.track || w.skid, go = both ? clamp(gas + c.steer * w.left * (gas < 0 ? -1 : 1) * 0.9, -1, 1) : gas
-      if (w.drives && pw > 1 && !w.rail) { const top = w.track ? (gas < 0 ? 7 : 13) : gas < 0 ? 9 : 60; F += Math.sign(go) * Math.min(pw / Math.max(3.5, Math.abs(vl)), max) * (Math.abs(vl) > top && Math.sign(vl) === Math.sign(go) ? 0 : 1) * (both ? Math.abs(go) : 1) }
+      if (w.drives && pw > 1 && !w.rail) { const top = w.track ? (gas < 0 ? 7 : 13) : gas < 0 ? 9 : 60; F += Math.sign(go) * Math.min(pw / Math.max(3.5, Math.abs(vl)), max) * (Math.abs(vl) > top && Math.sign(vl) === Math.sign(go) ? 0 : 1) * (both ? Math.abs(go) : 1) * (1 - clamp(c.brake, 0, 1)) }
       if (w.rail) F -= clamp(vl * (m / n) * 9, -N * 0.45, N * 0.45) // off the rails it only scrapes along
       F -= clamp(vl * (m / n) * 3, -N * (0.012 + drag * 0.11 * (w.track ? 0.3 : 1 / wide)), N * (0.012 + drag * 0.11 * (w.track ? 0.3 : 1 / wide)))
       // A step that is high for this wheel takes away speed, but never all of it.
@@ -429,7 +429,7 @@ export class Drive {
       // ---- along the line
       const sg = this.sig(w.k), gas = sg !== undefined ? sg : c.gas, pw = (this.wants.get(w.k) ?? 0) * this.got(w.k) * UNIT * 0.85, V = Math.abs(vt), dir = (vt >= 0 ? 1 : -1) as 1 | -1, top = pace(s.line, dir), go = Math.sign(gas) * way
       let F = 0; const brake = park && w.cfg.drive !== 'no' ? 1 : park ? 0.5 : Math.max(c.brake, c.gas && go !== dir && V > 1.5 ? 0.8 : 0)
-      if (w.drives && pw > 1 && !(go === dir && V > Math.min(top, 45) - 0.4)) F += go * Math.min(pw / Math.max(3.5, V), M * g * 0.6)
+      if (w.drives && pw > 1 && !(go === dir && V > Math.min(top, 45) - 0.4)) F += go * Math.min(pw / Math.max(3.5, V), M * g * 0.6) * (1 - clamp(c.brake, 0, 1))
       F -= clamp(vt * M * 2, -M * g * 0.006, M * g * 0.006)
       if (brake) F -= clamp(vt * M * 12, -M * g * 0.55 * brake, M * g * 0.55 * brake)
       if (V > top) F -= dir * M * Math.min(15, (V - top) * 6)

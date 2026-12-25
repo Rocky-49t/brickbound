@@ -6,6 +6,7 @@ import { EXAMPLES } from '../../src/game/editor/examples'
 import { field, garage, lake, upright } from './garage'
 import { place, type Placed } from './presetkit'
 import { ASSETS } from '../../src/game/editor/assets'
+import { BOXES, defOf } from '../../src/content/blocks'
 import { itemInfo } from '../../src/game/items'
 import { readShell } from '../../src/weapons/design'
 import { calOf, fitsTube, GUNS, readAmmo, readGun } from '../../src/weapons/guns'
@@ -136,7 +137,7 @@ describe('the examples of the handbook work: by themselves', () => {
   it('three arms use three tools', async () => { const q = await ex('ex_arm'); q.k.go(45); expect(count(q, [-8, 0, 1], 'wheat')).toBeGreaterThan(20); expect(items(q, 2, 0, 1).slice(0, 2).map((e) => e?.[0])).toEqual(['raw_iron', 'coal']); expect(items(q, 9, 0, 2).some((e) => e)).toBe(true) })
   it('the keeper keeps the field awake', async () => { const q = await ex('ex_keeper'); q.k.go(1.5); expect(q.k.works.keepers.list.length).toBe(1); expect(q.get(0, 1, 0) & 63).toBe(1); q.lever(0, 0, -2, false); q.k.go(1.5); expect(q.k.works.keepers.list.length).toBe(0); expect(q.get(0, 1, 0) & 63).toBe(0) })
 })
-it('nothing in a chest is unknown', () => { for (const a of ASSETS) if (['Examples', 'Contraptions', 'Working vehicles'].includes(a.group)) for (const [, n] of a.make(0).meta ?? []) for (const i of n.items ?? []) if (i) expect(itemInfo(i[0]), `${a.id}: ${i[0]}`).toBeTruthy() })
+it('nothing in a chest is unknown, and what holds things opens', () => { for (const a of ASSETS) if (['Examples', 'Contraptions', 'Working vehicles', 'Weapons'].includes(a.group)) { const c = a.make(0); for (const [q, n] of c.meta ?? []) if (n.items) { const key = defOf(c.data[q]).key; expect(BOXES.has(key), `${a.id}: things in a ${key}`).toBe(true); for (const i of n.items) if (i) expect(itemInfo(i[0]), `${a.id}: ${i[0]}`).toBeTruthy() } } })
 it('each example was tried', () => expect(EXAMPLES.map((e) => e.id).filter((e) => !tried.has(e!))).toEqual([]))
 
 import { KEYS } from '../../src/works/signals'

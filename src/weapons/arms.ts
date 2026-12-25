@@ -250,11 +250,12 @@ export class Arms {
   goals = new Map<number, { p: V3; at: number }>()
   private noses: Record<string, (k: number, r: Rig | null) => Nose | null> = {
     breech: (k) => { const b = this.tube(k); return 'main' in b ? { ...this.mouth(b), k } : null },
-    hardpoint: (k, r) => { const p = keyPos(k), e = this.s.meta.get(k)?.items?.find((q) => q), d = readShell(e?.[0]); return { p: this.real(r, [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5]), d: this.way(r, this.noseOf(k)), v: d?.drive === 'r' ? 0 : 14, k } },
+    hardpoint: (k, r) => { const p = keyPos(k), e = this.s.meta.get(k)?.items?.find((q) => q), d = readShell(e?.[0]); const up = DIR6[Math.min(5, this.s.world.get(...p) & 7)] as V3, h = d?.drive === 'r' ? 1.25 : 0 /* a rocket is pushed off its rail before it gets going */; return { p: this.real(r, [p[0] + 0.5 + up[0] * h, p[1] + 0.5 + up[1] * h, p[2] + 0.5 + up[2] * h]), d: this.way(r, this.noseOf(k)), v: d?.drive === 'r' ? 0 : 14, k } },
     ...Object.fromEntries(['camera', 'headlight'].map((key) => [key, (k: number, r: Rig | null) => { const p = keyPos(k), d = DIR6[Math.min(5, this.s.world.get(...p) & 7)] as V3; return { p: this.real(r, [p[0] + 0.5, p[1] + 0.5, p[2] + 0.5]), d: this.way(r, d), v: 0, k } }])),
   }
   /** Adds something else that can be pointed. */
-  points(key: string, f: (k: number, r: Rig | null) => Nose | null) { this.noses[key] = f; this.order.unshift(key) }
+  points(key: string, f: (k: number, r: Rig | null) => Nose | null) { this.noses[key] = f; this.order.splice(2, 0, key) }
+  /** What a turret points if there are several things on it. A gun mount can turn by itself, so cannons and rockets come first. */
   private order = ['breech', 'hardpoint', 'camera', 'headlight']
   nose(k: number): Nose | null { const p = keyPos(k), f = this.noses[defOf(this.s.world.get(...p)).key]; return f ? f(k, this.rig(k)) : null }
   /** What a weapon stands on that aims, and which weapon a mover aims. */
@@ -305,7 +306,8 @@ export function noseAt(S: Session, works: Works, k: number): V3 {
   const p = keyPos(k), r = inYard(p[0]) ? S.rigs.at(p[0], p[2]) : null, c = S.meta.get(k)?.cfg?.nose, up = DIR6[Math.min(5, S.world.get(...p) & 7)] as V3, n = Number(c); if (c !== undefined && c !== '' && DIR6[n]) return [...DIR6[n]] as V3
   if (r) {
     const root = S.rigs.root(r), d = root.kind === 'part' ? null : works.drives.get(root.id)
-    if (d) { const f = unspin(r.O, spin(root.O, d.fwd)), i = [0, 1, 2].reduce((a, b) => (Math.abs(f[b]) > Math.abs(f[a]) ? b : a), 0), o: V3 = [0, 0, 0]; o[i] = Math.sign(f[i]); if (Math.abs(dot(o, up)) < 0.5) return o }
+    // What stands on a hub points the way it was built, however far the hub has turned since: their grids lie alike.
+    if (d) { const f = d.fwd, i = [0, 1, 2].reduce((a, b) => (Math.abs(f[b]) > Math.abs(f[a]) ? b : a), 0), o: V3 = [0, 0, 0]; o[i] = Math.sign(f[i]); if (Math.abs(dot(o, up)) < 0.5) return o }
   }
   return up[1] ? [0, 0, -1] : [0, 1, 0]
 }

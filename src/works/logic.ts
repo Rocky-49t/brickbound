@@ -50,7 +50,7 @@ export function work(cfg: Cfg, m: Mem, a: number[], b: number | null, now: numbe
       if (m.until === undefined) { m.until = now + t; m.on = true } else if (now >= m.until - 1e-6) { m.on = !m.on; m.until = now + t }
       return { v: m.on ? 100 : 0, again: m.until }
     }
-    case 'stay': if (on) { m.until = now + t; return { v: x } } return m.until && now < m.until ? { v: m.v || 100, again: m.until } : { v: 0 }
+    case 'stay': if (on) { m.on = true; return { v: x } } if (m.on) { m.on = false; m.until = now + t /* counted from when the signal goes, not from when it came */ } return m.until && now < m.until ? { v: m.v || 100, again: m.until } : { v: 0 }
     case 'toggle': if (up) m.on = !m.on; return { v: m.on ? 100 : 0 }
     case 'hold': if (b !== null && isOn(b)) m.on = false; else if (on) m.on = true; return { v: m.on ? 100 : 0 }
     case 'count': if (b !== null && isOn(b)) m.n = 0; else if (up) m.n = (m.n ?? 0) + 1; return { v: (m.n ?? 0) >= Math.max(1, n) ? 100 : 0 }

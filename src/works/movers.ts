@@ -200,7 +200,8 @@ export class Movers {
         this.say(m.k, { moving: 0, stuck: 0, start: Math.abs(m.t - tr.from) < 1e-3 ? 100 : 0, end: Math.abs(m.t - tr.to) < 1e-3 ? 100 : 0 })
         if (m.held && m.held > 0) continue
         this.run.delete(m.k)
-        if (r && grid && !this.rigs.kids(r.id).length) { r.still = 9; if (!this.settle(r, m.t)) r.cfg.held = true }
+        // What aims only comes to rest the way it was built.
+        if (r && grid && (tr.mode !== 'aim' || m.t % 360 === 0) && !this.rigs.kids(r.id).length) { r.still = 9; if (!this.settle(r, m.t)) r.cfg.held = true }
         continue
       }
       if (!r) { r = this.lift(m.k, m.t) ?? undefined; if (!r) { m.goal = m.t; this.run.delete(m.k); this.say(m.k, { moving: 0, stuck: 100 }); continue } m.rig = r.id }
