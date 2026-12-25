@@ -159,7 +159,9 @@ export class Arms {
   release(k: number, i: number, who: Player | null) {
     const S = this.s, m = S.meta.get(k), e = m?.items?.[i], d = readShell(e?.[0]); if (!m || !e || !d || this.rounds.rule === 'off') return
     if (m.items!.filter((q) => q).length === m.items!.length || !this.last.has(k) || m.items!.filter((q) => q).length > (this.last.get(k)?.filter((q) => q).length ?? 0)) this.last.set(k, m.items!.map((q) => (q ? [q[0], 1] : null)))
-    const items = m.items!.slice(); items[i] = null; S.worldMeta([[k, { ...m, items }]]); this.gun(k).t = this.works.free ? 5 : 7; this.gun(k).look = 0
+    const items = m.items!.slice(); items[i] = null; S.worldMeta([[k, { ...m, items }]]); this.gun(k).t = this.works.free ? 5 : 7
+    // It says that it is empty a little later, so that racks that wait for each other let go of one for each press.
+    this.gun(k).look = 0.5
     const r = this.rig(k), root = r && S.rigs.root(r), p = this.real(r, this.hung(k, i, d.size)), up = this.way(r, DIR6[Math.min(5, S.world.get(...keyPos(k)) & 7)] as V3), nose = this.way(r, this.noseOf(k)), v = r ? S.rigs.root(r).speedAt(...p) : ([0, 0, 0] as V3)
     const go = d.drive === 'r' ? add(mul(nose, 14), mul(up, 1.5)) : d.drive === 'p' ? add(mul(nose, 6), mul(up, 1.5)) : d.fill === 'g' ? add(mul(nose, -4), mul(up, 5)) : mul(up, 1.5)
     const q = this.rounds.launch(e[0], add(p, mul(up, 0.35)), add(v, go), { by: who, name: this.names(k, who), from: root, nose, led: who?.pid ?? 0, prey: this.prey(d, who, p, nose, root) }); if (q) { q.t = -0.6; /* it has to get clear of what it hangs on */ if (d.drive === 'n' && (d.fill === 'g' || d.fill === 'k')) { q.d = { ...d, fuse: 't', at: 0.3 }; q.t = 0 } }

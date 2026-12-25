@@ -16,7 +16,7 @@ export const dye = (hue: string) => Math.max(0, CLOTH.findIndex((c) => c[0] === 
 const hue = (k: string) => Math.max(0, COLORS.findIndex((c) => c.key === k))
 
 /** A cross of blades in front of a hub. */
-function propeller(b: Bench, x: number, y: number, z: number, long = 2, hub = 'enamel_yellow') { for (let i = 1; i <= long; i++) for (const s of [-1, 1]) { b.put(x + s * i, y, z, 'wing', 2); b.put(x, y + s * i, z, 'wing', 2) } b.put(x, y, z, hub); b.glue([x - long, y, z, x + long, y, z], [x, y - long, z, x, y + long, z]) }
+export function propeller(b: Bench, x: number, y: number, z: number, long = 2, hub = 'enamel_yellow') { for (let i = 1; i <= long; i++) for (const s of [-1, 1]) { b.put(x + s * i, y, z, 'wing', 2); b.put(x, y + s * i, z, 'wing', 2) } b.put(x, y, z, hub); b.glue([x - long, y, z, x + long, y, z], [x, y - long, z, x, y + long, z]) }
 
 export const FLYING: Preset[] = [
   {

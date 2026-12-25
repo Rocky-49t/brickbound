@@ -3,6 +3,7 @@ import { appendFileSync } from 'node:fs'
 import { keyPos, posKey } from '../../src/engine/world'
 import { len, sub, yawOf, type V3 } from '../../src/motion/math'
 import { field, garage, man, upright } from './garage'
+import { all, fly, hover, land } from './pilot'
 import { place } from './presetkit'
 
 // Everything of the library that is armed and stands on land: it sets off whole, aims, hits, and does what its labels say.
@@ -71,7 +72,50 @@ describe('the watchtower', () => {
 describe('the missile battery', () => {
   it('meets what flies in, one missile at a time', T, async () => {
     const q = await place('missile_battery', { before: field(-420) }), k = q.k; k.go(3); expect(said(q, 'let').length).toBe(0)
-    const { r, drive, ctl } = await garage('ex_plane', { k, at: [0, 64, -380] }); drive(r); ctl({ gas: 1 }); Object.assign(r.P, [0, 110, -230]); r.v = [0, 0, 24]; k.phys.throw(k.phys.held.get(r.id)!); k.go(1); const n = k.rigs.of(r).n; expect(said(q, 'let').length).toBe(0)
+    const { r, drive, ctl } = await garage('ex_plane', { k, at: [0, 64, -380] }); drive(r); ctl({ gas: 1 }); Object.assign(r.P, [0, 110, -230]); Object.assign(r.O, [0, 1, 0, 0]); r.v = [0, 0, 24]; k.phys.throw(k.phys.held.get(r.id)!); k.go(1); const n = k.rigs.of(r).n; expect(said(q, 'let').length).toBe(0)
     q.lever(2, 2, 11, true); let lets = 0, first = 0, second = 0; k.go(9, (t) => { lets = said(q, 'let').length; if (lets && !first) first = t; if (lets > 1 && !second) second = t }); log('let', lets, first, second, 'booms', said(q, 'boom').length, 'plane', n, k.rigs.of(r).n, 'at', r.P.map(Math.round), k.s.said); expect(lets).toBeGreaterThan(1); expect(second - first).toBeGreaterThan(1.8); expect(k.rigs.of(r).n).toBeLessThan(n - 8)
+  })
+})
+
+const lift = (g: G, y: number, v: V3) => { const { k, r } = g; r.P[1] += y; r.v = [...v]; k.phys.throw(k.phys.held.get(r.id)!) }
+describe('the fighter', () => {
+  it('starts, folds its wheels in, turns and lands', T, async () => { const g = await garage('fighter', { before: field(-420) }); g.k.go(2); whole(g); const { y, n } = fly(g, 130); g.keys('2'); g.k.go(2); for (const h of g.find('hinge').filter((e) => e.at && e.cfg.to === -90)) expect(Math.abs(g.k.works.movers!.at(h.k))).toBeGreaterThan(80); land(g, y, n) })
+  it('fires its guns, one missile for each click, bombs, and flares, and throws out its pilot', T, async () => {
+    const g = await garage('fighter', { before: field(-700) }), { k, r } = g; k.go(1.5); const lid = g.find('hinge').find((e) => e.cfg.to === 80)!; expect(k.works.movers!.at(lid.k)).toBeGreaterThan(70); g.drive(r); const p = g.pilot(); lift(g, 60, [0, 0, -26]); g.ctl({ gas: 1, aim: [0, 0] }); k.go(1); expect(k.works.movers!.at(lid.k)).toBeLessThan(5); const n = all(g)
+    k.go(3); k.s.log.length = 0; p.click('fire'); k.go(1); p.click(''); log('shots', type(g, 'shot')); expect(type(g, 'shot')).toBeGreaterThan(8); expect(type(g, 'let')).toBe(0)
+    for (let i = 1; i < 5; i++) { p.tap('aim', 0.2); k.go(1); log('missiles', type(g, 'let')); expect(type(g, 'let')).toBe(i) } p.tap('3'); k.go(0.5); expect(type(g, 'let')).toBe(6); p.tap('4'); k.go(0.5); expect(type(g, 'let')).toBe(8); k.go(3); log('booms', booms(g).length); expect(booms(g).length).toBeGreaterThan(1); expect(all(g)).toBe(n)
+    expect(k.s.seats.get(1)).toBeTruthy(); p.click('9'); k.go(0.2); expect(k.s.seats.get(1)).toBeTruthy(); k.go(0.6); expect(k.s.seats.get(1)).toBeFalsy(); expect(k.works.movers!.at(lid.k)).toBeGreaterThan(60)
+  })
+})
+describe('the bomber', () => {
+  it('starts, turns and lands', T, async () => { const g = await garage('bomber', { before: field(-420) }); g.k.go(2); whole(g); const { y, n } = fly(g, 140); land(g, y, n) })
+  it('drops its bombs in a row, only while the bay is open, and its gunners fire', T, async () => {
+    const g = await garage('bomber', { before: field(-700) }), { k, r } = g; k.go(1.5); g.drive(r); const a = g.crew('gunner', 0, 2), tail = g.crew('gunner', 1, 3), top = g.crew('gunner', 2, 4); lift(g, 70, [0, 0, -30]); const on = () => { g.ctl({ gas: 1, aim: [0, 0] }) }; on(); k.go(1); const n = all(g)
+    k.s.log.length = 0; a.tap('fire', 0.4); k.go(0.5); expect(type(g, 'let')).toBe(0); a.tap('3'); k.go(1.5); for (const h of g.find('hub').filter((e) => e.cfg.mode === 'on')) expect(Math.abs(k.works.movers!.at(h.k))).toBeGreaterThan(85)
+    a.tap('fire', 0.2); k.go(1.2); log('bombs', type(g, 'let')); expect(type(g, 'let')).toBe(10); k.go(5); const z = booms(g).map((p) => Math.round(p[2])); log('fell', z); expect(z.length).toBe(10); expect(Math.max(...z) - Math.min(...z)).toBeGreaterThan(8); expect(all(g)).toBe(n)
+    const at = (): V3 => [r.P[0] + 5, r.P[1] + 2, r.P[2] + 80], up = (): V3 => [r.P[0] + 40, r.P[1] + 30, r.P[2] - 40]; k.go(1, () => { tail.look(at()); top.look(up()) }); k.s.log.length = 0; tail.click('fire'); k.go(1, () => tail.look(at())); tail.click(''); const t = type(g, 'shot'); top.click('fire'); k.go(1, () => top.look(up())); top.click(''); log('tail', t, 'top', type(g, 'shot') - t); expect(t).toBeGreaterThan(5); expect(type(g, 'shot') - t).toBeGreaterThan(5); expect(all(g)).toBe(n)
+  })
+})
+describe('the jet', () => {
+  it('starts, turns and lands', T, async () => { const g = await garage('jet', { before: field(-560) }); g.k.go(2); whole(g); const { y, n } = fly(g, 260); land(g, y, n) })
+  it('its missiles find what the radar sees', T, async () => {
+    const g = await garage('jet', { before: field(-700) }), { k, r } = g, e = await garage('ex_plane', { k, at: [0, 64, -110] }); k.go(1); e.drive(e.r); Object.assign(e.r.P, [6, 134, -140]); e.r.v = [0, 0, -20]; k.phys.throw(k.phys.held.get(e.r.id)!); k.s.players.set(2, { ...k.who, pid: 2, name: 'Prey' }); const seat = k.s.seats.get(1)!; k.s.seats.delete(1); k.s.seats.set(2, seat)
+    g.drive(r); const p = g.pilot(); lift(g, 66, [0, 0, -30]); g.ctl({ gas: 1, aim: [0, 0] }); const n = k.rigs.of(e.r).n; k.go(1.5); k.s.log.length = 0; p.look(e.r.middle()); p.tap('aim', 0.2); k.go(6, () => p.look(e.r.middle())); log('let', type(g, 'let'), 'prey', n, k.rigs.of(e.r).n, 'own', all(g)); expect(type(g, 'let')).toBe(1); expect(k.rigs.of(e.r).n).toBeLessThan(n - 3)
+  })
+})
+describe('the transport helicopter', () => {
+  it('climbs, stays, flies, and sets down', T, async () => { const g = await garage('transport_helicopter', { before: field(-260) }); g.k.go(2); whole(g); hover(g).down() })
+  it('slides its doors open, and lifts a car off the ground', T, async () => {
+    const g = await garage('transport_helicopter', { before: field(-100) }), { k, r } = g, h = g.find('winch')[0], c0 = r.real(h.at[0] + 0.5, h.at[1] + 0.5, h.at[2] + 0.5); k.go(1); g.drive(r); g.keys('2'); k.go(2); for (const e of g.find('slider')) expect(k.works.movers!.at(e.k)).toBe(2)
+    g.ctl({ up: 1 }); k.go(2.6); g.ctl({}); k.go(2); const car = await garage('ex_car', { k, at: [Math.round(c0[0]), 64, Math.round(c0[2])] }), y = car.r.P[1]; g.drive(r); k.go(1); log('up', r.P[1], 'car', car.r.P.map(Math.round), 'hook over', r.real(h.at[0] + 0.5, h.at[1], h.at[2] + 0.5).map(Math.round))
+    g.ctl({}); g.keys('4', 5); k.go(1); g.keys('5', 1.5); g.ctl({ up: 1 }); k.go(4); g.ctl({}); k.go(2); log('car rose', car.r.P[1] - y, 'up', upright(r), k.s.said); expect(car.r.P[1]).toBeGreaterThan(y + 8); expect(upright(r)).toBeGreaterThan(0.88)
+  })
+})
+describe('the attack helicopter', () => {
+  it('climbs, stays, flies, and sets down', T, async () => { const g = await garage('attack_helicopter', { before: field(-260) }); g.k.go(2); whole(g); hover(g).down() })
+  it('its gun turns with its gunner, rockets go on a right click, and a missile flies to where the gunner looks', T, async () => {
+    const g = await garage('attack_helicopter', { before: field(-200) }), { k, r } = g; k.go(1); g.drive(r); const a = g.crew('gunner', 0, 2); g.ctl({ up: 1 }); k.go(4); g.ctl({ aim: [0, 0] }); k.go(3); const n = all(g), to: V3 = [r.P[0] + 40, 64, r.P[2] - 45], go = (sec: number, at = to) => k.go(sec, () => a.look(at)); k.load(to[0], to[2], 3)
+    go(1); k.s.log.length = 0; a.click('fire'); go(1); a.click(''); const m = g.find('gun_mount')[0]; log('shots', type(g, 'shot'), 'turned', k.works.signals!.vals.get(m.k + 0.25)); expect(type(g, 'shot')).toBeGreaterThan(8); expect(Math.abs(k.works.signals!.vals.get(m.k + 0.25)!)).toBeGreaterThan(30); expect(type(g, 'let')).toBe(0)
+    const ahead: V3 = [r.P[0], 64, r.P[2] - 70]; a.click('aim'); go(0.3, ahead); a.click(''); k.go(1); log('rockets', type(g, 'let')); expect(type(g, 'let')).toBeGreaterThan(3); go(4, ahead); k.s.log.length = 0; const far: V3 = [r.P[0] + 25, 64, r.P[2] - 95]; k.load(far[0], far[2], 3); a.tap('3', 0.2); go(5, far); log('missile', type(g, 'let'), booms(g)[0], 'to', far); expect(type(g, 'let')).toBe(1); expect(len(sub(booms(g)[0], far))).toBeLessThan(5); expect(all(g)).toBe(n)
   })
 })
