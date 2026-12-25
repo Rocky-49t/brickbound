@@ -21,8 +21,8 @@ export const REACH = 4
 /** Its tool, and four places for what it carries. */
 export const HAND = 5
 const RISE = 0.55, R = Math.random
-interface Job { /** A place in the world. */ to: V3; /** How long the work there takes, in seconds. */ t: number; act: () => void; /** What it looks at there. */ see?: V3; /** Several arms do not go for the same thing. */ mark?: string }
-interface State { job: Job | null; t: number; at: V3; nap: number; busy: boolean; shut: Map<string, number>; n: number; load: Load; gun: string; fishing: number; /** Which of several places it takes from next. */ turn: number; tool: string }
+interface Job { /** It is already there and only has to wait this long. */ soon?: number; /** A place in the world. */ to: V3; /** How long the work there takes, in seconds. */ t: number; act: () => void; /** What it looks at there. */ see?: V3; /** Several arms do not go for the same thing. */ mark?: string }
+interface State { job: Job | null; t: number; at: V3; nap: number; busy: boolean; shut: Map<string, number>; n: number; load: Load; gun: string; fishing: number; /** Which of several places it takes from next. */ turn: number; tool: string; /** Seconds until a weapon is ready for a target that is there. */ wait: number }
 /** Everything within reach, nearest first. */
 const OFF: V3[] = []
 for (let x = -4; x <= 4; x++) for (let y = -4; y <= 4; y++) for (let z = -4; z <= 4; z++) if (x * x + y * y + z * z <= 20 && (x || y || z)) OFF.push([x, y, z])
@@ -43,7 +43,7 @@ export class Hands {
   moved(to: Map<number, number>) { for (const [a, b] of to) { const g = this.list.get(a); if (g) { this.list.delete(a); g.job = null; this.list.set(b, g) } } }
   private get w() { return this.s.world }
   private rig(k: number): Rig | null { const p = keyPos(k); return inYard(p[0]) ? this.s.rigs.at(p[0], p[2]) ?? null : null }
-  private get(k: number): State { let g = this.list.get(k); if (!g) this.list.set(k, (g = { job: null, t: 0, at: REST(keyPos(k)), nap: 0.3 + R() * 0.4, busy: false, shut: new Map(), n: 0, load: 's', gun: '', fishing: 0, turn: 0, tool: '' })); return g }
+  private get(k: number): State { let g = this.list.get(k); if (!g) this.list.set(k, (g = { job: null, t: 0, at: REST(keyPos(k)), nap: 0.3 + R() * 0.4, busy: false, shut: new Map(), n: 0, load: 's', gun: '', fishing: 0, turn: 0, tool: '', wait: 0 })); return g }
   private items(k: number): Slots { const l = (this.s.meta.get(k)?.items ?? []).slice(0, HAND) as Slots; while (l.length < HAND) l.push(null); return l }
   private save(k: number, items: Slots) { this.s.worldMeta([[k, { ...this.s.meta.get(k), items }]]) }
   private cfg(k: number): Cfg { return this.s.meta.get(k)?.cfg ?? {} }
@@ -67,8 +67,10 @@ export class Hands {
       if ((g.nap -= dt) > 0) continue
       if (this.s.sim?.busy(p[0], p[1], p[2])) { g.nap = 0.5; continue } // somebody has its window open
       const j = this.plan(k, g)
+      // It only waits for its weapon to be ready again, and keeps its eye on the target.
+      if (!j && g.wait > 0) { g.nap = Math.min(0.6, g.wait); g.wait = 0; continue }
       if (!j) { g.nap = 0.45 + R() * 0.2; if (g.busy) this.rest(k, g); this.busy(k, g, false); continue }
-      const r = this.rig(k), to = r ? r.local(...j.to) : j.to; g.t = 0.14 + len(sub(to, g.at)) / 7 + j.t; g.at = to; g.job = j; if (j.mark) this.taken.set(j.mark, { k, t: this.t + g.t * 3 + 2 })
+      const r = this.rig(k), to = r ? r.local(...j.to) : j.to; g.t = j.soon === undefined ? 0.14 + len(sub(to, g.at)) / 7 + j.t : Math.max(j.soon, len(sub(to, g.at)) / 7); g.at = to; g.job = j; if (j.mark) this.taken.set(j.mark, { k, t: this.t + g.t * 3 + 2 })
       this.busy(k, g, true); this.works.pose(k, to, j.see ? (r ? r.local(...j.see) : j.see) : null)
     }
     if (this.list.size && Math.floor(this.t) !== Math.floor(this.t - dt)) { for (const k of this.list.keys()) if (!F.at.has(k)) this.list.delete(k); for (const [q, e] of this.taken) if (e.t < this.t) this.taken.delete(q) }
@@ -267,12 +269,12 @@ export class Hands {
   }
   private fight(k: number, g: State, i: ReturnType<typeof info>): Job | null {
     const foe = (m: Mob) => m.def.mood === 'hostile' || (m.angry > 0 && !!m.foe), cull = this.cfg(k).cull === true, e = this.eye(k)
-    let m = this.mob(k, (m) => foe(m) && m.hurtT <= 0)
+    let m = this.mob(k, (m) => foe(m) && m.hurtT <= 0) ?? this.mob(k, foe)
     if (!m && cull) { // of every kind two stay
       const n = new Map<string, number>(); for (const q of this.s.sim?.mobs.list.values() ?? []) if (q.baby <= 0 && Math.hypot(q.x - e[0], q.z - e[2]) < 12) n.set(q.kind, (n.get(q.kind) ?? 0) + 1)
       m = this.mob(k, (m) => m.def.food.length > 0 && !m.tame && !m.bare && m.baby <= 0 && m.hurtT <= 0 && m.love <= 0 && (n.get(m.kind) ?? 0) > 2)
     }
-    if (!m || g.shut.get('hit')! > this.t) return null; const q = m
+    if (!m) return null; const q = m, left = Math.max((g.shut.get('hit') ?? 0) - this.t, q.hurtT) - 0.12; if (left > 0) { g.wait = left; return null }
     return { to: this.at(q), t: 0.05, act: () => { if (!this.near(k, this.at(q), 1.2) || q.hp <= 0) return; const d = norm([q.x - e[0], 0, q.z - e[2]]); this.s.sim!.mobs.strike(q, i.dmg ?? 4, { kx: d[0], kz: d[2], kb: 0.3 }); this.shut(g, 'hit', 1 / (i.rate ?? 1.6)); this.wear(k) } }
   }
 
@@ -287,11 +289,11 @@ export class Hands {
         return { to: add(eye, [0, 0.5, 0]), t: s!.load * (s!.each ? s!.most * 0.6 : 1), act: () => { let n = 0; if (free) n = s!.most; else while (n < s!.most) { if (!this.fetch(k, (q) => q === id)) break; n++ } g.n = n; g.load = readAmmo(id)?.load ?? 's'; this.count(k, g) } }
       }
     } else if (!free && !this.holds(k, (q) => q === 'arrow')) return null
-    if (g.shut.get('shot')! > this.t) return null
+    const left = (g.shut.get('shot') ?? 0) - this.t
     const v = gun ? s!.speed : 50, far = gun ? 40 : 20, body = (m: Mob): V3 => [m.x, m.y + m.h * 0.6, m.z]; let n = 0
-    const m = this.mob(k, (m) => (m.def.mood === 'hostile' || (m.angry > 0 && !!m.foe)) && m.def.gait !== 'none' && n++ < 24 && A.rounds.clear2(add(eye, mul(norm(sub(body(m), eye)), 0.9)), body(m), root), far); if (!m) return null
+    const m = this.mob(k, (m) => (m.def.mood === 'hostile' || (m.angry > 0 && !!m.foe)) && m.def.gait !== 'none' && n++ < 24 && A.rounds.clear2(add(eye, mul(norm(sub(body(m), eye)), 0.9)), body(m), root), far); if (!m) return null; if (left > 0.2) { g.wait = left - 0.15; return null }
     const lead = add(body(m), mul([m.vx, 0, m.vz], len(sub(body(m), eye)) / v)), d0 = sub(lead, eye), arc = lob(d0, v, gun ? 0 : 20) ?? d0, d = norm(len(arc) ? arc : d0), to = add(eye, mul(d, 1.5))
-    return { to, t: 0, see: add(to, mul(d, 8)), act: () => {
+    return { to, t: 0, soon: left, see: add(to, mul(d, 8)), act: () => {
       if (m.hp <= 0) return; this.shut(g, 'shot', gun ? Math.max(0.12, 1 / s!.rate) : 1.1)
       if (gun) { g.n--; const c = root ? root.speedAt(...to) : ([0, 0, 0] as V3); A.mounts.bullets.fire(to, d, s!, g.load, { by: null, name: root?.by ?? '', from: root, carried: c, seed: (R() * 1e9) | 0, wide: s!.aim * 1.6, may: true, quiet: gun.extra === 's' }); if (g.n <= 0 || g.n % 5 === 0) this.count(k, g); return }
       if (!this.fetch(k, (q) => q === 'arrow') && !free) return

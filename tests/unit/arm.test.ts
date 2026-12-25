@@ -5,6 +5,7 @@ import { useOf } from '../../src/factory/uses'
 import { turnMeta } from '../../src/motion/gather'
 import type { Cfg, Slots } from '../../src/net/codec'
 import { Creatures } from '../../src/sim/creatures'
+import { gunId, GUNS } from '../../src/weapons/guns'
 import { kit, shop } from './rigkit'
 
 const Y = 70, st = (key: string, v = 0) => stateOf(byKey.get(key)!.id, v), at = (x: number, y: number, z: number) => posKey(x, y, z)
@@ -75,7 +76,9 @@ describe('a mechanical arm', () => {
   })
   it('fights with a sword, a bow and a gun, but not animals', async () => {
     const k = await here((p) => { p(1, Y, 0, S('chest')) }, B.grass), M = k.mobs, cow = M.add('cow', 3, Y, 0)!, foe = M.add('rotter', -2.5, Y, 0.5, { fire: 0 })!, hp = cow.hp; give(k, 'iron_sword'); for (let i = 0; i < 15 && foe.hp > 0; i++) k.go(1, () => { foe.x = -2.5; foe.z = 0.5; foe.fire = 0; foe.hurtT -= 1 / 60 }); expect(foe.hp).toBeLessThanOrEqual(0); expect(cow.hp).toBe(hp)
-    const far = M.add('rattler', -12, Y, 0.5)!; give(k, 'bow'); k.go(4, () => { far.x = -12; far.z = 0.5; far.fire = 0 }); expect(k.arrows.length).toBeGreaterThan(2); const [kind, p, v] = k.arrows[0]; expect(kind).toBe('arrow'); expect(v[0]).toBeLessThan(-30); expect(Math.hypot(p[0], p[2])).toBeLessThan(3)
+    const far = M.add('rattler', -12, Y, 0.5)!; give(k, 'bow'); k.go(4.5, () => { far.x = -12; far.z = 0.5; far.fire = 0 }); expect(k.arrows.length).toBeGreaterThanOrEqual(3); const [kind, p, v] = k.arrows[0]; expect(kind).toBe('arrow'); expect(v[0]).toBeLessThan(-30); expect(Math.hypot(p[0], p[2])).toBeLessThan(3)
+    // A gun fires as fast as it can, not only when the arm happens to look again.
+    const gun = gunId(GUNS.find((g) => g[1].act === 'a')![1]), shots = () => k.s.log.filter((m: any) => m.t === 'shot').length; give(k, gun); far.hp = 1e6; k.go(8, () => { far.x = -12; far.z = 0.5; far.fire = 0 }); /* about 7 a second, less the time it takes to load */ const n = shots(); expect(n).toBeGreaterThan(25)
   })
   it('catches fish, makes plants grow, and mends cracks', async () => {
     const k = await here((p) => { p(1, Y, 0, S('chest')); for (let z = 2; z <= 4; z++) for (let x = -1; x <= 1; x++) { p(x, Y - 1, z, B.water); p(x, Y - 2, z, B.water) } p(-2, Y - 1, 0, S('farmland', 1)); p(-2, Y, 0, st('wheat', 0)); p(0, Y, -2, S('steel')) }, B.grass)
