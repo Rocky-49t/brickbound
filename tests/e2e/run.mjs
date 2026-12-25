@@ -41,7 +41,7 @@ async function scenario(name, f) {
     return p
   }
   try { await f(user); if (errors.length) throw new Error('Page errors:\n' + errors.join('\n')); console.log(`ok    ${name} (${((Date.now() - t0) / 1000).toFixed(0)}s)`) } catch (e) { bad++; console.log(`FAIL  ${name}: ${e.message.slice(0, 1500)}`, errors.join('\n').slice(0, 1200))
-    for (const p of pages) console.log('      ', p.who, await p.evaluate(() => { const s = window.__game?.session, k = s?.conn ?? [...(s?.remotes.values() ?? [])][0]?.conn; return s ? JSON.stringify({ trail: s.trail, state: s.state, hosting: s.hosting, role: s.role, pid: s.pid, players: [...s.players.keys()], relayed: s.relayed, conn: k && { closed: k.closed, heard: Math.round(performance.now() - k.heard), out: k.out?.size, want: k.want, next: k.next, id: k.id }, at: ['x', 'y', 'z'].map((k) => +window.__game.body[k].toFixed(1)), mouse: !!document.pointerLockElement, screen: window.__hud?.screen, hand: window.__game.inv.slots[window.__game.inv.sel ?? 0], lying: [...s.drops.values()].slice(0, 3).map((d) => [d.id, d.n, d.by]), seen: [...window.__game.dropsView.v.values()].slice(0, 3).map((d) => [d.rest, +d.t.toFixed(1), ...d.o.position.toArray().map((q) => +q.toFixed(1))]), edits: __game.history.past.map((e) => e.label).join() + ' | undone ' + __game.history.future.map((e) => e.label).join(), cover: document.querySelector('.cover h2')?.textContent, chat: document.querySelector('.lines')?.textContent }) : 'not in a game' }).catch((x) => x.message.slice(0, 80)), p.log.join(' | ').slice(0, 500))
+    for (const p of pages) console.log('      ', p.who, await p.evaluate(() => { const s = window.__game?.session, k = s?.conn ?? [...(s?.remotes.values() ?? [])][0]?.conn; return s ? JSON.stringify({ trail: s.trail, state: s.state, hosting: s.hosting, role: s.role, pid: s.pid, players: [...s.players.keys()], relayed: s.relayed, conn: k && { closed: k.closed, heard: Math.round(performance.now() - k.heard), out: k.out?.size, want: k.want, next: k.next, id: k.id }, at: ['x', 'y', 'z'].map((k) => +window.__game.body[k].toFixed(1)), mouse: !!document.pointerLockElement, screen: window.__hud?.screen, hand: window.__game.inv.slots[window.__game.inv.sel ?? 0], lying: [...s.drops.values()].slice(0, 3).map((d) => [d.id, d.n, d.by]), seen: [...window.__game.session.loose.v.values()].slice(0, 3).map((d) => [d.rest, +d.t.toFixed(1), ...[d.d.x, d.d.y, d.d.z].map((q) => +q.toFixed(1))]), edits: __game.history.past.map((e) => e.label).join() + ' | undone ' + __game.history.future.map((e) => e.label).join(), cover: document.querySelector('.cover h2')?.textContent, chat: document.querySelector('.lines')?.textContent }) : 'not in a game' }).catch((x) => x.message.slice(0, 80)), p.log.join(' | ').slice(0, 500))
   }
   await b.close()
 }
@@ -75,6 +75,17 @@ const park = (p, id) => p.evaluate(async (id) => {
   const b = new W.BatchBuilder(w); for (let x = -7; x <= 7; x++) for (let z = -150; z <= 12; z++) b.set(x, y - 1, z, C.S('asphalt')); g.commit(b.build(w), 'road')
   g.p.flying = true; g.p.put(6, y + 2, 6); e.toggle(); d.vary = d.spin = false; d.ready = d.goes = true; d.tool = d.phase = 'stamp'; e.asset = { id, seed: 0, turns: 0 }; e.clip = e.build(id, 0, 0); e.hit = { dir: 2, x: 0, y: y - 1, z: 0, dist: 5 }; e.at = [0, y, 0]; e.stamp(); e.toggle(); __hud.screen = 'none'
 }, id)
+/** The means to aim, to fire, and to see what is left of a wall. */
+const marks = async (p) => p.evaluate(async () => {
+  const W = await import('/brickbound/src/engine/world.ts'), C = await import('/brickbound/src/content/blocks.ts'), g = __game; let at = null, kind = null
+  window.mark = { build: (l) => { const b = new W.BatchBuilder(g.session.world); for (const q of l) b.set(...q); return g.commit(b.build(g.session.world), 'wall') }, left: (y) => { let n = 0; for (let x = -4; x <= 4; x++) for (let j = 0; j < 5; j++) n += g.session.world.get(x, y + j, -45) === C.B.oak_planks; return n },
+    aim: (...q) => { at = q.length ? q : null; kind = null }, hunt: (k) => { kind = k }, fire: (on) => { __hud.screen = 'none'; __hud.locked = true; if (on) g.press(0); g.mouse[0] = on },
+    stored: (key) => { let n = 0; for (const [k, m] of g.session.meta) if (m.items && C.defOf(g.session.world.get(...W.keyPos(k))).key === key) for (const i of m.items) n += i ? i[1] ?? i.n ?? 0 : 0; return n } }
+  setInterval(() => {
+    if (kind) { const m = [...g.cast.mobs.values()].find((m) => m.c.def.key === kind); at = m ? [m.x, m.y + 0.7, m.z] : null; g.mouse[0] = !!m && (performance.now() & 512) > 0 } if (!at) return
+    const c = g.r.camera.position, d = [at[0] - c.x, at[1] - c.y, at[2] - c.z], n = Math.hypot(...d), v = g.r.camera.getWorldDirection(g.r.camera.position.clone()), turn = Math.atan2(-d[0], -d[2]) - Math.atan2(-v.x, -v.z); g.p.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.6; g.p.pitch += (Math.asin(d[1] / n) - Math.asin(v.y)) * 0.6
+  }, 50)
+})
 const nearly = (a, b, d = 0.6) => a && b && Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < d
 const same = async (a, b, m, t = 40) => { let u, v; for (let i = 0; i < t; i++) { [u, v] = await Promise.all([a.evaluate(() => car.spot()), b.evaluate(() => car.spot())]); if (nearly(u, v) && u.n === v.n) return u; await a.waitForTimeout(150) } throw new Error(`${m}: ${JSON.stringify(u)} and ${JSON.stringify(v)}`) }
 
@@ -97,6 +108,22 @@ const all = [
     // The host vanishes while the newcomer drives.
     await c.evaluate(() => car.near('driver')); await c.waitForTimeout(700); await c.evaluate(() => car.sit('driver')); await until(c, () => car.spot().own === __game.session.pid, 0, 'the newcomer has the wheel'); await c.evaluate(() => car.keys('KeyS')); await c.waitForTimeout(1500); await a.context().close()
     await until(c, () => __game.session.hosting, 0, 'the newcomer takes over the room', 40000); const z = (await c.evaluate(() => car.spot())).z; await c.evaluate(() => car.keys('KeyW')); await until(c, (z) => Math.abs(car.spot().z - z) > 8, z, 'the car drives on in the new room'); ok((await c.evaluate(() => car.count())) === there.n + 1, 'no block was lost')
+  }),
+  () => scenario('weapons', async (user) => {
+    const { a, b } = await together(user, ''); for (const p of [a, b]) { await wheels(p); await marks(p) } await park(a, 'tank')
+    await until(a, () => car.count() > 200, 0, 'the tank is set going'); await until(b, () => car.count() > 200, 0, 'the guest sees the tank'); const t = await same(a, b, 'it stands in the same place for both')
+    // The guest aims at a wall and fires.
+    await a.evaluate(async (y) => { const { B } = await import('/brickbound/src/content/blocks.ts'), g = __game, l = []; for (let x = -4; x <= 4; x++) for (let j = 0; j < 5; j++) l.push([x, y + j, -45, B.oak_planks]); await mark.build(l) }, Math.floor(t.y) - 1)
+    const y = await a.evaluate(() => { const w = __game.session.world; let y = 200; while (y > 1 && !w.get(3, y, -45)) y--; return y - 4 }); await until(b, (y) => mark.left(y) === 45, y, 'the guest sees the wall')
+    await b.evaluate(() => car.near('driver')); await b.waitForTimeout(700); await b.evaluate(() => car.sit('driver')); await until(b, () => __game.pilot.at > 0, 0, 'the guest sits in the tank'); await b.evaluate((y) => mark.aim(0.5, y + 2.5, -44.5), y); await b.waitForTimeout(3500); await b.evaluate(() => mark.fire(true))
+    await until(a, (y) => mark.left(y) < 42, y, 'the shell breaks the wall'); await b.evaluate(() => mark.fire(false)); await b.waitForTimeout(2500); const [m, n] = await Promise.all([a, b].map((p) => p.evaluate((y) => [mark.left(y), car.count()], y))); ok(m[0] === n[0] && m[1] === n[1], `both see the same damage, ${m} and ${n}`)
+    // A gun in the hand: everybody sees it, and it hits.
+    await b.evaluate(() => { mark.aim(); __game.pilot.leave() }); await a.evaluate(() => { const g = __game; g.p.flying = false; window.cow = g.session.sim.mobs.add('cow', 30.5, g.body.y, 10.5) }); await b.evaluate(() => { const g = __game; g.p.flying = false; g.p.put(30.5, g.body.y, 17); g.inv.slots[0] = { id: 'gun:cmubpnw', n: 1 }; g.select(0); g.inv.changed() })
+    await until(a, () => [...__game.session.players.values()].some((p) => p.pid !== __game.session.pid && String(p.held).startsWith('gun:')), 0, 'the host sees the gun in the hand of the guest')
+    await b.evaluate(() => { __hud.screen = 'none'; __hud.locked = true; mark.hunt('cow') }); await until(a, () => !__game.session.sim.mobs.list.has(window.cow.id), 0, 'the guest hits what they aim at'); await b.evaluate(() => { mark.fire(false); mark.aim() })
+    // A belt carries the same things for everybody, and they arrive.
+    await a.evaluate(async () => { const g = __game, d = __ed, e = g.editor; g.p.flying = true; g.p.put(30, g.body.y + 2, 20); await new Promise((r) => setTimeout(r, 300)); let y = 200; while (y > 1 && !g.session.world.get(30, y, 0)) y--; y++; e.toggle(); d.vary = d.spin = d.goes = false; d.ready = true; d.tool = d.phase = 'stamp'; e.asset = { id: 'ex_belt', seed: 0, turns: 0 }; e.clip = e.build('ex_belt', 0, 0); e.hit = { dir: 2, x: 30, y: y - 1, z: 0, dist: 5 }; e.at = [30, y, 0]; e.stamp(); e.toggle(); __hud.screen = 'none' })
+    for (const p of [a, b]) await until(p, () => mark.stored('barrel') > 3, 0, 'the belt fills the barrel')
   }),
   () => scenario('direct', async (user) => {
     const { a, b, id } = await together(user, '')
@@ -220,7 +247,7 @@ const all = [
     const at = await g(a, () => [__game.body.x, __game.body.y, __game.body.z]); await g(b, ([x, y, z]) => { __game.teleport(x + 1.5, y + 0.5, z) }, at)
     await g(a, () => { const i = __game.inv.slots.findIndex((s) => s?.id === 'oak_planks'); [__game.inv.slots[0], __game.inv.slots[i]] = [__game.inv.slots[i], __game.inv.slots[0]]; __game.select(0); __game.inv.changed() }); await a.waitForTimeout(300)
     await a.grab()
-    await a.waitForTimeout(400); await g(a, () => { __game.p.yaw = -Math.PI / 2; __game.p.pitch = 0 }); await a.keyboard.press('q'); await until(b, () => { const d = [...__game.dropsView.v.values()][0]; if (d?.rest) __game.teleport(d.o.position.x, d.o.position.y, d.o.position.z); return __game.inv.slots.some((s) => s?.id === 'oak_planks') }, 0, 'a dropped item reaches the other player')
+    await a.waitForTimeout(400); await g(a, () => { __game.p.yaw = -Math.PI / 2; __game.p.pitch = 0 }); await a.keyboard.press('q'); await until(b, () => { const d = [...__game.session.loose.v.values()][0]; if (d?.rest) __game.teleport(d.d.x, d.d.y, d.d.z); return __game.inv.slots.some((s) => s?.id === 'oak_planks') }, 0, 'a dropped item reaches the other player')
     // A chest shows both of them the same things.
     const c = await g(a, async () => { const w = await import('/brickbound/src/engine/world.ts'), { S } = await import('/brickbound/src/content/blocks.ts'), b = new w.BatchBuilder(), p = [Math.floor(__game.body.x), Math.floor(__game.body.y) + 3, Math.floor(__game.body.z)]; b.set(...p, S('chest', 0)); __game.session.worldEdit(b.build(__game.session.world)); return p })
     const box = () => { const [x, y, z] = window.chest; __game.session.send({ t: 'open', x, y, z }) }; for (const p of [a, b]) await g(p, (c) => { window.chest = c }, c)

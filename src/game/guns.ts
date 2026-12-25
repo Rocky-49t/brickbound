@@ -19,7 +19,7 @@ export class Shooting {
   /** What the hand shows: how hard it was just kicked back, and how far loading has come, or −1. */
   kicked = 0; load = -1
   private cool = 0; private busy: { t: number; span: number; id: string } | null = null
-  private heat = 0; private back: [number, number] = [0, 0]; private rest = 0; private was = false; private id = ''; private quiet = 0; private aimT = 0; private led = 0
+  private heat = 0; private back: [number, number] = [0, 0]; private rest = 0; private was = false; private click = 0; private id = ''; private quiet = 0; private aimT = 0; private led = 0
   constructor(private g: Game) {}
   /** The gun in hand. */
   get gun(): { d: Gun; s: Stats; slot: number; id: string } | null { const h = this.g.inv.held, d = readGun(h?.id); return d ? { d, s: statsOf(d), slot: this.g.inv.selected, id: h!.id } : null }
@@ -57,10 +57,10 @@ export class Shooting {
   }
 
   update(dt: number, on: boolean, fire: boolean, aim: boolean) {
-    const g = this.g, P = g.p, q = this.gun; this.cool = Math.max(0, this.cool - dt); this.kicked *= Math.exp(-dt * 13); this.heat = Math.max(0, this.heat - dt * (this.rest > 0.12 ? 3.2 : 0.4)); this.rest += dt; this.quiet = Math.max(0, this.quiet - dt)
+    const g = this.g, P = g.p, q = this.gun; this.click = on && fire && !this.was ? 0.3 : Math.max(0, this.click - dt); this.cool = Math.max(0, this.cool - dt); this.kicked *= Math.exp(-dt * 13); this.heat = Math.max(0, this.heat - dt * (this.rest > 0.12 ? 3.2 : 0.4)); this.rest += dt; this.quiet = Math.max(0, this.quiet - dt)
     // What the kick did comes back by half once it is quiet.
     if (this.rest > 0.07) for (const i of [0, 1]) { const d = this.back[i] * Math.min(1, dt * 7); this.back[i] -= d; if (i) P.yaw -= d; else P.pitch = Math.max(-1.55, P.pitch - d) }
-    if (!q || q.id !== this.id) { const same = q && this.id && readGun(this.id) && gunId({ ...q.d, in: undefined }) === gunId({ ...readGun(this.id)!, in: undefined }); this.id = q?.id ?? ''; if (!same) { this.busy = null; this.cool = Math.max(this.cool, 0.25); this.heat = 0; this.aiming = this.aiming && !!q && aim } }
+    if (!q || q.id !== this.id) { const same = q && this.id && readGun(this.id) && gunId({ ...q.d, in: undefined }) === gunId({ ...readGun(this.id)!, in: undefined }); this.id = q?.id ?? ''; if (!same) { this.busy = null; this.cool = Math.max(this.cool, 0.25); this.heat = this.click = 0; this.aiming = this.aiming && !!q && aim } }
     if (!aim || !on) this.aiming = false
     const raise = this.aiming && !this.busy ? 1 : 0; this.up += Math.max(-dt * 6, Math.min(dt / (q?.s.raise ?? 0.2), raise - this.up)); if (!q) this.up = 0
     this.load = this.busy ? this.busy.t / this.busy.span : -1
@@ -70,7 +70,7 @@ export class Shooting {
       const b = this.busy, h = unpack(g.inv.slots[q.slot]!.w); b.t += dt
       if (on && fire && !this.was && q.s.each && h.n) this.busy = null // a shot is worth more than another round
       else if (b.t >= b.span) { this.busy = null; this.loaded(q); sound.fx(q.s.each ? 'round' : 'magin'); const n = unpack(g.inv.slots[g.inv.selected]?.w).n; if (q.s.each && n < q.s.most && (this.free || this.spare(q))) this.busy = { t: 0, span: q.s.load, id: q.id }; else if (q.s.each || q.d.act === 'h') sound.fx('bolt'); this.cool = Math.max(this.cool, 0.12) }
-    } else if (on && fire && (q.s.auto || !this.was) && this.cool <= 0) this.shoot(q)
+    } else if (on && ((fire && q.s.auto) || this.click > 0) && this.cool <= 0) { this.click = 0; this.shoot(q) }
     this.was = fire
     // Whoever holds something that seeks looks for a target, and guides what follows the eye.
     const guide = readShell(q.d.in && 'shell:' + q.d.in)?.guide ?? 'n'; if (guide === 'a') this.led = 0; if (((guide !== 'n' && this.up > 0.4) || this.led > 0) && !g.pilot.busy && (this.aimT -= dt) <= 0) { this.aimT = 0.1; const s = this.line(), f = (n: number) => Math.round(n * 1000) / 1000; g.session.send({ t: 'aim', o: s.o.map(f), d: s.d.map(f), n: Math.round(s.n) }) } if (this.led > 0) this.led -= dt
