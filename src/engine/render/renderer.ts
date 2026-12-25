@@ -590,11 +590,11 @@ export class Renderer {
     const seeing = Math.min(q.viewDistance, this.haze); U.uFog.value.set(seeing * 0.62, seeing * 0.98)
     U.uScale.value = this.rt.height * cam.projectionMatrix.elements[5] * 0.5
     // The single cascade of the lighter presets is redrawn every other frame.
-    if (q.shadows > 1 || this.frame++ % 2 === 0) { if (this.deep < 0.99) this.shadowPass() }
+    if (!this.lens && (q.shadows > 1 || this.frame++ % 2 === 0)) { if (this.deep < 0.99) this.shadowPass() }
     const vp = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
     U.uInvVP.value.copy(vp).invert()
     this.frustum.setFromProjectionMatrix(vp)
-    this.findOpen()
+    if (this.lens) this.open = [...this.chunks.values()]; else this.findOpen()
     const list: THREE.Object3D[] = [], far = this.medium ? Math.min(seeing, 4 / this.medium[3]) : seeing
     let seen = 0
     const herbs = Math.max(56, q.viewDistance * 0.5)
@@ -649,10 +649,27 @@ export class Renderer {
       this.drawPass(P.final, this.ldr)
       P.fxaa.uniforms.uTex.value = this.ldr.texture; P.fxaa.uniforms.uPx.value.set(1 / W, 1 / H)
       this.drawPass(P.fxaa, null)
-    } else this.drawPass(P.final, null)
+    } else this.drawPass(P.final, this.lens?.to ?? null)
     if (!this.shooting && this.overlay.children.length) { U.uSceneDepth.value = this.rt.depthTexture; U.uRes.value.set(W, H); gl.setRenderTarget(null); gl.render(this.over, cam) }
   }
   private shooting = false
+  /** While a camera takes its picture: into what, and how far it sees. */
+  private lens: { to: THREE.WebGLRenderTarget; far: number } | null = null
+  private eyeRt: THREE.WebGLRenderTarget | null = null
+  /** The picture a camera somewhere else has right now. Shadows stay as they are, and glow, haze of light and the like are left out. */
+  peek(o: { p: number[]; q: number[]; fov: number; to: THREE.WebGLRenderTarget; far: number; medium: Renderer['medium']; deep: number; hide: THREE.Object3D[] }, time: number) {
+    const cam = this.camera, U = this.u, W = o.to.width, H = o.to.height, was = { p: cam.position.clone(), q: cam.quaternion.clone(), fov: cam.fov, a: cam.aspect, near: cam.near, rt: this.rt, quality: this.q, view: this.view, medium: this.medium, hull: this.hull, deep: this.deep, haze: this.haze, open: this.open, stats: this.stats, vp: this.viewVP.clone(), on: U.uScale.value }
+    if (!this.eyeRt || this.eyeRt.width !== W || this.eyeRt.height !== H) { this.eyeRt?.depthTexture?.dispose(); this.eyeRt?.dispose(); this.eyeRt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthTexture: new THREE.DepthTexture(W, H, THREE.UnsignedIntType), generateMipmaps: false }) }
+    const off = [...o.hide, ...cam.children].map((m) => [m, m.visible] as const); for (const [m] of off) m.visible = false
+    cam.position.set(o.p[0] - this.origin.x, o.p[1], o.p[2] - this.origin.z); cam.quaternion.set(o.q[0], o.q[1], o.q[2], o.q[3]); cam.fov = o.fov; cam.aspect = W / H; cam.near = 0.12; cam.updateProjectionMatrix(); cam.updateMatrixWorld()
+    this.rt = this.eyeRt; this.medium = o.medium; this.hull = null; this.deep = o.deep; this.q = { ...this.q, ssao: false, bloom: false, shafts: false, aa: 'off', viewDistance: Math.min(o.far, this.q.viewDistance) }
+    this.lens = { to: o.to, far: o.far }; this.shooting = true
+    try { this.draw(time) } finally {
+      this.lens = null; this.shooting = false; this.rt = was.rt; this.q = was.quality; this.medium = was.medium; this.hull = was.hull; this.deep = was.deep; this.haze = was.haze; this.view = was.view; this.open = was.open; this.stats = was.stats; this.viewVP.copy(was.vp)
+      for (const [m, v] of off) m.visible = v
+      cam.position.copy(was.p); cam.quaternion.copy(was.q); cam.fov = was.fov; cam.aspect = was.a; cam.near = was.near; cam.updateProjectionMatrix(); cam.updateMatrixWorld()
+    }
+  }
   labelMaterial(map: THREE.Texture) {
     return this.raw(S.LABEL_VS, S.LABEL_FS, { transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }, { uMap: { value: map }, uOpacity: { value: 1 } })
   }

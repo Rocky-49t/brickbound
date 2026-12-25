@@ -82,6 +82,20 @@ describe('the examples of the handbook work: vehicles', () => {
   it('the diving bell floats, sinks, stays where it is, and comes up dry', async () => {
     tried.add('ex_ballast'); const g = await garage('ex_ballast'); g.k.go(3); const y = g.r.P[1], d = g.drive(); expect(d.hull.water).toBeLessThan(0.1); expect(upright(g.r)).toBeGreaterThan(0.99); g.ctl({ up: -1 }); g.k.go(4); const low = g.r.P[1]; expect(low).toBeLessThan(y - 2); g.ctl({}); g.k.go(5); expect(Math.abs(g.r.P[1] - low)).toBeLessThan(1); expect(d.dives).toBe(true); expect(upright(g.r)).toBeGreaterThan(0.98); g.ctl({ up: 1 }); g.k.go(9); expect(g.r.P[1]).toBeGreaterThan(y - 0.4); expect(d.hull.water).toBeLessThan(0.1); expect(g.r.live.heat).toBeLessThan(0.05)
   })
+  it('the radar finds what stands in the open, not what is behind a wall', async () => {
+    tried.add('ex_radar'); const q = await place('ex_radar', { before: field(-60) }), W = q.k.works, r = q.id(0, 8, 0); q.k.go(1.5); expect(W.scopes.live(r)?.l).toEqual([]); expect(W.val(q.id(3, 1, 0))).toBe(0)
+    const at = q.real(0, 0, -40); q.k.load(...far(at), 2); q.k.build((put) => { for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) put(at[0] + x, at[1], at[2] + z, q.B.oak_planks); put(at[0], at[1] + 1, at[2], q.B.helm | 2) }); const c = q.k.launch(at[0], at[1] + 1, at[2]); q.k.go(1.5)
+    const l = W.scopes.live(r)!.l; expect(l.length).toBe(1); expect(l[0].kind).toBe(1); expect(l[0].id).toBe(c.id); expect(Math.hypot(l[0].p[0] - at[0], l[0].p[2] - at[2])).toBeLessThan(2); expect(W.val(q.id(3, 1, 0))).toBeGreaterThan(80); expect([...W.scopes.marks(null, q.real(4, 0, 4))]).toEqual([c])
+    q.k.build((put) => { for (let x = -6; x <= 6; x++) for (let y = 0; y < 10; y++) put(at[0] + x, at[1] + y, at[2] + 4, q.B.stone) }); q.k.go(1.5); expect(W.scopes.live(r)!.l).toEqual([]); q.k.setMeta([[q.id(0, 0, 0), { tank: ['charge', 0] }]]); q.k.s.game.rules = { mode: 'survival' }; q.k.go(4); expect(W.scopes.live(r)).toBeNull()
+  })
+  it('the sonar finds a silent raft only by its ping', async () => {
+    const q = await ex('ex_sonar'), W = q.k.works, r = q.id(5, -2, 0), at = q.real(-2, -1, 0); q.k.build((put) => { for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) put(at[0] + x, at[1], at[2] + z, q.B.oak_log); put(at[0], at[1] + 1, at[2], q.B.helm | 2) }); const c = q.k.launch(at[0], at[1] + 1, at[2]); q.k.go(2)
+    expect(W.scopes.live(r)?.l.map((b) => b.id)).toEqual([c.id]); expect(W.scopes.live(r)!.ping).toBe(true); q.k.setMeta([[r, { ...q.k.meta.get(r), cfg: {} }]]); q.k.go(2); expect(W.scopes.live(r)?.l).toEqual([])
+  })
+  it('the camera tells when somebody looks through it', async () => {
+    const q = await ex('ex_camera'), W = q.k.works, c = q.id(0, 3, -1); q.k.go(0.5); expect(W.val(q.id(-1, 1, 5))).toBe(0); W.peer(q.k.who.pid, c); q.k.go(0.5); expect(W.val(q.id(-1, 1, 5))).toBe(100); W.peer(q.k.who.pid, 0); q.k.go(0.5); expect(W.val(q.id(-1, 1, 5))).toBe(0)
+    const s = await ex('ex_screen'); s.k.go(0.8); expect(s.val(1, 2, 0)).toBeGreaterThan(20)
+  })
   it('the railcar runs straight on, or onto the other track', async () => {
     tried.add('ex_rail'); for (const on of [false, true]) { const g = await garage('ex_rail', { before: field(-60) }); if (on) g.lever(-2, 0, -4, true); g.k.go(1); const [x, , z] = g.r.P; g.drive(); g.ctl({ gas: 0.5 }); g.k.go(on ? 5 : 3.5); expect(g.r.P[2]).toBeLessThan(z - 3); if (on) expect(Math.abs(g.r.P[0] - x)).toBeGreaterThan(1.5); else expect(Math.abs(g.r.P[0] - x)).toBeLessThan(0.3) }
   })

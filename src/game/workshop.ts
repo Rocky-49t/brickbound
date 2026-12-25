@@ -4,7 +4,7 @@ import { machineOf } from '../content/machines'
 import { BatchBuilder, keyPos, posKey } from '../engine/world'
 import { bond, DIR, gather, loose, MOST, setBond } from '../motion/gather'
 import { groupOf, MOVERS, moverDir } from '../motion/groups'
-import { add, clamp, mul, type V3 } from '../motion/math'
+import { add, clamp, mul, sub, type V3 } from '../motion/math'
 import type { Rig } from '../motion/rigs'
 import { mock, survey, tons, type Survey } from '../motion/survey'
 import type { Cfg, Meta } from '../net/codec'
@@ -73,8 +73,13 @@ export class Workshop {
   /** The breech that counts of the four that close a wide tube. */
   private whole(k: number) { const p = keyPos(k); if (defOf(this.w.get(...p)).key !== 'breech') return k; const b = barrelOf(this.w, ...p); return 'main' in b ? b.main : k }
   /** Writes settings down. Those that are left at their usual value are not kept. */
+  /** Screens that make up one picture have one setting. */
+  private saveScreens(k: number, c: Cfg) {
+    const cells = this.g.screens.joined(k).cells, n: Cfg = { ...this.g.screens.cfg(cells) }; for (const [q, v] of Object.entries(c)) if (v === undefined || v === '') delete n[q]; else n[q] = v
+    this.g.commit(new Map(), 'settings', cells.map((q) => { const { cfg: _, ...rest } = this.s.meta.get(q) ?? {}; return [q, Object.keys(n).length ? { ...rest, cfg: n } : Object.keys(rest).length ? rest : null] }))
+  }
   save(k: number, c: Cfg) {
-    k = this.whole(k)
+    k = this.whole(k); if (defOf(this.w.get(...keyPos(k))).key === 'screen') return this.saveScreens(k, c)
     const m = this.s.meta.get(k), n: Cfg = { ...m?.cfg }; for (const [q, v] of Object.entries(c)) if (v === undefined || v === '') delete n[q]; else n[q] = v
     const { cfg: _, ...rest } = m ?? {}, out: Meta | null = Object.keys(n).length ? { ...rest, cfg: n } : Object.keys(rest).length ? rest : null
     this.g.commit(new Map(), 'settings', [[k, out]]); this.judged = null; this.outline()
@@ -135,6 +140,8 @@ export class Workshop {
     }
     if (key === 'hardpoint') { const n = noseAt(S, W, k), r = this.rigOf(k), dir = ['east', 'west', 'up', 'down', 'south', 'north'][DIR6.findIndex((q) => q[0] === n[0] && q[1] === n[1] && q[2] === n[2])], c0 = (m?.items ?? []).filter((e) => e).length; l.push({ name: 'Carries', value: c0 ? `${c0}` : 'nothing yet' }, { name: 'They point', value: r && !c.nose ? 'ahead' : dir }, { name: '', value: 'The driver or gunner lets go of one with the right mouse button. Joined to a signal, only the signal does.' }) }
     if (key === 'gun_mount') { const e = m?.items?.[0], q = readGun(e?.[0]), u = unpack(e?.[2]), z = m?.items?.[1]; l.push({ name: 'Holds', value: q ? gunName(q) : 'no gun yet. Use it with one in your hand' }); if (q && q.act !== 't') l.push({ name: 'Rounds', value: W.free ? 'never runs out' : `${u.n} loaded${z ? `, ${z[1]} beside them` : ''}` }); l.push({ name: '', value: 'Whoever sits in the gunner’s seat aims and fires it, or else the driver.' }) }
+    if (key === 'radar' || key === 'sonar') { const q = W.scopes.live(k), D = q ? q.l.map((b) => Math.round(Math.hypot(...sub(b.p, S.rigs.real(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5) as V3)))).sort((a, b) => a - b) : []; l.push({ name: 'Finds', value: !q ? 'nothing without current' : D.length ? `${D.length}, the nearest ${D[0]} blocks away` : key === 'sonar' && !W.wet(k) ? 'nothing. It has to be under water' : 'nothing right now' }) }
+    if (key === 'screen') { const j = this.g.screens.joined(k), n = this.g.screens.sources('camera', j.cells).length; if (j.cells.length > 1) l.push({ name: 'Size', value: `${j.w} × ${j.h} screens` }); if (this.g.screens.mode(j.cells) === 'cam') l.push({ name: 'Cameras', value: n ? `${n}` : 'none. Link one to it' }) }
     if (key === 'targeting') { const n = (m?.links ?? []).length, to = [c.mobs !== false && 'creatures that attack', c.animals && 'wild creatures', c.people && 'players', c.craft && 'vehicles', c.shells && 'shells'].filter(Boolean).join(', '); l.push({ name: 'Looks for', value: to || 'nothing' }, { name: 'Works', value: n ? `${n} linked ${n === 1 ? 'thing' : 'things'}` : 'a gun mount beside it' }, { name: 'Now', value: W.val(k + SWIVEL) ? 'has found something' : 'sees nothing' }); if (S.game.rules.turrets === 'off') l.push({ name: '', value: 'Turrets are off in this world' }) }
     return { title: d.name, lines: l, notes: [] }
   }

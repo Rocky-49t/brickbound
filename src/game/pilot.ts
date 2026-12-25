@@ -5,6 +5,7 @@ import { REST } from '../motion/drive'
 import { len, spin, yawOf } from '../motion/math'
 import type { Rig } from '../motion/rigs'
 import { probe } from '../motion/ties'
+import { PULL } from '../weapons/barrel'
 import { KEYS } from '../works/signals'
 import type { Game } from './game'
 import { above } from './grapple'
@@ -29,6 +30,8 @@ export interface Panel {
   /** Blocks lost since it was launched, in percent. */
   worn: number
 }
+/** What one sees around the picture of a camera. */
+export interface Lookout { name: string; zoom: number; heading: number; pitch: number; /** Blocks to what is in the middle, 0 for the sky. */ far: number; /** Where a bomb let go now would fall, on the screen. */ drop: [number, number] | null; keys: string }
 const LOOKS = ['From the seat', 'From behind', 'Look around']
 
 /** The local player in a seat: takes keys to the helm, and the camera to where one sees something. */
@@ -37,6 +40,8 @@ export class Pilot {
   view = 0
   /** The seat I am in, 0 for none. */
   at = 0
+  /** The camera I look through, 0 for none, and how closely. */
+  through = 0; private lens = 1
   private lever = 0
   private mask = 0
   private zoom = 1
@@ -53,7 +58,7 @@ export class Pilot {
   /** Do my keys steer? */
   get leads() { const r = this.rig; return !!r && r.kind !== 'part' && r.owner === this.s.pid && !r.towed }
   /** Whether I look at the vehicle from outside. */
-  get outside() { return this.at > 0 && this.view > 0 && !!this.rig }
+  get outside() { return !!this.through || this.at > 0 && this.view > 0 && !!this.rig }
 
   sit(x: number, y: number, z: number) { const p = this.g.p; if (p.ride) this.g.dismount(); this.s.send({ t: 'sit', x, y, z }) }
   leave() { this.again = 0; if (this.at || this.g.p.seat) { this.s.send({ t: 'stand' }); if (!this.s.seats.has(this.s.pid)) this.heard() } }
@@ -91,15 +96,45 @@ export class Pilot {
     // Whoever drives sees the vehicle first; passengers look out of the window.
     this.view = 0; setTimeout(() => { if (this.at === this.s.seats.get(this.s.pid) && this.leads) this.look(this.liked) }, 60)
   }
-  private rest() { Object.assign(this.s.ctl, REST); if (this.mask) { this.mask = 0; this.s.send({ t: 'keys', m: 0 }) } this.view = 0 }
+  private rest() { this.peer(0); Object.assign(this.s.ctl, REST); if (this.mask) { this.mask = 0; this.s.send({ t: 'keys', m: 0 }) } this.view = 0 }
   private look(v: number) { this.view = v; this.eased = false; const P = this.g.p; if (v && P.pitch === 0) P.pitch = -0.16 }
   /** Another way to look. False when nobody sits. */
-  cycle(): boolean { if (!this.rig) return false; this.look((this.view + 1) % 3); if (this.leads) this.liked = this.view; toast(LOOKS[this.view]); return true }
+  cycle(): boolean {
+    if (!this.rig) { if (!this.through) return false; this.peer(0); return true }
+    // After the usual views come the cameras aboard.
+    const l = this.cams(), i = l.indexOf(this.through); if (this.through ? i + 1 < l.length : this.view === 2 && l.length) { this.peer(l[i + 1]); return true } if (this.through) { this.peer(0); this.view = 2 }
+    this.look((this.view + 1) % 3); if (this.leads) this.liked = this.view; toast(LOOKS[this.view]); return true }
+  /** Cameras on the vehicle I sit in. */
+  private cams(): number[] { const r = this.rig, l: number[] = []; if (r) for (const q of this.s.rigs.family(r)) { const c = this.s.rigs.of(q); for (const i of c.list('camera')) l.push(posKey(...c.pos(i))) } return l.sort((a, b) => a - b) }
+  /** Looks through a camera, or no longer. */
+  peer(k: number) {
+    if (k === this.through) return; const P = this.g.p; this.through = k; this.s.send({ t: 'peer', k }); if (!k) { hud.lookout = null; return }
+    this.lens = this.g.screens.zoom(k); if (this.cfg(k).free && !(this.leads && this.rig && this.s.works.drive(this.rig).kind === 'air')) { const d = this.g.screens.eye(k).d; if (Math.abs(d[1]) < 0.9) P.yaw = Math.atan2(-d[0], -d[2]); P.pitch = Math.asin(Math.max(-1, Math.min(1, d[1]))) }
+  }
+  private cfg(k: number) { return this.s.meta.get(k)?.cfg ?? {} }
+  /** The picture's frame: a name, a heading, how far away things are, and where a bomb would go. */
+  private frame() {
+    const g = this.g, k = this.through; if (!k) return; if (defOf(this.s.world.get(...keyPos(k))).key !== 'camera') return this.peer(0)
+    const v = g.r.camera.getWorldDirection(W), c = g.r.camera.position, l = this.cams(), i = l.indexOf(k), r = this.rig, own = this.s.rigs.at(...this.cell(k)) ?? null, h = probe(this.s.world, this.s.rigs, [c.x, c.y, c.z], [v.x, v.y, v.z], 420, (s) => !SOLID[s] && !FLUID[s], own && this.s.rigs.root(own)), key = (a: Action) => keyName(g.settings.keys[a])
+    hud.lookout = { name: String(this.cfg(k).label ?? '') || (i >= 0 && l.length > 1 ? `Camera ${i + 1}` : 'Camera'), zoom: this.lens, heading: ((Math.atan2(v.x, -v.z) * 180) / Math.PI + 360) % 360, pitch: (Math.asin(Math.max(-1, Math.min(1, v.y))) * 180) / Math.PI, far: h ? h.dist : 0, drop: r ? this.falls(r) : null, keys: `${key(this.at ? 'camera' : 'swap')} to ${this.at && i + 1 < l.length ? 'go on' : 'stop'}` }
+  }
+  private fell = { t: 0, p: null as [number, number, number] | null }
+  /** Where a bomb would land that is let go now, if there are any aboard. */
+  private falls(r: Rig): [number, number] | null {
+    const f = this.fell, now = performance.now()
+    if (now - f.t > 60) {
+      f.t = now; f.p = null; let has = false; for (const q of this.s.rigs.family(r)) if (this.s.rigs.of(q).list('hardpoint').length) has = true
+      const d = this.s.works.drive(r); if (has && !d.grounded && !d.afloat) { const p = r.middle(), v = [...r.v]; for (let i = 0; i < 300; i++) { v[1] -= PULL * 0.04; const n: [number, number, number] = [p[0] + v[0] * 0.04, p[1] + v[1] * 0.04, p[2] + v[2] * 0.04], s = this.s.world.get(Math.floor(n[0]), Math.floor(n[1]), Math.floor(n[2])); if (SOLID[s] || FLUID[s]) { f.p = n; break } p[0] = n[0]; p[1] = n[1]; p[2] = n[2]; if (n[1] < 0) break } }
+    }
+    if (!f.p) return null; const q = this.g.onScreen(...f.p); return q ? [q[0], q[1]] : null
+  }
   /** Nearer or farther. False when the wheel is free for something else. */
-  wheel(d: number): boolean { if (!this.outside) return false; this.zoom = Math.max(0.45, Math.min(2.6, this.zoom * 1.12 ** d)); return true }
+  wheel(d: number): boolean { if (this.through) { this.lens = Math.max(1, Math.min(8, this.lens / 1.16 ** d)); return true } if (!this.outside) return false; this.zoom = Math.max(0.45, Math.min(2.6, this.zoom * 1.12 ** d)); return true }
   /** Do clicks belong to the vehicle? */
   /** In a gunner's seat, looking closely. */
-  get peers() { return this.at > 0 && !this.leads && this.role === 'gunner' && this.g.buttons[1] && hud.screen === 'none' }
+  /** How much larger than usual things look. */
+  get close() { return this.through ? this.lens : 1 }
+  get peers() { return !this.through && this.at > 0 && !this.leads && this.role === 'gunner' && this.g.buttons[1] && hud.screen === 'none' }
   get busy() { return this.leads || (this.at > 0 && this.role === 'gunner') }
   private cell(k: number): [number, number] { const p = keyPos(k); return [p[0], p[2]] }
   private get role() { return String(this.s.meta.get(this.at)?.cfg?.role ?? '') }
@@ -143,7 +178,9 @@ export class Pilot {
 
   /** Places the camera. False when it is up to the game. */
   camera(cam: THREE.PerspectiveCamera, dt: number): boolean {
-    const P = this.g.p, q = P.seat, r = this.rig, calm = this.g.settings.reducedMotion; if (!q || !r) return false
+    const P = this.g.p, q = P.seat, r = this.rig, calm = this.g.settings.reducedMotion
+    if (this.through) { const e = this.g.screens.eye(this.through); cam.position.set(...e.p); if (this.cfg(this.through).free) cam.rotation.set(P.pitch, P.yaw, 0, 'YXZ'); else cam.quaternion.set(...e.q); return true }
+    if (!q || !r) return false
     const S = P.S
     if (this.view === 0) {
       const own = this.s.rigs.at(q.x, q.z) ?? r, e = own.real(q.x + 0.5, q.y + 0.36 + P.eyeY, q.z + 0.5); cam.position.set(...e)
@@ -166,6 +203,7 @@ export class Pilot {
   private tick = 0
   /** The panel, and the mark that shows where a plane's nose points. */
   panel(dt: number) {
+    this.frame()
     const r = this.rig
     if (!r || r.kind === 'part') { if (hud.drive) hud.drive = null; hud.nose = null; return }
     const d = this.s.works.drive(r)

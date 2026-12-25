@@ -154,7 +154,7 @@ export class Cast {
       o.x = q.x; o.y = q.y; o.z = q.z
       o.dead = fl & F.dead ? o.dead + dt : 0
       const away = Math.hypot(q.x - cam.x, q.y + tall / 2 - cam.y, q.z - cam.z), low = !!(fl & (F.swim | F.sleep))
-      const show = !(fl & F.hidden) && o.dead < 1.1 && (mine ? (g.pilot.at ? g.pilot.outside : g.view !== 0) && !g.editing : away > (low ? 0.6 : 1.05) * S && away < g.r.q.viewDistance * 1.1) // never look out from inside someone
+      const show = !(fl & F.hidden) && o.dead < 1.1 && (mine ? (g.pilot.through ? true : g.pilot.at ? g.pilot.outside : g.view !== 0) && !g.editing : away > (low ? 0.6 : 1.05) * S && away < g.r.q.viewDistance * 1.1) // never look out from inside someone
       if (o.dead >= 1.1 && o.dead - dt < 1.1 && !mine) g.parts.smoke(q.x, q.y + 0.4 * S, q.z, 14, 0.4 * S, 0.95, 0.24 * S)
       if (o.bubble && (o.bubbleT -= dt) <= 0) { freeSprite(o.bubble); o.bubble = null } // also while nobody can see it
       o.fig.root.visible = show; o.tag.visible = !mine && show && !hud.hidden && !(fl & F.dead)

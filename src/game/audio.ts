@@ -2,7 +2,7 @@ import type { SoundKind } from '../content/blocks'
 import type { Settings } from './settings'
 type Bus = 'effects' | 'ambience' | 'music' | 'ui'
 
-export type Fx = 'shot0' | 'shot1' | 'shot2' | 'shot3' | 'hush' | 'dry' | 'magout' | 'magin' | 'round' | 'bolt' | 'struck' | 'felled' | 'thwip' | 'ping' | 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'crash' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'chute' | 'eject' | 'clank' | 'ratchet' | 'page' | 'chew' | 'hoof' | 'clop' | 'gun1' | 'gun2' | 'gun3' | 'launch' | 'jet' | 'hit' | 'crack' | 'whizz' | 'seek' | 'locked' | 'deep'
+export type Fx = 'ping' | 'shot0' | 'shot1' | 'shot2' | 'shot3' | 'hush' | 'dry' | 'magout' | 'magin' | 'round' | 'bolt' | 'struck' | 'felled' | 'thwip' | 'ping' | 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'crash' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'chute' | 'eject' | 'clank' | 'ratchet' | 'page' | 'chew' | 'hoof' | 'clop' | 'gun1' | 'gun2' | 'gun3' | 'launch' | 'jet' | 'hit' | 'crack' | 'whizz' | 'seek' | 'locked' | 'deep'
 
 /** Sounds that go on for as long as something keeps asking for them. */
 export type Hum = 'horn' | 'whistle' | 'siren' | 'beep' | 'note' | 'diesel' | 'steam' | 'motor' | 'prop' | 'drill' | 'wind' | 'skid' | 'winch' | 'rails' | 'water' | 'road' | 'loose' | 'planks' | 'tracks' | 'jet' | 'chop'
@@ -241,6 +241,7 @@ class Sound {
       case 'fire': this.grains(to, 3, 2100, 1, 0.03, 0.2 * g, 0.4); B('lowpass', 300, 0.6, 0.5, 0.18); break
       case 'chute': B('bandpass', 420, 0.6, 0.45, 0.9); B('lowpass', 260, 0.8, 0.3, 0.8, 0.12); B('bandpass', 1300, 0.7, 0.7, 0.24, 0.2); break
       case 'eject': T('sine', 130, 40, 0.5, 0.9); B('lowpass', 1400, 0.5, 0.7, 1); B('highpass', 2400, 0.5, 0.9, 0.4, 0.05); break
+      case 'ping': T('sine', 1180, 1165, 1.5, 0.3); T('sine', 1186, 1170, 1.1, 0.12); T('sine', 1180, 1160, 1.2, 0.09, 0.75, 0.05); T('sine', 1180, 1155, 0.9, 0.04, 1.4, 0.08); break
       case 'clank': T('triangle', 610, 520, 0.16, 0.34); T('sine', 1530, 1490, 0.24, 0.14); T('square', 240, 170, 0.05, 0.2); B('bandpass', 2300, 1.6, 0.06, 0.7); break
       case 'ratchet': B('bandpass', 2900, 3, 0.03, 0.3); T('square', 520, 420, 0.025, 0.06); break
       case 'glide': B('bandpass', 700, 0.6, 0.5, 0.2); break

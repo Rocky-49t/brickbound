@@ -4,7 +4,7 @@ import type { TradeView } from '../content/trades'
 import type { Stack } from './inventory'
 import type { Clip, Mask, Region } from './editor/ops'
 import type { Meta, Waypoint } from '../net/codec'
-import type { Panel } from './pilot'
+import type { Lookout, Panel } from './pilot'
 import type { View } from './workshop'
 
 export type Screen = 'none' | 'pause' | 'inventory' | 'chat' | 'emotes' | 'players' | 'map' | 'sign' | 'options' | 'game' | 'prefabs' | 'dead' | 'sleep' | 'feedback' | 'trade' | 'loom' | 'weapons' | 'machine' | 'blueprint' | 'handbook'
@@ -39,7 +39,7 @@ const START = {
   /** The animal being ridden: its health, and speed and jump from 0 to 1. */
   mount: null as null | { hp: number; full: number; speed: number; jump: number; pace: number; leap: number; tame: boolean; hurt: number },
   /** The vehicle one sits in, and where on the screen its nose points. */
-  drive: null as null | Panel, nose: null as null | [number, number],
+  drive: null as null | Panel, /** The frame around what a camera sees. */ lookout: null as null | Lookout, nose: null as null | [number, number],
   /** The machine whose window is open, whether the overlay is on, and what it says. */
   machine: null as null | { k: number; key: string; x: number; y: number; z: number }, overlay: false, view: null as null | View,
   /** An outline in hand, or the corner to click next; what is being saved; what the outline one points at needs; the page the handbook is open at. */

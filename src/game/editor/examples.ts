@@ -144,6 +144,22 @@ export const EXAMPLES: Preset[] = [
     b.box(-2, -3, -2, 2, -3, 2, 'riveted'); b.walls(-2, -2, -2, 2, -1, 2, (x, _, z) => (Math.abs(x) === 2 && Math.abs(z) === 2 ? 'brass' : 'glass')); b.box(-1, -2, -1, 1, -1, 1, 'air'); b.box(-2, 0, -2, 2, 0, 2, 'aluminum')
     b.put(0, -2, -1, 'helm', 2, { name: 'Diving bell' }); b.put(0, -2, 0, 'seat', 2, { role: 'driver' }); b.put(-1, -2, 1, 'ballast'); b.put(-1, -1, -1, 'lantern'); b.put(1, 0, 1, 'steel_trapdoor1'); b.box(1, -2, 1, 1, -1, 1, 'ladder', 2)
   } },
+  { id: 'ex_radar', name: 'A radar mast', group: G, text: 'The dish turns while it has current. Drive or fly something around here, and it appears on the screens.', draw(b) {
+    for (const [x, z] of [[-1, 0], [1, 0], [0, 1], [0, -1]]) b.box(x, 0, z, x, 5, z, 'steel_fence'); b.box(-1, 6, -1, 1, 6, 1, 'steel_slab'); b.battery(0, 0, 0); b.box(0, 1, 0, 0, 7, 0, 'power_cable'); const r = b.put(0, 8, 0, 'radar', UP)
+    b.box(3, 0, 0, 5, 0, 0, 'slate_brick'); b.box(3, 1, 1, 5, 2, 1, 'slate_brick'); b.box(3, 1, 0, 5, 2, 0, 'screen', 2); b.link(r, [3, 1, 0])
+  } },
+  { id: 'ex_sonar', name: 'An ear under water', group: G, text: 'The sonar at the wall of the pool pings, and hears the raft. Without the ping it only hears engines.', draw(b) {
+    b.box(-6, -4, -5, 6, -1, 6, (x, y, z) => (Math.abs(x) === 6 || z === -5 || z === 6 || y === -4 ? (y === -4 ? 'sand' : 'stone_brick') : 'water')); const s = b.put(5, -2, 0, 'sonar', WEST, { mode: 'ping' }); b.put(6, -2, 0, 'power_cable'); b.put(6, -1, 0, 'power_cable'); b.battery(6, 0, 0); for (const [x, z] of [[-3, -3], [3, 4], [-4, 3]]) b.put(x, -4, z, 'glow')
+    b.box(6, 0, 2, 6, 0, 3, 'slate_brick'); b.box(6, 1, 2, 6, 2, 3, 'screen', 1); b.link(s, [6, 1, 2])
+  } },
+  { id: 'ex_camera', name: 'Who is at the gate?', group: G, text: 'The camera over the gate sends its picture to the wall behind. Right-click the camera to look through it yourself.', draw(b) {
+    b.box(-3, 0, 0, 3, 3, 0, (x, y) => (Math.abs(x) < 2 && y < 3 ? 'air' : 'stone_brick')); b.box(-3, 4, 0, 3, 4, 0, (x) => (x % 2 ? 'stone_brick_slab' : 'stone_brick')); const c = b.put(0, 3, -1, 'camera', NORTH, { label: 'Gate' }); b.box(-1, -1, -6, 1, -1, -1, 'gravel'); for (const x of [-2, 2]) { b.put(x, 0, -4, 'oak_leaves'); b.put(x, 0, -6, 'oak_leaves'); b.put(x, 2, -1, 'lantern') }
+    b.box(-1, 0, 5, 1, 0, 5, 'oak_planks'); b.box(-1, 1, 6, 1, 2, 6, 'oak_planks'); b.box(-1, 1, 5, 1, 2, 5, 'screen', 2); b.link(c, [-1, 1, 5])
+  } },
+  { id: 'ex_screen', name: 'A wall of screens', group: G, text: 'A map of four screens, a chart of the light outside, and words. Screens side by side make one picture.', draw(b) {
+    b.box(-3, 0, 1, 3, 3, 1, 'slate_brick'); b.box(-3, 0, 0, 3, 0, 0, 'slate_brick'); for (const x of [-2, -1]) for (const y of [1, 2]) b.put(x, y, 0, 'screen', 2, { look: 'map', far: 60 }); const g = b.put(1, 2, 0, 'screen', 2, { look: 'gauge', label: 'Light' }); b.put(2, 2, 0, 'slate_brick'); b.box(1, 1, 0, 2, 1, 0, 'screen', 2)
+    for (const x of [1, 2]) b.note([x, 1, 0], { cfg: { look: 'text', text: 'Engine room | # % light', tint: 'amber' } }); const s = b.put(0, 4, 1, 'sensor', UP, { what: 'light', mode: 'value' }); b.link(s, g); b.link(s, [1, 1, 0])
+  } },
   { id: 'ex_rail', name: 'A railcar and a switch', group: G, goes: true, text: 'Two rail trucks under a floor. The lever sends the car to the other track.', draw(b) {
     b.box(0, -1, -14, 0, -1, 9, 'gravel'); b.box(0, 0, -14, 0, 0, 9, 'rail'); const sw = b.put(0, 0, -5, 'rail_switch', 0); b.box(1, -1, -5, 6, -1, -5, 'gravel'); b.box(1, 0, -5, 6, 0, -5, 'rail', 1); b.box(7, 0, -6, 7, 0, -4, 'oak_log', 2); b.box(-1, 0, -15, 1, 0, -15, 'oak_log', 1); b.box(-1, 0, 10, 1, 0, 10, 'oak_log', 1); b.link(b.put(-2, 0, -4, 'lever', UP), sw)
     for (const z of [2, 5]) b.put(0, 1, z, 'rail_truck'); b.box(-1, 2, 1, 1, 2, 6, 'oak_planks'); b.put(0, 3, 2, 'helm', 2, { name: 'Railcar' }); b.put(0, 3, 3, 'seat', 2, { role: 'driver' }); b.put(0, 3, 5, 'combustion_engine', 2); b.tank(1, 3, 5)

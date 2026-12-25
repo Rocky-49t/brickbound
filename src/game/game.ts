@@ -17,7 +17,7 @@ import { Streamer } from '../engine/stream'
 import EngineWorker from '../engine/worker?worker'
 import { BatchBuilder, forBatch, inYard, keyPos, posKey, type Batch, type WorldDef } from '../engine/world'
 import { Carried } from '../motion/carry'
-import { yawOf } from '../motion/math'
+import { clamp, yawOf } from '../motion/math'
 import { Motion } from '../motion/motion'
 import { isBits, mainOf, readFine, readTag, tagsIn } from '../engine/fine'
 import type { Meta, Person, Waypoint } from '../net/codec'
@@ -45,6 +45,7 @@ import { ArmsView } from './arms'
 import { isShell } from '../weapons/design'
 import { Shooting } from './guns'
 import { Gadgets } from './gadgets'
+import { Screens } from './screens'
 import { Grapple } from './grapple'
 import { Hearing } from './hearing'
 import { Trails } from './trails'
@@ -90,7 +91,7 @@ export class Game {
   time = 0
   shake = 0
   /** How much closer the view is brought, by a gun's sight or from a gunner's seat. */
-  get zoom() { return this.pilot.peers ? 3 : this.view || this.pilot.outside ? 1 : this.guns.zoom }
+  get zoom() { return this.pilot.through ? this.pilot.close : this.pilot.peers ? 3 : this.view || this.pilot.outside ? 1 : this.guns.zoom }
   guns = new Shooting(this)
   private worker = new EngineWorker()
   private signs: Signs
@@ -113,6 +114,8 @@ export class Game {
   grapple = new Grapple(this)
   hearing = new Hearing(this)
   gadgets!: Gadgets
+  /** Screens that show maps, radars and cameras. */
+  screens!: Screens
   arms!: ArmsView
   trails: Trails
   bilge!: Bilge
@@ -183,7 +186,7 @@ export class Game {
     this.motion = new Motion(this.session, { bodies: this.r.bodies, light: (x, y, z) => this.landLight(x, y, z), eye: () => ({ ...this.r.camera.position, far: this.r.q.viewDistance }) })
     this.p.rigs = this.session.rigs; this.p.dry = (x, y, z) => this.session.works.dry(x, y, z); this.p.onRam = (v) => this.survive.landed(3 + (v - 6) * 0.6); this.dropsView.carried = new Carried(w, this.session.rigs)
     sound.where = this.parts.where = this.session.rigs.real
-    this.arms = new ArmsView(this); this.gadgets = new Gadgets(this, this.r); this.bilge = new Bilge(this, this.r); this.workshop = new Workshop(this); this.trails = new Trails(this)
+    this.arms = new ArmsView(this); this.gadgets = new Gadgets(this, this.r); this.screens = new Screens(this, this.r); this.bilge = new Bilge(this, this.r); this.workshop = new Workshop(this); this.trails = new Trails(this)
     this.cast = new Cast(this); this.survive = new Survive(this)
     this.editor = new Editor(this)
     this.session.lightAt = (x, y, z) => this.stream.lightAt(x, y, z)
@@ -452,6 +455,7 @@ export class Game {
     if (e.repeat) return
     if (this.workshop.plans.key(e.code, a)) return
     this.keys.add(e.code)
+    if (this.pilot.through && (a === 'swap' || (!this.pilot.at && ['jump', 'crouch', 'camera'].includes(a ?? '')))) return this.pilot.peer(0)
     if (this.pilot.at) { // keys belong to the seat, except those that have nothing to do with moving
       if (a === 'swap') return this.pilot.leave()
       if ((a === 'jump' || a === 'crouch') && !this.pilot.rig) return this.pilot.leave()
@@ -871,6 +875,7 @@ export class Game {
       case 'bob': if (o) o.bob = m.x === undefined ? null : [m.x, m.y, m.z]; return
       case 'boom': return this.boom(m.x, m.y, m.z, m.p, !!m.w)
       case 'crash': return this.pilot.crashed(m)
+      case 'blips': { const W = this.session.works; if (!this.session.hosting) W.scopes.take(m as any); if (m.g) sound.fx('ping', { x: m.at[0], y: m.at[1], z: m.at[2] }, 0.8); return }
       case 'hiss': sound.fx('hiss', at, m.g ?? 1); this.parts.smoke(m.x, m.y, m.z, 7, 0.3, 0.9, 0.26); return
       case 'puff': if (m.k === 'clank' || m.k === 'unclank') { sound.fx(m.k === 'clank' ? 'clank' : 'snap', at); if (m.k === 'clank') this.parts.emit(m.x, m.y, m.z, [255, 200, 120], 6, 0.2, 2.2, 0.05, 1); return }
         if (m.k === 'place') { sound.block(defOf(m.s).sound, 'place', at); return }
@@ -1023,7 +1028,7 @@ export class Game {
     this.tiny.update(dt); this.pilot.update(dt); this.motion.update(dt); this.move(dt); this.motion.draw(dt)
     if (this.settling && P.landed()) { this.settling = false; if (!ed.on) { this.land(); P.free() } }
     this.session.pose = { x: b.x, y: b.y, z: b.z, yaw: P.yaw, pitch: P.pitch, flags: P.flags() | this.survive.flags() | (ed.on ? F.editor : 0), hp: Math.round(this.survive.hp * 2), ...P.aboard(), lyaw: P.deck ? P.yaw - yawOf(P.deck.O) : undefined }
-    this.camera(dt); this.workshop.update(dt); this.bilge.update(dt); this.arms.update(dt); this.gadgets.update(dt); this.trails.update(dt); this.hearing.update(dt); this.pilot.panel(dt)
+    this.camera(dt); this.workshop.update(dt); this.bilge.update(dt); this.arms.update(dt); this.gadgets.update(dt); this.screens.update(dt); this.trails.update(dt); this.hearing.update(dt); this.pilot.panel(dt)
     this.stream.update(eye, this.r.q.viewDistance, this.session.hosting ? [...this.session.players.values()].filter((p) => p.pid !== this.session.pid) : [], this.pilot.going, this.session.works.arms?.rounds.far())
     if (ed.on) this.editor.update(dt)
     else this.interact(dt)
@@ -1109,6 +1114,11 @@ export class Game {
     if (!this.session.rigs.size || fluidAt(this.session.world, e.x, e.y, e.z) !== 1) return null; const d = this.session.works.within(e.x, e.y, e.z); if (!d || d.hull.level < e.y) return null
     const r = d.r, l = r.local(e.x, e.y, e.z), b = r.box, O = r.O; return { q: [-O[0], -O[1], -O[2], O[3]], a: [0, 1, 2].map((i) => b[i] - l[i]), b: [0, 1, 2].map((i) => b[i + 3] - l[i]), up: d.hull.level - e.y }
   }
+  /** The same for a camera somewhere else: water around it, and how far it is from daylight. */
+  around(p: [number, number, number]): { medium: Renderer['medium']; deep: number } {
+    const L = this.lightAt(...p), c = biomes[this.stream.biomeAt(Math.floor(p[0]), Math.floor(p[2]))]?.water ?? '#2f78c4', k = 0.12 + 0.5 * Math.max(L[0] * this.day, L[1] * 0.8), n = (i: number) => (parseInt(c.slice(i, i + 2), 16) / 255) * k
+    return { medium: this.fluid({ x: p[0], y: p[1], z: p[2] }) === 1 ? [n(1) * 0.7, n(3), n(5), 0.05 / this.scale] : null, deep: L[0] > 0.3 ? 0 : clamp(1 - L[0] * 3, 0, 1) * (p[1] < this.landY - 4 ? 1 : 0) }
+  }
   /** What the camera is surrounded by: water, lava, or the dark of a cave. */
   private air(dt: number) {
     const e = this.r.camera.position, w = this.session.world, h = (this.r.hull = this.hold(e)), f = h ? 1 : this.fluid(e), L = this.lightAt(e.x, e.y, e.z), bi = this.stream.biomeAt(Math.floor(e.x), Math.floor(e.z)), B = biomes[bi]
@@ -1130,7 +1140,8 @@ export class Game {
   private move(dt: number) {
     const P = this.p, s = this.survive, playing = hud.screen === 'none' && !hud.loading && !s.asleep && !s.dead, R = this.rules, K = this.settings
     if (s.asleep) { P.body.h = 0.4 * P.S; P.eyeY = 0.3 * P.S; P.crouch = P.sprint = P.swim = false; return }
-    const i: Input = { x: playing ? +this.down('right') - +this.down('left') : 0, z: playing ? +this.down('forward') - +this.down('back') : 0, jump: playing && this.down('jump'), sneak: playing && this.crouchOn, hold: this.mouse[1] }
+    const held = !!this.pilot.through && !this.pilot.at
+    const i: Input = { x: playing && !held ? +this.down('right') - +this.down('left') : 0, z: playing && !held ? +this.down('forward') - +this.down('back') : 0, jump: playing && !held && this.down('jump'), sneak: playing && this.crouchOn, hold: this.mouse[1] }
     if (ed.on) { const up = playing ? +(this.keys.has('KeyE') || this.down('jump')) - +(this.keys.has('KeyQ') || this.down('crouch')) : 0; P.ghost(dt, i, up, this.editor.speed * (this.sprintOn ? 2.5 : 1)); if (!i.z && !i.x) this.sprintOn = false; return }
     if (i.z <= 0 && !P.flying && !this.down('sprint')) this.sprintOn = false // with the key still down, sprinting starts as soon as you move
     if (!K.toggleSprint && !this.down('sprint') && !this.down('forward')) this.sprintOn = false
@@ -1258,7 +1269,7 @@ export class Game {
     if (this.dead) return
     if (this.ready) { this.keep(true); void this.autoThumb() }
     this.dead = true; cancelAnimationFrame(this.raf); this.off.forEach((f) => f()); this.unlock(); void this.session.leave().catch(() => {})
-    this.map.dispose(); this.arms.dispose(); this.gadgets.dispose(); this.trails.dispose(); this.bilge.dispose(); this.workshop.dispose(); this.motion.dispose(); this.editor.dispose(); this.survive.dispose(); this.cast.dispose(); this.hand.dispose(); this.stream.stop(); this.worker.terminate(); this.r.dispose(); sound.quiet()
+    this.map.dispose(); this.arms.dispose(); this.gadgets.dispose(); this.screens.dispose(); this.trails.dispose(); this.bilge.dispose(); this.workshop.dispose(); this.motion.dispose(); this.editor.dispose(); this.survive.dispose(); this.cast.dispose(); this.hand.dispose(); this.stream.stop(); this.worker.terminate(); this.r.dispose(); sound.quiet()
     if (!guest) void rpc('bb_pulse', { p_game: null }).catch(() => {})
     resetHud()
   }

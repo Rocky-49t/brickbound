@@ -92,6 +92,7 @@ const SHAPES: Record<string, () => Shape> = {
   roller: () => { const o = shape(); drum(o, 6.4, -3, 3, DARK, M, 16); drum(o, 4.2, -3.3, 3.3, STEEL, M, 12); drum(o, 1.6, -3.8, 3.8, BRASS, M, 8); return ring(o, 6, 2, 3.8, 1, -3.5, 3.5, DARK, M) },
   link: () => boxes(shape(), [[-3.6, 0, -1.8, 3.6, 0.9, 1.8, '#3a3f47', M], [-3.6, 0.9, -0.5, 3.6, 1.7, 0.5, '#565e69', M]]),
   rail: () => { const o = shape(); drum(o, 5, -1, 1, STEEL, M, 16); drum(o, 5.8, 0.6, 1.2, STEEL, M, 16); drum(o, 1.4, -1.5, 1.6, DARK, M, 8); return ring(o, 4, 1.4, 4.6, 0.9, -1.2, 1.3, DARK, M) },
+  dish: () => boxes(shape(), [[-7, -3, -0.5, 7, 5, 0.6, '#c2cbd3'], ...[-5, -1, 3].flatMap((x) => [[x, -2, 0.55, x + 2.6, 0, 0.75, '#59616c'], [x, 1, 0.55, x + 2.6, 3.6, 0.75, '#59616c']] as [number, number, number, number, number, number, string][]), [-8, -2.4, 0.4, -6.6, 4.4, 1.6, '#aab4be'], [6.6, -2.4, 0.4, 8, 4.4, 1.6, '#aab4be'], [-1, -4, -2, 1, 1, -0.5, '#3a4149'], [-1.2, -0.4, 0.8, 1.2, 1.6, 3.8, '#e0564f']]),
   collar: () => { const o = shape(); drum(o, 3.1, -5.5, -3.5, BRASS, M, 8); drum(o, 3.1, 3.5, 5.5, BRASS, M, 8); return ring(o, 4, 2.8, 3.8, 1, -5, 5, STEEL, M) },
   cog: () => { const o = shape(); drum(o, 4.2, -0.6, 0.6, BRASS, M, 14); ring(o, 10, 4, 5.3, 1.3, -0.6, 0.6, BRASS, M); drum(o, 1.5, -1, 1, DARK, M, 8); return ring(o, 5, 2, 3.4, 0.9, -0.8, 0.8, '#8d6f34', M) },
   handle: () => boxes(shape(), [[-1, 1, -7, 1, 3, 1, WOOD], [-1, 3, -7, 1, 8, -5, WOOD]]),
@@ -164,7 +165,7 @@ export const upTo = (d: V3): Quat => { const c = cross(Y, d), l = len(c); if (l 
 /** Which strokes of a figure are lit: top, upper right, lower right, bottom, lower left, upper left, middle. */
 const SEVEN: Record<string, number[]> = { 0: [0, 1, 2, 3, 4, 5], 1: [1, 2], 2: [0, 1, 6, 4, 3], 3: [0, 1, 6, 2, 3], 4: [5, 6, 1, 2], 5: [0, 5, 6, 2, 3], 6: [0, 5, 4, 3, 2, 6], 7: [0, 1, 2], 8: [0, 1, 2, 3, 4, 5, 6], 9: [6, 5, 0, 1, 2, 3], '-': [6] }
 const TREAD = (c: { track?: unknown; look?: unknown } | undefined) => (c?.track ? 'roller' : c?.look === 'spoke' ? 'spoke' : c?.look === 'wood' ? 'cart' : 'tire')
-const SEEN = 52, ROUND = new Set(['gun_mount', 'breech', 'hardpoint', 'shell', 'shaft', 'gearbox', 'crank', 'crusher', 'saw', 'mixer', 'press', 'drill_head', 'steam_engine', 'combustion_engine', 'motor', 'generator', 'winch', 'gauge', 'piston', 'slider', 'burner', 'headlight', 'rail_truck', 'hinge'])
+const SEEN = 52, ROUND = new Set(['radar', 'gun_mount', 'breech', 'hardpoint', 'shell', 'shaft', 'gearbox', 'crank', 'crusher', 'saw', 'mixer', 'press', 'drill_head', 'steam_engine', 'combustion_engine', 'motor', 'generator', 'winch', 'gauge', 'piston', 'slider', 'burner', 'headlight', 'rail_truck', 'hinge'])
 interface Spot { k: number; key: string; s: number; r: Rig | null; p: V3; a: number; at: number; lit: [number, number]; d: number }
 
 /** A gun as large as it is on a mount. */
@@ -250,6 +251,7 @@ export class Gadgets {
       case 'shaft': if (s.a) this.put('collar', mid, qmul(along(Y, a), Z90), lit); break
       case 'gearbox': for (const [ax, t] of [[X, NOTURN], [Y, Z90], [[0, 0, 1] as V3, Y90]] as [V3, Quat][]) this.put('collar', mid, qmul(qmul(q, about(ax, a)), t), lit, 1.42, 1.05, 1.05); break
       case 'crank': this.put('handle', at(8, 8, 8), along(Y, a), lit); break
+      case 'radar': { if (W.scopes.live(s.k)) s.at += dt * 2.4; this.put('dish', at(8, 11.5, 8), along(Y, s.at), lit); break }
       case 'crusher': this.put('roll', at(8, 11.5, 5.5), along(X, a), lit); this.put('roll', at(8, 11.5, 10.5), along(X, -a + 0.4), lit); break
       case 'saw': this.put('blade', at(8, 9.4, 8), along(X, a * 2.2), lit); break
       case 'mixer': this.put('cog', at(8, 14, 8), qmul(along(Y, a), Z90), lit); break

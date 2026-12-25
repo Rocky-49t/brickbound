@@ -13,11 +13,12 @@
   import Item from './Item.svelte'
   let { game }: { game: Game } = $props()
   const M = hud.machine!, W = game.workshop, form = FORMS[M.key], page = pageFor(M.key), block = byKey.get(M.key)!
-  let c = $state<Cfg>({ ...W.cfg(M.k) }), v = $state.raw<View>(W.about(M.k)), j = $state.raw<Survey | null>(null), why = $state(''), name = $state(''), cables = $state(false)
+  let c = $state<Cfg>({ ...(M.key === 'screen' ? game.screens.cfg(game.screens.joined(M.k).cells) : W.cfg(M.k)) }), v = $state.raw<View>(W.about(M.k)), j = $state.raw<Survey | null>(null), why = $state(''), name = $state(''), cables = $state(false)
   const rig = $derived.by(() => { void v; return W.rig(M.k) }), helm = M.key === 'helm', lost = $derived.by(() => { void v; return rig ? W.plans.lost(rig) : 0 })
   const look = () => { v = W.about(M.k); if (helm) { why = W.rig(M.k) ? '' : W.trouble(M.k); j = why ? null : W.judge(M.k) } }
   look(); name = W.rig(M.k)?.name ?? ''
   $effect(() => { const t = setInterval(() => { if (game.session.world.get(M.x, M.y, M.z) >> 6 !== block.id) return game.resume(); look() }, 250); return () => clearInterval(t) })
+  const eyes = $derived.by(() => { void v; if (M.key !== 'screen') return []; const l = game.screens.joined(M.k).cells; return game.screens.mode(l) === 'cam' ? game.screens.sources('camera', l) : [] })
   const set = (id: string, x: unknown) => { c = { ...c, [id]: x }; W.save(M.k, { [id]: x }) }
   const num = (f: Field & { type: 'num' }) => Number(c[f.id] ?? (typeof f.def === 'function' ? f.def(c) : f.def))
   const typed = (f: { id: string; min: number; max: number }, t: string) => { const n = Number(t); if (t.trim() && Number.isFinite(n)) set(f.id, Math.max(f.min, Math.min(f.max, n))) }
@@ -75,6 +76,7 @@
         {:else if f.type === 'text'}<label class="f"><span>{f.name}</span><input value={String(c[f.id] ?? f.def)} maxlength={f.most ?? 40} placeholder={f.hint ?? ''} onchange={(e) => set(f.id, e.currentTarget.value.trim() || undefined)} /></label>{/if}
       {/if}{/each}
     {/if}
+    {#if M.key === 'camera' || (M.key === 'screen' && eyes.length)}<button class="btn main" style="justify-self:start" onclick={() => { game.resume(); game.pilot.peer(M.key === 'camera' ? M.k : eyes[0]) }}>Look through {M.key === 'camera' ? 'it' : 'the camera'}</button>{/if}
     {#if v.lines.length && !helm}<dl class="now num">{#each v.lines as l}<div><dt>{l.name}</dt><dd>{l.value}{#if l.part !== undefined}<i class="bar"><u class:low={l.part < 0.6} style="width:{l.part * 100}%"></u></i>{/if}</dd></div>{/each}</dl>{/if}
     {#if ports.length}<button class="btn small more" aria-expanded={cables} onclick={() => (cables = !cables)}>{cables ? 'Hide cables' : 'Choose cables'}</button>
       {#if cables}<div class="ports">{#each ports as [q, t]}<div class="f"><span>{t}</span><span class="row" style="flex-wrap:nowrap"><select aria-label="Side for {t}" value={String(P[q]?.[0] ?? -1)} onchange={(e) => port(q, 0, +e.currentTarget.value)}><option value="-1">Any side</option>{#each SIDES as s, i}<option value={String(i)}>{s}</option>{/each}</select><select aria-label="Color for {t}" value={String(P[q]?.[1] ?? -1)} onchange={(e) => port(q, 1, +e.currentTarget.value)}><option value="-1">Any color</option>{#each CLOTH as [k, n], i}<option value={String(i)}>{n ?? k}</option>{/each}</select></span></div>{/each}<p class="dim small">Links made with the Link Tool work without this.</p></div>{/if}{/if}
