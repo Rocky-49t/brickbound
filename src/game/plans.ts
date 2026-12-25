@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { boxesOf, connectMask, defOf, DIR6, OPAQUE } from '../content/blocks'
+import { B, boxesOf, connectMask, defOf, DIR6, FLUID, OPAQUE } from '../content/blocks'
 import { tileColor } from '../content/textures'
 import { isBits, mainOf, readFine } from '../engine/fine'
 import { keyPos, posKey } from '../engine/world'
@@ -13,7 +13,7 @@ import type { Game } from './game'
 import { hud, toast } from './hud.svelte'
 import { soft, type Cell } from './placing'
 
-const SHADE = [0.82, 0.82, 1, 0.6, 0.92, 0.92], QUAD = [[[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]], [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]], [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]], [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]], [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]]]
+const HELM = B.helm >> 6, SHADE = [0.82, 0.82, 1, 0.6, 0.92, 0.92], QUAD = [[[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]], [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]], [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]], [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]], [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]]]
 /** Blocks that are not there yet, drawn pale and see-through. */
 class Ghost {
   mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }))
@@ -177,12 +177,14 @@ export class Plans {
     if (code === 'KeyR') { h.plan = { ...h.plan, turns: ((h.plan.turns ?? 0) + 1) & 3 }; h.clip = clipOf(h.plan)!; h.drawn = -1 } else if (a === 'larger') h.up++; else if (a === 'smaller') h.up--; else return false
     sound.ui('click'); return true
   }
+  /** Where it would stand. What has a helm goes onto the water, everything else through it to the ground, unless one is in the water oneself. */
+  private onto(c: Clip) { const p = this.g.p, b = p.body; return this.g.aim(48, !c.data.some((s) => s !== SKIP && s >> 6 === HELM) || !!FLUID[this.w.get(Math.floor(b.x), Math.floor(p.eye), Math.floor(b.z))]) }
   /** Draws what is held where one looks. */
   private carry() {
-    const h = this.held!, g = this.g, t = g.aim(48, true), at = keyPos(h.k), c = h.clip; if (defOf(this.w.get(...at)).key !== 'blueprint_table') { this.held = null; hud.hold = null; this.clearHeld(); return }
+    const h = this.held!, g = this.g, at = keyPos(h.k), c = h.clip, t = this.onto(c); if (defOf(this.w.get(...at)).key !== 'blueprint_table') { this.held = null; hud.hold = null; this.clearHeld(); return }
     if (h.drawn !== (h.plan.turns ?? 0)) { h.drawn = h.plan.turns ?? 0; const cells: Cell[] = []; let i = 0; const m = new Map(c.meta), bits = new Map<number, string>(); for (let y = 0; y < c.size[1]; y++) for (let z = 0; z < c.size[2]; z++) for (let x = 0; x < c.size[0]; x++, i++) { const s = c.data[i]; if (s === SKIP || !s) continue; cells.push([x, y, z, s]); const b = m.get(i)?.bits; if (b) bits.set(posKey(x, y, z), b) } h.ghost.draw(cells, new Set(), (k) => bits.get(k)) }
     if (t && !this.s.rigs.at(t.x, t.z)) {
-      const n = DIR6[t.dir], under = soft(t.state) ? [0, 0, 0] : n, lo: V3 = [t.x + under[0] - (c.size[0] >> 1), t.y + under[1] - (c.sink ?? 0) + h.up, t.z + under[2] - (c.size[2] >> 1)]
+      const n = DIR6[t.dir], under = soft(t.state) && !FLUID[t.state] ? [0, 0, 0] : n, lo: V3 = [t.x + under[0] - (c.size[0] >> 1), t.y + under[1] - (c.sink ?? 0) + h.up, t.z + under[2] - (c.size[2] >> 1)]
       h.plan = { ...h.plan, at: [lo[0] - at[0], lo[1] - at[1], lo[2] - at[2]] }
     }
     const p = h.plan.at, f = h.ghost.o; h.ghost.mesh.position.set(at[0] + p[0] + f[0], at[1] + p[1] + f[1], at[2] + p[2] + f[2])

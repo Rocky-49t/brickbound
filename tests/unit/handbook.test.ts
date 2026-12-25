@@ -10,7 +10,7 @@ import { ACTIONS } from '../../src/game/settings'
 describe('the handbook', () => {
   it('has a page for each machine, each contraption and each vehicle, with something to try', () => {
     for (const m of ALL_MACHINES) { const p = pageFor(m.key); expect(p, m.key).toBeTruthy(); expect(p!.ex, m.key).toBeTruthy() }
-    for (const a of ASSETS) if (a.group === 'Contraptions' || a.group === 'Working vehicles') { const p = pageOf(a.id); expect(p?.tips?.length, a.id).toBeGreaterThan(0); expect(p!.ex).toBe(a.id) }
+    for (const a of ASSETS) if (['Contraptions', 'Working vehicles', 'Weapons', 'Exhibitions'].includes(a.group)) { const p = pages().find((q) => q.ex === a.id && q.chapter !== 'Start here' && q.chapter !== 'How it works'); expect(p?.tips?.length, a.id).toBeGreaterThan(0); expect(p!.ex).toBe(a.id) }
     for (const e of EXAMPLES) expect(pages().some((p) => p.ex === e.id), e.id).toBe(true)
   })
   it('points only to what there is', () => {

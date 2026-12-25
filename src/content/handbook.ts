@@ -18,7 +18,7 @@ export interface Page {
   part?: string
   see?: string[]
 }
-export const CHAPTERS = ['Start here', 'How it works', 'Parts', 'Contraptions', 'Vehicles'] as const
+export const CHAPTERS = ['Start here', 'How it works', 'Parts', 'Contraptions', 'Vehicles', 'Weapons', 'Exhibitions'] as const
 export type Chapter = (typeof CHAPTERS)[number]
 
 const START: Page[] = [
@@ -147,8 +147,32 @@ const LOOK: Record<string, { icon: string; tips: string[]; see: string[] }> = {
   moon_rocket: { icon: 'jet_engine', tips: ['The jets point down, so it flies like a helicopter without blades.', 'Turn on the lamps underneath and watch the left screen while you land.', 'Its fins are its feet. Set it down on level ground.'], see: ['jet_engine', 'camera', 'screen', 'autopilot'] },
   balloon_with_a_basket: { icon: 'balloon', tips: ['Two cranks between the seats turn the propellers through shafts in the floor.', 'Fly it at night with the light on.'], see: ['balloon', 'burner', 'crank', 'winch'] },
   airship: { icon: 'balloon', tips: ['Eight burners heat the air: more than one could.', 'The mooring rope pulls it down to the ground for people to get on.'], see: ['balloon', 'burner', 'winch'] },
+  automatic_farm: { icon: 'arm', tips: ['The belt runs over the barrels, and each chute lets only its own crop through.', 'The arm for the chickens takes seeds out of the barrel that the fields fill.', 'It is a good place for an Area Keeper: then it grows while you are far away.'], see: ['arm', 'belt', 'chute', 'keeper'] },
+  tree_farm_and_sawmill: { icon: 'saw', tips: ['Only the patches of grass can be planted, so the trees never stand too close.', 'Two sensors decide whether a log goes to the furnace: one on the charcoal, one on the furnace itself.', 'Bone meal in the claw of a fifth arm makes the trees grow faster.'], see: ['arm', 'chute', 'steam_engine', 'saw'] },
+  tank: { icon: 'breech', tips: ['The turret is a Hub, the cannon hangs in a Hinge, and both are set to aim.', 'There are more shells in the box down in the basket. Carry them up to the one at the breech.', 'With nobody in the turret, the driver aims and fires.'], see: ['cannons', 'hub', 'hinge', 'repair'] },
+  armed_off_roader: { icon: 'gun_mount', tips: ['The whole stand turns: gun, shield, light and seat hang together with glue.', 'Hook the gun from the fort in behind it.'], see: ['gun_mount', 'glue', 'coupling'] },
+  rocket_truck: { icon: 'hardpoint', tips: ['Rockets fly in an arc. Look above what you want to hit.', 'The legs are four sliders. An And block and a Delay let no rocket go before they stand.'], see: ['hardpoint', 'shells', 'slider', 'logic'] },
+  fort_cannon_and_towed_gun: { icon: 'breech', tips: ['The belt begins at the chest at the back of the store. What you put in there goes up to the cannon.', 'Point the cannon to the front again after a shot, or the arm cannot reach it.'], see: ['cannons', 'belt', 'arm', 'shells'] },
+  watchtower_turret: { icon: 'targeting', tips: ['The Targeting Block spares you, and everyone you write down in it.', 'The bell rings when it finds something, not all the time: a Pulse block cuts it short.'], see: ['targeting', 'gun_mount', 'sensor'] },
+  missile_battery: { icon: 'radar', tips: ['Fly over it in the Fighter with the lever thrown, and use your flares.', 'Terrain and walls hide you from a radar. Fly low.'], see: ['radar', 'targeting', 'hardpoint', 'shells'] },
+  fighter: { icon: 'gun_mount', tips: ['Guns in the nose shoot where the nose points. Aim ahead of whoever turns.', 'The tone gets steady when the missile sees something hot.', 'The seat goes up only after the canopy says it is open.'], see: ['plane', 'gun_mount', 'hardpoint', 'seat'] },
+  bomber: { icon: 'hardpoint', tips: ['Bombs keep the speed of the plane. Let go before the target is in the middle of the screen.', 'Ten racks, one after the other: each one waits until those before it are empty.', 'Mind the gap in the walkway while the bay is open.'], see: ['plane', 'hardpoint', 'camera', 'logic'] },
+  jet: { icon: 'jet_engine', tips: ['The jets give nothing unless air can get in at the front. Follow the tunnels.', 'It is heavy for its wings. Come in long and flat, and use the air brake.', 'Radar-guided missiles fly farther than those that seek heat, but you must keep your nose on the target.'], see: ['jet_engine', 'plane', 'radar', 'hardpoint'] },
+  transport_helicopter: { icon: 'winch', tips: ['Three engines on the roof turn one large rotor. Take one away, and see what it can still carry.', 'Hover above a car, let the hook down, wait until it holds, and take it along.'], see: ['helicopter', 'winch', 'headlight'] },
+  attack_helicopter: { icon: 'hub', tips: ['It needs two people to be at its best. Alone, the pilot aims the gun.', 'The gunner’s missile goes where the gunner looks, even around a corner.'], see: ['helicopter', 'gun_mount', 'hardpoint', 'camera'] },
+  torpedo_boat: { icon: 'raft', tips: ['Come close, turn away, and leave smoke behind you.', 'A torpedo that follows sound hears nothing of a ship that has stopped its engines.'], see: ['boat', 'hardpoint', 'gun_mount', 'shells'] },
+  warship: { icon: 'breech', tips: ['Three turrets, three gunners: each of them aims for themselves.', 'Shut the doors between the rooms before a fight. A hole then fills only one of them.', 'Each turret has two boxes of shells and powder. The store below deck holds more: carry some up.', 'With battle stations on, the two guns behind the bridge shoot at whatever flies towards you.'], see: ['cannons', 'targeting', 'water', 'sonar', 'hardpoint'] },
+  submarine: { icon: 'ballast', tips: ['Lie still and deep, and others hear nothing of you.', 'The sonar hears engines and propellers. Its ping finds silent ships, too, but everyone hears it.', 'Leave through the airlock with the lever, not through the hatch.'], see: ['submarine', 'sonar', 'ballast', 'arm', 'hardpoint'] },
+  ammunition_works: { icon: 'press', tips: ['Put your own things into the four barrels at the mixers, and iron into the two at the presses.', 'Two machines corner to corner share two barrels. That saves a lot of belts.', 'An And block starts a press only when its barrels are filled and there is room in the crates.'], see: ['press', 'mixer', 'arm', 'belt', 'guns'] },
+  exhibition_on_land: { icon: 'wheel', tips: ['Take the Off-roader over the steps, then try it with the Roadster.', 'Everything in it is in the library on its own as well.'], see: ['car', 'train', 'exhibition_in_the_air'] },
+  exhibition_in_the_air: { icon: 'wing', tips: ['Come back at dusk, when the lights go on.', 'All five planes can start straight ahead, across the runway and the grass behind it.'], see: ['plane', 'helicopter', 'balloon', 'exhibition_in_the_harbor'] },
+  exhibition_in_the_harbor: { icon: 'raft', tips: ['The water below the submarine is deeper than elsewhere: dive there.', 'Go aboard over the jetties.'], see: ['boat', 'water', 'exhibition_works_and_weapons'] },
+  exhibition_works_and_weapons: { icon: 'gear', tips: ['Shoot from the row towards the targets, so that nobody stands in the way.', 'The machines take from the chests beside them. Refill those, and they go on.'], see: ['cannons', 'arm', 'exhibition_on_land'] },
 }
-const presets = (): Page[] => ASSETS.filter((a) => a.group === 'Contraptions' || a.group === 'Working vehicles').map((a) => ({ id: a.id, title: a.name, chapter: a.group === 'Contraptions' ? 'Contraptions' : 'Vehicles', icon: LOOK[a.id]?.icon ?? 'helm', text: [a.text ?? ''], tips: LOOK[a.id]?.tips, see: LOOK[a.id]?.see, ex: a.id }))
+const SHELF: Record<string, Chapter> = { Contraptions: 'Contraptions', 'Working vehicles': 'Vehicles', Weapons: 'Weapons', Exhibitions: 'Exhibitions' }
+/** Pages that something small has already taken the name of. */
+const OTHER: Record<string, string> = { submarine: 'submarine_armed', tank: 'tank_armed' }
+const presets = (): Page[] => ASSETS.filter((a) => a.group in SHELF).map((a) => ({ id: OTHER[a.id] ?? a.id, title: a.name, chapter: SHELF[a.group], icon: LOOK[a.id]?.icon ?? 'helm', text: [a.text ?? ''], tips: LOOK[a.id]?.tips, see: LOOK[a.id]?.see, ex: a.id }))
 
 let all: Page[] | null = null
 export const pages = (): Page[] => (all ??= [...START, ...IDEAS, ...parts(), ...GEAR, ...presets()])

@@ -22,7 +22,7 @@ import { b64, decodeBatch, decodeWorld, diffWorld, encodeBatch, encodeWorld, unb
 import { Link, patience, type Conn } from './transport'
 import { tapFine, useBlock } from './use'
 
-export const PROTOCOL = 5
+export const PROTOCOL = 6
 export const RANK: Record<Role, number> = { visitor: 0, builder: 1, coowner: 2, owner: 3 }
 export const F = { crouch: 1, fly: 2, ground: 4, sprint: 8, editor: 16, hidden: 32, swim: 64, sleep: 128, guard: 256, using: 512, raft: 1024, dead: 2048, glide: 4096, survival: 8192, fire: 16384, chute: 32768 }
 /** `hp` is 0–40, twice the half-hearts shown, so that it fits a byte. */

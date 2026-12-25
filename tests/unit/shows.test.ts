@@ -16,6 +16,6 @@ describe('the exhibitions', () => {
       const sizes = free.map((r) => k.rigs.family(r).reduce((n, f) => n + k.rigs.of(f).n, 0)).sort((a, b) => a - b)
       const want: number[] = []; for (const n of names) { const q = await garage(n); for (const r of [...q.k.rigs].filter((r) => !r.parent && r.kind === 'craft')) want.push(q.k.rigs.family(r).reduce((s, f) => s + q.k.rigs.of(f).n, 0)) }
       expect(sizes.length).toBe(want.length); const sum = (l: number[]) => l.reduce((a, b) => a + b, 0); expect(Math.abs(sum(sizes) - sum(want))).toBeLessThan(sum(want) * 0.02)
-      k.go(3); for (const r of free) { expect(k.rigs.get(r.id), r.name).toBe(r); expect(upright(r), r.name).toBeGreaterThan(0.97); if (r.name !== 'Railway loop') expect(Math.hypot(r.P[0] - P0.get(r.id)![0], r.P[2] - P0.get(r.id)![1]), r.name).toBeLessThan(1.5) } expect(free.some((r) => /^exhibition/i.test(r.name))).toBe(false); expect(k.s.drops.size).toBe(0)
+      k.go(3); for (const r of free) { expect(k.rigs.get(r.id), r.name).toBe(r); expect(upright(r), r.name).toBeGreaterThan(0.97); if (r.name !== 'Railway loop') expect(Math.hypot(r.P[0] - P0.get(r.id)![0], r.P[2] - P0.get(r.id)![1]), r.name).toBeLessThan(1.5) } expect(free.some((r) => /^exhibition/i.test(r.name ?? ''))).toBe(false); expect(k.s.drops.size).toBe(0)
     })
 })

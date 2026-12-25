@@ -78,7 +78,6 @@ export class Workshop {
   cfg(k: number): Cfg { const c = this.s.meta.get(this.whole(k))?.cfg ?? {}, s = this.w.get(...keyPos(k)); return s >> 6 === BELT && formOf(s) ? { ...c, form: String(formOf(s)) } : c }
   /** The breech that counts of the four that close a wide tube. */
   private whole(k: number) { const p = keyPos(k); if (defOf(this.w.get(...p)).key !== 'breech') return k; const b = barrelOf(this.w, ...p); return 'main' in b ? b.main : k }
-  /** Writes settings down. Those that are left at their usual value are not kept. */
   /** All of a belt runs at one speed; how a piece of it leans belongs to the block. */
   private saveBelt(k: number, c: Cfg) {
     if ('form' in c) { const p = keyPos(k), s = this.w.get(...p), b = new BatchBuilder(this.w); b.set(...p, (s & ~12) | (Number(c.form ?? 0) << 2)); this.g.commit(b.build(this.w), 'turn') }
@@ -89,6 +88,7 @@ export class Workshop {
     const cells = this.g.screens.joined(k).cells, n: Cfg = { ...this.g.screens.cfg(cells) }; for (const [q, v] of Object.entries(c)) if (v === undefined || v === '') delete n[q]; else n[q] = v
     this.g.commit(new Map(), 'settings', cells.map((q) => { const { cfg: _, ...rest } = this.s.meta.get(q) ?? {}; return [q, Object.keys(n).length ? { ...rest, cfg: n } : Object.keys(rest).length ? rest : null] }))
   }
+  /** Writes settings down. Those that are left at their usual value are not kept. */
   save(k: number, c: Cfg) {
     k = this.whole(k); if (defOf(this.w.get(...keyPos(k))).key === 'screen') return this.saveScreens(k, c); if (this.w.get(...keyPos(k)) >> 6 === BELT) return this.saveBelt(k, c)
     const m = this.s.meta.get(k), n: Cfg = { ...m?.cfg }; for (const [q, v] of Object.entries(c)) if (v === undefined || v === '') delete n[q]; else n[q] = v
