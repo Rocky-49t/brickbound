@@ -266,7 +266,7 @@ export class Signals {
       case 'light': { const l = s.lightAt(...p), sky = (l >> 4) / 15, day = Math.max(0.12, Math.min(1, 1.5 - Math.abs(hourOf(s.env) - 12.5) / 6)); return from(Math.round(Math.max(sky * day, (l & 15) / 15) * 100), 50) }
       case 'dark': { const h = hourOf(s.env); return yes(h < 6.2 || h > 18.8, h) }
       case 'weather': return yes(s.env.weather !== 'clear', s.env.weather === 'clear' ? 0 : 100)
-      case 'water': { const n = root ? this.aboard(root.id) : 0; return root ? yes(n >= 1, n) : yes(DIR6.some(([i, j, l]) => defOf(this.w.get(p[0] + i, p[1] + j, p[2] + l)).key === 'water'), 100) }
+      case 'water': { const n = root ? this.aboard(root.id, p) : 0; return root ? yes(n >= 1, n) : yes(DIR6.some(([i, j, l]) => defOf(this.w.get(p[0] + i, p[1] + j, p[2] + l)).key === 'water'), 100) }
       case 'speed': return from(root ? Math.hypot(...root.v) : 0, 10)
       case 'height': return from(at[1] - 62, 20)
       case 'tilt': return from(root ? (Math.acos(Math.max(-1, Math.min(1, spin(root.O, [0, 1, 0])[1]))) * 180) / Math.PI : 0, 20)
@@ -276,7 +276,7 @@ export class Signals {
     return 0
   }
   /** Filled in by whoever knows: water inside a hull, and how full something is. */
-  aboard: (id: number) => number = () => 0
+  aboard: (id: number, at: readonly number[]) => number = () => 0
   fill: (x: number, y: number, z: number) => number = () => 0
   private ray(o: [number, number, number], d: [number, number, number], max: number, own: [number, number, number]) {
     let best = max; const skip = (q: number) => !SOLID[q], h = raycast(this.w, ...o, ...d, max, skip); if (h && !(h.x === own[0] && h.y === own[1] && h.z === own[2])) best = h.dist

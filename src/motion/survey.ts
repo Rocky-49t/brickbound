@@ -51,7 +51,7 @@ export function survey(w: World, meta: MetaMap, rigs: Rigs, r: Rig, drive?: Driv
   // ---- power
   const eng = d.engines.map((e) => defOf(w.get(...keyPos(e.k))).key), give = eng.reduce((a, k) => a + (GIVES[k] ?? 0), 0), was = d.ctl; d.ctl = { gas: 1, steer: 0, up: 1, brake: 0, roll: 0, aim: null, driver: true }; d.demand(); const need = [...d.wants.values()].reduce((a, v) => a + v, 0); d.ctl = was; if (drive) d.demand()
   const wheels = d.wheels.length, rotors = d.props.filter((p) => p.kind === 'rotor'), props = d.props.filter((p) => p.kind !== 'rotor' && p.kind !== 'tail'), wings = d.wings.length, hull = d.hull, jets = d.jets.filter((j) => !j.up && dot(j.axis, d.fwd) > 0.5).length, lifts = d.jets.filter((j) => j.up).length, ahead = props.length || jets
-  const kind: Drive['kind'] = d.hovers || (rotors.length && hull.hot <= 8 && !(wings >= 4 && ahead)) ? 'heli' : wings >= 4 && ahead ? 'air' : hull.hot > 8 ? 'ship' : wheels ? 'land' : ahead || hull.rooms.length ? 'water' : 'none'
+  const kind: Drive['kind'] = d.hovers || (rotors.length && hull.hot <= 8 && !(wings >= 4 && ahead)) ? 'heli' : wings >= 4 && ahead && !d.tanks.length ? 'air' : hull.hot > 8 ? 'ship' : wheels ? 'land' : ahead || hull.rooms.length ? 'water' : 'none'
   // ---- floating: how high the water would stand, lying level
   let deep: number | null = null, line: Survey['line'] = null; const y0 = C.box[1], H = C.box[4] - C.box[1]
   if (hull.bulkN) {

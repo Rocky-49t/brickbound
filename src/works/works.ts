@@ -1,6 +1,7 @@
 import { B, blocks, chestTwin, defOf, DIR6, FLUID, SOLID, variantOf } from '../content/blocks'
 import { BatchBuilder, inYard, keyPos, posKey, type Batch } from '../engine/world'
 import { Drive, LIFT, REST, type Ctl } from '../motion/drive'
+import { waterAt } from '../motion/hull'
 import { floorAt } from '../motion/land'
 import { Arms } from '../weapons/arms'
 import { follow } from '../motion/rails'
@@ -81,7 +82,7 @@ export class Works {
     this.signals = new Signals(this.s); this.movers = new Movers(this.s); this.shop = new Shop(this.s, this); this.arms = new Arms(this.s, this); this.hands = new Hands(this.s, this); this.arms.marks = (r, at) => this.scopes.marks(r, at); const g = this.signals, m = this.movers
     this.finds.seen.push((k, id) => { if (PRESSED[id]) this.pressed(k) })
     g.onValue = (k, key, v) => { if (MOVERS.has(key)) m.value(k, key, v); this.shop?.value(k, key, v) }
-    g.aboard = (id) => this.s.rigs.get(id)?.live.wet ?? 0; g.fill = (x, y, z) => this.fill(x, y, z)
+    g.aboard = (id, at) => { const r = this.s.rigs.get(id); return !r ? 0 : r.live.wet < 0.01 ? 0 : this.drives.get(id)?.hull.waterAt(at[0], at[1], at[2]) ?? r.live.wet }; g.fill = (x, y, z) => this.fill(x, y, z)
     const said = new Map<number, string>()
     m.say = (k, o) => { const t = Object.values(o).join(); if (said.get(k) === t) return; said.set(k, t); g.give(k, o.end ?? 0, o) }
     m.drive = (k) => { const v = g.vals.get(k); if (v !== undefined) return null; const t = this.power.turn(k); if (Math.abs(t) > 0.01) return t; const w = this.mill(k); return w > 0 ? clamp(0.12 + w / 300, 0, 0.35) : 0 }
@@ -185,15 +186,15 @@ export class Works {
     for (const r of R) {
       if (r.parent || r.kind === 'part' || !R.of(r).n) continue
       const m = r.middle(), own = S.mine(r); if (!own && !S.hosting && Math.hypot(m[0] - e[0], m[2] - e[2]) > 260 + r.radius) continue
-      const d = this.drive(r), L = r.live; d.scan(); d.towed = !!r.towed && !!R.get(r.towed)?.live.driver; d.gale = S.env.weather === 'clear' ? 1 : 1.4
-      if (own && !this.mine.has(r.id)) { this.mine.add(r.id); d.hull.fill(L.wet, r); d.take(L.heat) } else if (!own) this.mine.delete(r.id)
+      const d = this.drive(r), L = r.live, sea = (x: number, z: number) => waterAt(S.world, x, z, m[1], Math.ceil(r.radius) + 3, Math.ceil(r.radius) + 3); d.scan(); d.towed = !!r.towed && !!R.get(r.towed)?.live.driver; d.gale = S.env.weather === 'clear' ? 1 : 1.4
+      if (own && !this.mine.has(r.id)) { this.mine.add(r.id); d.hull.fill(L.wet, r, sea); d.take(L.heat) } else if (!own) this.mine.delete(r.id)
       if (own) {
         const by = r.towed ? R.get(r.towed) : undefined; d.ctl = by ? { ...REST, steer: follows(d, by, this.drives.get(by.id)?.fwd ?? [0, 0, -1]), brake: by.live.driver ? Math.max(0, by.live.brake) : 1 } : r.owner === S.pid && r.owner ? S.ctl : { ...REST }
         const A = r.cfg.auto as Auto | undefined; if (A?.on && !by) d.ctl = this.steers(r, d, A, dt); else this.autos.delete(r.id)
         // Signals at the helm steer it, with or without somebody in it. One that is off leaves it to the driver.
         const h = d.helm; if (h) { const c0 = d.ctl.driver, at = (q: string) => { const v = this.val(h.k + HELM[q]); return v === 0 && c0 ? undefined : v }, g = at('gas'), st = at('steer'), li = at('lift'), br = at('brake'); if (g !== undefined || st !== undefined || li !== undefined || br !== undefined) { const c = d.ctl; d.ctl = { ...c, driver: c.driver || g !== undefined, gas: g !== undefined ? g / 100 : c.gas, steer: st !== undefined ? st / 100 : c.steer, up: li !== undefined ? li / 100 : c.up, brake: br !== undefined ? Math.max(0, br / 100) : c.driver ? c.brake : 0 } } }
         const c = d.ctl; L.gas = c.gas; L.steer = c.steer; L.up = c.up; L.brake = c.brake; L.driver = c.driver; L.roll = d.cmd[1]; L.pitch = d.cmd[0]; L.yaw = d.cmd[2]; L.heat = d.heat; L.wet = d.hull.water
-      } else { d.ctl = { gas: L.gas, steer: L.steer, up: L.up, roll: 0, brake: L.brake, aim: null, driver: L.driver }; d.heat = L.heat; if (Math.abs(d.hull.water - L.wet) > 0.4) d.hull.fill(L.wet, r) }
+      } else { d.ctl = { gas: L.gas, steer: L.steer, up: L.up, roll: 0, brake: L.brake, aim: null, driver: L.driver }; d.heat = L.heat; if (Math.abs(d.hull.water - L.wet) > 0.4) d.hull.fill(L.wet, r, sea) }
       if (S.hosting && d.helm) this.told(r, d.helm.k)
       d.demand(); if (this.signals && L.driver && d.wants.size) this.crew(d)
       if (!own || r.still >= 1.5) this.guess(d, dt, Math.hypot(m[0] - e[0], m[1] - e[1], m[2] - e[2]) < 90)

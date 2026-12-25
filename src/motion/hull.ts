@@ -9,7 +9,7 @@ import { volumeOf, WATER } from './weights'
 const THIN = new Set(['fence', 'gate', 'ladder', 'chain', 'cable', 'track', 'flat', 'sign', 'flag', 'torch', 'lever', 'button', 'candle', 'seat', 'flap', 'cross', 'tall', 'crop', 'layer', 'rocks', 'fire', 'text', 'pot', 'smalllamp', 'bed', 'bed2', 'campfire', 'cactus'])
 const LEAKY = new Set(['grate', 'cage', 'web', 'sponge']), SHUT = new Set(['door', 'door1', 'trapdoor', 'trapdoor1'])
 /** Machines that fill their cell well enough to keep water out. */
-const STOUT = new Set(['cable_bundle', 'piston', 'slider', 'hub', 'steam_engine', 'gearbox', 'tank', 'crusher', 'press', 'mixer', 'refinery', 'saw', 'breech', 'ballast', 'weapon_bench'])
+const STOUT = new Set(['cable_bundle', 'piston', 'slider', 'hub', 'steam_engine', 'gearbox', 'tank', 'crusher', 'press', 'mixer', 'refinery', 'saw', 'breech', 'ballast', 'weapon_bench', 'sonar', 'hardpoint'])
 const TIGHT = new Int8Array(65536).fill(-1)
 /** Does this block keep water and air on their side? Doors do while they are shut. */
 export function tight(w: World, x: number, y: number, z: number, s: number): boolean {
@@ -130,10 +130,17 @@ export class Hull {
   roomAt(x: number, y: number, z: number) { const [a, b, c] = [x - this.o[0], y - this.o[1], z - this.o[2]]; return a < 0 || b < 0 || c < 0 || a >= this.n[0] || b >= this.n[1] || c >= this.n[2] ? 0 : this.inside.get((b * this.n[2] + c) * this.n[0] + a) ?? 0 }
   /** Is a place, given in the yard, inside and out of the water? */
   dry(x: number, y: number, z: number) { const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z), id = this.roomAt(X, Y, Z); return id > 0 && !this.rooms[id - 1].wet.has(this.key(X, Y, Z)) }
-  /** Puts an amount of water into the rooms, as evenly as they are large. */
-  fill(all: number, r: Rig) { let n = 0; for (const q of this.rooms) n += q.cells.length / 3; for (const q of this.rooms) { q.water = n ? Math.min(q.cells.length / 3, (all * q.cells.length) / 3 / n) : 0; q.wet.clear(); q.level = -1e9; if (q.water >= 0.01) this.drain(q, r, 0, () => -1e9, () => {}, true) } }
+  /** Somebody else knows how much water is aboard. What is new came in through holes below the surface, and what is gone was pumped out of wherever it stood. */
+  fill(all: number, r: Rig, level: (x: number, z: number) => number = () => -1e9) {
+    const room = (q: Room) => q.cells.length / 3 - q.water, o = this.o; let more = all - this.water
+    if (more < 0) { const k = Math.max(0, all / this.water); for (const q of this.rooms) q.water *= k }
+    else for (const l of [this.rooms.filter((q) => { for (let i = 0; i < q.rim.length; i += 3) { const p = r.real(q.rim[i] + o[0], q.rim[i + 1] + o[1], q.rim[i + 2] + o[2]); if (level(p[0], p[2]) - p[1] > 0.02) return true } return false }), this.rooms.filter((q) => q.water > 0.5), this.rooms]) { const n = l.reduce((a, q) => a + room(q), 0), k = n > 0 ? Math.min(1, more / n) : 0; for (const q of l) { const v = room(q) * k; q.water += v; more -= v } if (more < 0.01) break }
+    for (const q of this.rooms) { q.wet.clear(); q.level = -1e9; if (q.water >= 0.01) this.drain(q, r, 0, () => -1e9, () => {}, true) }
+  }
   /** A pump takes water out of the room it stands in, or out of the fullest one if its own is dry. */
   suck(v: number, x: number, y: number, z: number) { const own = this.rooms[this.roomAt(x, y, z) - 1], q = own && own.water > 0.01 ? own : [...this.rooms].sort((a, b) => b.water - a.water)[0]; if (q) q.water = Math.max(0, q.water - v) }
+  /** Water in the room around a place in the yard, or in all of them if it is outside. */
+  waterAt(x: number, y: number, z: number) { const q = this.rooms[this.roomAt(x, y, z) - 1]; return q ? q.water : this.water }
   get water() { let n = 0; for (const r of this.rooms) n += r.water; return n }
 
   /** One step of floating: adds the push of the water, lets it in and out. `level` tells how high water stands at a real place. */

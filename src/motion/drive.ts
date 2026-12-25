@@ -118,7 +118,7 @@ export class Drive {
         this.wheels.push({ ...p, R: 5 / 16, front: dot(d, this.fwd) > 0, left: dot(d, this.side) < 0 ? 1 : -1, steers: 0, drives: p.cfg.drive !== 'no', track: false, rail: true, line: o?.line ?? null, drop: 0, roll: o?.roll ?? 0, angle: o?.angle ?? 0, on: false, slip: 0, ground: 0, at: p.p })
       }
       for (const i of c.list('hub')) {
-        const p = part(r, i), axis = DIR6[c.st[i] & 7] as V3, a = dir(axis), role = p.cfg.role as string | undefined, b = this.bladesOf(r, c.pos(i), axis); if (b) for (const q of b.cells) spun.add(q); if (!b || role === 'aim' || role === 'spin') continue
+        const p = part(r, i), axis = DIR6[c.st[i] & 7] as V3, a = dir(axis), role = p.cfg.role as string | undefined, b = this.bladesOf(r, c.pos(i), axis); if (b) for (const q of b.cells) spun.add(q); if (!b || role === 'aim' || role === 'spin' || ['aim', 'set', 'on'].includes(String(p.cfg.mode))) continue
         const along = Math.abs(dot(a, this.fwd)), across = Math.abs(dot(a, this.side)), d = sub(to(p.p), com)
         if (role === 'wheel' || (!role && across > 0.7 && b.round && dot(d, [0, 1, 0]) <= 0.5 && b.radius >= 1 && !b.blades)) { const o = old.get(p.k); this.wheels.push({ ...p, kid: kid(p.k), R: b.radius, front: dot(d, this.fwd) > 0, left: dot(d, this.side) < 0 ? 1 : -1, steers: 0, drives: true, track: false, drop: o?.drop ?? 0, roll: o?.roll ?? 0, angle: 0, on: false, slip: 0, ground: 0, at: p.p, ...this.rim(b.cells) }); continue }
         if (!b.blades) continue
@@ -176,7 +176,7 @@ export class Drive {
     const up = spin(this.r.O, [0, 1, 0]); for (const w of this.wheels) if (w.kid) { const a = DIR6[this.w.get(...cell(w.p)) & 7] as V3; w.kid.O = qmul(w.kid.O, about(a, -w.roll * (dot(a, this.side) < 0 ? -1 : 1))); w.kid.P = mad(w.kid.P, up, -w.drop) }
   }
   /** What kind of vehicle this is, by what it has. */
-  get kind(): 'land' | 'water' | 'air' | 'heli' | 'ship' | 'none' { return this.hovers ? 'heli' : this.wings.length >= 4 && (this.props.length || this.jets.length) ? 'air' : this.hull.hot > 8 ? 'ship' : this.wheels.length && !this.afloat ? 'land' : this.props.length || this.jets.length || this.hull.rooms.length ? 'water' : this.wheels.length ? 'land' : 'none' }
+  get kind(): 'land' | 'water' | 'air' | 'heli' | 'ship' | 'none' { return this.hovers ? 'heli' : this.wings.length >= 4 && !this.tanks.length && (this.props.length || this.jets.length) ? 'air' : this.hull.hot > 8 ? 'ship' : this.wheels.length && !this.afloat ? 'land' : this.props.length || this.jets.length || this.hull.rooms.length ? 'water' : this.wheels.length ? 'land' : 'none' }
   /** Notes what each part would draw at the present settings. Also run where the vehicle is not moved, so that fuel is counted. */
   demand() {
     const c = this.ctl, W = this.wants; W.clear()
@@ -185,7 +185,7 @@ export class Drive {
     for (const j of this.jets) { const s = this.sig(j.k), a = dot(j.axis, this.fwd); j.want = clamp(s !== undefined ? s : j.up ? (this.hovers ? (c.driver ? Math.max(0.02, this.use) : 0) : Math.max(0, c.up)) : Math.abs(a) > 0.5 ? c.gas * Math.sign(a) : 0, 0, 1) }
     // Two rotors turn against each other, so that the body stays still between them.
     if (this.hovers) { let i = 0; for (const p of this.props) if (p.kind === 'rotor' || p.kind === 'tail') { const s = this.sig(p.k), on = s !== undefined ? Math.abs(s) : c.driver ? 1 : 0; p.want = on * (p.kind === 'rotor' && i++ % 2 ? -1 : 1); if (on > 0.01) W.set(p.k, p.kind === 'tail' ? 8 : thirst(p) * Math.max(0.1, this.use) * on) } }
-    for (const p of this.props) { if (p.kind === 'tail' || (this.hovers && p.kind === 'rotor')) continue; const s = this.sig(p.k), g = s !== undefined ? Math.abs(s) : p.kind === 'rotor' ? 0.5 + c.up * 0.5 : gas; p.want = s ?? (p.kind === 'rotor' ? (c.driver ? 0.6 + c.up * 0.4 : 0) : c.gas); if (g > 0.01 && (p.kind !== 'rotor' || c.driver || s !== undefined)) W.set(p.k, Math.min(200, p.blades * 40) * g) }
+    for (const p of this.props) { if (p.kind === 'tail' || (this.hovers && p.kind === 'rotor')) continue; const s = this.sig(p.k), g = s !== undefined ? Math.abs(s) : p.kind === 'rotor' ? 0.5 + c.up * 0.5 : gas; p.want = s ?? (p.kind === 'rotor' ? (c.driver ? 0.6 + c.up * 0.4 : 0) : c.gas); if (g > 0.01 && (p.kind !== 'rotor' || c.driver || s !== undefined)) W.set(p.k, Math.min(p.kind === 'prop' && p.wet > 0.3 ? 600 : 200, p.blades * 40) * g) }
   }
 
   /** All forces for one step. */

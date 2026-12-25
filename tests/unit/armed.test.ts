@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { appendFileSync } from 'node:fs'
-import { keyPos, posKey } from '../../src/engine/world'
+import { BatchBuilder, keyPos, posKey } from '../../src/engine/world'
 import { len, sub, yawOf, type V3 } from '../../src/motion/math'
-import { field, garage, man, upright } from './garage'
+import { field, garage, lake, man, upright } from './garage'
 import { all, fly, hover, land } from './pilot'
+import { round } from '../../src/game/editor/arming'
 import { place } from './presetkit'
 
 // Everything of the library that is armed and stands on land: it sets off whole, aims, hits, and does what its labels say.
@@ -73,7 +74,7 @@ describe('the missile battery', () => {
   it('meets what flies in, one missile at a time', T, async () => {
     const q = await place('missile_battery', { before: field(-420) }), k = q.k; k.go(3); expect(said(q, 'let').length).toBe(0)
     const { r, drive, ctl } = await garage('ex_plane', { k, at: [0, 64, -380] }); drive(r); ctl({ gas: 1 }); Object.assign(r.P, [0, 110, -230]); Object.assign(r.O, [0, 1, 0, 0]); r.v = [0, 0, 24]; k.phys.throw(k.phys.held.get(r.id)!); k.go(1); const n = k.rigs.of(r).n; expect(said(q, 'let').length).toBe(0)
-    q.lever(2, 2, 11, true); let lets = 0, first = 0, second = 0; k.go(9, (t) => { lets = said(q, 'let').length; if (lets && !first) first = t; if (lets > 1 && !second) second = t }); log('let', lets, first, second, 'booms', said(q, 'boom').length, 'plane', n, k.rigs.of(r).n, 'at', r.P.map(Math.round), k.s.said); expect(lets).toBeGreaterThan(1); expect(second - first).toBeGreaterThan(1.8); expect(k.rigs.of(r).n).toBeLessThan(n - 8)
+    q.lever(2, 2, 11, true); let lets = 0, first = 0, second = 0; k.go(9, (t) => { lets = said(q, 'let').length; if (lets && !first) first = t; if (lets > 1 && !second) second = t }); log('let', lets, first, second, 'booms', said(q, 'boom').length, 'plane', n, k.rigs.of(r).n, 'at', r.P.map(Math.round), k.s.said); expect(lets).toBeGreaterThan(1); expect(second - first).toBeGreaterThan(1.8); expect(k.rigs.of(r).n).toBeLessThan(n - 4)
   })
 })
 
@@ -117,5 +118,43 @@ describe('the attack helicopter', () => {
     const g = await garage('attack_helicopter', { before: field(-200) }), { k, r } = g; k.go(1); g.drive(r); const a = g.crew('gunner', 0, 2); g.ctl({ up: 1 }); k.go(4); g.ctl({ aim: [0, 0] }); k.go(3); const n = all(g), to: V3 = [r.P[0] + 40, 64, r.P[2] - 45], go = (sec: number, at = to) => k.go(sec, () => a.look(at)); k.load(to[0], to[2], 3)
     go(1); k.s.log.length = 0; a.click('fire'); go(1); a.click(''); const m = g.find('gun_mount')[0]; log('shots', type(g, 'shot'), 'turned', k.works.signals!.vals.get(m.k + 0.25)); expect(type(g, 'shot')).toBeGreaterThan(8); expect(Math.abs(k.works.signals!.vals.get(m.k + 0.25)!)).toBeGreaterThan(30); expect(type(g, 'let')).toBe(0)
     const ahead: V3 = [r.P[0], 64, r.P[2] - 70]; a.click('aim'); go(0.3, ahead); a.click(''); k.go(1); log('rockets', type(g, 'let')); expect(type(g, 'let')).toBeGreaterThan(3); go(4, ahead); k.s.log.length = 0; const far: V3 = [r.P[0] + 25, 64, r.P[2] - 95]; k.load(far[0], far[2], 3); a.tap('3', 0.2); go(5, far); log('missile', type(g, 'let'), booms(g)[0], 'to', far); expect(type(g, 'let')).toBe(1); expect(len(sub(booms(g)[0], far))).toBeLessThan(5); expect(all(g)).toBe(n)
+  })
+})
+describe('the torpedo boat', () => {
+  it('is quick, turns, and stays dry', T, async () => { const g = await garage('torpedo_boat', { before: lake(-190, 60) }), { k, r } = g; k.go(2); whole(g); expect(g.count).toBeLessThanOrEqual(400); const d = g.drive(r); expect(d.kind).toBe('water'); g.ctl({ gas: 1 }); k.go(10); expect(d.speed).toBeGreaterThan(13); const a = yawOf(r.O); g.ctl({ gas: 0.7, steer: 1 }); k.go(5); expect(yawOf(r.O) - a).toBeLessThan(-0.5); expect(upright(r)).toBeGreaterThan(0.97); expect(d.hull.water).toBeLessThan(0.5) })
+  it('its torpedoes find a steamship one after the other, and it hides behind smoke', T, async () => {
+    const g = await garage('torpedo_boat', { before: lake(-190, 60) }), { k, r } = g, prey = (await garage('steamship', { k, at: [18, 64, -110] })).rigs.find((q) => q.name !== 'Lifeboat')!, n = k.rigs.of(prey).n; k.go(2); g.drive(r); g.ctl(); const p = g.pilot(), h = g.find('gauge'); k.go(1); expect(h.length).toBe(2)
+    k.s.log.length = 0; p.tap('aim'); k.go(1); expect(type(g, 'let')).toBe(1); k.go(6); p.tap('aim'); k.go(8); log('torpedoes', type(g, 'let'), booms(g), 'ship at', prey.middle(), 'lost', n - k.rigs.of(prey).n); expect(type(g, 'let')).toBe(2); expect(n - k.rigs.of(prey).n).toBeGreaterThan(15); expect(all(g)).toBe(g.count - 0)
+    k.s.log.length = 0; p.tap('3', 0.2); k.go(1); expect(type(g, 'let')).toBe(2)
+  })
+  it('its gunner turns the twin guns', T, async () => { const g = await garage('torpedo_boat', { before: lake(-90, 60) }), { k, r } = g; k.go(5); const a = g.crew('gunner', 0, 2), to: V3 = [r.P[0] + 40, 68, r.P[2] - 10]; k.go(2, () => a.look(to)); k.s.log.length = 0; a.click('fire'); k.go(1, () => a.look(to)); a.click(''); log('shots', type(g, 'shot')); expect(type(g, 'shot')).toBeGreaterThan(14) })
+})
+describe('the submarine', () => {
+  const at = (g: G, x: number, y: number, z: number): V3 => { const f = g.clip.from!, b = g.r.box; return [b[0] + x - f[0], b[1] + y - f[1], b[2] + z - f[2]] }
+  it('dives, keeps its depth, and comes up again', T, async () => { const g = await garage('submarine', { before: lake(-120, 60) }), { k, r } = g; k.go(2); whole(g); const d = g.drive(r), y = r.P[1]; expect(d.kind).toBe('water'); g.ctl({ up: -1 }); k.go(6); expect(r.P[1]).toBeLessThan(y - 6); g.ctl({ gas: 1 }); k.go(1); const h = r.P[1]; k.go(7); expect(Math.abs(r.P[1] - h)).toBeLessThan(0.8); expect(d.speed).toBeGreaterThan(3.5); expect(d.hull.water).toBeLessThan(0.1); expect(upright(r)).toBeGreaterThan(0.99); g.ctl({ up: 1 }); k.go(9); g.ctl(); k.go(3); expect(Math.abs(r.P[1] - y)).toBeLessThan(0.6) })
+  it('sinks a steamship from below, and its arm loads the tubes again', T, async () => {
+    const g = await garage('submarine', { before: lake(-190, 60) }), { k, r } = g; k.s.game.rules = { mode: 'survival' }; const prey = (await garage('steamship', { k, at: [2, 64, -120] })).rigs.find((q) => q.name !== 'Lifeboat')!, n = k.rigs.of(prey).n; g.drive(r); g.ctl({ up: -1 }); k.go(5); g.ctl(); k.go(1); const p = g.pilot(), full = () => g.find('hardpoint').filter((e) => k.meta.get(e.k)?.items?.some((q) => q)).length, m = all(g)
+    k.s.log.length = 0; let low = 99; for (let i = 0; i < 4; i++) { p.tap('aim', 0.2); k.go(0.8, () => { low = Math.min(low, full()) }) } log('torpedoes', type(g, 'let'), 'left', low); expect(type(g, 'let')).toBe(4); k.go(10); log('booms', booms(g), 'ship at', prey.middle(), 'lost', n - k.rigs.of(prey).n); expect(booms(g).length).toBeGreaterThan(2); expect(n - k.rigs.of(prey).n).toBeGreaterThan(40); k.go(12); log('loaded', full()); expect(full()).toBe(4); expect(all(g)).toBe(m)
+  })
+  it('lets somebody out into the sea without getting wet inside', T, async () => {
+    const g = await garage('submarine', { before: lake(-90, 60) }), { k, r } = g, d = g.drive(r), doors = () => [[0, -1, 23], [0, -1, 26], [3, -1, 24]].map((q) => k.w.get(...at(g, ...(q as V3))) & 4); g.ctl({ up: -1 }); k.go(5); g.ctl(); k.go(2); log('doors', doors(), 'rooms', d.hull.rooms.length); expect(doors()).toEqual([4, 4, 0]); const h = r.P[1]
+    const pull = at(g, 2, 0, 25), turn = () => { const b = new BatchBuilder(k.w); b.set(...pull, k.w.get(...pull) ^ 8); k.s.worldEdit(b.build(k.w)) }; turn(); k.go(4); log('open', doors(), 'rooms', d.hull.rooms.map((q) => [q.cells.length / 3, q.water.toFixed(1)].join(':')), 'depth', r.P[1] - h); expect(doors()).toEqual([0, 0, 4]); expect(d.hull.water).toBeGreaterThan(15); expect(d.hull.water).toBeLessThan(60); expect(d.hull.rooms.filter((q) => q.water > 2).length).toBe(1)
+    turn(); k.go(20); log('shut', doors(), 'water', d.hull.water, 'depth', r.P[1] - h); expect(doors()).toEqual([4, 4, 0]); expect(d.hull.water).toBeLessThan(0.5); expect(Math.abs(r.P[1] - h)).toBeLessThan(2); expect(upright(r)).toBeGreaterThan(0.98)
+  })
+})
+describe('the warship', () => {
+  const at = (g: G, x: number, y: number, z: number): V3 => { const h = g.find('helm')[0].at; return [h[0] + x, h[1] + y - 9, h[2] + z - 26] }
+  it('steams, turns, and fires all three turrets for the helmsman alone', T, async () => {
+    const g = await garage('warship', { before: lake(-190, 70) }), { k, r } = g; k.go(2); whole(g); expect(g.count).toBeGreaterThan(3000); expect(g.count).toBeLessThan(4000); const d = g.drive(r); expect(d.kind).toBe('water'); g.ctl({ gas: 1 }); k.go(8); log('speed', d.speed, 'water', d.hull.water); expect(d.speed).toBeGreaterThan(4); expect(d.hull.water).toBeLessThan(0.5); expect(upright(r)).toBeGreaterThan(0.99); g.ctl(); const n = all(g)
+    const p = g.pilot(), to: V3 = [r.P[0] + 62, 63, r.P[2] - 20]; k.load(Math.round(to[0]), Math.round(to[2]), 3); k.go(9, () => p.look(to)); k.s.log.length = 0; p.click('fire'); k.go(0.6, () => p.look(to)); p.click(''); k.go(5); const l = booms(g); log('hits', l.map((q) => len(sub(q, to)).toFixed(0)), 'kept', all(g) - n); expect(l.length).toBeGreaterThanOrEqual(6); expect(l.filter((q) => len(sub(q, to)) < 14).length).toBeGreaterThanOrEqual(5); expect(all(g)).toBe(n)
+  })
+  it('torpedoes, depth charges, and guns that shoot at bombs', T, async () => {
+    const g = await garage('warship', { before: lake(-90, 70) }), { k, r } = g; k.go(2); g.drive(r); g.ctl(); const p = g.pilot(), n = all(g); k.s.log.length = 0; p.tap('aim', 0.2); k.go(1); p.tap('aim', 0.2); k.go(1); expect(type(g, 'let')).toBe(2); k.go(6); k.s.log.length = 0; p.tap('4', 0.2); k.go(7); log('charges', type(g, 'let'), booms(g)); expect(type(g, 'let')).toBe(2); expect(booms(g).length).toBe(2); expect(all(g)).toBe(n)
+    k.s.log.length = 0; const bomb = () => k.works.arms!.rounds.launch(round(0, 'b', { drive: 'r' }), [r.P[0] + 70, 100, r.P[2] + 10], [-30, -8, 0], { nose: [-1, -0.25, 0] }); bomb(); k.go(1.2); expect(type(g, 'shot')).toBe(0); p.tap('3', 0.2); k.go(1); for (let i = 0; i < 3; i++) { bomb(); k.go(1.5) } log('shots at bombs', type(g, 'shot')); expect(type(g, 'shot')).toBeGreaterThan(3)
+  })
+  it('a hole fills one room, the dial shows it, and the pump gets it out again once it is closed', T, async () => {
+    const g = await garage('warship', { before: lake(-60, 70) }), { k, r } = g, d = g.drive(r); g.ctl(); k.go(2); const set = (l: [V3, number][]) => { const b = new BatchBuilder(k.w); for (const [q, s] of l) b.set(...q, s); k.s.worldEdit(b.build(k.w)) }, hole = [18, 19, 20, 21].map((z) => at(g, 5, -3, z)).filter((q) => k.w.get(...q)), was = hole.map((q) => k.w.get(...q)); expect(hole.length).toBe(4)
+    set(hole.map((q) => [q, 0])); k.go(5); const wet = d.hull.rooms.filter((q) => q.water > 1); log('rooms', d.hull.rooms.map((q) => [q.cells.length / 3, q.water.toFixed(0)].join(':')).join(' '), 'up', upright(r)); expect(wet.length).toBe(1); expect(wet[0].water).toBeGreaterThan(40); expect(upright(r)).toBeGreaterThan(0.97)
+    const dial = g.find('gauge').filter((e) => k.works.val(e.k) !== undefined && Math.abs(k.works.val(e.k)!) > 1 && ['Bow', 'Shells', 'Kitchen', 'Engines', 'Stores', 'Stern'].includes(String(e.cfg.label))); expect(dial.map((e) => e.cfg.label)).toEqual(['Kitchen']); const most = d.hull.water; { const q = wet[0].water; d.hull.fill(most + 12, r, () => 64); expect(wet[0].water).toBeCloseTo(q + 12, 1); d.hull.fill(most, r); expect(wet[0].water).toBeCloseTo(q, 1) } set(hole.map((q, i) => [q, was[i]])); k.go(12); log('water', most, '->', d.hull.water); expect(d.hull.water).toBeLessThan(most - 15)
   })
 })

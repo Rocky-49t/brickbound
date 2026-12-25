@@ -74,7 +74,7 @@ export const SENSES: Record<string, { name: string; text: string; range?: boolea
   light: { name: 'Light', text: 'How bright it is.', value: '0 dark to 100 bright' },
   dark: { name: 'Night', text: 'Whether it is dark outside.', value: 'the hour, 0 to 24' },
   weather: { name: 'Rain', text: 'Whether it rains or snows.', value: 'the same' },
-  water: { name: 'Water', text: 'Whether it stands in water. Aboard: water inside the hull.', value: 'blocks of water aboard' },
+  water: { name: 'Water', text: 'Whether it stands in water. Aboard: whether there is water in its room, or anywhere in the hull if it stands outside.', value: 'blocks of water aboard' },
   speed: { name: 'Speed', text: 'How fast the vehicle goes.', value: 'blocks a second' },
   height: { name: 'Height', text: 'How high above sea level it is.', value: 'blocks above the sea' },
   tilt: { name: 'Tilt', text: 'How far the vehicle leans.', value: 'degrees' },

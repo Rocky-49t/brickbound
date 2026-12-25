@@ -6,7 +6,7 @@ import { EXAMPLES } from '../../src/game/editor/examples'
 import { field, garage, lake, upright } from './garage'
 import { place, type Placed } from './presetkit'
 import { ASSETS } from '../../src/game/editor/assets'
-import { BOXES, defOf } from '../../src/content/blocks'
+import { BOXES, defOf, DIR6, ROT_DIR } from '../../src/content/blocks'
 import { itemInfo } from '../../src/game/items'
 import { readShell } from '../../src/weapons/design'
 import { calOf, fitsTube, GUNS, readAmmo, readGun } from '../../src/weapons/guns'
@@ -145,3 +145,4 @@ const far = (p: number[]): [number, number] => [p[0], p[2]]
 const KEY = (k: string) => KEYS.indexOf(k as (typeof KEYS)[number])
 async function garageLike(id: string) { return { q: await ex(id) } }
 void posKey
+it('every screen can be seen from in front', () => { for (const a of ASSETS) if (['Examples', 'Contraptions', 'Working vehicles', 'Weapons'].includes(a.group)) { const c = a.make(0), [X, Y, Z] = c.size, at = (x: number, y: number, z: number) => (x < 0 || y < 0 || z < 0 || x >= X || y >= Y || z >= Z ? 0 : c.data[(y * Z + z) * X + x]); c.data.forEach((s, q) => { if (!s || s === 0xffff || defOf(s).key !== 'screen') return; const x = q % X, z = Math.floor(q / X) % Z, y = Math.floor(q / (X * Z)), f = DIR6[ROT_DIR[s & 3]], t = at(x + f[0], y + f[1], z + f[2]), w = [x, y, z].map((v, i) => v + (c.from?.[i] ?? 0)); expect(t && t !== 0xffff && ['cube', 'pane'].includes(defOf(t).shape) ? defOf(t).key : 'free', `${a.id}: before the screen at ${w}`).toBe('free') }) } })
