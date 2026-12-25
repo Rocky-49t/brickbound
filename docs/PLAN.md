@@ -122,7 +122,7 @@ Horses and wolves can be tamed, and horses ridden. Villagers sleep in beds, and 
 
 - The editor works live with others in the room or alone, and every operation can be undone.
 - **New tools:** replace several blocks with several others, paths and roads that follow the ground, curved lines and arches, biome brushes, gradient fills, and air as a material for carving.
-- **Asset library:** more than 160 built-in models at 1:1 scale: trees, plants, rocks and mountains, houses, shops, roads, towers, street furniture, and vehicles and contraptions that work. They can be rotated, mirrored, recoloured by replacing blocks, and scattered with random rotation and variation.
+- **Asset library:** more than 200 built-in models at 1:1 scale: trees, plants, rocks and mountains, houses, shops, roads, towers, street furniture, and vehicles and contraptions that work. They can be rotated, mirrored, recoloured by replacing blocks, and scattered with random rotation and variation.
 - **Any size:** blocks from a quarter to sixteen times the usual size, a chisel for small pieces, tools that shrink or grow the player, and library models that can be scaled.
 - **Flags** are drawn by players at a loom, from free drawing and stacked patterns. A design is stored in the item itself, so it works in every game.
 - **Joining:** a small piece of the same material, put into a gap that was cut out of a block, becomes part of that block again. Crouching keeps it separate.
@@ -133,7 +133,7 @@ Horses and wolves can be tamed, and horses ridden. Villagers sleep in beds, and 
 
 ## 7. Machines and vehicles
 
-The full plan, with what comes next, is in [`UPDATE-0.2.md`](UPDATE-0.2.md). In short:
+The full plan is in [`UPDATE-0.2.md`](UPDATE-0.2.md). In short:
 
 - **Moving things keep their blocks in the same world.** A strip far outside the reachable land holds them, each in a place of its own, so editing, light, meshes, chests and small blocks work on a vehicle as they do anywhere else. A position and a rotation say where that place appears. Large turning parts are pieces of their own that hang on the vehicle at an exact angle.
 - **Helm.** It collects what is built onto it, up to 4,000 blocks, and leaves natural ground, roads and whatever the Glue Brush has parted. Setting it down turns everything into ordinary blocks again, lined up with the land.
@@ -142,12 +142,25 @@ The full plan, with what comes next, is in [`UPDATE-0.2.md`](UPDATE-0.2.md). In 
 - **Signals** are numbers from −100 to 100 in 20 steps a second. They run through colored cables, bundles, links and radios. One logic block and one sensor have settings in place of many separate blocks. Networks are found once and worked out again only where something changed.
 - **Power** is turning (shafts and gearboxes) or current (cables and batteries). On vehicles of up to 400 blocks everything reaches everything by itself, larger ones need lines and pipes.
 - **Movers** (piston, slider, hinge, hub) carry glued blocks smoothly, along with whoever stands on them, and stop when something is in the way.
-- **Damage:** a hard crash breaks blocks of the vehicle, never the land. What is no longer joined falls off. The wrench remembers what is gone.
+- **Damage:** a hard crash breaks blocks of the vehicle, never the land. What is no longer joined falls off. The wrench remembers what is gone. Hits wear a block down by its toughness and show as cracks before it breaks.
+- **Wheels** count the height of a step from the ground the vehicle stands on. Size 1.75 and up gets over two blocks, smaller ones over one, and whatever is higher is a wall.
+- **Under water and in the air:** ballast tanks trim a closed hull, a hub that points up is a rotor, and jets push the way they face. An autopilot flies routes from the map.
+- **Automation:** things on belts are kept as positions along a line, so hundreds of them cost little. Chutes sort, and one mechanical arm does whatever the tool in it can do. Area Keepers keep some land awake, up to a number the owner sets.
 - **Every library machine is a test:** a program places it, runs it without a screen and checks that it does its job.
 
 ---
 
-## 8. Map and waypoints
+## 8. Weapons
+
+- **General parts instead of a list of weapons.** A breech recognizes the tube of blocks before it: length, width and material give speed, spread and how much powder it can stand. A shell is five choices (size, filling, fuse, drive, guidance), which makes everything from a solid shot to a torpedo. A gun is seven choices, and its look, weight, kick and spread follow from them.
+- **Designs are items.** The choices are written into the item's name, so they stack, trade and save like anything else. An account can keep designs for all its games.
+- **Flight.** Shells and bullets take time to arrive and fall on the way. Everyone moves them by the same rules, and the host alone decides what they hit and what that does.
+- **Turrets** are a gun mount with a targeting block. Rules of the world decide what weapons can hurt and what turrets shoot at. Players are only hurt where players can hurt each other, and blocks only break where explosions break blocks.
+- Names are generic, and no weapon is modeled on a real one.
+
+---
+
+## 9. Map and waypoints
 
 A full-screen map and an optional minimap show the ground you have personally explored. Waypoints are private, can be sent to another player, and appear on the map and compass. The map and player markers are world settings, also available as commands.
 
@@ -155,7 +168,7 @@ A full-screen map and an optional minimap show the ground you have personally ex
 
 Waypoints have a colour of their own, can be hidden without being deleted, and are drawn in the world as points with a name and distance (a setting, on by default). Gravestones add one by themselves; the latest differs from older ones.
 
-## 9. Interface
+## 10. Interface
 
 - **Five styles**, each in dark and light, applied to the site and the in-game interface alike: Pixelated (default), Smooth, Glass, Blueprint and Toybox.
 - The inventory follows the familiar layout: icon tabs in one row, items above, hotbar below, delete slot at the bottom right, and a survival view with armour, avatar and crafting.
@@ -166,19 +179,19 @@ Waypoints have a colour of their own, can be hidden without being deleted, and a
 
 ---
 
-## 10. Rendering
+## 11. Rendering
 
 Low, Medium (default), High and Ultra presets, plus individual switches: shadows, clouds (blocky, layered or soft), bloom, ambient occlusion, light shafts, water quality, saturation, view distance and automatic easing, which measures whether the graphics card or the processor is behind and relieves that one. Every effect can be turned off.
 
 ---
 
-## 11. Two-player test mode
+## 12. Two-player test mode
 
 An admin can open any game as two players at once, side by side or stacked. The second seat is a temporary test player with its own real network connection, so each panel shows exactly what a separate person would see.
 
 ---
 
-## 12. Data and safety
+## 13. Data and safety
 
 - Tables live in a private schema with row-level security. The browser can only call `bb_*` functions, and each one checks who is calling.
 - Accounts are a username and a password. The publishable key in the source is meant to be public; no secret key is ever used by the site.
@@ -188,12 +201,12 @@ An admin can open any game as two players at once, side by side or stacked. The 
 
 The changelog ships with the site. What the admin rewrites on its page is stored in `bb.changelog` and laid over it; only `bb_changelog_save`, which checks for the admin, writes there. `bb_version` tells the site when `setup.sql` has to be run again.
 
-## 13. Quality
+## 14. Quality
 
 - **Unit tests** cover the rules, engine, physics, light, generation, recipes, inventory, editor, save format and scale conversion, and run the real SQL in an in-process Postgres.
 - **Browser tests** play in several real browsers at once: joining, host handover, relay, saving, permissions, controls, survival with two players, creatures, and the site.
 - Every push is type checked, tested and built; only `main` is published.
 
-## 14. Where it could go next
+## 15. Where it could go next
 
-The second half of the machine update comes next: cannons, missiles, helicopters, submarines and automation. After that, an original upgrade system in place of experience levels, texture packs made by players, more creatures and structures, and other dimensions.
+An original upgrade system in place of experience levels, texture packs made by players, more creatures and structures, vehicles tuned for worlds of half-size blocks, and other dimensions.

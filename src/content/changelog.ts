@@ -20,8 +20,63 @@ export function entries(saved: Record<string, any> = {}, base = CHANGELOG): Entr
   }
   return out
 }
-export const VERSION = 'Alpha v0.2'
+export const VERSION = 'Alpha v0.3'
 export const CHANGELOG: Release[] = [
+  {
+    name: 'Brickbound Alpha v0.3', date: 'December 25, 2026',
+    intro: 'The Machine Update, part two. Cannons, guns, helicopters, submarines, missiles, conveyor belts, and a good deal less lag.',
+    parts: [
+      ['Better than in v0.2', [
+        'The ultra-realistic texture pack needs far less memory and work, and no longer stutters while its shaders are being built.',
+        'Planes and other fast vehicles run more smoothly over new land, and large ships are lighter to steer.',
+        'Cars roll over slabs and slopes without slowing down. Off-road wheels take single blocks in their stride and climb two at once. Nothing climbs a wall anymore, or ends up on its roof from trying.',
+        'Crash damage fits the crash: bumps break nothing, and a nosedive tears a plane apart.',
+        'The editor puts boats on the water instead of the sea floor. Blueprints of ships float as well.',
+        'The Handbook\u2019s list scrolls, and blocks that only move no longer crumble.',
+        'The old scenery vehicles in the library have working versions: rowboat, sailing brig, family car, lorry, farm cart, railcar, hot-air balloon, and a rocket that really flies.',
+      ]],
+      ['Cannons and shells', [
+        'Build a tube of blocks, put a Breech at its end, and it is a cannon. Its length, its width and what it is made of decide how far it shoots and how much powder it can take before it bursts.',
+        'The Weapon Workbench puts a shell together from its size, filling, fuse, drive and guidance. That one list makes shots, bombs, rockets, missiles, torpedoes, depth charges, mines, smoke and flares.',
+        'Hardpoints carry them under wings and hulls, and let go at the press of a key.',
+        'Hits leave cracks before a block breaks. Blasts push vehicles, items and people, and fuel tanks can burn.',
+      ]],
+      ['Guns and turrets', [
+        'Guns come from seven choices: action, barrel, stock, magazine, sight, extra and material. Each one changes how the gun looks and how it handles. Seven finished ones are there to start from.',
+        'Bullets take time to arrive and drop on the way. There are four kinds of rounds, each also as piercing, fire and tracer.',
+        'A Gun Mount holds any gun, on a wall or on a vehicle. With a Targeting Block it aims by itself, at what you tell it to.',
+        'Your own shells and guns can be saved and used in every game.',
+      ]],
+      ['New ways to travel', [
+        'Submarines: Ballast Tanks let water in to dive and hold a depth.',
+        'Helicopters: a hub that points up is a rotor. Something has to work against its turning, like a tail rotor.',
+        'Jet Engines push the way they face, or lift when they point up.',
+        'Sails pull in the wind, and whoever sits beside a crank turns it.',
+        'The Autopilot follows a route you draw on the map, or holds height and heading.',
+        'Radar, Sonar and Cameras show on Screens what is around you, and radar guides missiles.',
+      ]],
+      ['Automation', [
+        'Belts carry things you can see, uphill and around corners. Chutes take them out, drop them into chests and machines, and sort them.',
+        'One Mechanical Arm does many jobs: it uses whatever tool you give it, to plant, harvest, mine, load cannons or pack crates.',
+        'Area Keepers keep a farm running while nobody is near. World rules limit how many there can be.',
+      ]],
+      ['Ready to try', [
+        'The library now has 46 working machines. New ones include a tank, a rocket truck, a fighter, a bomber, a jet, two helicopters, a submarine, a warship, a missile battery, an automatic farm and a sawmill.',
+        'Four Exhibitions show all of them side by side: on land, in the air, in the harbor, and the works and weapons.',
+        'The Handbook has new chapters for weapons and exhibitions, and a page for everything new.',
+      ]],
+      ['World rules', [
+        'Weapons can hurt everything, only creatures, or nothing, and so can turrets. Players are only hurt where players can hurt each other.',
+      ]],
+      ['Also', [
+        'Brakes are stronger than the engine, and painted metal is as tough as aluminum.',
+        'A Logic Block set to Stay on counts from when its signal ends.',
+        'A water sensor aboard measures the room it stands in.',
+        'The outline of a blueprint goes away once the vehicle is launched.',
+        'Everyone in a room needs this version. An older tab says so and asks you to refresh it.',
+      ]],
+    ],
+  },
   {
     name: 'Brickbound Alpha v0.2', date: 'December 24, 2026',
     intro: 'The Machine Update, part one. Cars, ships, planes, trains and castle gates, all built from ordinary blocks, and all of them work.',

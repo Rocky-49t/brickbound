@@ -1,6 +1,6 @@
 # Brickbound: the Machine Update (Alpha v0.2 and v0.3)
 
-Alpha v0.2 is built, v0.3 comes next. The [work list](#19-work-list) shows what is done. Numbers for weight, speed, damage or range are starting values; where test drives led to others, the game counts.
+Both releases are built. The [work list](#19-work-list) shows what is done. Numbers for weight, speed, damage or range are starting values; where test drives led to others, the game counts.
 
 **The idea in one sentence:** a handful of general parts (signals, movers, power, a helm) turns anything you build out of ordinary blocks into something that opens, drives, floats, flies or fires.
 
@@ -660,9 +660,9 @@ Raiders and other enemies, new villager jobs, factory ruins, wrecks and other wo
 - [x] T3 Area keepers
 
 **Step 11, finishing v0.3**
-- [ ] Z1 Presets 22 to 38 and the exhibition
-- [ ] Z2 Handbook pages, world rules, sounds, looks
-- [ ] Z3 All checks, changelog, README, design document
+- [x] Z1 Presets 22 to 38 and the exhibition (four of them: land, air, harbor, works and weapons)
+- [x] Z2 Handbook pages, world rules, sounds, looks
+- [x] Z3 All checks, changelog, README, design document
 
 ---
 
