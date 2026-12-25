@@ -6,6 +6,7 @@ import { posKey } from '../../src/engine/world'
 import { about, barrelOf, type Barrel, speedOf } from '../../src/weapons/barrel'
 import { readShell, shellId, shellName, STARTERS } from '../../src/weapons/design'
 import { kit, shop } from './rigkit'
+import { worthOf } from '../../src/weapons/worth'
 
 const log = (...a: unknown[]) => { if (process.env.OUT) appendFileSync(process.env.OUT, a.join(' ') + '\n') }
 type K = Awaited<ReturnType<typeof kit>>
@@ -47,9 +48,15 @@ describe('cannons', () => {
     k.go(0.2); const A = k.works.arms!, b = is(A.tube(posKey(0, 66, 0))); expect(A.load1(b)).toEqual({ id: 'shell:mb.i.n.n', n: 6 })
     k.meta.set(posKey(0, 66, 0), { items: [['shell:ms.i.n.n', 1], null] }); k.go(0.8)
     expect(A.shoot(b, null)).toBe(true); k.go(2); log('solid', wall(30), wall(34), wall(38), about(b, 6).speed); expect(wall(30)).toBeGreaterThan(0); expect(wall(34)).toBeGreaterThan(0); expect(wall(38)).toBeLessThan(2)
-    k.meta.set(posKey(0, 66, 0), { items: [['shell:mb.i.n.n', 1], null] }); const redo = (s: number) => { k.build((p) => { for (let y = 64; y < 72; y++) for (let z = -6; z <= 6; z++) p(30, y, z, s) }) }, hit = (s: number) => { redo(s); A.shoot(b, null); k.go(3); return wall(30) }, wood = hit(B.oak_planks), stone = hit(B.stone), steel = hit(B.steel); log('blast', wood, stone, steel); expect(wood).toBeGreaterThan(stone); expect(stone).toBeGreaterThan(3); expect(steel).toBeLessThan(5)
+    k.meta.set(posKey(0, 66, 0), { items: [['shell:mb.i.n.n', 1], null] }); const put = (s: number) => k.build((p) => { for (let y = 64; y < 72; y++) for (let z = -6; z <= 6; z++) p(30, y, z, s) })
+    // Blasts differ a little from shot to shot, so five of them are compared, each at a new wall.
+    const hit = (s: number) => { let n = 0; for (let i = 0; i < 5; i++) { put(0); put(s); A.shoot(b, null); k.go(3); n += wall(30) / 5 } return n }, wood = hit(B.oak_planks), stone = hit(B.stone), steel = hit(B.steel); log('blast', wood, stone, steel); expect(wood).toBeGreaterThan(stone); expect(stone).toBeGreaterThan(5); expect(steel).toBeLessThan(3)
     const cracks = [...k.meta].filter((e) => e[1].hurt).length; log('cracks', cracks); expect(cracks).toBeGreaterThan(5)
     const c = [...k.meta].find((e) => e[1].hurt)![0]; expect(A.harm.mend(c)).toBeGreaterThan(0); k.go(0.3); expect(k.meta.get(c)?.hurt).toBeUndefined()
+  })
+  test('a new block in the place of a cracked one is whole', async () => {
+    const k = await shop(); k.load(60, 0, 4); k.go(0.1); const H = k.works.arms!.harm, at = posKey(5, 70, 5), put = (s: number) => k.build((p) => p(5, 70, 5, s)), crack = (s: number) => { put(0); put(s); expect(H.strike([5, 70, 5], s, worthOf(s).armor + worthOf(s).hp * 0.6)).toBe(false); expect(H.part(at)).toBeCloseTo(0.6) }
+    crack(B.stone); put(B.stone); expect(H.part(at)).toBeCloseTo(0.6); put(0); put(B.stone); expect(H.part(at)).toBe(0); crack(B.stone); put(B.oak_planks); expect(H.part(at)).toBe(0)
   })
   test('too much powder bursts a wooden tube, a signal fires a steel one', async () => {
     const k = await shop(); k.load(60, 0, 4); tube(k, 0, 66, 0, 5, B.oak_planks); tube(k, 0, 66, 20, 5, B.steel); k.setMeta([[posKey(0, 66, 0), { cfg: { n: 2 } }]]); k.go(0.3)

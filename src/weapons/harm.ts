@@ -1,5 +1,5 @@
 import { BOXES, defOf, FLUID, SOLID } from '../content/blocks'
-import { BatchBuilder, inYard, keyPos, posKey } from '../engine/world'
+import { BatchBuilder, forBatch, inYard, keyPos, posKey, type Batch } from '../engine/world'
 import { len, spin, sub, unspin, type V3 } from '../motion/math'
 import type { Rig } from '../motion/rigs'
 import { probe } from '../motion/ties'
@@ -19,13 +19,16 @@ const own = (m: Meta) => Object.keys(m).length
 
 /** Keeps count of what every block has taken, and does what blasts do. Only the host has one. */
 export class Harm {
-  /** Share of what a block can take that is gone, and when it was last hit. */
-  private worn = new Map<number, { f: number; t: number }>()
+  /** Share of what a block can take that is gone, when it was last hit, and what kind of block it is. */
+  private worn = new Map<number, { f: number; t: number; d: string }>()
   private told = new Set<number>()
   private t = 0; private tellT = 0; private fadeT = 0
   private soon: { t: number; f: () => void }[] = []
   constructor(private s: Session) {}
-  load() { this.worn.clear(); this.told.clear(); this.soon = []; for (const [k, m] of this.s.meta) if (m.hurt && !inYard(keyPos(k)[0])) this.worn.set(k, { f: m.hurt / 10, t: this.t }) }
+  load() { this.worn.clear(); this.told.clear(); this.soon = []; for (const [k, m] of this.s.meta) if (m.hurt && !inYard(keyPos(k)[0])) this.worn.set(k, { f: m.hurt / 10, t: this.t, d: this.kind(k) }) }
+  private kind(k: number) { return defOf(this.s.world.get(...keyPos(k))).key }
+  /** A new block in the place of a worn one is whole. */
+  change(b: Batch) { if (this.worn.size) forBatch(b, (x, y, z, s) => { const k = posKey(x, y, z), q = this.worn.get(k); if (q && q.d !== defOf(s).key) { this.worn.delete(k); this.told.add(k) } }) }
   later(t: number, f: () => void) { if (this.soon.length < 400) this.soon.push({ t: this.t + t, f }) }
   step(dt: number) {
     this.t += dt
@@ -55,7 +58,7 @@ export class Harm {
     const w = worthOf(s), a = pierce ? n : n - w.armor; if (!s || FLUID[s] || a <= 0 || this.never(p, s)) return false
     return this.wear(p, a / w.hp)
   }
-  private wear(p: V3, f: number): boolean { const k = posKey(...p), q = Math.min(1, this.part(k) + f); if (q >= 0.999) { this.worn.delete(k); return true } this.worn.set(k, { f: q, t: this.t }); this.told.add(k); return false }
+  private wear(p: V3, f: number): boolean { const k = posKey(...p), q = Math.min(1, this.part(k) + f); if (q >= 0.999) { this.worn.delete(k); return true } this.worn.set(k, { f: q, t: this.t, d: this.kind(k) }); this.told.add(k); return false }
   /** Makes a cracked block and those around it whole again. */
   mend(k: number): number {
     const [x, y, z] = keyPos(k); let n = 0

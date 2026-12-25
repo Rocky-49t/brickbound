@@ -135,12 +135,13 @@ export class Arms {
   private hung(k: number, i: number, size: number): V3 { return hungAt(this.s, this.works, k, i, size) }
   private hardpoint(k: number, dt: number) {
     const g = this.gun(k), G = this.works.signals!; if (g.t > 0) g.t -= dt; const m = this.s.meta.get(k), l = m?.items ?? [], full = l.some((e) => e && readShell(e[0]))
-    if ((g.look -= dt) <= 0) { g.look = 0.5; if (full !== g.ready) { g.ready = full; G.give(k, full ? 100 : 0, { ready: full ? 100 : 0, empty: full ? 0 : 100 }) } if (!full && g.t <= 0) this.rearm(k) }
+    // That it was filled again it says at once. Racks that fire in turn listen to that: a press that came while it still said empty is for the next one.
+    const fresh = full && !g.ready; if ((g.look -= dt) <= 0 || fresh) { g.look = 0.5; if (full !== g.ready) { g.ready = full; G.give(k, full ? 100 : 0, { ready: full ? 100 : 0, empty: full ? 0 : 100 }) } if (!full && g.t <= 0) this.rearm(k) }
     const v = G.vals.get(k), all = isOn(G.vals.get(k + ALL)), on = isOn(v) || all || this.mounts.wants(k), i = l.findIndex((e) => e && readShell(e[0]))
     const who = v === undefined && G.vals.get(k + ALL) === undefined && i >= 0 ? this.click(k, null, 'aim') : null, go = on || !!who
     if (!go) { g.was = false; g.n = 0; return }
-    if (i < 0) return
-    // One for every press. Held down, or asked for all, they go one after the other.
+    // One for every press. Held down, or asked for all, they go one after the other. What is loaded while it is held down waits its turn as well.
+    if (i < 0 || (fresh && on)) { if (!g.was) { g.was = true; g.n = all ? 0.12 : 0.7 } return }
     if (!g.was) { g.was = true; g.n = all ? 0.12 : 0.7; this.release(k, i, who ?? this.who(k)) } else if ((g.n -= dt) <= 0) { g.n = all ? 0.12 : 0.35; this.release(k, i, who ?? this.who(k)) }
   }
   private last = new Map<number, Slots>()

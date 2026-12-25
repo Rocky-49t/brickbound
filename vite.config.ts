@@ -9,5 +9,6 @@ export default defineConfig(({ mode }) => ({
   worker: { format: 'es' as const },
   build: { target: 'es2022', chunkSizeWarningLimit: 900 },
   server: { port: 5173 },
-  test: { include: ['tests/unit/**/*.test.ts'] },
+  // Many tests drive vehicles for a minute of game time, which takes a few seconds on a slow computer.
+  test: { include: ['tests/unit/**/*.test.ts'], testTimeout: 30000 },
 }))

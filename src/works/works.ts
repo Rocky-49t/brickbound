@@ -111,7 +111,7 @@ export class Works {
   stop() { this.pops = []; if (this.signals) this.heard = new Map(this.signals.vals); this.signals = null; this.movers = null; this.shop = null; this.arms = null; this.hands = null }
   /** After the world was read. */
   load() { this.finds.load(); this.keepers.clear(); this.drafts.clear(); this.scopes.clear(); this.pops = []; if (this.signals) for (const [k, id] of this.finds.at) if (PRESSED[id]) this.pressed(k); this.s.ties.clear(); this.power.clear(); this.drives.clear(); this.mine.clear(); this.mills.clear(); this.near = []; this.nearT = 0; this.movers?.load(); this.signals?.load(); this.shop?.load(); this.arms?.load(); this.hands?.load(); this.poses.clear(); this.belts.load() }
-  change(b: Batch) { this.finds.change(b); this.belts.change(); this.power.change(b); this.signals?.change(b); this.mills.clear() }
+  change(b: Batch) { this.finds.change(b); this.arms?.harm.change(b); this.belts.change(); this.power.change(b); this.signals?.change(b); this.mills.clear() }
   meta(list: [number, Meta | null][]) {
     this.signals?.meta(list)
     for (const [k] of list) if (this.finds.at.has(k)) {
