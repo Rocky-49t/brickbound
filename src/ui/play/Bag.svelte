@@ -12,6 +12,7 @@
   import Makes from './Makes.svelte'
   import Hold from './Hold.svelte'
   import Doll from './Doll.svelte'
+  import { isNuke } from '../../weapons/nuke'
   import Item from './Item.svelte'
   let { game, zoom }: { game: Game; zoom: number } = $props()
   const S = 44, inv = $derived(game.inv)
@@ -74,7 +75,7 @@
   const wear = $derived(over?.slot !== undefined ? hud.slots[over.slot]?.w ?? 0 : 0)
   const facts = $derived.by(() => { const i = info; if (!i) return []; const o: string[] = []; if (i.dmg) o.push(`${i.dmg} attack damage`); if (i.rate && hud.combat) o.push(`${i.rate} attack speed`); if (i.armor) o.push(`${i.armor} armor`); if (i.food) o.push(`Restores ${i.food[0] / 2} hunger`); if (i.dur) o.push(`${i.dur - wear} of ${i.dur} uses left`); return o })
   /** Places in weapons, and what goes there. */
-  const HELD: Record<string, [number, string][]> = { breech: [[1, 'Shell'], [1, 'Blast powder']], hardpoint: [[4, 'One heavy, two medium or four light']], gun_mount: [[1, 'Gun'], [1, 'Ammunition']], arm: [[1, 'Tool, or nothing'], [4, 'What it carries']] }
+  const HELD: Record<string, [number, string][]> = { breech: [[1, 'Shell'], [1, 'Blast powder']], hardpoint: [[4, 'One heavy, two medium or four light, or a single nuclear bomb']], gun_mount: [[1, 'Gun'], [1, 'Ammunition']], arm: [[1, 'Tool, or nothing'], [4, 'What it carries']] }
   const TITLE: Record<string, string> = { self: 'Crafting', table: 'Crafting table', chest: 'Chest', chest2: 'Large chest', barrel: 'Barrel', furnace: 'Furnace', grave: 'Gravestone' }
   const setCat = (c: string) => { over = null; cat = c; top = 0; box.querySelector('.list')?.scrollTo(0, 0) }
 </script>
@@ -99,8 +100,8 @@
             <div class="craft g2">{#each [0, 1, 2, 3] as i}{@render slot(GRID + i)}{/each}</div><span class="arrow"></span>{@render slot(OUT, 'out')}
           {:else if view === 'table'}<div class="craft g3">{#each Array(9) as _, i}{@render slot(GRID + i)}{/each}</div><span class="arrow"></span>{@render slot(OUT, 'out')}
           {:else if view === 'furnace'}<div class="oven">{@render slot(BOX)}<span class="flame" style="--k:{hud.cook.heat ? hud.cook.fire / hud.cook.heat : 0}"><i></i></span>{@render slot(BOX + 1)}</div><span class="arrow" style="--k:{hud.cook.at}"><i></i></span>{@render slot(BOX + 2, 'out')}
-          {:else if view === 'mill'}<div class="craft g2">{#each [0, 1, 2, 3] as i}{@render slot(BOX + i)}{/each}</div><div class="going"><span class="arrow" style="--k:{hud.cook.at}"><i></i></span><span class="power" class:off={hud.cook.fire < 0.02} role="img" aria-label="Power {Math.round(hud.cook.fire * 100)} percent"><i style="width:{hud.cook.fire * 100}%"></i></span><small>{hud.cook.fire < 0.02 ? 'No power' : `Power ${Math.round(hud.cook.fire * 100)}%`}</small></div><div class="craft">{#each [4, 5] as i}{@render slot(BOX + i, 'out')}{/each}</div>
-          {:else if view === 'hold'}<div class="held">{#each HELD[hud.mill] ?? [] as [n, t], i}<span>{#each Array(n) as _, j}{@render slot(BOX + (i ? HELD[hud.mill][0][0] : 0) + j)}{/each}<small>{t}</small></span>{/each}</div>
+          {:else if view === 'mill'}<div class="craft g2">{#each [0, 1, 2, 3] as i}{@render slot(BOX + i)}{/each}</div><div class="going"><span class="arrow" style="--k:{hud.cook.at}"><i></i></span><span class="power" class:off={hud.cook.fire < 0.02} role="img" aria-label="Power {Math.round(hud.cook.fire * 100)} percent"><i style="width:{hud.cook.fire * 100}%"></i></span><small>{hud.mill === 'reactor' ? (hud.cook.fire < 0.02 ? 'Cold' : `At ${Math.round(hud.cook.fire * 100)}% speed`) : hud.cook.fire < 0.02 ? 'No power' : `Power ${Math.round(hud.cook.fire * 100)}%`}</small></div><div class="craft">{#each [4, 5] as i}{@render slot(BOX + i, 'out')}{/each}</div>
+          {:else if view === 'hold'}<div class="held">{#each HELD[hud.mill] ?? [] as [n, t], i}<span>{#each Array(n) as _, j}{@render slot(BOX + (i ? HELD[hud.mill][0][0] : 0) + j)}{/each}<small>{t}</small></span>{/each}{#if hud.mill === 'hardpoint' && [0, 1, 2, 3].some((i) => isNuke(hud.slots[BOX + i]?.id))}<button class="btn main small" onclick={() => { const k = game.boxKey; game.resume(); setTimeout(() => game.nukeAt(k), 180) }}>Set and arm it</button>{/if}</div>
           {:else if view === 'grave'}<div><div class="slots gear">{#each [0, 1, 2, 3] as i}{@render slot(BOX + ARMOR0 + i)}{/each}<span></span>{@render slot(BOX + OFF)}</div><div class="slots">{#each Array(27) as _, i}{@render slot(BOX + i + 9)}{/each}</div><div class="slots hot">{#each Array(9) as _, i}{@render slot(BOX + i)}{/each}</div></div>
           {:else}<div class="slots">{#each Array(view === 'chest2' ? 54 : 27) as _, i}{@render slot(BOX + i)}{/each}</div>{/if}
         </div>

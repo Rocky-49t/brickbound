@@ -4,6 +4,7 @@ import { TIERS } from '../content/survival'
 import { EXAMPLES, flagId, readFlag, SIZES } from '../content/flags'
 import { sprite, SPRITE } from '../content/sprites'
 import { ammoId, ammoName, gunId, gunName, GUNS, gunText, isAmmo, isGun, LOADS, readGun, type Cal } from '../weapons/guns'
+import { isNuke, NUKE_KINDS, nukeId, nukeText, plainNuke, readNuke, YIELDS } from '../weapons/nuke'
 import { isShell, readShell, shellId, shellName, shellText, STACKS, STARTERS } from '../weapons/design'
 
 export interface ToolDef { id: string; name: string; hint: string; icon: string }
@@ -22,7 +23,7 @@ export const TOOLS: ToolDef[] = [
   { id: 'tool:stamp', name: 'Prefab Stamp', hint: 'Right-click to place a saved prefab', icon: 'stamp' },
 ]
 export type ItemCat = Category | 'Materials' | 'Food' | 'Gear' | 'Creatures' | 'Tools'
-export type Kind = 'pick' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'bow' | 'shears' | 'rod' | 'shield' | 'armor' | 'food' | 'bucket' | 'steel' | 'egg' | 'throw' | 'raft' | 'glider' | 'spyglass' | 'seed' | 'meal' | 'dye' | 'saddle' | 'map' | 'hook' | 'chute' | 'handbook' | 'shell' | 'gun'
+export type Kind = 'pick' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'bow' | 'shears' | 'rod' | 'shield' | 'armor' | 'food' | 'bucket' | 'steel' | 'egg' | 'throw' | 'raft' | 'glider' | 'spyglass' | 'seed' | 'meal' | 'dye' | 'saddle' | 'map' | 'hook' | 'chute' | 'handbook' | 'shell' | 'gun' | 'nuke'
 export interface ItemInfo {
   id: string; name: string; cat: ItemCat; max: number
   /** Block this places, or 0. */
@@ -52,6 +53,9 @@ mat('brass_ingot', 'Brass Ingot', 'ingot', 'brass'); mat('aluminum_ingot', 'Alum
 mat('bauxite', 'Bauxite', 'raw', 'bauxite', { hint: 'Smelt it into aluminum' }); mat('sulfur', 'Sulfur', 'powder', 'sulfur', { hint: 'Mix it with coal for blast powder' }); mat('rubber_item', 'Rubber', 'lump', 'black', { hint: 'Right-click kapok logs with shears, or refine oil' })
 for (const [k, n] of [['iron', 'Iron'], ['copper', 'Copper'], ['gold', 'Gold'], ['aluminum', 'Aluminum']]) mat(`${k}_dust`, `${n} Dust`, 'powder', k, { hint: 'A Crusher turns one raw metal into two of these. Smelt them' })
 mat('plate', 'Iron Plate', 'plateitem', 'iron', { hint: 'Made in a Press' }); mat('gear', 'Gear', 'gearitem', 'brass', { hint: 'Made in a Press from brass' }); mat('circuit', 'Circuit', 'circuititem', 'green', { hint: 'Made in a Press from azurite, copper and a plate' }, 'gold')
+mat('raw_uranium', 'Raw Uranium', 'raw', 'uranium', { hint: 'Rare and deep down. A Geiger Counter hears it through the rock. Grind it in a Crusher' }); mat('uranium_dust', 'Uranium Dust', 'powder', 'uranium', { hint: 'A Mixer makes Yellowcake of it, with sulfur' }); mat('yellowcake', 'Yellowcake', 'powder', 'yellowcake', { hint: 'Spin it in a Centrifuge' })
+mat('reactor_uranium', 'Reactor-Grade Uranium', 'ingot', 'uranium', { hint: 'Fuel for a Reactor. Another turn in a Centrifuge makes it Weapons-Grade' }); mat('weapon_uranium', 'Weapons-Grade Uranium', 'gem', 'uranium', { hint: 'For bombs' }); mat('plutonium', 'Plutonium', 'nugget', 'plutonium', { hint: 'Left behind by the fuel of a Reactor' })
+mat('fusion_fuel', 'Fusion Fuel', 'gel', 'sky', { hint: 'A Refinery makes it of water and azurite' }); mat('bomb_core', 'Plutonium Core', 'ball', 'plutonium', { max: 16, hint: 'The heart of a bomb' }); mat('bomb_casing', 'Bomb Casing', 'casingitem', 'iron', { max: 16, hint: 'Holds a bomb together until it must not any more' }, 'gold'); mat('detonator', 'Detonator', 'detonatoritem', 'gray', { max: 16, hint: 'Sets everything off at the very same moment' }, 'red')
 mat('iron_nugget', 'Iron Nugget', 'nugget', 'iron'); mat('gold_nugget', 'Gold Nugget', 'nugget', 'gold')
 mat('diamond', 'Diamond', 'gem', 'diamond'); mat('azurite', 'Azurite', 'gem', 'azurite'); mat('flint', 'Flint', 'flint', 'black')
 mat('clay_ball', 'Clay Ball', 'ball', 'clay'); mat('brick_item', 'Brick', 'brickitem', 'brick'); mat('paper', 'Paper', 'paper', 'white'); mat('book', 'Book', 'book', 'red')
@@ -73,7 +77,7 @@ food('rabbit', 'Raw Rabbit', 'drumstick', 'red', 3, 1.8); food('cooked_rabbit', 
 food('carrot', 'Carrot', 'carrot', 'gold', 3, 3.6, { state: byKey.get('carrots')!.id << 6 }); food('potato', 'Potato', 'potato', 'brown', 1, 0.6, { state: byKey.get('potatoes')!.id << 6 }); food('baked_potato', 'Baked Potato', 'potato', 'gold', 5, 6)
 food('berries', 'Forest Berries', 'berries', 'red', 2, 0.4, { state: byKey.get('berry_bush')!.id << 6 }); food('melon_slice', 'Melon Slice', 'melon', 'red', 2, 1.2); food('cookie', 'Cookie', 'cookie', 'brown', 2, 0.4); food('pumpkin_pie', 'Pumpkin Pie', 'pie', 'gold', 8, 4.8)
 food('mushroom_stew', 'Mushroom Stew', 'stew', 'leather', 6, 7.2, { max: 1, after: 'bowl' }); food('hearty_stew', 'Hearty Stew', 'stew', 'gold', 10, 12, { max: 1, after: 'bowl' }); food('ember_stew', 'Ember Stew', 'stew', 'emberite', 6, 8, { max: 1, after: 'bowl', effect: ['fireproof', 90], hint: 'Fire and lava cannot hurt you for a while' })
-food('trail_mix', 'Trail Mix', 'cookie', 'gold', 4, 7, { effect: ['swift', 20], hint: 'Run faster for a short while' }); food('rotten_flesh', 'Rotten Flesh', 'meat', 'green', 4, 0.8, { effect: ['hunger', 25] })
+food('iodine', 'Iodine Tablets', 'pills', 'white', 0, 0, { max: 16, effect: ['iodine', 120], hint: 'Takes most of the radiation out of you, and keeps more from getting in for two minutes' }); food('trail_mix', 'Trail Mix', 'cookie', 'gold', 4, 7, { effect: ['swift', 20], hint: 'Run faster for a short while' }); food('rotten_flesh', 'Rotten Flesh', 'meat', 'green', 4, 0.8, { effect: ['hunger', 25] })
 
 // Gear ------------------------------------------------------------------------
 const gear = (id: string, name: string, art: string, ramp: string, o: Partial<ItemInfo>, fill?: string) => { sprite(id, art, ramp, fill); add({ id, name, cat: 'Gear', max: 1, ...o }) }
@@ -93,16 +97,17 @@ for (const [t, T] of Object.entries(TIERS)) {
 export const ARMOR: Record<string, { name: string; ramp: string; v: [number, number, number, number]; tough: number; dur: number }> = {
   leather: { name: 'Leather', ramp: 'leather', v: [1, 3, 2, 1], tough: 0, dur: 5 }, copper: { name: 'Copper', ramp: 'copper', v: [2, 4, 3, 1], tough: 0, dur: 11 }, iron: { name: 'Iron', ramp: 'iron', v: [2, 6, 5, 2], tough: 0, dur: 15 },
   gold: { name: 'Golden', ramp: 'gold', v: [2, 5, 3, 1], tough: 0, dur: 7 }, diamond: { name: 'Diamond', ramp: 'diamond', v: [3, 8, 6, 3], tough: 2, dur: 33 }, emberite: { name: 'Emberite', ramp: 'emberite', v: [3, 8, 6, 3], tough: 3, dur: 37 },
+  hazmat: { name: 'Hazmat', ramp: 'yellow', v: [1, 2, 2, 1], tough: 0, dur: 9 },
 }
 export const PIECES = [['helmet', 'Helmet', 11], ['chest', 'Chestplate', 16], ['legs', 'Leggings', 15], ['boots', 'Boots', 13]] as const
-const SOFT = ['Cap', 'Tunic', 'Trousers', 'Boots']
-for (const [m, a] of Object.entries(ARMOR)) PIECES.forEach(([p, n, k], i) => gear(`${m}_${p}`, `${a.name} ${m === 'leather' ? SOFT[i] : n}`, p, a.ramp, { kind: 'armor', slot: i as 0, armor: a.v[i], tough: a.tough, dur: a.dur * k }))
+const SOFT = ['Cap', 'Tunic', 'Trousers', 'Boots'], SUIT = ['Hood', 'Suit', 'Trousers', 'Boots']
+for (const [m, a] of Object.entries(ARMOR)) PIECES.forEach(([p, n, k], i) => gear(`${m}_${p}`, `${a.name} ${m === 'leather' ? SOFT[i] : m === 'hazmat' ? SUIT[i] : n}`, p, a.ramp, { kind: 'armor', slot: i as 0, armor: a.v[i], tough: a.tough, dur: a.dur * k, ...(m === 'hazmat' ? { hint: 'Each piece keeps out a quarter of the radiation' } : {}) }))
 gear('bow', 'Bow', 'bow', 'wood', { kind: 'bow', dur: 384, hint: 'Hold right-click to draw, let go to shoot' }); gear('arrow', 'Arrow', 'arrow', 'black', { max: STACK }); gear('shield', 'Shield', 'shield', 'iron', { kind: 'shield', dur: 336, hint: 'Hold right-click to block' })
 gear('fishing_rod', 'Fishing Rod', 'rod', 'wood', { kind: 'rod', dur: 64, hint: 'Right-click to cast, and again when something bites' }); gear('shears', 'Shears', 'shears', 'iron', { kind: 'shears', dur: 238, hint: 'For sheep, leaves, and the rubber in kapok logs' }); gear('flint_steel', 'Flint and Steel', 'steel', 'iron', { kind: 'steel', dur: 64, hint: 'Sets blocks, creatures and TNT alight' })
 gear('bucket', 'Bucket', 'bucket', 'iron', { kind: 'bucket', max: 16 }); gear('water_bucket', 'Water Bucket', 'bucketfull', 'iron', { kind: 'bucket' }, 'blue'); gear('lava_bucket', 'Lava Bucket', 'bucketfull', 'iron', { kind: 'bucket' }, 'emberite'); gear('milk_bucket', 'Milk Bucket', 'bucketfull', 'iron', { kind: 'food', food: [0, 0], after: 'bucket', effect: ['cure', 0], hint: 'Cures whatever ails you' }, 'white')
 gear('oil_bucket', 'Oil Bucket', 'bucketfull', 'iron', { kind: 'bucket' }, 'oil'); gear('fuel_bucket', 'Fuel Bucket', 'bucketfull', 'iron', { kind: 'bucket', hint: 'Right-click a tank or a combustion engine to fill it' }, 'fuel')
 gear('grappling_hook', 'Grappling Hook', 'hookitem', 'iron', { kind: 'hook', dur: 400, hint: 'Right-click to throw it. Hold jump to pull yourself up the rope, right-click again to let go' }, 'leather'); gear('parachute', 'Parachute', 'chuteitem', 'leather', { kind: 'chute', hint: 'Keep it in the hotbar and press jump while falling to open it' }, 'orange')
-gear('saddle', 'Saddle', 'saddle', 'leather', { kind: 'saddle', hint: 'Put it on a tamed horse to steer it' }); gear('handbook', 'Handbook', 'book', 'azurite', { kind: 'handbook', hint: 'Right-click to read about signals, machines and vehicles' }); gear('old_map', 'Old Map', 'oldmap', 'clay', { kind: 'map', max: 16, hint: 'Right-click to read it. It shows the way to a forgotten place' }, 'azurite')
+gear('geiger_counter', 'Geiger Counter', 'geiger', 'yellow', { hint: 'Clicks near uranium, fallout and reactors: the faster, the closer' }, 'green'); gear('saddle', 'Saddle', 'saddle', 'leather', { kind: 'saddle', hint: 'Put it on a tamed horse to steer it' }); gear('handbook', 'Handbook', 'book', 'azurite', { kind: 'handbook', hint: 'Right-click to read about signals, machines and vehicles' }); gear('old_map', 'Old Map', 'oldmap', 'clay', { kind: 'map', max: 16, hint: 'Right-click to read it. It shows the way to a forgotten place' }, 'azurite')
 for (const [i, [w, n]] of WOODS.entries()) gear(i ? `${w}_raft` : 'raft', `${n} Raft`, 'raft', 'of_' + w, { kind: 'raft', hint: 'Right-click water to launch it, then right-click it to climb aboard' }, SAIL[i])
 gear('glider', 'Cloth Glider', 'glider', 'red', { kind: 'glider', dur: 420, hint: 'Hold it and press jump while falling to glide' }); gear('spyglass', 'Spyglass', 'spyglass', 'gold', { kind: 'spyglass', hint: 'Hold right-click to look into the distance' })
 gear('egg', 'Egg', 'egg', 'white', { kind: 'throw', max: 16 }); gear('snowball', 'Snowball', 'ball', 'white', { kind: 'throw', max: 16 }); gear('charge', 'Blast Charge', 'charge', 'black', { kind: 'throw', max: 16, hint: 'Throw it and stand back. Good for mining' }); gear('blink_shard', 'Blink Shard', 'shard', 'shard', { kind: 'throw', max: 16, hint: 'Takes you to wherever it lands' })
@@ -140,6 +145,15 @@ function shellInfo(id: string): ItemInfo | undefined {
   const s = readShell(id), i: ItemInfo | undefined = s ? { id, name: shellName(s), cat: 'Weapons', max: STACKS[s.size], kind: 'shell', only: 0, hint: shellText(s), state: s.drive === 'n' && s.fill !== 's' ? byKey.get('shell')!.id << 6 : 0 } : undefined
   shells.set(id, i); return i
 }
+/** And bombs that need a whole plane. */
+const nukes = new Map<string, ItemInfo | undefined>()
+function nukeInfo(id: string): ItemInfo | undefined {
+  if (nukes.has(id)) return nukes.get(id)
+  if (nukes.size > 300) nukes.clear()
+  const n = readNuke(id), i: ItemInfo | undefined = n ? { id, name: YIELDS[n.kind].name, cat: 'Weapons', max: 1, kind: 'nuke', only: 0, hint: `${nukeText(n)}. Hang it on a Hardpoint, or set it down`, state: byKey.get('nuke')!.id << 6 } : undefined
+  nukes.set(id, i); return i
+}
+for (const k of NUKE_KINDS) { const i = nukeInfo(nukeId(plainNuke(k)))!; info.set(i.id, i) }
 /** And so do guns. */
 const guns = new Map<string, ItemInfo | undefined>()
 function gunInfo(id: string): ItemInfo | undefined {
@@ -151,7 +165,7 @@ function gunInfo(id: string): ItemInfo | undefined {
 for (const [, g] of GUNS) { const i = gunInfo(gunId(g)); if (i) info.set(i.id, i) }
 for (const c of [0, 1, 2, 3] as Cal[]) for (const [l, , text] of LOADS) add({ id: ammoId(c, l), name: ammoName(c, l), cat: 'Weapons', hint: `${text || 'For guns'}. Keep it with you, and the gun is loaded from it` })
 for (const s of STARTERS) { const i = shellInfo(shellId(s)); if (i) info.set(i.id, i) }
-export const itemInfo = (id: string) => info.get(id) ?? (isShell(id) ? shellInfo(id) : isGun(id) ? gunInfo(id) : undefined) ?? (isFlag(id) ? flags.get(id) ?? flagInfo(id) : isCarved(id) ? carvedInfo(id) : undefined)
+export const itemInfo = (id: string) => info.get(id) ?? (isShell(id) ? shellInfo(id) : isNuke(id) ? nukeInfo(id) : isGun(id) ? gunInfo(id) : undefined) ?? (isFlag(id) ? flags.get(id) ?? flagInfo(id) : isCarved(id) ? carvedInfo(id) : undefined)
 export const ALL_ITEMS = [...info.values()]
 /** Items that make sense in a world of this scale. */
 export const itemsFor = (scale: 1 | 2) => ALL_ITEMS.filter((i) => !i.only || i.only === scale)
@@ -167,7 +181,7 @@ export const partName = (id: string) => (id === 'air' ? 'Air' : itemInfo(id)?.na
 /** Blocks shown as a flat picture rather than a small model. */
 const FLAT = new Set(['cross', 'tall', 'ladder', 'flat', 'crop', 'chain', 'track'])
 export const flatTile = (i: ItemInfo) => (i.state && !SPRITE[i.id] && FLAT.has(defOf(i.state).shape) && !i.id.startsWith('rug_') ? defOf(i.state).side : -1)
-export const hasArt = (id: string) => !!SPRITE[id] || isFlag(id) || isShell(id) || isGun(id) || isAmmo(id)
+export const hasArt = (id: string) => !!SPRITE[id] || isFlag(id) || isShell(id) || isNuke(id) || isGun(id) || isAmmo(id)
 
 /** Seconds a fuel burns; one item takes ten. */
 export function fuelOf(id: string): number {

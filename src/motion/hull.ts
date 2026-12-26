@@ -9,7 +9,7 @@ import { volumeOf, WATER } from './weights'
 const THIN = new Set(['fence', 'gate', 'ladder', 'chain', 'cable', 'track', 'flat', 'sign', 'flag', 'torch', 'lever', 'button', 'candle', 'seat', 'flap', 'cross', 'tall', 'crop', 'layer', 'rocks', 'fire', 'text', 'pot', 'smalllamp', 'bed', 'bed2', 'campfire', 'cactus'])
 const LEAKY = new Set(['grate', 'cage', 'web', 'sponge']), SHUT = new Set(['door', 'door1', 'trapdoor', 'trapdoor1'])
 /** Machines that fill their cell well enough to keep water out. */
-const STOUT = new Set(['cable_bundle', 'piston', 'slider', 'hub', 'steam_engine', 'gearbox', 'tank', 'crusher', 'press', 'mixer', 'refinery', 'saw', 'breech', 'ballast', 'weapon_bench', 'sonar', 'hardpoint', 'catapult', 'arrester'])
+const STOUT = new Set(['cable_bundle', 'piston', 'slider', 'hub', 'steam_engine', 'gearbox', 'tank', 'crusher', 'press', 'mixer', 'refinery', 'saw', 'breech', 'ballast', 'weapon_bench', 'sonar', 'hardpoint', 'catapult', 'arrester', 'reactor', 'bomb_bench'])
 const TIGHT = new Int8Array(65536).fill(-1)
 /** Does this block keep water and air on their side? Doors do while they are shut. */
 export function tight(w: World, x: number, y: number, z: number, s: number): boolean {

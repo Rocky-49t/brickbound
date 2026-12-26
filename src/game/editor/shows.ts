@@ -92,9 +92,9 @@ export function shows(all: Preset[]): Preset[] {
       },
     },
     {
-      name: 'Exhibition: works and weapons', group: G, goes: true, text: 'Everything that is armed and stands on land has a firing range in front of it, with targets at 20, 40 and 60 blocks and one that moves. Behind it come the doors, gates, mills and lifts, and then the farm, the ammunition works and the sawmill, all at work. It wants flat ground, 155 blocks wide and 160 long.',
+      name: 'Exhibition: works and weapons', group: G, goes: true, text: 'Everything that is armed and stands on land has a firing range in front of it, with targets at 20, 40 and 60 blocks and one that moves. Behind it come the doors, gates, mills and lifts, and then the farm, the ammunition works, the sawmill and the enrichment plant, all at work. It wants flat ground, 155 blocks wide and 160 long.',
       draw(b) {
-        const a = row(b, ['Fort cannon and towed gun', 'Watchtower turret', 'Missile battery', 'Tank', 'Armed off-roader', 'Rocket truck'], 0, 0, 7), c = row(b, ['Automatic glass door', 'Secret bookshelf', 'Vault', 'Elevator', 'Drawbridge gate', 'Garage', 'Working windmill', 'Water mill and power station'], 0, a.far + 12, 5), d = row(b, ['Automatic farm', 'Ammunition works', 'Tree farm and sawmill'], 0, c.far + 12, 6), W = Math.max(a.x, c.x, d.x)
+        const a = row(b, ['Fort cannon and towed gun', 'Watchtower turret', 'Missile battery', 'Tank', 'Armed off-roader', 'Rocket truck'], 0, 0, 7), c = row(b, ['Automatic glass door', 'Secret bookshelf', 'Vault', 'Elevator', 'Drawbridge gate', 'Garage', 'Working windmill', 'Water mill and power station'], 0, a.far + 12, 5), d = row(b, ['Automatic farm', 'Ammunition works', 'Tree farm and sawmill', 'Enrichment plant'], 0, c.far + 12, 6), W = Math.max(a.x, c.x, d.x)
         for (const z of [a.far + 5, c.far + 5]) { b.box(0, -1, z - 2, W, -1, z + 2, 'path'); lights(b, 2, W, z + 3) } banner(b, W >> 1, a.far + 3, 'Exhibition: works\nand weapons')
         // ---- the range: three lines of targets, each of a harder stuff than the one before, and a bank of earth behind them
         const Z = (n: number) => -6 - n; for (const n of [20, 40, 60]) { b.box(0, -1, Z(n) + 2, W, -1, Z(n) + 2, 'enamel_white'); for (const x of [2, W - 3]) b.post(x, 0, Z(n) + 3, SOUTH, `${n} blocks`) }

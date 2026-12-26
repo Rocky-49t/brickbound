@@ -1,5 +1,5 @@
 import { store } from '../factory/stock'
-import { B, defOf, DIR6, FLUID, isWater, ROT_DIR, SOLID, variantOf } from '../content/blocks'
+import { B, defOf, DIR6, FLUID, isWater, ROT_DIR, SOLID, variantOf, MILLS } from '../content/blocks'
 import { breakTime, dropsOf, mineOf } from '../content/survival'
 import { BatchBuilder, keyPos, posKey } from '../engine/world'
 import { itemInfo } from '../game/items'
@@ -9,7 +9,7 @@ import type { Rig } from '../motion/rigs'
 import type { Meta, Slots } from '../net/codec'
 import type { Session } from '../net/session'
 import { isMill, MAKES, MILL, MILL_IN, type Make } from './makes'
-import { BURNS, COAL, SMALL, TANK } from './power'
+import { BURNS, COAL, SMALL, TANK, WARM } from './power'
 import { BUSY, type Works } from './works'
 
 const maxOf = (id: string) => itemInfo(id)?.max ?? 64
@@ -38,6 +38,13 @@ export function toil(key: string, m: Meta, dt: number, share: number, tanks?: { 
   m.cook = 0; spend(it, r); if (r.drink) tanks!.move(r.drink[0], -r.drink[1]); if (r.pour) tanks!.move(...r.pour); return true
 }
 
+/** How fast a machine works right now, 1 at full power. Centrifuges that stand side by side pass on what they have begun, and a reactor has to be warm. */
+export function paceOf(W: Works, S: Session, k: number, key: string): number {
+  if (key === 'reactor') return Math.min(1, (S.meta.get(k)?.fire ?? 0) / WARM)
+  const s = W.power.share(k); if (key !== 'centrifuge') return s
+  const [x, y, z] = keyPos(k); let n = 0; for (const [i, j, l] of DIR6) if (defOf(S.world.get(x + i, y + j, z + l)).key === 'centrifuge') n++
+  return s * Math.min(1.6, 1 + n * 0.15)
+}
 /** Everything a liquid can be taken from or put into that hangs together with a machine. `ask` sends changes to the host instead of making them. */
 export function tanksAt(W: Works, S: Session, k: number, but = -1, ask?: (what: string, v: number) => void) {
   const n = W.power.net(k, 2), l = (n?.parts ?? []).filter((q) => q[1] === 'tank' && q[0] !== but).map((q) => q[0]).sort((a, b) => a - b), at = (q: number) => S.meta.get(q)?.tank
@@ -65,7 +72,9 @@ export class Shop {
   step(dt: number) {
     this.now += dt; if ((this.t += dt) < 0.2) return; const d = Math.min(1, this.t); this.t = 0
     const F = this.works.finds, each = (key: string, f: (k: number, p: V3) => boolean) => { for (const k of F.of(key)) { const p = keyPos(k) as V3; if (!this.w.has(p[0], p[2])) continue; this.mark(k, this.off(k) ? false : f(k, p)) } }
-    for (const key of ['crusher', 'press', 'saw', 'mixer', 'refinery']) each(key, (k, p) => this.mill(key, k, p, d))
+    for (const key of ['crusher', 'press', 'saw', 'mixer', 'refinery', 'centrifuge']) each(key, (k, p) => this.mill(key, k, p, d))
+    each('reactor', (k, p) => this.mill('reactor', k, p, d)); for (const k of F.of('reactor')) this.reactor(k, d)
+    for (const key of ['centrifuge', 'reactor']) for (const k of F.of(key)) { const p = keyPos(k) as V3; if (this.w.has(p[0], p[2])) this.works.signals!.lit(p, this.w.get(...p), key === 'reactor' ? (this.s.meta.get(k)?.fire ?? 0) > 12 : this.busy.has(k) && this.works.power.share(k) > 0.05) }
     // Where only owners may build, machines leave the land alone as well.
     const free = !this.s.env.locked; each('pump', (k, p) => this.pump(k, p, d)); each('drill_head', (k, p) => free && this.drill(k, p, d)); each('plow', (k, p) => free && this.plow(k, p))
     for (const k of F.of('burner')) this.burner(k, d)
@@ -85,7 +94,8 @@ export class Shop {
     if (key === 'saw' && !this.s.env.locked && this.fell(k, p, dt)) return true
     const had = S.meta.get(k), open = sim.busy(...p), m: Meta = { ...had, items: had?.items ? [...had.items] : new Array(MILL).fill(null) }, it = m.items!
     // The chest in front of it is for what comes out. With only one chest beside it, that one is for both.
-    const boxes = open ? [] : this.boxes(p), f = DIR6[ROT_DIR[variantOf(this.w.get(...p)) & 3]], isFront = (b: V3) => b[0] === p[0] + f[0] && b[1] === p[1] && b[2] === p[2] + f[2], from = boxes.length > 1 ? boxes.filter((b) => !isFront(b)) : boxes, to = [...boxes].sort((a, b) => +isFront(b) - +isFront(a)); let moved = false
+    // Centrifuges and reactors leave each other's uranium alone: only what is in front of one gets something from it.
+    const f = DIR6[ROT_DIR[variantOf(this.w.get(...p)) & 3]], isFront = (b: V3) => b[0] === p[0] + f[0] && b[1] === p[1] && b[2] === p[2] + f[2], shy = key === 'centrifuge' || key === 'reactor', boxes = open ? [] : this.boxes(p).filter((b) => !shy || isFront(b) || !MILLS.has(defOf(this.w.get(...b)).key)), from = boxes.length > 1 ? boxes.filter((b) => !isFront(b)) : boxes, to = [...boxes].sort((a, b) => +isFront(b) - +isFront(a)); let moved = false
     // A belt that leads away from its front takes everything.
     const fd = ROT_DIR[variantOf(this.w.get(...p)) & 3], way = open ? null : this.works.belts.route(posKey(p[0] + f[0], p[1], p[2] + f[2])), away = !!way && way.d !== (fd ^ 1)
     if (away) for (let i = MILL_IN; i < MILL; i++) { const e = it[i]; if (e) { const left = this.onto(p, fd, e[0], e[1]); if (left !== e[1]) { it[i] = left ? [e[0], left] : null; moved = true } } }
@@ -93,7 +103,7 @@ export class Shop {
     let r = pick(key, it)
     // It also looks beside it when it could only make something plainer: what is left over of the brass is for cartridges, not for gears.
     if ((!r || r !== MAKES[key][0] || r.in.some(([q, n]) => have(it, q, 0, MILL_IN) < n * 2)) && from.length && (this.pull.get(k) ?? 0) < this.now) { this.pull.set(k, this.now + 0.4); if (this.fetch(key, it, from, k)) { moved = true; r = pick(key, it) } }
-    const tanks = r?.drink ? this.tanks(k) : undefined, ready = !!r && fits(r, it) && (!r.drink || tanks!.has(...r.drink)) && (!r.pour || tanks!.room(...r.pour)), share = this.works.power.share(k)
+    const tanks = r?.drink ? this.tanks(k) : undefined, ready = !!r && fits(r, it) && (!r.drink || tanks!.has(...r.drink)) && (!r.pour || tanks!.room(...r.pour)), share = paceOf(this.works, S, k, key)
     if (open) return ready // whoever has it open lets it work
     if (ready && share > 0.01) { if (toil(key, m, dt, share, tanks)) { moved = true; if (key === 'press') this.crush(p) } } else if (!ready) m.cook = 0
     if (moved) S.worldMeta([[k, m]]); else if (m.cook !== had?.cook) S.meta.set(k, m)
@@ -106,7 +116,9 @@ export class Shop {
   /** Takes what the first thing it could make needs. */
   private fetch(key: string, it: Slots, from: V3[], me: number): boolean {
     const l = from.map((b) => ({ b, s: this.s.sim!.stock(...b)! })).filter((q) => q.s)
+    const only = key === 'centrifuge' ? this.s.meta.get(me)?.cfg?.make : undefined
     for (const r of MAKES[key] ?? []) {
+      if (only && r.out[0]?.[0] !== only) continue
       if (!r.in.length || !r.in.every(([q, n]) => have(it, q, 0, MILL_IN) + l.reduce((a, c) => a + have(c.s, q, 0, c.s.length), 0) >= n)) continue
       let any = false
       for (const [q, n] of r.in) {
@@ -139,6 +151,19 @@ export class Shop {
     return true
   }
 
+  private alarm = new Map<number, number>()
+  /** Fuel in a reactor makes heat. Water carries it off; without any it gets hotter and hotter, and in the end it melts. */
+  private reactor(k: number, dt: number) {
+    const S = this.s, p = keyPos(k) as V3; if (!this.w.has(p[0], p[2])) return
+    const m = S.meta.get(k), had = m?.fire ?? 0, r = m?.items ? pick('reactor', m.items) : null, free = this.works.free, tanks = this.tanks(k), use = (dt / 25) * Math.min(1.4, had / WARM), harmless = this.works.nukes?.rule !== 'on' || !this.works.arms!.harm.breaks
+    const run = !this.off(k) && (free || (!!r && fits(r, m!.items!))), wet = free || (use > 0 ? tanks.has('water', Math.max(use, 0.01)) : tanks.has('water', 0.05)); let T = had
+    if (wet && !free && use > 0) tanks.move('water', -use)
+    if (run && !(harmless && had >= 95)) T += wet ? Math.sign(WARM - T) * Math.min(Math.abs(WARM - T), dt * 1.6) : dt * 0.9; else T -= dt * (wet ? 1.8 : 0.5)
+    T = Math.max(0, Math.min(harmless ? 95 : 100, T)); const G = this.works.signals!, show = Math.round(T); if (G.out(k) !== show) G.give(k, show, { heat: show })
+    if (T >= 100) { this.alarm.delete(k); this.works.nukes!.melt(k); return }
+    if (T !== had) { const n: Meta = { ...m, fire: T }; if (Math.floor(T / 4) !== Math.floor(had / 4) || !T) S.worldMeta([[k, n]]); else S.meta.set(k, n) }
+    if (T > 58 && (this.alarm.get(k) ?? 0) < this.now) { this.alarm.set(k, this.now + (T > 80 ? 1.5 : 4)); const q = S.rigs.real(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5); for (const o of S.players.values()) if (Math.hypot(o.x - q[0], o.z - q[2]) < 90) S.tell(o, { t: 'nuke', do: 'hot', k, heat: show, p: q.map(Math.round) }) }
+  }
   /** What a burner takes while its vehicle is in use: fuel from a tank, or coal. */
   private burner(k: number, dt: number) {
     const r = this.works.root(k), S = this.s; if (!r || this.works.free || r.still > 1.5) return

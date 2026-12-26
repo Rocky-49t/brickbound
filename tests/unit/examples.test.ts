@@ -1,3 +1,4 @@
+import { NUKE_COST } from '../../src/weapons/nuke'
 import { yawOf } from '../../src/motion/math'
 import { describe, expect, it } from 'vitest'
 import { posKey } from '../../src/engine/world'
@@ -126,6 +127,17 @@ describe('the examples of the handbook work: weapons', () => {
   it('the watchman finds a zombie and shoots it', async () => {
     const q = await ex('ex_targeting'), z = q.real(0, 0, -14), m: any = { id: 1, kind: 'zombie', def: { gait: 'walk', mood: 'hostile', hp: 20 }, x: z[0] + 0.5, y: z[1], z: z[2] + 0.5, vx: 0, vz: 0, w: 0.6, h: 1.9, hp: 20, hurtT: 0, angry: 0, foe: null, tame: false }; q.k.s.sim.mobs.strike = (o: any, n: number) => { o.hp -= n; return true }
     q.k.go(6); expect(q.k.s.log.filter((e: any) => e.t === 'shot').length).toBe(0); q.k.s.sim.mobs.list.set(1, m); q.k.go(4); expect(m.hp).toBeLessThanOrEqual(0)
+  })
+  it('one centrifuge spins yellowcake into reactor uranium, and a neighbor helps', async () => {
+    const q = await ex('ex_centrifuge'); q.k.go(20.5); expect(count(q, [0, 0, -1], 'reactor_uranium')).toBe(1); expect(q.key(0, 0, 0)).toBe('centrifuge')
+  })
+  it('the reactor makes plutonium and stops itself when it gets too hot', { timeout: 30000 }, async () => {
+    const q = await ex('ex_reactor'), heat = () => q.k.meta.get(q.id(0, 0, 0))?.fire ?? 0; q.k.go(45); expect(heat()).toBeGreaterThan(40); expect(heat()).toBeLessThan(50); expect(Math.abs(q.k.works.power.turn(q.id(3, 0, 0)))).toBeGreaterThan(0.3); q.k.go(80); expect(count(q, [0, 0, -1], 'plutonium')).toBeGreaterThan(0)
+  })
+  it('the bench for bombs has what one takes, and a bomb that nobody armed does nothing', async () => {
+    const q = await ex('ex_bomb_bench'); for (const [id, n] of NUKE_COST.t) expect(count(q, [-1, 0, 0], id), id).toBeGreaterThanOrEqual(n)
+    const b = await ex('ex_nuke'), N = b.k.works.nukes!, k = b.id(0, 0, 0); b.k.s.game.rules.nukes = 'on'; b.k.s.save = async () => {}; N.start(k, 'Test'); b.k.go(1); expect(b.key(0, 0, 0)).toBe('nuke'); expect(N.at(k)!.n).toEqual({ kind: 't', mode: 't', at: 120, chute: false })
+    N.arm(k, 'Test'); N.start(k, 'Test'); b.k.go(2); expect(b.k.s.log.some((m: any) => m.t === 'nuke' && m.do === 'armed')).toBe(true); N.safe(k, 'Test'); b.k.go(1); expect(N.at(k)!.armed).toBe(''); expect(b.key(0, 0, 0)).toBe('nuke')
   })
   it('the bench stands ready', async () => { const q = await ex('ex_weapon_bench'); expect(q.key(0, 0, 0)).toBe('weapon_bench'); expect(count(q, [-1, 0, 0], 'blast_powder')).toBe(64) })
 })

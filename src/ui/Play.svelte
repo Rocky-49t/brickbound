@@ -15,6 +15,11 @@
   import Trade from './play/Trade.svelte'
   import Loom from './play/Loom.svelte'
   import Weapons from './play/Weapons.svelte'
+  import Bombs from './play/Bombs.svelte'
+  import Nuke from './play/Nuke.svelte'
+  import Alarm from './play/Alarm.svelte'
+  import Slung from './play/Slung.svelte'
+  import Dose from './play/Dose.svelte'
   import Chat from './play/Chat.svelte'
   import Drive from './play/Drive.svelte'
   import Lookout from './play/Lookout.svelte'
@@ -62,7 +67,7 @@
   // Everything shrinks a little in small windows, so nothing is cut off.
   const zoom = $derived(St.uiScale * Math.max(0.55, Math.min(1, W / 940, H / 560)))
   $effect(() => { if (hud.locked || hud.screen !== 'none') loose = Date.now() })
-  const tone = $derived(hud.burning ? 'fire' : hud.effects.includes('venom') ? 'sick' : '')
+  const tone = $derived(hud.burning ? 'fire' : hud.effects.includes('venom') || hud.dose > 40 ? 'sick' : '')
   const flash = $derived(Math.max(0, 1 - (now - hud.hurt) / 500))
   $effect(() => { if (hud.hurt || hud.struck.at) now = Date.now() })
 </script>
@@ -71,6 +76,8 @@
   {#key round}<canvas bind:this={canvas}></canvas>{/key}
   <div class="hud" style="zoom:{zoom}">
     {#if playing && game && info}
+      {#if hud.glare > 0}<div class="glare" style="opacity:{hud.glare}"></div>{/if}
+      {#if hud.alarm && hud.screen !== 'dead'}<Alarm a={hud.alarm} />{/if}
       {#if !hud.hidden}
         {#if alive}<div class="hurt" class:low={hud.hp <= 4 && hud.hp > 0} style="opacity:{hud.hp <= 4 ? 0.55 : flash * 0.8}"></div>{#if hud.burning}<div class="burn"></div>{/if}{/if}
         {#if St.showWays && hud.screen !== 'map' && hud.screen !== 'loom'}<Ways {game} {zoom} />{/if}
@@ -83,9 +90,10 @@
           {#if hud.view && hud.screen === 'none'}<Overlay v={hud.view} />{/if}
           <div class="low">{#if hud.charge > 0}<div class="wind"><i style="width:{hud.charge * 100}%"></i></div>{/if}<div class="under">{#if hud.level || hud.size !== 1 || hud.merge}<span class="tiny">{#if hud.size !== 1}<b>You {sizeName(hud.size)}×</b>{/if}<b>Blocks {levelName(hud.level)}</b><small>{keyName(St.keys.smaller)} {keyName(St.keys.larger)}</small>{#if hud.level > 0 || hud.merge}<b class:join={hud.merge}>{hud.merge ? 'Joining' : 'Separate'}</b><small>{keyName(St.keys.merge)}</small>{/if}</span>{/if}{#if hud.hold}<span class="pr">{#if hud.hold.corner}{hud.hold.corner === 1 ? 'Click one corner of what you want to save' : 'Now the opposite corner'}.{:else}{hud.hold.name}: click where it goes. R turns it, {keyName(St.keys.smaller)} and {keyName(St.keys.larger)} lower and raise it.{/if} Left-click to stop.</span>{:else if hud.want}<span class="pr">{hud.want}</span>{/if}{#if hud.link}<span class="pr">{hud.link.from}{hud.link.out ? `, ${hud.link.out}` : ''}: {hud.link.count} {hud.link.count === 1 ? 'link' : 'links'}. {hud.link.more ? 'Click it again for another output, or click' : 'Click'} what it should work.</span>{/if}{#if hud.heldName && now - hud.heldAt < 1800}<span class="nm">{hud.heldName}</span>{/if}</div>
             {#if hud.mount}{@const m = hud.mount}<div class="mount" class:shake={now - m.hurt < 500} role="group" aria-label="Your horse: health {m.hp} of {m.full}, speed {m.pace.toFixed(1)} meters per second, jump {m.leap.toFixed(1)} blocks"><span class="pips">{#each row(m.hp, Math.ceil(m.full / 2)) as v}<img src={pip('heart', v, 'mount', app.real)} alt="" />{/each}</span>{#if m.tame}<span class="stat"><i><b style="width:{m.speed * 100}%"></b></i>Speed {m.pace.toFixed(1)}</span><span class="stat"><i><b style="width:{m.jump * 100}%"></b></i>Jump {m.leap.toFixed(1)}</span>{/if}</div>{/if}
+            {#if (alive && hud.dose > 0) || hud.rays >= 0}<Dose dose={alive ? hud.dose : 0} rays={hud.rays} />{/if}
             {#if alive}<div class="vitals"><div class:shake={hud.hp <= 4}>{#if hud.armor}<span class="pips">{#each row(hud.armor) as v}<img src={pip('armor', v, '', app.real)} alt="" />{/each}</span>{/if}<span class="pips" role="img" aria-label="Health {hud.hp} of 20">{#each row(Math.ceil(hud.hp)) as v}<img src={pip('heart', v, tone, app.real)} alt="" />{/each}</span></div>
               <div class="r">{#if hud.air < 15}<span class="pips">{#each Array(10) as _, i}<img src={pip('air', 1, '', app.real)} alt="" style="visibility:{hud.air > (9 - i) * 1.5 ? 'visible' : 'hidden'}" />{/each}</span>{/if}{#if hud.hunger}<span class="pips" role="img" aria-label="Hunger {hud.food} of 20">{#each row(Math.ceil(hud.food)).toReversed() as v}<img src={pip('food', v, '', app.real)} alt="" />{/each}</span>{/if}</div></div>{/if}
-            {#if hud.drive}<Drive d={hud.drive} />{/if}
+            {#if hud.slung}<Slung s={hud.slung} keys={keyName(St.keys.reload)} />{/if}{#if hud.drive}<Drive d={hud.drive} />{/if}
             {#if !hud.drive?.lead}<div class="belt">{#if hud.slots[40]}{@const s = hud.slots[40]}<div class="bar off"><span class="sl"><Item id={s.id} n={s.n} w={s.w} size={42} /></span></div>{/if}<div class="bar" role="group" aria-label="Hotbar">{#each Array(9) as _, i}{@const s = hud.slots[i]}<button class="sl" class:on={i === hud.selected} onclick={() => game!.select(i)} aria-label={s ? s.id : `Slot ${i + 1}`}>{#if s}<Item id={s.id} n={s.n} w={s.w} size={42} />{/if}</button>{/each}</div></div>{/if}</div>
         {/if}
         {#if St.showCompass && hud.screen !== 'map'}<div class="compass" aria-hidden="true">{#each marks as m}<b style="left:{spot(m.d)}%">{m.l}</b>{/each}{#each ahead as p, i}<span class:far={i > 0} style="left:{spot(p.angle)}%"><i style="background:{p.color}"></i>{#if !i}<em class="num">{p.name} {Math.round(p.dist).toLocaleString('en')}</em>{/if}</span>{/each}</div>{/if}
@@ -105,6 +113,8 @@
       {#if hud.screen === 'trade' && hud.trade}<Trade {game} t={hud.trade} />{/if}
       {#if hud.screen === 'loom'}<Loom {game} />{/if}
       {#if hud.screen === 'weapons'}<Weapons {game} />{/if}
+      {#if hud.screen === 'bombs'}<Bombs {game} />{/if}
+      {#if hud.screen === 'nuke' && hud.machine}{#key hud.machine.k}<Nuke {game} />{/key}{/if}
       {#if hud.screen === 'machine' && hud.machine}{#key hud.machine.k}{#if hud.machine.key === 'blueprint_table'}<Table {game} />{:else}<Machine {game} />{/if}{/key}{/if}
       {#if hud.screen === 'handbook'}<Handbook {game} />{/if}
       {#if hud.screen === 'blueprint' && hud.saving}<SaveBuild {game} />{/if}
@@ -129,6 +139,7 @@
   .belt { display: flex; position: relative; } .bar { display: flex; gap: 3px; padding: 5px; background: var(--hud, rgba(13, 15, 21, 0.68)); border-radius: var(--r); pointer-events: auto; backdrop-filter: var(--hud-blur, none); } .off { position: absolute; right: calc(100% + 8px); } .sl { width: 50px; height: 50px; border-radius: var(--r-s); display: grid; place-items: center; background: rgba(255, 255, 255, 0.07); border: 3px solid transparent; } .bar .on { border-color: var(--brand); background: rgba(255, 255, 255, 0.17); }
   .mount { display: flex; align-items: center; gap: 14px; padding: 4px 12px; background: var(--hud, rgba(13, 15, 21, 0.55)); border-radius: var(--r-s); color: #fff; font-size: 0.82rem; font-weight: 600; } .mount .pips img { width: 19px; height: 19px; } .stat { display: flex; align-items: center; gap: 7px; white-space: nowrap; font-variant-numeric: tabular-nums; } .stat i { width: 46px; height: 6px; background: rgba(255, 255, 255, 0.22); border-radius: 3px; overflow: hidden; } .stat b { display: block; height: 100%; background: #e8b04a; }
   .vitals { width: 487px; display: flex; justify-content: space-between; align-items: end; padding: 0 3px; margin-bottom: 1px; } .vitals > div { display: grid; gap: 3px; } .r { justify-items: end; } .pips { display: flex; gap: 1px; } .pips img { width: 21px; height: 21px; image-rendering: pixelated; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.35)); } .shake .pips img { animation: jit 0.28s infinite alternate; } .shake .pips img:nth-child(even) { animation-delay: -0.14s; } @keyframes jit { from { transform: translateY(-1px); } to { transform: translateY(2px); } }
+  .glare { position: absolute; inset: 0; background: #fffaf0; pointer-events: none !important; z-index: 14; }
   .hurt, .burn, .night { position: absolute; inset: 0; pointer-events: none !important; } .hurt { background: radial-gradient(ellipse at center, transparent 52%, rgba(190, 20, 20, 0.6)); transition: opacity 0.2s; } .hurt.low { animation: beat 1.1s infinite; } @keyframes beat { 50% { filter: opacity(0.45); } } .burn { background: linear-gradient(0deg, rgba(255, 120, 20, 0.5), transparent 34%); animation: beat 0.5s infinite; } .night { background: #04060f; z-index: 12; } .wakeup { position: absolute; bottom: 130px; left: 0; right: 0; display: grid; justify-items: center; z-index: 13; pointer-events: none !important; } .wakeup button { pointer-events: auto; }
   .dead { position: absolute; z-index: 22; background: rgba(70, 8, 10, 0.62); align-content: center; gap: 14px; color: #fff; } .dead h1 { font-size: 2.6rem; } .dead p { margin-bottom: 8px; } .dead .btn { min-width: 210px; color: var(--text); } .dead .main { color: var(--on-brand); }
   .resume { position: absolute; left: 0; right: 0; top: calc(50% + 40px); text-align: center; color: #fff; font-weight: 700; font-size: 1.1rem; text-shadow: 0 1px 4px #000, 0 0 2px #000; pointer-events: none !important; }

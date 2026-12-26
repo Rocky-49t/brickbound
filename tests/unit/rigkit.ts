@@ -27,7 +27,7 @@ export async function kit(def: Partial<WorldDef> = {}) {
   const setMeta = (l: [number, Meta | null][]) => { for (const [k, v] of l) if (v) meta.set(k, v); else meta.delete(k) }
   const phys = new Physics(w, rigs)
   const s: any = {
-    may: () => true, world: w, meta, rigs, env: { locked: false, off: 0, fixed: 12, weather: 'clear', speed: 1 }, game: { rules: { mode: 'creative' } }, players: new Map(), said, log: [],
+    may: () => true, world: w, meta, rigs, dust: [], env: { locked: false, off: 0, fixed: 12, weather: 'clear', speed: 1 }, game: { rules: { mode: 'creative' } }, players: new Map(), said, log: [],
     tell: (_: unknown, m: any) => { said.push(m.text) }, all: (m: any) => { if (m.t === 'unrig') rigs.remove(m.id); if (m.t === 'rig') rigs.add(m.r); if (m.t === 'taken') s.drops.delete(m.d); s.log.push(m) }, cast() {}, loose: new Loose(),
     worldEdit: (b: any) => { w.apply(b); rigs.touched(b); phys.touched(b) }, worldMeta: (l: any) => setMeta(l), touchSave() {}, spill: (id: string, n: number, x = 0, y = -99, z = 0, vx = 0, vy = 0, vz = 0, _by = 0, wear = 0) => {
       s.log.push({ t: 'spill', id, n }); if (y < 0 || !id) return

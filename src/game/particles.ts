@@ -8,10 +8,10 @@ import type { World } from '../engine/world'
 import { flatTile, hasArt, itemInfo } from './items'
 
 /** What a particle looks like: a bit of a block, a lick of fire, smoke, a glint, a crumb of one colour, a drop of water or a heart. */
-export type Look = 'chip' | 'flame' | 'smoke' | 'spark' | 'crumb' | 'drop' | 'heart'
-const LOOKS: Look[] = ['chip', 'flame', 'smoke', 'spark', 'crumb', 'drop', 'heart']
+export type Look = 'chip' | 'flame' | 'smoke' | 'spark' | 'crumb' | 'drop' | 'heart' | 'ash'
+const LOOKS: Look[] = ['chip', 'flame', 'smoke', 'spark', 'crumb', 'drop', 'heart', 'ash']
 /** How each kind moves: pull of the ground, drag, and how long it lasts. */
-const WAY: [number, number, number, number][] = [[20, 0.4, 0.5, 0.5], [-2.5, 1.6, 0.35, 0.4], [-1.1, 2, 0.8, 0.9], [7, 1.2, 0.4, 0.5], [20, 0.4, 0.5, 0.5], [20, 0.2, 0.45, 0.4], [-1.2, 2.4, 0.9, 0.5]]
+const WAY: [number, number, number, number][] = [[20, 0.4, 0.5, 0.5], [-2.5, 1.6, 0.35, 0.4], [-1.1, 2, 0.8, 0.9], [7, 1.2, 0.4, 0.5], [20, 0.4, 0.5, 0.5], [20, 0.2, 0.45, 0.4], [-1.2, 2.4, 0.9, 0.5], [0.9, 1, 3, 3]]
 /** Quarters of a tile, four across, that have something painted on them. */
 const full = new Map<number, number[]>()
 function cells(tile: number): number[] {

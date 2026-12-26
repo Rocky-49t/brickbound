@@ -7,6 +7,7 @@ import { calOf, fitsTube, readAmmo, readGun } from '../weapons/guns'
 import { MILL_IN } from '../works/makes'
 import { BURNS } from '../works/power'
 
+import { isNuke } from '../weapons/nuke'
 // What may lie where in a container. The host and everyone's windows go by the same rules.
 const maxOf = (id: string) => itemInfo(id)?.max ?? 64
 
@@ -17,7 +18,7 @@ export function takes(key: string, i: number, id: string, items: Slots): boolean
   if (key.startsWith('furnace')) return i === 0 || (i === 1 && !!BURNS[id])
   if (MILLS.has(key)) return i < MILL_IN
   if (key === 'breech') { const d = readShell(id); return i === 0 ? !!d && fromCannon(d) : id === 'blast_powder' }
-  if (key === 'hardpoint') { const d = readShell(id); if (!d) return false; let n = 0; items.forEach((e, j) => { const q = e && j !== i && readShell(e[0]); if (q) n += 1 / HANGS[q.size] }); return n + 1 / HANGS[d.size] < 1.001 }
+  if (key === 'hardpoint') { if (isNuke(id)) return items.every((e, j) => !e || j === i); if (items.some((e, j) => e && j !== i && isNuke(e[0]))) return false; const d = readShell(id); if (!d) return false; let n = 0; items.forEach((e, j) => { const q = e && j !== i && readShell(e[0]); if (q) n += 1 / HANGS[q.size] }); return n + 1 / HANGS[d.size] < 1.001 }
   if (key === 'gun_mount') { if (i === 0) return !!readGun(id); const g = readGun(items[0]?.[0]), a = readAmmo(id), d = readShell(id); return a ? !g || calOf(g) === a.cal : !!d && (g ? g.act === 't' && fitsTube(g, d) : d.drive === 'r' && fromCannon(d)) }
   if (key === 'arm') return i > 0 || !!useOf(id)
   if (key === 'grave') return false

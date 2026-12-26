@@ -59,7 +59,7 @@ export const JOBS: Job[] = [
 ]
 /** Materials for machines and vehicles. Everybody has one of these once they know you a little, after all their other offers, so that villagers from older worlds keep theirs. */
 export const NEWER: Record<string, Row[]> = {
-  farmer: [['rubber_item', 10, $, 1], [$, 1, 'rubber_item', 4]], smith: [[$, 1, 'brass_ingot', 3], [$, 1, 'gear', 3], ['bauxite', 10, $, 1]], scholar: [[$, 3, 'circuit', 1], ['sulfur', 14, $, 1]],
+  farmer: [['rubber_item', 10, $, 1], [$, 1, 'rubber_item', 4]], smith: [[$, 1, 'brass_ingot', 3], [$, 1, 'gear', 3], ['bauxite', 10, $, 1]], scholar: [[$, 3, 'circuit', 1], ['sulfur', 14, $, 1], ['raw_uranium', 3, $, 4], [$, 9, 'geiger_counter', 1, 3]],
   weaver: [[$, 2, 'balloon', 4], [$, 6, 'parachute', 1, 4]], herbalist: [['sulfur', 12, $, 1], [$, 1, 'rubber_item', 4]], hunter: [[$, 7, 'grappling_hook', 1, 4], ['sulfur', 14, $, 1]],
   mason: [[$, 1, 'riveted', 6], [$, 1, 'aluminum_ingot', 2]], wanderer: [[$, 3, 'oil_bucket', 1, 6], [$, 7, 'grappling_hook', 1, 4], [$, 6, 'parachute', 1, 4]],
 }

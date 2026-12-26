@@ -2,7 +2,7 @@ import type { SoundKind } from '../content/blocks'
 import type { Settings } from './settings'
 type Bus = 'effects' | 'ambience' | 'music' | 'ui'
 
-export type Fx = 'servo' | 'ping' | 'shot0' | 'shot1' | 'shot2' | 'shot3' | 'hush' | 'dry' | 'magout' | 'magin' | 'round' | 'bolt' | 'struck' | 'felled' | 'thwip' | 'ping' | 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'crash' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'chute' | 'eject' | 'clank' | 'ratchet' | 'page' | 'chew' | 'hoof' | 'clop' | 'gun1' | 'gun2' | 'gun3' | 'launch' | 'jet' | 'hit' | 'crack' | 'whizz' | 'seek' | 'locked' | 'deep'
+export type Fx = 'nuke' | 'alarm' | 'geiger' | 'servo' | 'ping' | 'shot0' | 'shot1' | 'shot2' | 'shot3' | 'hush' | 'dry' | 'magout' | 'magin' | 'round' | 'bolt' | 'struck' | 'felled' | 'thwip' | 'ping' | 'grown' | 'shrunk' | 'boing' | 'parry' | 'hurt' | 'die' | 'thud' | 'crash' | 'smack' | 'crit' | 'tap' | 'swing' | 'shield' | 'snap' | 'hiss' | 'munch' | 'burp' | 'twang' | 'arrow' | 'cast' | 'throw' | 'splash' | 'swim' | 'fill' | 'pour' | 'lava' | 'bubble' | 'equip' | 'grow' | 'spark' | 'fuse' | 'boom' | 'chest' | 'chestshut' | 'puff' | 'blink' | 'milk' | 'shear' | 'heart' | 'bed' | 'fire' | 'glide' | 'chute' | 'eject' | 'clank' | 'ratchet' | 'page' | 'chew' | 'hoof' | 'clop' | 'gun1' | 'gun2' | 'gun3' | 'launch' | 'jet' | 'hit' | 'crack' | 'whizz' | 'seek' | 'locked' | 'deep'
 
 /** Sounds that go on for as long as something keeps asking for them. */
 export type Hum = 'horn' | 'whistle' | 'siren' | 'beep' | 'note' | 'diesel' | 'steam' | 'motor' | 'prop' | 'drill' | 'wind' | 'skid' | 'winch' | 'rails' | 'water' | 'road' | 'loose' | 'planks' | 'tracks' | 'jet' | 'chop'
@@ -206,6 +206,10 @@ class Sound {
       case 'boing': T('sine', 150, 420, 0.13, 0.35); T('sine', 420, 230, 0.2, 0.22, 0.12); T('triangle', 90, 60, 0.12, 0.3); break
       case 'fuse': B('highpass', 4000, 0.5, 1.4, 0.4); B('bandpass', 6000, 1, 1.4, 0.2); break
       case 'boom': T('sine', 95, 24, 1.1, 1.1); T('triangle', 60, 22, 1.4, 0.8); B('lowpass', 900, 0.5, 0.9, 1.4); B('lowpass', 260, 0.7, 1.6, 1.2, 0.05); this.grains(to, 9, 900, 1.2, 0.08, 0.4 * g, 0.9); break
+      case 'nuke': // a crack, then the wave, then thunder that takes its time to leave
+        B('highpass', 1500, 0.5, 0.25, 1.1); T('sine', 78, 20, 4.5, 1.6); T('triangle', 46, 20, 7, 1.1, 0.05); T('sine', 33, 20, 11, 1, 0.5, 0.6); B('lowpass', 950, 0.5, 2.2, 2.2); B('lowpass', 300, 0.7, 6.5, 2, 0.1); B('lowpass', 130, 0.8, 13, 1.9, 0.5); B('bandpass', 520, 0.5, 4.5, 0.7, 1.1); B('lowpass', 190, 0.7, 7, 1.2, 3.2); B('lowpass', 150, 0.7, 8, 0.8, 6.4); this.grains(to, 26, 620, 1, 0.1, 0.5 * g, 3.4); break
+      case 'alarm': T('square', 820, 820, 0.16, 0.12); T('square', 615, 615, 0.18, 0.12, 0.19); break
+      case 'geiger': T('square', 2600, 1900, 0.006, 0.2); B('highpass', 3200, 0.8, 0.012, 0.6); break
       case 'gun1': T('sine', 170, 46, 0.22, 0.9); B('lowpass', 2400, 0.6, 0.14, 1.2); B('bandpass', 900, 0.8, 0.3, 0.6, 0.02); B('highpass', 3200, 0.7, 0.05, 0.5); break
       case 'gun2': T('sine', 120, 30, 0.6, 1.1); T('triangle', 78, 28, 0.7, 0.5); B('lowpass', 1600, 0.6, 0.3, 1.4); B('lowpass', 420, 0.7, 0.9, 0.9, 0.04); B('highpass', 2600, 0.7, 0.06, 0.4); break
       case 'gun3': T('sine', 84, 20, 1.3, 1.3); T('triangle', 52, 19, 1.5, 0.9); B('lowpass', 1100, 0.5, 0.5, 1.6); B('lowpass', 240, 0.7, 1.9, 1.4, 0.05); B('bandpass', 1700, 0.9, 0.09, 0.5); this.grains(to, 6, 700, 1.2, 0.09, 0.3 * g, 1.2); break

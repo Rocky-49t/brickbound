@@ -79,5 +79,6 @@ export const SENSES: Record<string, { name: string; text: string; range?: boolea
   height: { name: 'Height', text: 'How high above sea level it is.', value: 'blocks above the sea' },
   tilt: { name: 'Tilt', text: 'How far the vehicle leans.', value: 'degrees' },
   heading: { name: 'Heading', text: 'Which way the vehicle points.', value: 'percent of a full turn from north' },
+  rays: { name: 'Radiation', text: 'How much fallout there is where it stands.', value: 'percent' },
   fill: { name: 'Contents', text: 'How full the chest, tank or battery behind it is.', value: 'percent' },
 }

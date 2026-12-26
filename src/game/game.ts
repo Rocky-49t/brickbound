@@ -24,7 +24,7 @@ import type { Meta, Person, Waypoint } from '../net/codec'
 import { F, hourOf, RANK, Session, spawnOf } from '../net/session'
 import { LEAF, usable } from '../net/use'
 import { smelt } from '../sim/furnace'
-import { tanksAt, toil } from '../works/shop'
+import { paceOf, tanksAt, toil } from '../works/shop'
 import { BURNS } from '../works/power'
 import { sound } from './audio'
 import { Cast, type Target } from './cast'
@@ -43,6 +43,8 @@ import { WorldMap, type Mark } from './map'
 import { breakCells, hitsBody, placeCells, repaint, type Cell } from './placing'
 import { Bilge } from './bilge'
 import { ArmsView } from './arms'
+import { NukeView } from './nukeview'
+import { isNuke, NUKE_COST, nukeId, type Nuke } from '../weapons/nuke'
 import { isShell } from '../weapons/design'
 import { Shooting } from './guns'
 import { Gadgets } from './gadgets'
@@ -71,7 +73,7 @@ const eased = (q: Quality, [p, d]: [number, number]): Quality => ({
 interface OpenBox { x: number; y: number; z: number; kind: BoxKind; m: Meta; dirty: boolean; sent: number }
 
 /** Windows that hide the world almost entirely. */
-const COVERS = new Set(['loom', 'weapons', 'map'])
+const COVERS = new Set(['loom', 'weapons', 'bombs', 'map'])
 export class Game {
   r: Renderer
   session: Session
@@ -119,6 +121,7 @@ export class Game {
   /** Screens that show maps, radars and cameras. */
   screens!: Screens
   arms!: ArmsView
+  nuke!: NukeView
   trails: Trails
   bilge!: Bilge
   workshop!: Workshop
@@ -188,7 +191,7 @@ export class Game {
     this.motion = new Motion(this.session, { bodies: this.r.bodies, light: (x, y, z) => this.landLight(x, y, z), eye: () => ({ ...this.r.camera.position, far: this.r.q.viewDistance }) })
     this.p.rigs = this.session.rigs; this.p.dry = (x, y, z) => this.session.works.dry(x, y, z); this.p.onRam = (v) => this.survive.landed(3 + (v - 6) * 0.6); this.session.loose.carried = new Carried(w, this.session.rigs)
     sound.where = this.parts.where = this.session.rigs.real
-    this.arms = new ArmsView(this); this.gadgets = new Gadgets(this, this.r); this.screens = new Screens(this, this.r); this.bilge = new Bilge(this, this.r); this.workshop = new Workshop(this); this.trails = new Trails(this)
+    this.arms = new ArmsView(this); this.nuke = new NukeView(this); this.gadgets = new Gadgets(this, this.r); this.screens = new Screens(this, this.r); this.bilge = new Bilge(this, this.r); this.workshop = new Workshop(this); this.trails = new Trails(this)
     this.cast = new Cast(this); this.survive = new Survive(this)
     this.editor = new Editor(this)
     this.session.lightAt = (x, y, z) => this.stream.lightAt(x, y, z)
@@ -421,7 +424,7 @@ export class Game {
     }
     if (b.kind === 'mill') {
       const k = posKey(b.x, b.y, b.z), W = this.session.works, v = W.val(k); b.m.items = this.inv.boxItems()
-      if (toil(hud.mill, b.m, dt, v !== undefined && Math.abs(v) < 0.5 ? 0 : W.power.share(k), hud.mill === 'refinery' ? tanksAt(W, this.session, k, -1, (what, n) => this.session.send({ t: 'tank', k, what, n })) : undefined)) { b.m.items!.forEach((s, i) => { this.inv.slots[BOX + i] = s ? { id: s[0], n: s[1], ...(s[2] ? { w: s[2] } : {}) } : null }); this.inv.changed(); b.dirty = true }
+      if (toil(hud.mill, b.m, dt, v !== undefined && Math.abs(v) < 0.5 ? 0 : paceOf(W, this.session, k, hud.mill), hud.mill === 'refinery' ? tanksAt(W, this.session, k, -1, (what, n) => this.session.send({ t: 'tank', k, what, n })) : undefined)) { b.m.items!.forEach((s, i) => { this.inv.slots[BOX + i] = s ? { id: s[0], n: s[1], ...(s[2] ? { w: s[2] } : {}) } : null }); this.inv.changed(); b.dirty = true }
       this.cookShow()
     }
     const now = performance.now()
@@ -492,7 +495,7 @@ export class Game {
       case 'merge': if (!ed.on) this.tiny.toggleMerge(); break
       case 'handbook': this.read(); break
       case 'auto': this.pilot.auto(); break
-      case 'reload': if (!ed.on) this.guns.reload(); break
+      case 'reload': if (ed.on) break; if (hud.slung && this.pilot.busy) { this.nukeAt(hud.slung.k); break } this.guns.reload(); break
       case 'overlay': hud.overlay = !hud.overlay; if (!hud.overlay) hud.view = null; sound.ui('click'); break
       case 'debug': hud.debug = hud.debug.length ? [] : ['…']; break
     }
@@ -718,6 +721,7 @@ export class Game {
     if (d.key === 'crank') return true
     if (d.key === 'loom') { hud.loom = { x: h.x, y: h.y, z: h.z }; this.open('loom'); return true }
     if (d.key === 'weapon_bench') { this.open('weapons'); return true }
+    if (d.key === 'bomb_bench') { this.open('bombs'); return true }
     if (d.key === 'pot' && this.session.can) return this.potted(h)
     if (d.key === 'flag' && this.session.can && !this.p.crouch) { const m = this.session.metaAt(h.x, h.y, h.z); if (!m?.flag) return false; this.commit(new Map(), 'turn flag', [[posKey(h.x, h.y, h.z), { ...m, turn: ((m.turn ?? 0) + 1) & 3 }]]); sound.block('cloth', 'place', at); this.swing(); return true }
     if (d.key === 'craft') { this.openTable(h.x, h.y, h.z); return true }
@@ -753,6 +757,11 @@ export class Game {
     const left = this.inv.give(id, n); if (left) this.throwItem(id, left)
     return true
   }
+  /** Which fission bomb in the bag sets off a hydrogen bomb: any will do, whatever it is set to. */
+  trigger() { return this.inv.slots.find((s) => s?.id.startsWith('nuke:f.'))?.id ?? 'nuke:f.g' }
+  build(n: Nuke): boolean { return this.assemble(nukeId(n), NUKE_COST[n.kind].map(([q, c]) => [q.startsWith('nuke:f') ? this.trigger() : q, c]), 1) }
+  /** Opens the window of a nuclear bomb, wherever it hangs or lies. */
+  nukeAt(k: number) { if (!this.session.can) { toast('Only builders can change this'); return } const [x, y, z] = keyPos(k); if (hud.screen === 'inventory') this.resume(); hud.machine = { k, key: 'nuke', x, y, z }; this.open('nuke') }
   /** Wool and wool blocks carried. */
   wools() { let n = this.inv.count('wool'); for (const w of flagWools) n += this.inv.count(w); return n }
   private place(slot: number, h: Hit): boolean {
@@ -761,7 +770,7 @@ export class Game {
     if (!cells) return false
     if (rig && cells.some((c) => !this.session.rigs.room(c[0], c[1], c[2]))) { toast('It cannot get any bigger'); return true }
     if (this.inWay(cells)) return false
-    const meta: [number, Meta | null][] | undefined = isFlag(it.id) ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { flag: it.id }]] : defOf(cells[0][3]).key === 'targeting' ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { cfg: { spare: this.session.me.name } }]] : isShell(it.id) ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { shell: it.id, text: this.session.me.name }]] : undefined
+    const meta: [number, Meta | null][] | undefined = isFlag(it.id) ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { flag: it.id }]] : defOf(cells[0][3]).key === 'targeting' ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { cfg: { spare: this.session.me.name } }]] : isShell(it.id) || isNuke(it.id) ? [[posKey(cells[0][0], cells[0][1], cells[0][2]), { shell: it.id, text: this.session.me.name }]] : undefined
     if (!this.set(cells, 'place ' + (itemInfo(it.id)?.name ?? ''), meta)) return true
     this.swing()
     if (this.mode === 'survival') this.inv.use(slot)
@@ -856,7 +865,7 @@ export class Game {
   }
   filter(t: string) { return this.settings.filter ? censor(t) : t }
   private act(m: any) {
-    if (this.arms.act(m)) return
+    if (this.nuke.act(m) || this.arms.act(m)) return
     const s = this.survive, o = this.cast.others.get(m.pid), at = { x: m.x, y: m.y, z: m.z }, name = (id: string) => itemInfo(id)?.name ?? 'something'
     switch (m.t) {
       case 'mobs': return this.cast.take(m.d)
@@ -866,7 +875,7 @@ export class Game {
       case 'fall': return this.cast.fall(m.list)
       case 'prime': return this.cast.prime(m)
       case 'say': return this.cast.speak(m.id, m.text)
-      case 'hurt': s.hurt(m.n, m.kind, m); return
+      case 'hurt': if (m.dose) s.irradiate(+m.dose); s.hurt(m.n, m.kind, m); return
       case 'got': { const left = this.inv.give(m.id, m.n, m.w ?? 0); sound.ui('pop'); if (left) this.throwItem(m.id, left, m.w); return }
       case 'give': { const left = this.inv.give(m.id, m.n); if (left) this.throwItem(m.id, left); toast(`${m.from} gave you ${name(m.id)}`); return }
       case 'tp': this.teleport(+m.x, +m.y, +m.z); return
@@ -1040,8 +1049,8 @@ export class Game {
     this.tiny.update(dt); this.pilot.update(dt); this.motion.update(dt); this.move(dt); this.motion.draw(dt)
     if (this.settling && P.landed()) { this.settling = false; if (!ed.on) { this.land(); P.free() } }
     this.session.pose = { x: b.x, y: b.y, z: b.z, yaw: P.yaw, pitch: P.pitch, flags: P.flags() | this.survive.flags() | (ed.on ? F.editor : 0), hp: Math.round(this.survive.hp * 2), ...P.aboard(), lyaw: P.deck ? P.yaw - yawOf(P.deck.O) : undefined }
-    this.camera(dt); this.workshop.update(dt); this.bilge.update(dt); this.arms.update(dt); this.freight.update(dt); this.gadgets.update(dt); this.screens.update(dt); this.trails.update(dt); this.hearing.update(dt); this.pilot.panel(dt)
-    this.stream.update(eye, this.r.q.viewDistance, [...(this.session.hosting ? [...this.session.players.values()].filter((p) => p.pid !== this.session.pid) : []), ...this.under(eye)], this.pilot.going, this.session.works.arms?.rounds.far(), this.session.hosting ? this.session.works.keepers.list : [])
+    this.camera(dt); this.workshop.update(dt); this.bilge.update(dt); this.arms.update(dt); this.nuke.update(dt); this.freight.update(dt); this.gadgets.update(dt); this.screens.update(dt); this.trails.update(dt); this.hearing.update(dt); this.pilot.panel(dt)
+    this.stream.update(eye, this.r.q.viewDistance, [...(this.session.hosting ? [...this.session.players.values()].filter((p) => p.pid !== this.session.pid) : []), ...this.under(eye)], this.pilot.going, [...(this.session.works.arms?.rounds.far() ?? []), ...(this.session.works.nukes?.far() ?? [])], this.session.hosting ? this.session.works.keepers.list : [])
     if (ed.on) this.editor.update(dt)
     else this.interact(dt)
     this.survive.tick(dt); this.boxTick(dt)
@@ -1054,7 +1063,7 @@ export class Game {
     if (this.signsT && (this.signsT = Math.max(0, this.signsT - dt)) === 0) { this.signs.sync(this.session.meta, w); this.flags.sync(this.session.meta, w); for (const [x, z] of this.stream.dress(this.session.meta)) this.map.column(x, z) }
     this.signs.cull(eye, this.session.rigs); this.flags.update(dt, eye, (x, y, z) => this.lightAt(x, y, z), this.session.rigs)
     this.air(dt); this.embers(dt)
-    this.r.setTime(this.hour(), dt)
+    this.r.setTime(this.hour(), dt); this.nuke.sky()
     sound.ear = { x: eye.x, y: eye.y, z: eye.z, yaw: P.yaw }
     if (P.ride?.seat === 0 && P.ride.drive && (this.rowT += dt) > 0.066) { this.rowT = 0; const r = P.ride; this.session.send({ t: 'row', id: r.id, x: r.x, y: r.y, z: r.z, yaw: r.yaw, ...(r.fell > 6 ? { fell: r.fell } : {}) }); r.fell = 0 }
     else if (P.ride && !(P.ride.drive && P.ride.seat === 0)) { const a = this.cast.mobs.get(P.ride.id); if (a) Object.assign(P.ride, { x: a.x, y: a.y, z: a.z, yaw: a.yaw }) }
@@ -1281,7 +1290,7 @@ export class Game {
     if (this.dead) return
     if (this.ready) { this.keep(true); void this.autoThumb() }
     this.dead = true; cancelAnimationFrame(this.raf); this.off.forEach((f) => f()); this.unlock(); void this.session.leave().catch(() => {})
-    this.map.dispose(); this.arms.dispose(); this.gadgets.dispose(); this.screens.dispose(); this.trails.dispose(); this.bilge.dispose(); this.workshop.dispose(); this.motion.dispose(); this.editor.dispose(); this.survive.dispose(); this.cast.dispose(); this.hand.dispose(); this.stream.stop(); this.worker.terminate(); this.r.dispose(); sound.quiet()
+    this.map.dispose(); this.arms.dispose(); this.nuke.dispose(); this.gadgets.dispose(); this.screens.dispose(); this.trails.dispose(); this.bilge.dispose(); this.workshop.dispose(); this.motion.dispose(); this.editor.dispose(); this.survive.dispose(); this.cast.dispose(); this.hand.dispose(); this.stream.stop(); this.worker.terminate(); this.r.dispose(); sound.quiet()
     if (!guest) void rpc('bb_pulse', { p_game: null }).catch(() => {})
     resetHud()
   }

@@ -55,10 +55,10 @@ export function shellText(s: Shell): string {
 }
 
 /** Strength of the blast in blocks, and what a solid shot can take on, per size. */
-export const BLAST = [1.7, 2.8, 4.3] as const
-export const PUNCH = [45, 105, 250] as const
+export const BLAST = [2.3, 3.5, 5.6] as const
+export const PUNCH = [55, 130, 310] as const
 /** How far splinters fly, fire spreads, smoke reaches. */
-export const SPLINTERS = [7, 10, 14] as const, FLAMES = [2, 3, 4.5] as const, SMOKES = [4, 6.5, 10] as const
+export const SPLINTERS = [8, 12, 17] as const, FLAMES = [2.5, 3.8, 5.6] as const, SMOKES = [4, 6.5, 10] as const
 /** How close is near. */
 export const NEAR = [2.5, 3.5, 5] as const
 /** A shell pushes back as if it weighed this much, in kilograms. The game's cannons kick more than their shells would. */

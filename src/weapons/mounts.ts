@@ -179,6 +179,8 @@ export class Mounts {
     if (pvp && yes('people', false)) for (const p of S.players.values()) if (!spare.has(p.name.toLowerCase()) && !(p.flags & (F.hidden | F.dead | F.editor))) put({ id: 'p' + p.pid, at: () => (S.players.get(p.pid) === p && !(p.flags & (F.hidden | F.dead | F.editor)) ? [p.x, p.y + 1.1 * p.size, p.z] : null), v: () => this.speeds.get(p.pid) ?? [0, 0, 0], size: 0.32, r: null })
     if (yes('craft', false)) for (const r of S.rigs) { if (r.parent || r === root || r.kind !== 'craft' || !S.rigs.of(r).n || !r.pilot) continue; const on = S.players.get(r.pilot)?.name.toLowerCase() ?? ''; if (spare.has(on)) continue; put({ id: 'r' + r.id, at: () => (S.rigs.get(r.id) === r && r.pilot ? r.middle() : null), v: () => r.v, size: Math.max(0.8, r.radius * 0.3), r }, 1.1) }
     if (yes('shells', false)) for (const q of this.arms.rounds.list.values()) { if (q.still || q.rock || spare.has(q.name.toLowerCase()) || (q.from && q.from === root)) continue; const to = sub(eye, q.p), v = len(q.v) || 1; if (dot(to, q.v) / (len(to) * v || 1) < 0.7) continue; const id = q.id, list = this.arms.rounds.list; put({ id: 's' + id, at: () => (list.has(id) ? q.p : null), v: () => q.v, size: 0.55 + q.d.size * 0.35, r: null }, 0.3) }
+    // A falling nuclear bomb comes before everything else.
+    if (yes('shells', false)) { const N = this.works.nukes; for (const f of N?.list.values() ?? []) if (f.armed && !spare.has(f.by.toLowerCase()) && !(f.from && f.from === root)) put({ ...N!.quarry(f), size: 1.1, r: null }, 0.1) }
     return l
   }
 }

@@ -5,7 +5,7 @@ import type { V3 } from './math'
 import { weigh } from './weights'
 
 /** Blocks that do something aboard and are listed by name. */
-const NAMED = new Set(['breech', 'hardpoint', 'shell', 'gun_mount', 'targeting', 'radar', 'sonar', 'camera', 'screen', 'ballast', 'jet_engine', 'belt', 'chute', 'arm', 'keeper', 'sensor', 'helm', 'seat', 'wheel', 'hub', 'wing', 'wing_slope', 'flap', 'balloon', 'burner', 'crank', 'steam_engine', 'combustion_engine', 'motor', 'generator', 'battery', 'solar_panel', 'tank', 'pump', 'headlight', 'coupling', 'winch', 'rail_truck', 'drill_head', 'plow', 'piston', 'slider', 'hinge', 'sensor', 'gauge', 'sounder', 'radio', 'logic', 'chest', 'chest2', 'barrel', 'shaft', 'gearbox', 'pipe', 'power_cable', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'grave'])
+const NAMED = new Set(['breech', 'hardpoint', 'shell', 'gun_mount', 'targeting', 'radar', 'sonar', 'camera', 'screen', 'ballast', 'jet_engine', 'belt', 'chute', 'arm', 'keeper', 'sensor', 'helm', 'seat', 'wheel', 'hub', 'wing', 'wing_slope', 'flap', 'balloon', 'burner', 'crank', 'steam_engine', 'combustion_engine', 'motor', 'generator', 'battery', 'solar_panel', 'tank', 'pump', 'headlight', 'coupling', 'winch', 'rail_truck', 'drill_head', 'plow', 'piston', 'slider', 'hinge', 'sensor', 'gauge', 'sounder', 'radio', 'logic', 'chest', 'chest2', 'barrel', 'shaft', 'gearbox', 'pipe', 'power_cable', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'grave', 'centrifuge', 'reactor', 'nuke'])
 const LISTED = new Uint8Array(1024)
 for (const b of blocks) if (NAMED.has(b.key)) LISTED[b.id] = 1
 /** Cloth that stands upright, by state: it catches the wind. */

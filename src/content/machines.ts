@@ -93,7 +93,14 @@ export const LATER: Machine[] = [
   { key: 'catapult', name: 'Catapult Track', cat: 'Vehicles', turns: 'rot', parts: [[0, 0, 0, 16, 15, 16, D], [0, 15, 0, 5, 16, 16, 'gunmetal'], [11, 15, 0, 16, 16, 16, 'gunmetal'], [6, 15, 1, 10, 16, 8, S], [5, 15, 8, 11, 16, 11, B], [6, 15, 11, 10, 16, 13, B], [7, 15, 13, 9, 16, 15, B]] },
   { key: 'arrester', name: 'Arresting Cable', cat: 'Vehicles', turns: 'rot', parts: [[0, 0, 0, 16, 14, 16, D], [0, 14, 0, 16, 16, 5, 'gunmetal'], [0, 14, 11, 16, 16, 16, 'gunmetal'], [0, 14, 7, 16, 16, 9, 'rope']] },
 ]
-export const ALL_MACHINES = [...MACHINES, ...LATER]
+/** Those that came with v0.3.1: from ore to bomb. */
+export const NEWEST: Machine[] = [
+  { key: 'centrifuge', name: 'Centrifuge', cat: 'Machines', turns: 'rot', emit: 6, parts: [[1, 0, 1, 15, 3, 15, D, S], [3, 3, 3, 13, 5, 13, 'centrifuge_ring'], [5, 13, 5, 11, 16, 11, B, V], [2, 3, 7, 3, 14, 9, C], [13, 3, 7, 14, 14, 9, C], [5, 0, 15, 11, 4, 16, 'centrifuge_dial']], lit: [[1, 0, 1, 15, 3, 15, D, S], [3, 3, 3, 13, 5, 13, 'centrifuge_ring_on'], [5, 13, 5, 11, 16, 11, B, V], [2, 3, 7, 3, 14, 9, C], [13, 3, 7, 14, 14, 9, C], [5, 0, 15, 11, 4, 16, 'centrifuge_dial_on']], loose: [[4, 5, 4, 12, 13, 12, 'centrifuge', S]] },
+  { key: 'reactor', name: 'Reactor', cat: 'Machines', turns: 'rot', emit: 20, parts: [[0, 0, 0, 16, 2, 16, D], [1, 2, 1, 15, 12, 15, 'reactor', 'reactor_top'], [0, 12, 0, 16, 14, 16, 'riveted', 'reactor_top']], lit: [[0, 0, 0, 16, 2, 16, D], [1, 2, 1, 15, 12, 15, 'reactor_on', 'reactor_top_on'], [0, 12, 0, 16, 14, 16, 'riveted', 'reactor_top_on']], loose: [[4, 12, 4, 6, 15, 6, S], [10, 12, 4, 12, 15, 6, S], [4, 12, 10, 6, 15, 12, S], [10, 12, 10, 12, 15, 12, S]] },
+  { key: 'bomb_bench', name: 'Bomb Assembly Bench', cat: 'Weapons', turns: 'rot', parts: [[0, 0, 1, 3, 9, 15, 'hazard'], [13, 0, 1, 16, 9, 15, 'hazard'], [3, 2, 2, 13, 4, 14, D], [0, 9, 0, 16, 11, 16, D, 'bomb_top'], [1, 11, 1, 3, 16, 3, S], [13, 11, 1, 15, 16, 3, S], [1, 14, 3, 15, 16, 5, 'hazard'], [7, 11, 3, 9, 14, 5, D]] },
+  { key: 'nuke', name: 'Nuclear Bomb', hidden: true, cat: 'Weapons', turns: 'rot', parts: [[2, 0, 1, 14, 1, 15, D], [2, 1, 3, 4, 4, 5, 'hazard'], [12, 1, 3, 14, 4, 5, 'hazard'], [2, 1, 11, 4, 4, 13, 'hazard'], [12, 1, 11, 14, 4, 13, 'hazard']], loose: [[4, 2, 1, 12, 10, 15, 'gunmetal']] },
+]
+export const ALL_MACHINES = [...MACHINES, ...LATER, ...NEWEST]
 export const machineOf = new Map(ALL_MACHINES.map((m) => [m.key, m]))
 /** The bit that says a machine is switched on. */
 export const ON: Record<Turns, number> = { dir: 8, rot: 4, axis: 4, '': 1 }

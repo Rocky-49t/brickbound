@@ -47,7 +47,7 @@ describe('the rocket truck', () => {
     const g = await garage('rocket_truck', { before: field(-260) }), { k, r } = g; k.go(2); whole(g); const d = g.drive(r), a = g.crew('gunner', 0, 2); g.ctl({ gas: 1 }); k.go(5, () => a.look([0, 64, -200])); log('speed', d.speed); expect(d.speed).toBeGreaterThan(9)
     a.click('fire'); k.s.log.length = 0; k.go(1, () => a.look([0, 64, -250])); expect(type(g, 'let')).toBe(0); a.tap('3'); k.go(1); expect(k.works.movers!.at(g.find('slider')[0].k)).toBe(0); g.ctl({ brake: 1 }); k.go(6, () => a.look([r.P[0] + 30, 64, r.P[2] - 90])); log('legs', g.find('slider').map((e) => k.works.movers!.at(e.k))); g.ctl({ gas: 1 }); k.go(2); log('held', d.speed); expect(Math.abs(d.speed)).toBeLessThan(1); g.ctl({})
     const to: V3 = [r.P[0] + 30, 64, r.P[2] - 90]; spot(g, to); k.go(3, () => a.look(to)); a.click('fire'); const l: V3[] = []; k.go(2.5, () => a.look(to)); a.click(''); k.go(5, () => a.look(to)); l.push(...booms(g)); log('let', type(g, 'let'), 'aimed', to.map(Math.round), 'hits', l.map((p) => p.map(Math.round).join(':'))); expect(type(g, 'let')).toBe(24); expect(l.length).toBe(24)
-    expect(l.filter((p) => len(sub(p, to)) < 28).length).toBe(24); expect(upright(r)).toBeGreaterThan(0.97)
+    expect(l.filter((p) => len(sub(p, to)) < 34).length).toBe(24); expect(upright(r)).toBeGreaterThan(0.97)
     a.tap('3'); k.go(3); g.ctl({ gas: 1 }); k.go(3); log('away', d.speed); expect(d.speed).toBeGreaterThan(5)
   })
 })

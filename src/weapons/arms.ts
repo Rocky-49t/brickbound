@@ -14,9 +14,12 @@ import { isMine, KICK, NEAR, readShell, standard, type Shell } from './design'
 import { readGun } from './guns'
 import { Harm } from './harm'
 import { Mounts } from './mounts'
+import { isNuke, readNuke } from './nuke'
 import { Rounds, type Aim, type Quarry, type Round } from './rounds'
 
 const R = Math.random, RAD = 180 / Math.PI
+/** Can this hang on a hardpoint? */
+const hangs = (id: string) => !!readShell(id) || isNuke(id)
 const isOn = (v: number | undefined) => v !== undefined && Math.abs(v) >= 0.5
 /** Something that can be pointed: where its mouth is, which way it looks, and how fast what comes out of it flies. */
 export interface Nose { p: V3; d: V3; v: number; k: number; pull?: number }
@@ -134,10 +137,10 @@ export class Arms {
   /** Where the next of them hangs. */
   private hung(k: number, i: number, size: number): V3 { return hungAt(this.s, this.works, k, i, size) }
   private hardpoint(k: number, dt: number) {
-    const g = this.gun(k), G = this.works.signals!; if (g.t > 0) g.t -= dt; const m = this.s.meta.get(k), l = m?.items ?? [], full = l.some((e) => e && readShell(e[0]))
+    const g = this.gun(k), G = this.works.signals!; if (g.t > 0) g.t -= dt; const m = this.s.meta.get(k), l = m?.items ?? [], full = l.some((e) => e && hangs(e[0]))
     // That it was filled again it says at once. Racks that fire in turn listen to that: a press that came while it still said empty is for the next one.
     const fresh = full && !g.ready; if ((g.look -= dt) <= 0 || fresh) { g.look = 0.5; if (full !== g.ready) { g.ready = full; G.give(k, full ? 100 : 0, { ready: full ? 100 : 0, empty: full ? 0 : 100 }) } if (!full && g.t <= 0) this.rearm(k) }
-    const v = G.vals.get(k), all = isOn(G.vals.get(k + ALL)), on = isOn(v) || all || this.mounts.wants(k), i = l.findIndex((e) => e && readShell(e[0]))
+    const v = G.vals.get(k), all = isOn(G.vals.get(k + ALL)), on = isOn(v) || all || this.mounts.wants(k), i = l.findIndex((e) => e && hangs(e[0]))
     const who = v === undefined && G.vals.get(k + ALL) === undefined && i >= 0 ? this.click(k, null, 'aim') : null, go = on || !!who
     if (!go) { g.was = false; g.n = 0; return }
     // One for every press. Held down, or asked for all, they go one after the other. What is loaded while it is held down waits its turn as well.
@@ -158,7 +161,7 @@ export class Arms {
   }
   /** Lets go of one. */
   release(k: number, i: number, who: Player | null) {
-    const S = this.s, m = S.meta.get(k), e = m?.items?.[i], d = readShell(e?.[0]); if (!m || !e || !d || this.rounds.rule === 'off') return
+    const S = this.s, m = S.meta.get(k), e = m?.items?.[i], d = readShell(e?.[0]); if (m && isNuke(e?.[0])) return this.bomb(k, i, who); if (!m || !e || !d || this.rounds.rule === 'off') return
     if (m.items!.filter((q) => q).length === m.items!.length || !this.last.has(k) || m.items!.filter((q) => q).length > (this.last.get(k)?.filter((q) => q).length ?? 0)) this.last.set(k, m.items!.map((q) => (q ? [q[0], 1] : null)))
     const items = m.items!.slice(); items[i] = null; S.worldMeta([[k, { ...m, items }]]); this.gun(k).t = this.works.free ? 5 : 7
     // It says that it is empty a little later, so that racks that wait for each other let go of one for each press.
@@ -168,6 +171,15 @@ export class Arms {
     const q = this.rounds.launch(e[0], add(p, mul(up, 0.35)), add(v, go), { by: who, name: this.names(k, who), from: root, nose, led: who?.pid ?? 0, prey: this.prey(d, who, p, nose, root) }); if (q) { q.t = -0.6; /* it has to get clear of what it hangs on */ if (d.drive === 'n' && (d.fill === 'g' || d.fill === 'k')) { q.d = { ...d, fuse: 't', at: 0.3 }; q.t = 0 } }
     S.all({ t: 'let', x: p[0], y: p[1], z: p[2], d: d.drive, s: d.size, dir: nose.map((n) => Math.round(n * 100) / 100) })
     if (d.drive === 'n' && root) this.harm.kick(root, mul(up, -KICK[d.size] * 2), p, 1)
+  }
+
+  /** Lets go of a nuclear bomb. Whether it goes off depends on whether somebody armed it. */
+  private bomb(k: number, i: number, who: Player | null) {
+    const S = this.s, m = S.meta.get(k)!, id = m.items![i]![0], n = readNuke(id), N = this.works.nukes; if (!n || !N) return
+    const { armed, ...cfg } = m.cfg ?? {}, items = m.items!.slice(); items[i] = null; this.last.delete(k); S.worldMeta([[k, { ...m, items, cfg }]]); const g = this.gun(k); g.t = 5; g.look = 0.5
+    const r = this.rig(k), root = r && S.rigs.root(r), p = this.real(r, this.hung(k, 0, 2)), up = this.way(r, DIR6[Math.min(5, S.world.get(...keyPos(k)) & 7)] as V3), v = r ? S.rigs.root(r).speedAt(...p) : ([0, 0, 0] as V3)
+    N.launch(id, add(p, mul(up, 0.8)), add(v, mul(up, 2)), { armed: !!armed, by: this.names(k, who), pid: who?.pid ?? 0, from: root })
+    S.all({ t: 'let', x: p[0], y: p[1], z: p[2], d: 'n', s: 2, dir: [0, -1, 0] }); if (root) this.harm.kick(root, mul(up, -1500), p, 1.2)
   }
 
   // ------------------------------------------------------------ mines
@@ -194,6 +206,8 @@ export class Arms {
       if (r.parent || r === but || r.kind !== 'craft' || !S.rigs.of(r).n) continue; const p = r.middle(); if (len(sub(p, from)) > REACH.d) continue
       const heat = kind === 'd' ? (this.marks(but, from).has(r) ? 1 : 0) : this.heat(r, kind === 's'); if (heat > 0.05) l.push({ q: rig(r), p, heat, r })
     }
+    // Nuclear bombs can be shot down as they fall: by radar, or by the heat of the air they push ahead.
+    if (kind === 'd' || kind === 'h') { const N = this.works.nukes; for (const f of N?.list.values() ?? []) if (f.t > 1 && f.from !== but && len(sub(f.p, from)) < REACH[kind]) l.push({ q: N!.quarry(f), p: f.p, heat: kind === 'd' ? 2 : 1.5, r: null }) }
     return l
   }
   /** What a radar near the launcher has found. Filled in by whoever runs the radars. */

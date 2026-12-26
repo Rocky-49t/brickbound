@@ -2,7 +2,7 @@ import { AROUND } from '../factory/keep'
 import type { Renderer } from './render/renderer'
 import GenWorker from './gen/worker?worker'
 import type { Generator } from './gen'
-import { early, makeGenerator } from './gen/make'
+import { early, keeps, makeGenerator } from './gen/make'
 import { inSquares, readSquares, type Squares } from './kept'
 import type { GenColumn, ToGen } from './gen/worker'
 import type { Spawn } from './gen/structures'
@@ -70,7 +70,7 @@ export class Streamer {
   }
   /** Begins a new world. Saved changes must already be in `world.mods`. */
   start(def: WorldDef, kept = '') {
-    this.keep = kept; this.stay = early(def) ? readSquares(kept) : null
+    this.keep = kept; this.stay = early(def) ? readSquares(keeps(kept)[(def.gen?.v ?? 1) < 4 ? 0 : 1]) : null
     const ahead = this.warmed === JSON.stringify(def) && this.gens.length ? { gens: this.gens, inbox: this.inbox, local: this.local } : null
     if (ahead) this.gens = []
     this.stop()

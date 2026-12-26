@@ -10,8 +10,10 @@ export type Kind = 0 | 1 | 2
 const FLAG = [TURNS, CURRENT, LIQUID]
 /** Units an engine gives at full power. */
 export const GIVES: Record<string, number> = { crank: 5, steam_engine: 160, combustion_engine: 100, motor: 60 }
+/** Units of current a reactor gives once it is warm, and how warm that is. */
+export const REACTOR = 600, WARM = 45
 /** Units a machine needs while it works. */
-export const NEEDS: Record<string, number> = { crusher: 24, press: 20, saw: 20, mixer: 16, refinery: 20, drill_head: 25, pump: 8, winch: 24, generator: 60, radar: 8, sonar: 5, belt: 0.5, arm: 6 }
+export const NEEDS: Record<string, number> = { crusher: 24, press: 20, saw: 20, mixer: 16, refinery: 20, centrifuge: 40, drill_head: 25, pump: 8, winch: 24, generator: 60, radar: 8, sonar: 5, belt: 0.5, arm: 6 }
 /** Seconds of work at full power: a piece of coal in a steam engine, a bucket of fuel in a combustion engine. */
 export const COAL = 80, BUCKET = 90, /** And in a jet engine. */ GULP = 30
 /** What a tank and a battery hold: buckets, and units times seconds. */
@@ -63,7 +65,12 @@ export class Power {
   /** Seconds until a cold steam engine looks for coal again. */
   private lit = new Map<number, number>()
   constructor(private h: Host) {}
-  clear() { for (const m of this.nets) m.clear(); for (const s of this.all) s.clear(); this.load.clear(); this.lit.clear(); this.revs.clear() }
+  /** Places where a nuclear blast in the air has knocked out everything electric, and for how long. */
+  dark: { x: number; z: number; r: number; t: number }[] = []
+  darken(x: number, z: number, r: number, t: number) { this.dark.push({ x, z, r, t }) }
+  /** Is there no current at a machine because of that? */
+  out(k: number) { if (!this.dark.length) return false; const p = keyPos(k), r = this.h.rigs.at(p[0], p[2]), q = r ? r.real(p[0], p[1], p[2]) : p; return this.dark.some((d) => Math.hypot(d.x - q[0], d.z - q[2]) < d.r) }
+  clear() { this.dark = []; for (const m of this.nets) m.clear(); for (const s of this.all) s.clear(); this.load.clear(); this.lit.clear(); this.revs.clear() }
   private cfg(k: number): Cfg { return this.h.meta.get(k)?.cfg ?? NOCFG }
   /** The net a machine is part of. */
   net(k: number, kind: Kind): PNet | null {
@@ -144,16 +151,18 @@ export class Power {
 
   /** One step. `only` limits it to the nets of one vehicle. */
   step(dt: number, only?: Set<number>) {
-    this.watch()
+    this.watch(); if (this.dark.length && !only) { for (const d of this.dark) d.t -= dt; this.dark = this.dark.filter((d) => d.t > 0) }
     const H = this.h, use = (n: PNet) => !only || only.has(this.h.rigs.root(this.h.rigs.at(...xz(n.id)) ?? NORIG)?.id ?? 0)
     // Current first: what batteries, panels and generators can give at the moment.
     for (const n of this.all[1]) {
       if (!use(n)) continue
+      if (this.dark.length && this.out(n.id)) { n.give = n.ratio = n.speed = 0; continue }
       let need = 0, give = 0, store = 0, room = 0; const cells: number[] = []
       for (const [k, key] of n.parts) {
         const sig = H.sig(k), off = sig !== undefined && Math.abs(sig) < 0.5
         if (key === 'generator') give += (this.load.get(k) ?? 0) * 60 * 0.9
         else if (key === 'solar_panel') give += sunny(H, k) * 3
+        else if (key === 'reactor') give += Math.min(1, (H.meta.get(k)?.fire ?? 0) / WARM) * REACTOR
         else if (key === 'battery') { const q = H.meta.get(k)?.tank?.[1] ?? 0; cells.push(k); store += H.free() ? CHARGE : q; room += CHARGE - q }
         else if (key === 'motor') { if (!off) need += this.motor(k) }
         else if (!off && !this.turned(k)) need += H.want(k, key)

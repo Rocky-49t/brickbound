@@ -78,12 +78,12 @@ export class Harm {
   private cook(p: V3, s: number, by: string) {
     const S = this.s, key = defOf(s).key, m = S.meta.get(posKey(...p)), at = () => { const r = inYard(p[0]) ? S.rigs.at(p[0], p[2]) : null; return r ? r.real(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5) : ([p[0] + 0.5, p[1] + 0.5, p[2] + 0.5] as V3) }
     const here = at(), may = this.breaks, go = (t: number, n: number, fire = 0) => { const r = inYard(p[0]) ? S.rigs.at(p[0], p[2]) : null; this.later(t, () => { const q = r && S.rigs.get(r.id) === r ? r.real(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5) : here; if (n) this.blast(...q, n, { by, breaks: may }); if (fire) this.ignite(q, fire) }) }
-    if (key === 'tnt' && inYard(p[0])) return go(0.15 + R() * 0.45, 4)
+    if (key === 'tnt' && inYard(p[0])) return go(0.15 + R() * 0.45, 5)
     if (key === 'tank' && m?.tank?.[0] === 'fuel' && m.tank[1] > 0.5) return go(0.05 + R() * 0.2, Math.min(2.4, 0.9 + (m.tank[1] / TANK) * 1.6), 3)
     if (key === 'shell' && m?.shell) { const d = readShell(m.shell); if (d) go(0.1 + R() * 0.3, d.fill === 's' ? 0 : BLAST[d.size] * (d.fill === 'b' ? 1 : 0.5), d.fill === 'f' ? FLAMES[d.size] : 0); return }
     if (!m?.items || !BOXES.has(key)) return
-    let n = 0, fire = 0; const rest: Slots = m.items.map((e) => { if (!e) return e; const d = readShell(e[0]), v = d ? (d.fill === 's' ? 0 : [0.6, 1.8, 5][d.size]) : e[0] === 'blast_powder' ? 0.08 : e[0] === 'tnt' ? 4 : 0; if (d?.fill === 'f') fire = 3; if (!v) return e; n += v * e[1]; return null })
-    if (n > 0.3) { S.worldMeta([[posKey(...p), { ...m, items: rest }]]); go(0.1 + R() * 0.3, Math.min(5, 1.1 * Math.cbrt(n)), fire) }
+    let n = 0, fire = 0; const rest: Slots = m.items.map((e) => { if (!e) return e; const d = readShell(e[0]), v = d ? (d.fill === 's' ? 0 : [0.6, 1.8, 5][d.size]) : e[0] === 'blast_powder' ? 0.08 : e[0] === 'tnt' ? 5 : 0; if (d?.fill === 'f') fire = 3; if (!v) return e; n += v * e[1]; return null })
+    if (n > 0.3) { S.worldMeta([[posKey(...p), { ...m, items: rest }]]); go(0.1 + R() * 0.3, Math.min(6.5, 1.3 * Math.cbrt(n)), fire) }
   }
   /** Says which blocks a blast throws instead of breaking them. */
   throws: (p: V3, power: number, by: string) => number[] = () => []
@@ -109,7 +109,7 @@ export class Harm {
       }
     }
     for (const [k, [p, q]] of hurt) if (!gone.has(k) && this.wear(p, q * 0.8)) gone.set(k, [p, w.get(...p)])
-    S.all({ t: 'boom', x, y, z, p: power, ...(wet ? { w: 1 } : {}) })
+    S.all({ t: 'boom', x, y, z, p: power, ...(wet ? { w: 1 } : {}) }); S.works.nukes?.struck(x, y, z, power * 0.9, o.by)
     if (out.length) { const b = new BatchBuilder(w); for (const k of out) { gone.delete(k); b.set(...(keyPos(k) as V3), 0) } S.worldEdit(b.build(w)) }
     this.shake(x, y, z, power, o, near)
     this.tear([...gone.values()], { by: o.by, v: 14 + power * 3, share: o.share ?? 1 })

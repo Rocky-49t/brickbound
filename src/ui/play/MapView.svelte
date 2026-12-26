@@ -9,7 +9,7 @@
   import { PACE } from '../../motion/autopilot'
   import ColorPicker from '../ColorPicker.svelte'
   import Icon from '../Icon.svelte'
-  import { drawMarks } from './marks'
+  import { drawMarks, drawPeril } from './marks'
   let { game }: { game: Game } = $props()
   let el: HTMLCanvasElement, box: HTMLElement, zoom = $state(2 / game.scale), x = $state(game.body.x), z = $state(game.body.z), at = $state<[number, number] | null>(null), adding = $state<null | { id: number; x: number; y: number; z: number; name: string; color: string }>(null), mixing = $state(false), sharing = $state(-1), to = $state<string[]>([]), placed: [number, number, Mark][] = []
   let drag: null | { x: number; z: number; px: number; py: number; moved: boolean } = null
@@ -33,7 +33,7 @@
       const d = Math.min(2, devicePixelRatio), W = Math.round(box.clientWidth * d), H = Math.round(box.clientHeight * d), g = el.getContext('2d')!
       if (el.width !== W || el.height !== H) { el.width = W; el.height = H }
       g.fillStyle = '#1a1e28'; g.fillRect(0, 0, W, H)
-      game.map.draw(g, W, H, x, z, zoom * d); placed = drawMarks(g, W, H, x, z, zoom * d, 0, adding ? [...game.marks().filter((m) => m.id !== adding!.id), { x: adding.x + 0.5, z: adding.z + 0.5, color: adding.color, name: adding.name || 'Here', kind: 'way', id: 0 }] : game.marks(), { names: true, k: d * 1.25 }); if (craft && (routing || auto.on)) { auto = (craft.cfg.auto as Auto) ?? auto; lines(g, W, H, zoom * d, d * 1.1) }
+      game.map.draw(g, W, H, x, z, zoom * d); drawPeril(g, W, H, x, z, zoom * d, 0, game, d * 1.25, game.nuke.aim); placed = drawMarks(g, W, H, x, z, zoom * d, 0, adding ? [...game.marks().filter((m) => m.id !== adding!.id), { x: adding.x + 0.5, z: adding.z + 0.5, color: adding.color, name: adding.name || 'Here', kind: 'way', id: 0 }] : game.marks(), { names: true, k: d * 1.25 }); if (craft && (routing || auto.on)) { auto = (craft.cfg.auto as Auto) ?? auto; lines(g, W, H, zoom * d, d * 1.1) }
     }, 60)
     return () => clearInterval(t)
   })

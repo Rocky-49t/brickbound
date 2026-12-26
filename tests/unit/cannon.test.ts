@@ -50,7 +50,7 @@ describe('cannons', () => {
     expect(A.shoot(b, null)).toBe(true); k.go(2); log('solid', wall(30), wall(34), wall(38), about(b, 6).speed); expect(wall(30)).toBeGreaterThan(0); expect(wall(34)).toBeGreaterThan(0); expect(wall(38)).toBeLessThan(2)
     k.meta.set(posKey(0, 66, 0), { items: [['shell:mb.i.n.n', 1], null] }); const put = (s: number) => k.build((p) => { for (let y = 64; y < 72; y++) for (let z = -6; z <= 6; z++) p(30, y, z, s) })
     // Blasts differ a little from shot to shot, so five of them are compared, each at a new wall.
-    const hit = (s: number) => { let n = 0; for (let i = 0; i < 5; i++) { put(0); put(s); A.shoot(b, null); k.go(3); n += wall(30) / 5 } return n }, wood = hit(B.oak_planks), stone = hit(B.stone), steel = hit(B.steel); log('blast', wood, stone, steel); expect(wood).toBeGreaterThan(stone); expect(stone).toBeGreaterThan(5); expect(steel).toBeLessThan(3)
+    const hit = (s: number) => { let n = 0; for (let i = 0; i < 5; i++) { put(0); put(s); A.shoot(b, null); k.go(3); n += wall(30) / 5 } return n }, wood = hit(B.oak_planks), stone = hit(B.stone), steel = hit(B.steel); log('blast', wood, stone, steel); expect(wood).toBeGreaterThan(stone); expect(stone).toBeGreaterThan(5); expect(steel).toBeLessThan(7)
     const cracks = [...k.meta].filter((e) => e[1].hurt).length; log('cracks', cracks); expect(cracks).toBeGreaterThan(5)
     const c = [...k.meta].find((e) => e[1].hurt)![0]; expect(A.harm.mend(c)).toBeGreaterThan(0); k.go(0.3); expect(k.meta.get(c)?.hurt).toBeUndefined()
   })

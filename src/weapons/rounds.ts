@@ -221,7 +221,7 @@ export class Rounds {
     if (wet) S.all({ t: 'splash', x: p[0], y: p[1], z: p[2], n: 2 + k * 1.5, up: 1 })
     if (d.fill === 'b') this.harm.blast(...p, BLAST[k], { by: name, breaks: this.breaks, share: 0.6, spare, push: wet ? 1.8 : 1 })
     else if (d.fill === 'f') { this.harm.blast(...p, BLAST[k] * 0.45, { by: name, breaks: this.breaks, share: 0.6, spare }); if (!wet) this.harm.ignite(p, FLAMES[k]) }
-    else if (d.fill === 'r') this.splinter(p, SPLINTERS[k], [11, 15, 22][k], name, spare)
+    else if (d.fill === 'r') this.splinter(p, SPLINTERS[k], [13, 18, 27][k], name, spare)
     else if (d.fill === 'k') { this.clouds.push({ p: [...p], r: SMOKES[k], t: SMOKE }); S.all({ t: 'cloud', x: p[0], y: p[1], z: p[2], r: SMOKES[k], s: SMOKE }) }
     else if (d.fill === 'g') { const g: Glow = { id: this.n++, p: [...p], v: mul(v, 0.35), t: FLARE + k * 5 }; this.glows.push(g); S.all({ t: 'flare', id: g.id, p: g.p.map((n) => Math.round(n * 100) / 100), v: g.v.map((n) => Math.round(n * 100) / 100), s: g.t, n: k }) }
     else S.all({ t: 'puff', x: p[0], y: p[1], z: p[2], k: 'clink' })

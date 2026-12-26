@@ -21,6 +21,7 @@ import { trackOf } from '../works/movers'
 import { CHARGE, TANK, type Kind } from '../works/power'
 import type { Hit } from '../engine/physics'
 import { sound } from './audio'
+import { readNuke, YIELDS } from '../weapons/nuke'
 import { noseAt } from '../weapons/arms'
 import { about, barrelOf, FULL } from '../weapons/barrel'
 import { SIZES } from '../weapons/design'
@@ -71,6 +72,7 @@ export class Workshop {
     if (!sure && key === 'belt' && this.s.works.belts.loaded(k)) { this.s.send({ t: 'grab', k }); sound.ui('pop'); this.g.swing(); return true }
     if (key === 'rail_switch') { if (sure || this.g.inv.held) return false; this.s.send({ t: 'use', x: h.x, y: h.y, z: h.z }); return true }
     if (!sure && key === 'coupling') { this.s.send({ t: 'use', x: h.x, y: h.y, z: h.z }); return true }
+    if (key === 'nuke') { this.g.nukeAt(k); return true }
     if (!this.s.can) { toast('Only builders can change this'); return true }
     if (key === 'headlight' && !sure) return false
     hud.machine = { k, key, x: h.x, y: h.y, z: h.z }; this.g.open('machine'); sound.ui('click'); this.outline(); return true
@@ -140,6 +142,9 @@ export class Workshop {
     if (key === 'steam_engine') l.push({ name: 'Fire', value: W.free ? 'never goes out' : (m?.fire ?? 0) > 0 ? `${Math.ceil(m!.fire!)} seconds left` : 'out. Put coal into a chest beside it' })
     if (key === 'combustion_engine') l.push({ name: 'Fuel', value: W.free ? 'never runs out' : W.power.find(k, 'fuel') !== null ? 'in the tank' : 'none. Join it to a tank' })
     if (key === 'tank') l.push({ name: 'Holds', value: m?.tank?.[1] ? `${Math.round(m.tank[1] * 10) / 10} of ${TANK} buckets of ${m.tank[0]}` : 'nothing', part: (m?.tank?.[1] ?? 0) / TANK })
+    if (key === 'centrifuge') { let n = 0; for (const e of DIR6) if (defOf(this.w.get(p[0] + e[0], p[1] + e[1], p[2] + e[2])).key === 'centrifuge') n++; l.push({ name: 'Beside it', value: n ? `${n} more, ${Math.round((Math.min(1.6, 1 + n * 0.15) - 1) * 100)}% faster` : 'no other centrifuge' }) }
+    if (key === 'reactor') { const T = m?.fire ?? 0; l.push({ name: 'Heat', value: `${Math.round(T)} of 100${T > 58 ? '. Too hot!' : ''}`, part: T / 100 }, { name: 'Water', value: W.free ? 'never runs out' : W.power.find(k, 'water') !== null ? 'in the tank' : 'none. Join it to a tank' }) }
+    if (key === 'nuke') { const n = readNuke(m?.shell), a = n && c.armed; if (n) l.push({ name: 'Bomb', value: YIELDS[n.kind].name }, { name: 'Now', value: a ? 'armed' : 'safe' }) }
     if (key === 'battery') l.push({ name: 'Charge', value: W.free ? 'always full' : pc(((m?.tank?.[1] ?? 0) / CHARGE) * 100), part: W.free ? 1 : (m?.tank?.[1] ?? 0) / CHARGE })
     if (key === 'breech') {
       const b = barrelOf(this.w, ...p); if (!('main' in b)) l.push({ name: '', value: b.why }); else {
@@ -298,7 +303,7 @@ export class Workshop {
     const g = this.g, held = g.inv.held?.id ?? '', h = g.hit, M = this.marks, hide = hud.hidden || g.editing
     M.group.visible = !hide; this.plans.update(dt)
     if ((this.t -= dt) <= 0) { this.t = 0.2; if (!document.hidden) this.look() }
-    if (hud.machine && hud.screen !== 'machine') { hud.machine = null; M.around('one', null); M.around('ship', null); M.around('group', null) }
+    if (hud.machine && hud.screen !== 'machine' && hud.screen !== 'nuke') { hud.machine = null; M.around('one', null); M.around('ship', null); M.around('group', null) }
     this.turnCrank(dt)
     // ---- glue
     if (this.glue) {

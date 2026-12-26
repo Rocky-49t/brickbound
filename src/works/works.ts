@@ -4,6 +4,7 @@ import { Drive, LIFT, REST, type Ctl } from '../motion/drive'
 import { waterAt } from '../motion/hull'
 import { floorAt } from '../motion/land'
 import { Arms } from '../weapons/arms'
+import { Nukes } from '../weapons/nukes'
 import { follow } from '../motion/rails'
 import { moverAxis, MOVERS, spunOn } from '../motion/groups'
 import { clamp, dot, spin, type V3 } from '../motion/math'
@@ -29,7 +30,7 @@ const follows = (d: Drive, by: Rig, fwd: V3) => { const f = spin(by.O, fwd), m =
 export const BUSY = 0.625, HAND = 0.75
 /** Blocks that spring back once pressed. */
 const PRESSED = new Uint8Array(1024); for (const b of blocks) if (b.shape === 'button') PRESSED[b.id] = 1
-const POWERED = ['steam_engine', 'combustion_engine', 'motor', 'crank', 'generator', 'battery', 'solar_panel', 'hub', 'wheel', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'drill_head', 'pump', 'winch', 'burner', 'jet_engine', 'radar', 'sonar', 'belt', 'arm']
+const POWERED = ['steam_engine', 'combustion_engine', 'motor', 'crank', 'generator', 'battery', 'solar_panel', 'hub', 'wheel', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'centrifuge', 'reactor', 'drill_head', 'pump', 'winch', 'burner', 'jet_engine', 'radar', 'sonar', 'belt', 'arm']
 
 /**
  * Everything in a world that works by itself. Everyone knows where machines stand, who drives what and who gets how much power;
@@ -46,6 +47,7 @@ export class Works {
   movers: Movers | null = null
   shop: Shop | null = null
   arms: Arms | null = null
+  nukes: Nukes | null = null
   hands: Hands | null = null
   drafts: Drafts
   /** Radars and sonars. */
@@ -79,7 +81,7 @@ export class Works {
   /** This computer looks after the world now. */
   start() {
     const old = this.heard
-    this.signals = new Signals(this.s); this.movers = new Movers(this.s); this.shop = new Shop(this.s, this); this.arms = new Arms(this.s, this); this.hands = new Hands(this.s, this); this.arms.marks = (r, at) => this.scopes.marks(r, at); const g = this.signals, m = this.movers
+    this.signals = new Signals(this.s); this.movers = new Movers(this.s); this.shop = new Shop(this.s, this); this.arms = new Arms(this.s, this); this.nukes = new Nukes(this.s, this); this.hands = new Hands(this.s, this); this.arms.marks = (r, at) => this.scopes.marks(r, at); const g = this.signals, m = this.movers
     this.finds.seen.push((k, id) => { if (PRESSED[id]) this.pressed(k) })
     g.onValue = (k, key, v) => { if (MOVERS.has(key)) m.value(k, key, v); this.shop?.value(k, key, v) }
     g.aboard = (id, at) => { const r = this.s.rigs.get(id); return !r ? 0 : r.live.wet < 0.01 ? 0 : this.drives.get(id)?.hull.waterAt(at[0], at[1], at[2]) ?? r.live.wet }; g.fill = (x, y, z) => this.fill(x, y, z)
@@ -108,9 +110,9 @@ export class Works {
       if (p.v) this.s.tap(...at, p.v, true); else if (PRESSED[s >> 6] && s & 8) { const b = new BatchBuilder(this.s.world); b.set(...at, s & ~8); this.s.worldEdit(b.build(this.s.world)) }
     }
   }
-  stop() { this.pops = []; if (this.signals) this.heard = new Map(this.signals.vals); this.signals = null; this.movers = null; this.shop = null; this.arms = null; this.hands = null }
+  stop() { this.pops = []; if (this.signals) this.heard = new Map(this.signals.vals); this.signals = null; this.movers = null; this.shop = null; this.arms = null; this.nukes = null; this.hands = null }
   /** After the world was read. */
-  load() { this.finds.load(); this.keepers.clear(); this.drafts.clear(); this.scopes.clear(); this.pops = []; if (this.signals) for (const [k, id] of this.finds.at) if (PRESSED[id]) this.pressed(k); this.s.ties.clear(); this.power.clear(); this.drives.clear(); this.mine.clear(); this.mills.clear(); this.near = []; this.nearT = 0; this.movers?.load(); this.signals?.load(); this.shop?.load(); this.arms?.load(); this.hands?.load(); this.poses.clear(); this.belts.load() }
+  load() { this.finds.load(); this.keepers.clear(); this.drafts.clear(); this.scopes.clear(); this.pops = []; if (this.signals) for (const [k, id] of this.finds.at) if (PRESSED[id]) this.pressed(k); this.s.ties.clear(); this.power.clear(); this.drives.clear(); this.mine.clear(); this.mills.clear(); this.near = []; this.nearT = 0; this.movers?.load(); this.signals?.load(); this.shop?.load(); this.arms?.load(); this.nukes?.load(); this.hands?.load(); this.poses.clear(); this.belts.load() }
   change(b: Batch) { this.finds.change(b); this.arms?.harm.change(b); this.belts.change(); this.power.change(b); this.signals?.change(b); this.mills.clear() }
   meta(list: [number, Meta | null][]) {
     this.signals?.meta(list)
@@ -123,7 +125,7 @@ export class Works {
   /** Blocks are about to go somewhere else with everything they are. */
   moved(to: Map<number, number>) { this.belts.moved(to); this.signals?.moved(to); this.going = to }
   private going: Map<number, number> | null = null
-  arrived() { const to = this.going; this.going = null; this.signals?.arrived(); if (to) { for (const p of this.pops) if (p.v) p.k = to.get(p.k) ?? p.k; this.s.ties.moved(to); this.movers?.moved(to); this.shop?.moved(to); this.arms?.moved(to); this.hands?.moved(to); for (const k of to.keys()) this.poses.delete(k); let any = false; for (const [p, k] of this.s.seats) { const n = to.get(k); if (n) { this.s.seats.set(p, n); any = true } } if (any) this.s.tellSeats() } }
+  arrived() { const to = this.going; this.going = null; this.signals?.arrived(); if (to) { for (const p of this.pops) if (p.v) p.k = to.get(p.k) ?? p.k; this.s.ties.moved(to); this.movers?.moved(to); this.shop?.moved(to); this.arms?.moved(to); this.nukes?.moved(to); this.hands?.moved(to); for (const k of to.keys()) this.poses.delete(k); let any = false; for (const [p, k] of this.s.seats) { const n = to.get(k); if (n) { this.s.seats.set(p, n); any = true } } if (any) this.s.tellSeats() } }
   hear(l: (number | null)[]) { for (let i = 0; i < l.length; i += 2) { const k = l[i]!, v = l[i + 1]; if (v === null || !Number.isFinite(v)) this.heard.delete(k); else this.heard.set(k, v) } }
   /** Everything a newcomer needs to know. */
   all(): number[] { const l: number[] = []; for (const [k, v] of this.signals?.vals ?? []) l.push(k, v); return l }
@@ -203,8 +205,9 @@ export class Works {
       this.shopOf(d)
     }
     this.powerT += dt; if (this.powerT >= 0.05) { this.power.step(Math.min(0.25, this.powerT)); this.powerT = 0 }
+    if (S.dust.length) { for (const z of S.dust) z.age += dt; if (S.dust[0].age >= S.dust[0].life) S.dust = S.dust.filter((z) => z.age < z.life) }
     S.ties.update(dt); S.loose.step(dt, S.drops, S.world); this.belts.step(dt); if (S.hosting) this.keepers.step(dt)
-    if (this.signals) { for (const [k, t] of this.cranks) if (t <= dt) this.hand(k, false); else this.cranks.set(k, t - dt); this.pop(dt); this.signals.step(dt); this.shop!.step(dt); this.drafts.step(dt); this.hubs(dt); this.arms!.step(Math.min(dt, 0.25)); this.hands!.step(Math.min(dt, 0.25)); this.scopes.step(dt); this.movers!.step(Math.min(dt, 0.1)) }
+    if (this.signals) { for (const [k, t] of this.cranks) if (t <= dt) this.hand(k, false); else this.cranks.set(k, t - dt); this.pop(dt); this.signals.step(dt); this.shop!.step(dt); this.drafts.step(dt); this.hubs(dt); this.arms!.step(Math.min(dt, 0.25)); this.nukes!.step(Math.min(dt, 0.25)); this.hands!.step(Math.min(dt, 0.25)); this.scopes.step(dt); this.movers!.step(Math.min(dt, 0.1)) }
   }
   // ------------------------------------------------------------ autopilots
   autos = new Map<number, { p: Autopilot; steer: boolean; up: boolean; gas: boolean }>(); private autoSig = new Map<number, boolean>()

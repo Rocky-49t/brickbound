@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import type { Game } from '../../game/game'
   import { app } from '../app.svelte'
-  import { drawMarks } from './marks'
+  import { drawMarks, drawPeril } from './marks'
   let { game }: { game: Game } = $props()
   let el: HTMLCanvasElement
   const size = $derived(Math.round(150 * app.settings.minimapSize))
@@ -11,7 +11,7 @@
       const d = Math.min(2, devicePixelRatio), W = Math.round(size * d), g = el.getContext('2d')!, b = game.body, turn = app.settings.minimapNorth ? 0 : game.yaw, z = (1.1 * d) / game.scale
       if (el.width !== W) el.width = el.height = W
       g.fillStyle = '#20242f'; g.fillRect(0, 0, W, W)
-      game.map.draw(g, W, W, b.x, b.z, z, turn); drawMarks(g, W, W, b.x, b.z, z, turn, game.marks(), { clamp: true, k: d })
+      game.map.draw(g, W, W, b.x, b.z, z, turn); drawPeril(g, W, W, b.x, b.z, z, turn, game, d, game.nuke.aim); drawMarks(g, W, W, b.x, b.z, z, turn, game.marks(), { clamp: true, k: d })
     }, 110)
     return () => clearInterval(t)
   })

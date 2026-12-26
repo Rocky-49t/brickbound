@@ -50,6 +50,7 @@ export class Bullets {
       const h = probe(w, S.rigs, b.p, d, l, (q) => !SOLID[q], b.t < 0.12 ? b.from : null), reach = h ? h.dist : l, hit = this.meets(b, d, reach)
       // A shell in the air can be shot down.
       if (this.rounds.list.size) for (const r of this.rounds.list.values()) { if (r.rock || r.still || r.by === b.by && b.by) continue; const t = dot(sub(r.p, b.p), d); if (t < 0 || t > (hit?.at ?? reach) || len(cross(sub(r.p, b.p), d)) > 0.55 + r.d.size * 0.35) continue; this.rounds.burst(r); return false }
+      const N = S.works.nukes; if (N?.list.size) for (const f of N.list.values()) { const t = dot(sub(f.p, b.p), d); if (f.t < 0.5 || t < 0 || t > (hit?.at ?? reach) || len(cross(sub(f.p, b.p), d)) > 1) continue; N.hit(f, b.dmg, b.name); return false }
       if (hit) {
         const far = len(sub(add(b.p, mul(d, hit.at)), b.o)), k = fades(b.cal, far), who = hit.who, e = b.shot.hurt.get(who), n1 = b.dmg * k * (hit.head ? 1.7 : 1)
         if (e) { e.n += n1; e.head ||= hit.head } else b.shot.hurt.set(who, { n: n1, head: hit.head, d, at: add(b.p, mul(d, hit.at)) }); b.hits.add(who)

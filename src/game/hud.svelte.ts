@@ -7,7 +7,7 @@ import type { Meta, Waypoint } from '../net/codec'
 import type { Lookout, Panel } from './pilot'
 import type { View } from './workshop'
 
-export type Screen = 'none' | 'pause' | 'inventory' | 'chat' | 'emotes' | 'players' | 'map' | 'sign' | 'options' | 'game' | 'prefabs' | 'dead' | 'sleep' | 'feedback' | 'trade' | 'loom' | 'weapons' | 'machine' | 'blueprint' | 'handbook'
+export type Screen = 'none' | 'pause' | 'inventory' | 'chat' | 'emotes' | 'players' | 'map' | 'sign' | 'options' | 'game' | 'prefabs' | 'dead' | 'sleep' | 'feedback' | 'trade' | 'loom' | 'weapons' | 'bombs' | 'nuke' | 'machine' | 'blueprint' | 'handbook'
 export type Bench = '' | 'table' | 'chest' | 'chest2' | 'barrel' | 'furnace' | 'grave' | 'mill' | 'hold'
 export interface ChatLine { id: number; from: string; text: string; kind: 'chat' | 'info' | 'announce' | 'whisper'; role?: Role; to?: string; sent?: boolean; at: number }
 export interface Seat { pid: number; name: string; role: Role; admin: boolean; ping: number; host: boolean; me: boolean; relayed: boolean; avatar: Avatar }
@@ -52,6 +52,12 @@ const START = {
   // Survival
   mode: 'creative' as 'creative' | 'survival', hunger: true, combat: true, map: true,
   hp: 20, food: 20, sat: 5, air: 15, armor: 0, burning: false, effects: [] as string[], hurt: 0, death: '', sleep: 0, cool: 1, aim: false, using: '',
+  /** Radiation taken in so far, 0 to 100, what a Geiger counter in hand reads in percent (−1 without one), and how white the light of a blast makes the screen. */
+  dose: 0, rays: -1, glare: 0,
+  /** The nuclear bomb that is about to go off nearest. */
+  alarm: null as null | { name: string; left: number; far: number; angle: number; inside: boolean; by: string; safe: boolean; lies: boolean },
+  /** What hangs under the vehicle one sits in. */
+  slung: null as null | { k: number; id: string; armed: boolean; n: number; /** Seconds it would fall for, how far away this vehicle is by then, and how far it reaches. */ t: number; far: number; reach: number },
   /** What the window with the backpack in it shows above the backpack. */
   bench: '' as Bench, side: false, /** Whose things a gravestone holds. */ owner: '', /** Which machine is open. */ mill: '', cook: { fire: 0, heat: 0, at: 0 },
 }

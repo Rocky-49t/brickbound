@@ -1,6 +1,6 @@
 // Block registry. A block *state* is a 16-bit number: 10 bits of block id, 6 bits of variant.
 // Saves refer to blocks by key, so entries may be added or reordered freely.
-import { ALL_MACHINES, LATER, machineOf, MACHINES, ON, type Machine } from './machines'
+import { ALL_MACHINES, LATER, NEWEST, machineOf, MACHINES, ON, type Machine } from './machines'
 
 export type Shape =
   | 'cube' | 'log' | 'slab' | 'stairs' | 'slope' | 'pane' | 'fence' | 'door' | 'trapdoor'
@@ -354,15 +354,20 @@ add('aluminum', 'Aluminum Panel', 'Building', { sound: 'metal', shapes: ALL })
 for (const [k, n] of [['sulfur', 'Sulfur'], ['bauxite', 'Bauxite']]) { add(`${k}_ore`, `${n} Ore`, 'Stone'); add(`deep_${k}_ore`, `Deep ${n} Ore`, 'Stone', { sound: 'deep' }) }
 add('oil_shale', 'Oil Shale', 'Stone', { sound: 'deep' })
 for (const m of LATER) machine(m)
+// ---------------------------------------------------------------- the bomb update
+add('uranium_ore', 'Uranium Ore', 'Stone', { emit: 3 }); add('deep_uranium_ore', 'Deep Uranium Ore', 'Stone', { sound: 'deep', emit: 3 })
+/** What the land turns into under a nuclear blast. */
+add('scorched', 'Scorched Earth', 'Natural', { sound: 'dirt' }); add('blast_glass', 'Blast Glass', 'Natural', { sound: 'glass', emit: 5 })
+for (const m of NEWEST) machine(m)
 
 /** Blocks with things inside them. */
-export const BOXES = new Set(['chest', 'chest2', 'barrel', 'furnace', 'furnace_lit', 'grave', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'breech', 'hardpoint', 'gun_mount', 'arm'])
+export const BOXES = new Set(['chest', 'chest2', 'barrel', 'furnace', 'furnace_lit', 'grave', 'crusher', 'press', 'saw', 'mixer', 'refinery', 'breech', 'hardpoint', 'gun_mount', 'arm', 'centrifuge', 'reactor'])
 /** What just keeps things, without doing anything to them. */
 export const CHESTS = new Set(['chest', 'chest2', 'barrel'])
 /** How many piles fit into each, where it is not the usual 27. */
-export const ROOM: Record<string, number> = { furnace: 3, furnace_lit: 3, crusher: 6, press: 6, saw: 6, mixer: 6, refinery: 6, breech: 2, hardpoint: 4, gun_mount: 2, arm: 5 }
+export const ROOM: Record<string, number> = { furnace: 3, furnace_lit: 3, crusher: 6, press: 6, saw: 6, mixer: 6, refinery: 6, breech: 2, hardpoint: 4, gun_mount: 2, arm: 5, centrifuge: 6, reactor: 6 }
 /** Machines with room for what goes in and what comes out. */
-export const MILLS = new Set(['crusher', 'press', 'saw', 'mixer', 'refinery'])
+export const MILLS = new Set(['crusher', 'press', 'saw', 'mixer', 'refinery', 'centrifuge', 'reactor'])
 /** The other half of a double chest, or null when it stands alone. */
 export function chestTwin(get: (x: number, y: number, z: number) => number, x: number, y: number, z: number): [number, number, number] | null {
   const s = get(x, y, z), v = variantOf(s)
@@ -637,10 +642,10 @@ export const SIGNAL = new Uint8Array(1024), CURRENT = new Uint8Array(1024), LIQU
 {
   const set = (t: Uint8Array, l: string) => { for (const k of l.split(' ')) t[byKey.get(k)!.id] = 1 }
   for (const b of blocks) if (['button', 'lever', 'door', 'door1', 'trapdoor', 'trapdoor1', 'gate'].includes(b.shape)) SIGNAL[b.id] = 1
-  set(SIGNAL, 'lamp lamp_off tnt logic sensor gauge radio sounder piston slider hinge hub coupling winch wheel flap gearbox pump steam_engine combustion_engine motor crusher press saw mixer refinery drill_head helm seat burner headlight rail_switch breech hardpoint shell gun_mount targeting radar sonar camera screen ballast jet_engine belt chute arm keeper catapult')
-  set(CURRENT, 'power_cable motor generator battery solar_panel crusher press saw mixer refinery drill_head pump winch hinge hub piston slider radar sonar arm belt')
-  set(LIQUID, 'pipe tank pump combustion_engine steam_engine refinery burner hinge hub jet_engine')
-  set(TURNS, 'shaft gearbox crank steam_engine combustion_engine motor generator hub wheel rail_truck crusher press saw mixer refinery drill_head pump winch belt')
+  set(SIGNAL, 'lamp lamp_off tnt logic sensor gauge radio sounder piston slider hinge hub coupling winch wheel flap gearbox pump steam_engine combustion_engine motor crusher press saw mixer refinery drill_head helm seat burner headlight rail_switch breech hardpoint shell gun_mount targeting radar sonar camera screen ballast jet_engine belt chute arm keeper catapult centrifuge reactor nuke')
+  set(CURRENT, 'power_cable motor generator battery solar_panel crusher press saw mixer refinery drill_head pump winch hinge hub piston slider radar sonar arm belt centrifuge reactor')
+  set(LIQUID, 'pipe tank pump combustion_engine steam_engine refinery burner hinge hub jet_engine reactor')
+  set(TURNS, 'shaft gearbox crank steam_engine combustion_engine motor generator hub wheel rail_truck crusher press saw mixer refinery drill_head pump winch belt centrifuge')
 }
 const PIPE = byKey.get('pipe')!.id, WIRE = byKey.get('power_cable')!.id, BUNDLE = byKey.get('cable_bundle')!.id
 /** Does the cable lying on face `f` of a cell carry on in direction `d`? Says where to: 0 no, 1 the same cell, 2 next door, 3 around the outer edge. */

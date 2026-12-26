@@ -49,3 +49,19 @@ export function lodes(def: WorldDef, cx: number, cz: number, c: Column, fresh: b
     const h = Math.round(f.h * Math.sqrt(1 - d * d)); for (let y = f.y - h; y <= f.y + Math.floor(h / 2); y++) lay(x & 31, y, z & 31, B.oil_shale, B.oil_shale)
   }
 }
+
+/** Which squares of land hold uranium: about one in twelve, two or three side by side. */
+export const hot = (seed: number, cx: number, cz: number) => hash(cx >> 1, cz >> 1, seed ^ 0x0a92) % 100 < 14 && hash(cx, cz, seed ^ 0x0a93) % 100 < 62
+/** Uranium. It came with version 0.3.1, lies deep down, and most of the land has none at all. */
+export function uranium(def: WorldDef, cx: number, cz: number, c: Column) {
+  const much = def.gen?.ores ?? 1; if (much <= 0 || !hot(def.seed, cx, cz)) return
+  const r = new Rng(hash(cx, cz, def.seed ^ 0x0a94)), own = new Set<number>()
+  for (let i = Math.max(1, Math.round((5 + r.int(4)) * much)); i > 0; i--) {
+    let x = r.int(32), y = 5 + r.int(34), z = r.int(32)
+    for (let k = 4 + r.int(4); k > 0; k--) {
+      const q = y >> 5, n = ((y & 31) << 10) | (z << 5) | x, v = c.chunks[q][n], to = y < 4 || y > c.top[(z << 5) | x] - 12 ? 0 : v === B.stone || ROCK.has(v) ? B.uranium_ore : DEEP.has(v) ? B.deep_uranium_ore : 0
+      if (to) { if (!own.has(q)) { own.add(q); if (uniformOf(c.chunks[q]) >= 0) c.chunks[q] = c.chunks[q].slice() } c.chunks[q][n] = to }
+      const a = r.int(6); if (a === 0) x = Math.min(31, x + 1); else if (a === 1) x = Math.max(0, x - 1); else if (a === 2) z = Math.min(31, z + 1); else if (a === 3) z = Math.max(0, z - 1); else if (a === 4) y++; else y = Math.max(4, y - 1)
+    }
+  }
+}

@@ -186,6 +186,16 @@ export const EXAMPLES: Preset[] = [
     b.box(-1, 0, -1, 1, 0, 1, 'slate_brick_slab'); b.put(0, 0, 0, 'slate_brick'); const k = b.put(0, 1, 0, 'keeper'); for (const x of [-1, 1]) for (const z of [-1, 1]) { b.put(x, 0, z, 'slate_brick'); b.box(x, 1, z, x, 2, z, 'brass_fence'); b.put(x, 3, z, 'brass_slab') } b.link(b.put(0, 0, -2, 'lever', UP + 8), k)
     b.box(3, -1, -3, 9, -1, 3, 'farmland', 1); b.box(3, 0, -3, 9, 0, 3, (x, _, z) => ['wheat', (x * 3 + z * 5 + 99) % 7]); b.put(6, -1, 1, 'water'); b.air(6, 0, 1); b.battery(6, -1, 0); b.arm(6, 0, 0, 'iron_hoe'); b.put(7, -1, 0, 'oak_planks'); b.chest(7, 0, 0, NORTH, [['wheat_seeds', 16]])
   } },
+  // ------------------------------------------------------------ from ore to bomb
+  { id: 'ex_centrifuge', name: 'Yellowcake to reactor uranium', group: G, text: 'Four of yellowcake give one of reactor uranium. Four of those give one of weapon uranium: put them in to see.', draw(b) { b.put(0, 0, 0, 'centrifuge', 2); b.chest(-1, 0, 0, NORTH, [['yellowcake', 64], ['yellowcake', 32]]); b.chest(0, 0, -1, NORTH); b.battery(1, 0, 0); b.put(0, 0, 1, 'centrifuge', 2) } },
+  { id: 'ex_reactor', name: 'A small reactor with a brake', group: G, text: 'It burns reactor uranium and leaves plutonium behind. The gauge shows how hot it is, and the logic block switches it off above 60.', draw(b) {
+    b.put(0, 0, 0, 'reactor', 2); b.chest(-1, 0, 0, NORTH, [['reactor_uranium', 16]]); b.chest(0, 0, -1, NORTH); b.tank(0, 0, 1, 'water', 16); b.put(1, 0, 0, 'power_cable'); b.put(2, 0, 0, 'motor', 3); b.put(3, 0, 0, 'hub', EAST, { speed: 60 }); b.box(4, 0, -1, 4, 0, 1, 'steel_fence')
+    b.put(1, 0, 1, 'steel'); b.put(1, 1, 1, 'steel'); const brake = b.logic(1, 2, 1, 'compare', { cmp: '<', n: 60 }, UP, NORTH); b.link([0, 0, 0], brake, 'heat'); b.link(brake, [0, 0, 0]); b.link([0, 0, 0], b.put(1, 1, 0, 'gauge', NORTH, { look: 'bar', label: 'Heat' }), 'heat')
+  } },
+  { id: 'ex_bomb_bench', name: 'A corner for assembling bombs', group: G, text: 'What a Tactical Bomb is made of lies in the barrel. The bench shows how far each kind reaches.', draw(b) { b.put(0, 0, 0, 'bomb_bench', 2); b.chest(-1, 0, 0, NORTH, [['weapon_uranium', 5], ['bomb_casing', 1], ['detonator', 1], ['blast_powder', 16]], 'barrel'); b.chest(1, 0, 0, NORTH, [], 'barrel') } },
+  { id: 'ex_nuke', name: 'A bomb on its cradle', group: G, text: 'A Tactical Bomb with a timer of two minutes. It is safe until somebody arms it. What you need against radiation is in the chest.', draw(b) {
+    b.box(-1, -1, -1, 1, -1, 1, 'concrete'); b.put(0, 0, 0, 'nuke', 0); b.note([0, 0, 0], { shell: 'nuke:t.t120', text: 'Tactical Bomb' }); b.chest(2, 0, 0, NORTH, [['hazmat_helmet', 1], ['hazmat_chest', 1], ['hazmat_legs', 1], ['hazmat_boots', 1], ['geiger_counter', 1], ['iodine', 8]]); b.post(-2, 0, 0, NORTH, 'It reaches 70 blocks\nin every direction')
+  } },
   { id: 'ex_catapult', name: 'A track that throws', group: G, text: 'Drive or roll a plane onto the end with the lever, open the throttle, and let someone throw the lever: you are off along the arrows. Leave the lever on, and the throttle alone is enough.', draw(b) {
     b.box(-2, -1, -26, 2, -1, 3, (x) => (Math.abs(x) === 2 ? 'enamel_white' : 'asphalt')); b.box(0, -1, -26, 0, -1, 2, 'catapult', 2); b.link(b.put(3, 0, 2, 'lever', UP), [[0, -1, 2]])
   } },

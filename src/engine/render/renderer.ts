@@ -11,6 +11,7 @@ import { Bearer, Land, Probe, type Job, type Probed, type Slab } from './land'
 import { PRESETS, type Quality } from './quality'
 import { Ahead, type Recipe } from './ahead'
 import { Bodies, BODY_KINDS } from './bodies'
+import { CLOUD_FS } from '../../game/nukefx'
 import * as S from './shaders'
 
 export { PRESETS, type Quality } from './quality'
@@ -23,7 +24,7 @@ type Part = THREE.Mesh<THREE.BufferGeometry, THREE.Material>
 interface ChunkView extends Probed { k: number; slabs: (Slab | undefined)[]; parts: (Part | undefined)[]; sky: boolean }
 const NO_ARRAY = new Uint32Array(0), NO_BYTES = new Uint8Array(0)
 /** What looks different with the realistic pack. */
-const FINE_FS = new Set([S.CHUNK_FS, S.MODEL_FS, S.SKY_FS, S.POINT_FS, S.TRAIL_FS, S.DISK_FS])
+const FINE_FS = new Set([S.CHUNK_FS, S.MODEL_FS, S.SKY_FS, S.POINT_FS, S.TRAIL_FS, S.DISK_FS, CLOUD_FS])
 
 let sharedIndex: THREE.BufferAttribute | null = null
 function quadIndex(quads: number) {

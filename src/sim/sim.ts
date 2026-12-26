@@ -546,7 +546,7 @@ export class Sim {
       fallBody(w, q, dt)
       if ((q.t -= dt) > 0 || n > 3) continue // a few at a time, so that a big stack does not stop the world
       n++; this.lit.delete(id)
-      this.explode(q.x, q.y + 0.5, q.z, 4 * S, q.by, this.rules.grief !== false, true)
+      this.explode(q.x, q.y + 0.5, q.z, 5 * S, q.by, this.rules.grief !== false, true)
     }
   }
 

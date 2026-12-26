@@ -47,6 +47,14 @@ describe('the ammunition works', () => {
   })
 })
 
+describe('the enrichment plant', () => {
+  it('turns ore into reactor uranium, weapon uranium and plutonium, and never gets too hot', { timeout: 60000 }, async () => {
+    const q = await place('enrichment_plant'), raw = has(q, [0, 0, 0], 'raw_uranium'); let most = 0; for (let i = 0; i < 26; i++) { q.k.go(5); most = Math.max(most, q.k.meta.get(q.id(6, 0, -1))?.fire ?? 0) }
+    expect(has(q, [0, 0, 0], 'raw_uranium')).toBeLessThan(raw - 15); expect(has(q, [4, 0, 0], 'yellowcake')).toBeGreaterThan(0); expect(has(q, [6, 0, 2], 'weapon_uranium')).toBeGreaterThan(1); expect(has(q, [7, 0, -1], 'plutonium')).toBeGreaterThan(0); expect(most).toBeGreaterThan(40); expect(most).toBeLessThan(60); expect(q.k.s.drops.size).toBe(0)
+  })
+  it('the lever lets the reactor cool down', { timeout: 30000 }, async () => { const q = await place('enrichment_plant'), T = () => q.k.meta.get(q.id(6, 0, -1))?.fire ?? 0; q.k.go(25); const was = T(); expect(was).toBeGreaterThan(20); q.lever(9, 1, -3, false); q.k.go(8); expect(T()).toBeLessThan(was - 8) })
+})
+
 describe('the tree farm and sawmill', () => {
   it('fells, plants again with its own saplings, and turns the logs into planks and charcoal', { timeout: 30000 }, async () => {
     const q = await place('tree_farm_and_sawmill'), wood = slots(q, [8, 0, -4])[0]![0].replace('_planks', ''), had = has(q, [8, 0, -4], wood + '_planks'); q.k.go(45)

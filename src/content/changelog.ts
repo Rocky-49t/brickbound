@@ -20,8 +20,38 @@ export function entries(saved: Record<string, any> = {}, base = CHANGELOG): Entr
   }
   return out
 }
-export const VERSION = 'Alpha v0.3'
+export const VERSION = 'Alpha v0.3.1'
 export const CHANGELOG: Release[] = [
+  {
+    name: 'Brickbound Alpha v0.3.1', date: 'December 26, 2026',
+    intro: 'Nuclear bombs, the long way to build one, and what they leave behind. Everything else that blows up is stronger as well.',
+    parts: [
+      ['Nuclear bombs', [
+        'Four kinds: the Tactical Bomb destroys everything in an area 140 blocks wide, the Fission Bomb 240, and the Hydrogen Bomb 400. The Neutron Bomb kills what lives within 200 blocks and leaves most buildings standing.',
+        'They leave a deep crater with glassy ground, flattened buildings, burning forests and broken windows. What stands and what falls depends on what it is made of and how far away it is. Deep bunkers can hold.',
+        'A blinding flash, a fireball, a shock wave that runs over the land, and a mushroom cloud that can be seen from far away. The sound arrives as late as it should.',
+        'Hang one on a Hardpoint under any plane and choose: on the ground, in the air, deep below the ground, or after a timer. With or without a parachute.',
+        'In the air it also knocks out electricity around it for a while.',
+      ]],
+      ['From ore to bomb', [
+        'Uranium is a new, rare ore far below the ground. A Geiger Counter leads you to it. Older worlds have it only where nobody has been yet.',
+        'Crusher, Mixer and Centrifuges turn it into fuel for a Reactor, which makes plutonium and a lot of current. Keep it cool, or it melts down.',
+        'The Bomb Assembly Bench puts the parts together, and shows how far each bomb reaches.',
+        'The library has a finished Enrichment plant that does everything up to there by itself.',
+      ]],
+      ['Warnings and shelter', [
+        'Nothing goes off by accident: a bomb must be armed first, and whoever holds that button sees how far it reaches. An unarmed one lands as a dud.',
+        'Everyone in range hears a siren and sees where it comes down, how far away, and how much time is left. The map shows the area.',
+        'Fallout drifts with the wind and fades after a few days. A roof, Hazmat clothes and Iodine help against radiation.',
+        'Radar and Screens show falling bombs, turrets and missiles can shoot them down, and sensors can measure radiation.',
+        'A world rule decides whether nuclear bombs work, only put on a show, or do nothing. New worlds have them on. In older worlds they stay off until an owner allows them, also with /gamerule nukes.',
+      ]],
+      ['Stronger weapons', [
+        'Shells, rockets, missiles and bombs reach between a quarter and a third farther, and TNT a quarter.',
+        'Solid shots, fire and splinters do more as well.',
+      ]],
+    ],
+  },
   {
     name: 'Brickbound Alpha v0.3', date: 'December 25, 2026',
     intro: 'The Machine Update, part two. Cannons, guns, helicopters, submarines, missiles, conveyor belts, and a good deal less lag.',

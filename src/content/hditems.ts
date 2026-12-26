@@ -10,8 +10,8 @@ import type { RGB } from './textures'
 type Stuff = 'metal' | 'gem' | 'stone' | 'ore' | 'wood' | 'hide' | 'cloth' | 'paper' | 'dust' | 'fruit' | 'crust' | 'meat' | 'fish' | 'fibre' | 'seed' | 'smooth' | 'plate' | 'armor'
 const KIND: [RegExp, Stuff][] = [
   [/^leather_|^(leather|saddle|book)$/, 'hide'], [/_(helmet|chest|legs|boots)$/, 'armor'], [/^(wood_|stick|bow$|bowl|fishing_rod|arrow|shield)|raft$/, 'wood'], [/^stone_|^(flint|coal|charcoal|brick_item|clay_ball)$/, 'stone'],
-  [/^raw_|^(bauxite|rubber_item)$/, 'ore'], [/^diamond|^azurite|shard/, 'gem'], [/^(iron|gold|copper|emberite|brass|aluminum)_(?!dust)|^(shears|flint_steel|spyglass|mosscoin|plate|gear|circuit|grappling_hook)$|bucket/, 'metal'], [/^(wool|glider|string|parachute)$|^flag/, 'cloth'], [/^(paper|old_map)$/, 'paper'],
-  [/^dye_|^(sugar|bone_meal|blast_powder|ember_dust|bog_gel|sulfur)$|_dust$/, 'dust'], [/bread|cookie|pie|baked/, 'crust'], [/beef|steak|pork|mutton|chicken|rabbit|flesh/, 'meat'], [/trout|salmon/, 'fish'], [/feather|wheat$/, 'fibre'], [/seeds$|trail_mix/, 'seed'],
+  [/^raw_|^(bauxite|rubber_item)$/, 'ore'], [/^diamond|^azurite|shard/, 'gem'], [/^(iron|gold|copper|emberite|brass|aluminum)_(?!dust)|^(shears|flint_steel|spyglass|mosscoin|plate|gear|circuit|grappling_hook|reactor_uranium|weapon_uranium|plutonium|bomb_core|bomb_casing|detonator|geiger_counter)$|bucket/, 'metal'], [/^(wool|glider|string|parachute)$|^flag/, 'cloth'], [/^(paper|old_map)$/, 'paper'],
+  [/^dye_|^(sugar|bone_meal|blast_powder|ember_dust|bog_gel|sulfur|yellowcake)$|_dust$/, 'dust'], [/bread|cookie|pie|baked/, 'crust'], [/beef|steak|pork|mutton|chicken|rabbit|flesh/, 'meat'], [/trout|salmon/, 'fish'], [/feather|wheat$/, 'fibre'], [/seeds$|trail_mix/, 'seed'],
   [/apple|berries|melon|carrot|potato|stew/, 'fruit'],
 ]
 /** Colours of handles, whatever the head is made of. */
@@ -107,7 +107,7 @@ function drawn(id: string): HdTile | null {
 export function hdSprite(px: Uint8Array | Uint8ClampedArray, size: number, id: string): HdTile {
   sized(size)
   const own = drawn(id); if (own) return own
-  const t = new Sheet('item ' + id), main = /^(shell:|gun:|ammo_)/.test(id) ? 'metal' : KIND.find(([r]) => r.test(id))?.[1] ?? 'smooth'
+  const t = new Sheet('item ' + id), main = /^(shell:|nuke:|gun:|ammo_)/.test(id) ? 'metal' : KIND.find(([r]) => r.test(id))?.[1] ?? 'smooth'
   // Each colour gets a number; nought is nothing at all.
   const pal: RGB[] = [[0, 0, 0]], num = new Map<string, number>(); let lab = new Uint8Array(256)
   for (let i = 0; i < 256; i++) if (px[i * 4 + 3] > 60) { const c: RGB = [px[i * 4], px[i * 4 + 1], px[i * 4 + 2]], k = c.join(); let n = num.get(k); if (n === undefined && pal.length < 250) { n = pal.length; num.set(k, n); pal.push(c) } lab[i] = n ?? 1 }

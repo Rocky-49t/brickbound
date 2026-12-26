@@ -5,7 +5,7 @@ import { itemInfo } from './items'
 
 const urls = new Map<string, string>()
 /** Whether an item is one of the shells and guns people put together, which the shared sheet of pictures cannot hold. */
-export const isOwn = (id: string) => id.startsWith('shell:') || id.startsWith('gun:')
+export const isOwn = (id: string) => id.startsWith('shell:') || id.startsWith('nuke:') || id.startsWith('gun:')
 /** The picture of one for slots and lists. `size` is that of the realistic pack, or 0. */
 export function ownUrl(id: string, size = 0): string {
   const key = size + id; let u = urls.get(key); if (u !== undefined) return u; if (!itemInfo(id)) return ''

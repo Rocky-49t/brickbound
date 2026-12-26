@@ -156,7 +156,9 @@ The full plan is in [`UPDATE-0.2.md`](UPDATE-0.2.md). In short:
 - **Designs are items.** The choices are written into the item's name, so they stack, trade and save like anything else. An account can keep designs for all its games.
 - **Flight.** Shells and bullets take time to arrive and fall on the way. Everyone moves them by the same rules, and the host alone decides what they hit and what that does.
 - **Turrets** are a gun mount with a targeting block. Rules of the world decide what weapons can hurt and what turrets shoot at. Players are only hurt where players can hurt each other, and blocks only break where explosions break blocks.
-- Names are generic, and no weapon is modeled on a real one.
+- **Nuclear bombs** (`nuke.ts`, `nukes.ts`, `crater.ts`) are designs as well: kind, when it goes off, and a parachute. Damage is one curve over distance, compared with how strong each block is, so materials, distance and depth decide what stands. The host sends the crater as one packed change instead of thousands of single ones, and saves the world right before. Land that nobody has loaded is made first, a few columns at a time.
+- **Uranium in older worlds** follows the same rule as the ores of v0.2: only land that nobody has touched gets it. The rule for nuclear bombs is off where a world has never heard of it.
+- **Fallout** is a list of zones with an age, a wind and a strength, not blocks. Everyone works out the same dose from it.
 
 ---
 

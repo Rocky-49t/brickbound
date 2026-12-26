@@ -7,8 +7,8 @@ import type { Rig } from '../motion/rigs'
 import type { Session } from '../net/session'
 import { BUSY, type Works } from './works'
 
-/** Something on a radar or a sonar: 0 in the air, 1 on land, 2 on or under water, 3 a rocket, a bomb or a torpedo. */
-export interface Blip { kind: 0 | 1 | 2 | 3; p: V3; id: number; /** Faint ones are only just heard. */ loud: number }
+/** Something on a radar or a sonar: 0 in the air, 1 on land, 2 on or under water, 3 a rocket, a bomb or a torpedo, 4 a nuclear bomb. */
+export interface Blip { kind: 0 | 1 | 2 | 3 | 4; p: V3; id: number; /** Faint ones are only just heard. */ loud: number }
 /** The last round of a radar or a sonar, and when it came in. */
 export interface Scan { k: number; sonar: boolean; range: number; l: Blip[]; at: number; ping: boolean }
 export const RADAR = 300, SONAR = 160
@@ -45,14 +45,14 @@ export class Scopes {
   private look(k: number, sonar: boolean) {
     const S = this.s, W = this.W, G = W.signals!, p = keyPos(k); if (!S.world.has(p[0], p[2])) return
     const v = G.read(k), c = S.meta.get(k)?.cfg ?? {}, on = v === undefined || Math.abs(v) >= 0.5; G.show(k + BUSY, on ? 100 : 0)
-    if (!on || W.power.share(k) < 0.3) { this.seen.delete(k); this.heard.delete(k); G.give(k, 0, { seen: 0, way: 0 }); return }
+    if (!on || W.power.share(k) < 0.3) { this.seen.delete(k); this.heard.delete(k); G.give(k, 0, { seen: 0, way: 0, nuke: 0 }); return }
     const r = S.rigs.at(p[0], p[2]) ?? null, root = r && S.rigs.root(r), real = (q: V3): V3 => (r ? r.real(...q) : q), nose = DIR6[variantOf(S.world.get(...p)) & 7] ?? DIR6[2], me = real([p[0] + 0.5, p[1] + 0.8, p[2] + 0.5])
     const most = sonar ? SONAR : RADAR, l = sonar ? this.listen(root, real([p[0] + 0.5 + nose[0] * 0.9, p[1] + 0.5 + nose[1] * 0.9, p[2] + 0.5 + nose[2] * 0.9]), c.mode === 'ping', most) : this.sweep(root, me, most)
     if (!sonar) this.seen.set(k, new Set(l.filter((b) => b.id).map((b) => S.rigs.get(b.id)!).filter(Boolean)))
     // How near the nearest one is, and where: 0 ahead, −50 to the left, 50 to the right, 100 behind.
     let best = 1e9, way = 0; const f = root ? spin(root.O, W.drives.get(root.id)?.fwd ?? [0, 0, -1]) : [0, 0, -1]
     for (const b of l) { const d = len(sub(b.p, me)); if (d < best) { best = d; const x = b.p[0] - me[0], z = b.p[2] - me[2]; way = (Math.atan2(f[0] * z - f[2] * x, f[0] * x + f[2] * z) / Math.PI) * 100 } }
-    G.give(k, l.length ? clamp(Math.round((1 - best / most) * 100), 1, 100) : 0, { seen: l.length ? 100 : 0, way: l.length ? Math.round(way) : 0 })
+    G.give(k, l.length ? clamp(Math.round((1 - best / most) * 100), 1, 100) : 0, { seen: l.length ? 100 : 0, way: l.length ? Math.round(way) : 0, ...(sonar ? {} : { nuke: l.some((b) => b.kind === 4) ? 100 : 0 }) })
     const ping = sonar && c.mode === 'ping', msg = { t: 'blips', k, s: sonar ? 1 : 0, r: most, ...(ping ? { g: 1, at: me.map(Math.round) } : {}), l: l.flatMap((b) => [b.kind, ...b.p.map((q) => Math.round(q * 10) / 10), b.id, Math.round(b.loud * 100)]) }
     this.take(msg as Parameters<Scopes['take']>[0])
     for (const q of S.players.values()) if (Math.hypot(q.x - me[0], q.z - me[2]) < (ping ? 130 : 90)) S.tell(q, msg)
@@ -66,6 +66,8 @@ export class Scopes {
       if (free(top) || free(m)) l.push({ kind: D?.afloat ? 2 : !D || D.grounded || r.still || this.low(r, m) ? 1 : 0, p: m, id: r.id, loud: 1 })
     }
     for (const q of this.W.arms?.rounds.list.values() ?? []) if (!q.still && len(sub(q.p, me)) < most && !this.W.arms!.rounds.under(q.p) && free(q.p)) l.push({ kind: 3, p: [...q.p], id: 0, loud: 1 })
+    // Something this large shows from half as far again.
+    for (const f of this.W.nukes?.list.values() ?? []) if (!f.wet && f.from !== own && len(sub(f.p, me)) < most * 1.5 && free(f.p)) l.push({ kind: 4, p: [...f.p], id: 0, loud: 1 })
     return l
   }
   /** Does it lie on the ground? */

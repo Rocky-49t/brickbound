@@ -35,6 +35,8 @@ export class Hearing {
       else if (s.key === 'steam_engine' && W.effort(s.k, s.key) >= 0) { const id = once('steam'), d = s.r && W.drives.get(R.root(s.r).id); if (id) hum(id, 'steam', at(), d ? 1.1 + Math.abs(d.speed) * 0.55 : 1.4 + rate() * 1.2, 0.42, 60) }
       else if (s.key === 'motor' && rate() > 0.02) { const id = once('motor'); if (id) hum(id, 'motor', at(), 50 + rate() * 40 + this.load(s.r) * 60, 0.4, 36) }
       else if ((s.key === 'drill_head' || s.key === 'saw' || s.key === 'crusher') && rate() > 0.05) { const id = once(s.key); if (id) hum(id, 'drill', at(), (s.key === 'saw' ? 170 : s.key === 'crusher' ? 42 : 66) + rate() * 26, s.key === 'crusher' ? 0.3 : 0.4, 44) }
+      else if (s.key === 'centrifuge' && rate() > 0.05) { const id = once('centrifuge'); if (id) hum(id, 'motor', at(), 250 + rate() * 60, 0.22, 34) }
+      else if (s.key === 'reactor' && (this.g.session.meta.get(s.k)?.fire ?? 0) > 12) { const T = this.g.session.meta.get(s.k)!.fire!; hum('n' + s.k, 'motor', at(), 38 + T * 0.3, 0.45, 44); if (T > 58) hum('N' + s.k, 'siren', at(), 1, 0.7, 90) }
       else if (s.key === 'winch' || s.key === 'slider' || s.key === 'piston' || s.key === 'hinge') { const b = W.val(s.k + 0.625) ?? 0; if (b) { const id = once('winch'); if (id) hum(id, 'winch', at(), 90 + Math.abs(b) * 0.4, 0.3, 34) } }
     }
     // Vehicles as they go by.

@@ -10,6 +10,7 @@ import type { Person } from '../net/codec'
 import { F } from '../net/session'
 import { BED_HEAD, turn } from '../net/use'
 import { sound } from './audio'
+import { dustAt } from '../weapons/nuke'
 import { throwable } from './guns'
 import type { Target } from './cast'
 import type { Game } from './game'
@@ -19,7 +20,7 @@ import { itemInfo, raftWood, SMELT } from './items'
 import { breakCells } from './placing'
 
 const HOSTILE = new Set(['mob', 'arrow', 'blast', 'ember'])
-const CAUSE: Record<string, string> = { fall: 'fell from a high place', crash: 'did not survive the crash', drown: 'drowned', lava: 'tried to swim in lava', fire: 'burned to a crisp', cactus: 'hugged a cactus', wall: 'was squeezed into a wall', hunger: 'starved', blast: 'was blown up', void: 'fell out of the world', campfire: 'stood in a campfire', kill: 'gave up' }
+const CAUSE: Record<string, string> = { fall: 'fell from a high place', crash: 'did not survive the crash', drown: 'drowned', lava: 'tried to swim in lava', fire: 'burned to a crisp', cactus: 'hugged a cactus', wall: 'was squeezed into a wall', hunger: 'starved', blast: 'was blown up', void: 'fell out of the world', campfire: 'stood in a campfire', kill: 'gave up', nuke: 'was caught in a nuclear blast', rays: 'died of radiation' }
 
 /** Health, hunger and everything a player does with their hands in survival. Each player's own game decides about their own body. */
 /** Sparks where a blow meets the blade. */
@@ -79,7 +80,7 @@ export class Survive {
     }
     // Bullets come faster than blows, and every one of them counts.
     if (kind === 'shot') { this.lastHit = Math.max(n, now - this.hurtAt < 0.5 ? this.lastHit : 0); this.hurtAt = now } else if (now - this.hurtAt < 0.5) { if (n <= this.lastHit) return false; const x = n; n -= this.lastHit; this.lastHit = x } else { this.lastHit = n; this.hurtAt = now }
-    if (!['fall', 'drown', 'hunger', 'void', 'fire', 'wall', 'kill'].includes(kind)) {
+    if (!['fall', 'drown', 'hunger', 'void', 'fire', 'wall', 'kill', 'rays'].includes(kind)) {
       const [a0, t] = this.armor(), a = o.pierce ? a0 * 0.35 : a0
       if (a) { const r = n; n *= 1 - Math.min(20, Math.max(a / 5, a - (4 * n) / (t + 8))) / 25; for (let i = 0; i < 4; i++) if (this.g.inv.slots[ARMOR0 + i]) this.wearSlot(ARMOR0 + i, Math.max(1, Math.floor(r / 4))) }
     }
@@ -94,7 +95,23 @@ export class Survive {
     this.show()
     return true
   }
-  effect(k: string, sec: number) { if (k === 'cure') this.effects.clear(); else this.effects.set(k, Math.max(this.effects.get(k) ?? 0, sec)); this.show() }
+  /** Radiation taken in, 0 to 100, and how much of it there is right here once walls and roofs have kept some out. */
+  dose = 0; exposed = 0; private rayT = 0; private lookT = 0; private cover = 1
+  irradiate(n: number) { if (this.on && !this.dead) this.dose = Math.min(100, this.dose + n * this.suit() * (this.effects.has('iodine') ? 0.6 : 1)) }
+  /** How much gets through what somebody wears. */
+  private suit() { let n = 0; for (let i = 0; i < 4; i++) if (this.g.inv.slots[ARMOR0 + i]?.id.startsWith('hazmat_')) n++; return n === 4 ? 0.05 : 1 - n * 0.2 }
+  private rays(dt: number) {
+    const g = this.g, b = g.p.body, S = g.session
+    if ((this.lookT -= dt) <= 0) {
+      this.lookT = 0.5; const n = S.dust.length ? dustAt(S.dust, b.x, b.z) : 0; let c = 1
+      if (n > 0.01) { const x = Math.floor(b.x), y = Math.floor(b.y + 1.5), z = Math.floor(b.z); for (let i = 1; i < 40 && c > 0.02; i++) { const s = this.w.get(x, y + i, z); if (SOLID[s]) c *= defOf(s).sound === 'leaves' || defOf(s).sound === 'glass' ? 0.85 : c === 1 ? 0.4 : 0.7 } if (g.p.deck && c === 1) c = 0.6 }
+      this.cover = n * c
+    }
+    this.exposed = this.cover; const got = this.exposed > 0.02 ? this.exposed * this.suit() * (this.effects.has('iodine') ? 0.4 : 1) * 2.1 : 0
+    this.dose = Math.max(0, Math.min(100, this.dose + (got - (got < 0.1 ? (this.effects.has('iodine') ? 1 : 0.3) : 0)) * dt)); const d = Math.round(this.dose); if (d !== hud.dose) hud.dose = d
+    if (this.dose > 40 && this.diff > 0) { this.rayT += dt; if (this.rayT > (this.dose > 95 ? 1 : this.dose > 70 ? 2.2 : 5)) { this.rayT = 0; this.hurt(this.dose > 95 ? 2 : 1, 'rays') } } else this.rayT = 0
+  }
+  effect(k: string, sec: number) { if (k === 'iodine') this.dose = Math.max(0, this.dose - 60); if (k === 'cure') this.effects.clear(); else this.effects.set(k, Math.max(this.effects.get(k) ?? 0, sec)); this.show() }
   private wearSlot(i: number, n: number) { if (this.g.inv.wear(i, n)) sound.fx('snap') }
   exhaust(n: number) { this.tired += n }
   tire(n: number) { if (this.g.mode === 'survival') this.tired += n }
@@ -111,13 +128,13 @@ export class Survive {
       const list = g.inv.spill().map((s) => ({ id: s.id, n: s.n, w: s.w, x: b.x, y: b.y + 0.8, z: b.z, vx: (Math.random() - 0.5) * 5, vy: 2 + Math.random() * 3, vz: (Math.random() - 0.5) * 5 }))
       if (list.length) g.session.send({ t: 'drop', list })
     }
-    const cause = by ? `was ${kind === 'arrow' || kind === 'shot' ? 'shot' : kind === 'blast' ? 'blown up' : 'beaten'} by ${by}` : CAUSE[kind] ?? 'died'
+    const cause = by ? `was ${kind === 'arrow' || kind === 'shot' ? 'shot' : kind === 'blast' || kind === 'nuke' ? 'blown up' : 'beaten'} by ${by}` : CAUSE[kind] ?? 'died'
     g.session.send({ t: 'died', text: `${g.session.me.name} ${cause}` })
     hud.death = `You ${cause.replace(/^was /, 'were ')}`; g.open('dead'); sound.fx('die'); g.keep(true)
   }
   respawn() {
     const g = this.g
-    this.dead = false; this.hp = 20; this.food = 20; this.sat = 5; this.air = 15; this.tired = 0; this.hurtAt = performance.now() / 1000 + 2
+    this.dose = this.exposed = 0; hud.dose = 0; this.dead = false; this.hp = 20; this.food = 20; this.sat = 5; this.air = 15; this.tired = 0; this.hurtAt = performance.now() / 1000 + 2
     if (this.spawn && this.w.has(this.spawn[0], this.spawn[2]) && !defOf(this.w.get(...this.spawn)).shape.startsWith('bed')) { this.spawn = null; toast('Your bed is gone') }
     if (this.spawn) { g.p.put(this.spawn[0] + 0.5, this.spawn[1] + 0.6, this.spawn[2] + 0.5); g.settle() } else g.toSpawn()
     this.show(); g.resume(); g.keep(true)
@@ -130,7 +147,7 @@ export class Survive {
     this.bobbing(dt)
     if (this.asleep) { this.asleep.t += dt; hud.sleep = Math.min(1, this.asleep.t / 2) }
     for (const [k, t] of this.effects) { if (t - dt <= 0) { this.effects.delete(k); this.show() } else this.effects.set(k, t - dt) }
-    if (!this.on) { this.fire = 0; if (hud.hp !== 20 || hud.food !== 20) { this.hp = this.food = 20; this.show() } return }
+    if (!this.on) { this.fire = 0; this.dose = 0; this.exposed = g.session.dust.length ? dustAt(g.session.dust, b.x, b.z) : 0; if (hud.dose) hud.dose = 0; if (hud.hp !== 20 || hud.food !== 20) { this.hp = this.food = 20; this.show() } return }
     if (this.dead) return
     const hungry = g.rules.hunger !== false && this.diff > 0, v = p.speed
     // ---- tiredness
@@ -158,6 +175,7 @@ export class Survive {
     if (p.lava) { this.fire = 15; this.burnT += dt; if (this.burnT > 0.5) { this.burnT = 0; this.hurt(4, 'lava') } }
     else if (this.fire > 0) { if (p.wet || (g.r.weather === 'rain' && g.lightAt(b.x, b.y + 1.9, b.z)[0] > 0.95)) { this.fire = 0; sound.fx('hiss'); this.show() } else { this.fire -= dt; this.fireT += dt; if (this.fireT > 1) { this.fireT = 0; this.hurt(1, 'fire') } if (this.fire <= 0) this.show() } }
     if (this.effects.has('fireproof')) this.fire = 0
+    this.rays(dt)
     // ---- things that sting
     if ((this.safeT += dt) > 0.25) {
       this.safeT = 0
@@ -440,7 +458,7 @@ export class Survive {
   dispose() { this.crackTex.forEach((t) => t.dispose()) }
 }
 /** What each effect says when it is given with a command. */
-export const EFFECTS = { regen: 'You heal quickly', swift: 'You run faster', fireproof: 'Fire cannot hurt you', hunger: 'Your stomach turns', venom: 'You are poisoned', cure: 'You are cured of everything' }
+export const EFFECTS = { regen: 'You heal quickly', swift: 'You run faster', fireproof: 'Fire cannot hurt you', hunger: 'Your stomach turns', venom: 'You are poisoned', iodine: 'Radiation does less to you', cure: 'You are cured of everything' }
 export const side = (h: Hit) => [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][h.dir]
 
 /** Ten stages of cracks, spreading from the middle. */

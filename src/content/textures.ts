@@ -381,6 +381,8 @@ machineTiles(R, { hex, mul, mix, pal, plate, speckle, planks, hue: (k) => (k ===
 const SMALL: Record<string, string[]> = { oak: OAK, birch: BIRCH, walnut: WALNUT, steel: ['#59626c', '#7d8791', '#8c96a0', '#9ba5af', '#aab3bc'], ...Object.fromEntries(ENDWOOD.map(([k, p]) => [k, p])) }
 for (const [k, cs] of Object.entries(SMALL)) R[`hatch_${k}`] = hatch(cs, k === 'steel')
 Object.assign(R, {
+  scorched: overlay(speckle(['#1d1a18', '#2a2522', '#38312c', '#4a403a'], 3.4, 0.6), ['#5d5048', '#171413', '#6b3a1e'], 0.2),
+  blast_glass: overlay(speckle(['#2b4a35', '#3a6146', '#4c7a58', '#64966e'], 4.5, 0.5), ['#a7dca8', '#1f3527', '#d4ffc8'], 0.12),
   coarse: overlay(speckle(DIRT, 3.2, 0.6), ['#5d4028', '#a58560', '#8d8378'], 0.26),
   podzol_top: overlay(speckle(['#5a3d1f', '#6b4a26', '#7d5a30', '#8c6a3c'], 4, 0.6), ['#4a3319', '#a07a3f'], 0.2),
   podzol_side: (t) => { speckle(DIRT, 4, 0.55)(t); const p = pal(['#5a3d1f', '#6b4a26', '#7d5a30']); for (let x = 0; x < 16; x++) { const h = 2 + t.ri(3); for (let y = 0; y < h; y++) t.set(x, y, p(t.r())) } },

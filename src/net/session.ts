@@ -3,7 +3,7 @@ import { saysMissing } from '../backend/missing'
 import { api, rpc, type Game, type Role } from '../backend'
 import { cleanAvatar, type Avatar } from '../content/avatar'
 import { BOXES, defOf, type BlockDef } from '../content/blocks'
-import { early } from '../engine/gen/make'
+import { early, settle, settled } from '../engine/gen/make'
 import { touched } from '../engine/kept'
 import { BatchBuilder, batchSize, chunkPos, colKey, forBatch, inYard, keyPos, LEGACY, Mod, posKey, World, yardCol, type Batch, type WorldDef } from '../engine/world'
 import { Sim } from '../sim/sim'
@@ -21,8 +21,9 @@ import type { Spawn } from '../engine/gen/structures'
 import { b64, decodeBatch, decodeWorld, diffWorld, encodeBatch, encodeWorld, unb64, type Extras, type Meta, type MetaMap, type MobSave, type Person, type Said } from './codec'
 import { Link, patience, type Conn } from './transport'
 import { tapFine, useBlock } from './use'
+import type { Zone } from '../weapons/nuke'
 
-export const PROTOCOL = 6
+export const PROTOCOL = 7
 export const RANK: Record<Role, number> = { visitor: 0, builder: 1, coowner: 2, owner: 3 }
 export const F = { crouch: 1, fly: 2, ground: 4, sprint: 8, editor: 16, hidden: 32, swim: 64, sleep: 128, guard: 256, using: 512, raft: 1024, dead: 2048, glide: 4096, survival: 8192, fire: 16384, chute: 32768 }
 /** `hp` is 0–40, twice the half-hearts shown, so that it fits a byte. */
@@ -109,6 +110,8 @@ export class Session {
   def: WorldDef = LEGACY
   /** Columns of a world from before version 0.2 that keep the rock they had; the others get the newer ores. */
   kept: string | undefined
+  /** Fallout, wherever nuclear bombs went off. */
+  dust: Zone[] = []
   /** Creatures, fluids, growth and furnaces. Only the host has one. */
   sim: Sim | null = null
   players = new Map<number, Player>()
@@ -348,7 +351,7 @@ export class Session {
   worldMeta(list: [number, Meta | null][]) { this.setMeta(list); this.cast({ t: 'meta', list }); this.touchDirty() }
   /** Host only: something that is saved but is not a building change. */
   touchSave() { if (!this.soft) this.soft = performance.now() }
-  extras(): Extras { const s = this.sim; if (s) this.works.belts.stow(); return { meta: this.meta, people: this.people, mobs: s ? s.saveMobs() : this.mobs, pop: s ? s.savePop() : this.pop, time: hourOf(this.env), rigs: [...this.rigs].map((r) => r.save()), kept: this.kept } }
+  extras(): Extras { const s = this.sim; if (s) this.works.belts.stow(); return { meta: this.meta, people: this.people, mobs: s ? s.saveMobs() : this.mobs, pop: s ? s.savePop() : this.pop, time: hourOf(this.env), rigs: [...this.rigs].map((r) => r.save()), kept: this.kept, ...(this.dust.length ? { dust: this.dust.map((z) => ({ ...z, age: Math.round(z.age) })) } : {}) } }
   /** Host only: to one player, or to everyone (including the host's own game). */
   tell(p: Player, x: any) { if (p.pid === this.pid) this.handle(x); else this.remotes.get(p.pid)?.conn.send(json(x)) }
   all(x: any, except = 0) { this.cast(x, except); if (except !== this.pid) this.handle(x) }
@@ -441,6 +444,7 @@ export class Session {
       case 'aim': return this.works.arms?.aim(p, m)
       case 'fire': return this.works.arms?.mounts.fire(p, m)
       case 'lob': return this.works.arms?.lob(p, m)
+      case 'nuke': return this.works.nukes?.request(p, m)
       case 'grab': return this.works.belts.grab(p, Number(m.k))
       case 'mend': { // a wrench on a cracked block
         const k = Number(m.k), A = this.works.arms; if (!A || !Number.isSafeInteger(k)) return; const c = keyPos(k) as [number, number, number], q = this.rigs.real(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5)
@@ -549,6 +553,7 @@ export class Session {
   private adopt(d: Uint8Array | null): number | undefined {
     const mine = this.people[this.me.id], w = d ? decodeWorld(d) : null
     if (this.loaded) this.kept = w?.kept ?? this.kept
+    this.dust = Array.isArray(w?.dust) ? w.dust : []
     if (this.loaded) this.allMeta(w?.meta ?? new Map()); else this.meta = w?.meta ?? new Map()
     this.rigs.clear(); for (const r of w?.rigs ?? []) this.rigs.add(r)
     if (this.loaded) { this.on.yard(); const b = diffWorld(this.world, w?.mods ?? new Map()); if (b.size) this.world.apply(b); this.works.load(); if (b.size) this.on.edited(b, -1, null) }
@@ -558,7 +563,7 @@ export class Session {
       this.people = w?.people ?? {}
       this.works.load()
       // Settled once, when the world is first opened with this version, so that everyone finds the same ore ever after.
-      this.kept = w?.kept; if (this.kept === undefined && early(this.def)) { this.kept = touched([...this.world.mods.keys()].filter((k) => !yardCol(chunkPos(k)[0])).map((k) => { const [x, , z] = chunkPos(k); return colKey(x, z) }), Object.values(this.people).map((p) => p.seen)); this.touchSave() }
+      this.kept = w?.kept; if (early(this.def) && !settled(this.kept)) { this.kept = settle(this.def, this.kept, touched([...this.world.mods.keys()].filter((k) => !yardCol(chunkPos(k)[0])).map((k) => { const [x, , z] = chunkPos(k); return colKey(x, z) }), Object.values(this.people).map((p) => p.seen))); this.touchSave() }
       this.on.world(this.def, this.kept ?? '')
     }
     this.people = w?.people ?? {}; this.mobs = w?.mobs ?? []; this.pop = w?.pop ?? []
@@ -612,6 +617,7 @@ export class Session {
       case 'meta': this.setMeta(m.list); return
       case 'rig': { const r = this.rigs.add(m.r); if (m.own !== undefined) r.owner = m.own; if (m.tow !== undefined) r.towed = m.tow; if (m.r.p && !this.mine(r)) { r.heard = []; hear(r, performance.now(), r.p, r.q, r.t) } this.on.yard(); return this.on.act(m) }
       case 'sig': return this.works.hear(m.l)
+      case 'fallout': if (!this.hosting) this.dust = m.l; return this.on.act(m)
       case 'arm': if (!this.hosting && Array.isArray(m.p)) this.works.poses.set(Number(m.k), { p: m.p, see: Array.isArray(m.see) ? m.see : null }); return
       case 'belt': return this.works.belts.hear(m)
       case 'shove': { const r = this.rigs.get(m.id); if (r) this.shove(r, m.v, m.w); return }

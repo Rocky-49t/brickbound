@@ -94,6 +94,19 @@ export function machineTiles(R: Record<string, Recipe | ((t: Tex) => void)>, { h
   R.chute_in = on(plate('#7d8894', false), (t) => { rect(t, 2, 2, 13, 13, hex('#1d2026')); frame(t, 1, 1, 14, 14, hex(STEEL)) })
   const heart = (lit: boolean) => on(plate('#3d434c', false), (t: Tex) => { rect(t, 2, 2, 13, 13, hex(lit ? '#1b5a63' : '#20353a')); disc(t, 7.5, 7.5, 5, (d) => (d > 4 ? hex(lit ? '#5fe0d8' : '#35646a') : d > 2 ? hex(lit ? '#1b7a80' : '#24444a') : hex(lit ? '#e8fffb' : '#5b8f94'))) })
   R.keeper = heart(false); R.keeper_on = heart(true)
+  // from ore to bomb
+  R.hazard = on(plate('#e9bd49', false), (t) => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if ((x + y) % 8 < 4) t.set(x, y, mul(hex('#2a2c31'), 0.9 + t.r() * 0.2)) })
+  const sign = (t: Tex, x: number, y: number, r: number, a: RGB, b: RGB) => { disc(t, x, y, r, (d, q) => (d < r * 0.2 ? b : d < r * 0.34 ? a : ((q / Math.PI) * 3 + 12.5) % 2 < 1 && d < r * 0.9 ? b : a)) }
+  R.centrifuge = on(plate('#c3ccd4', false), (t) => { for (let i = 0; i < 16; i++) { for (const x of [0, 5, 10, 15]) t.shade(x, i, 0.72); t.shade(3, i, 1.12); t.shade(8, i, 1.1); t.shade(13, i, 1.08); t.set(i, 3, hex(BRASS)); t.set(i, 12, hex(BRASS)) } })
+  const ringed = (lit: boolean) => on(plate(DARK, false), (t: Tex) => { for (let x = 0; x < 16; x++) for (const y of [6, 7, 8, 9]) t.set(x, y, hex(lit ? (x % 4 < 2 ? '#c8ff7a' : '#86d83a') : (x % 4 < 2 ? '#56653f' : '#3e4a30'))) })
+  R.centrifuge_ring = ringed(false); R.centrifuge_ring_on = ringed(true)
+  const dial = (lit: boolean) => on(plate('#5d6670', false), (t: Tex) => { rect(t, 2, 3, 9, 12, hex('#14221a')); for (let y = 5; y < 12; y += 2) for (let x = 3; x < (lit ? 9 : 5); x++) t.set(x, y, hex(lit ? '#8dff6a' : '#39573a')); disc(t, 12, 7, 2, () => hex(lit ? '#ffcf4a' : '#5b4a1a')) })
+  R.centrifuge_dial = dial(false); R.centrifuge_dial_on = dial(true)
+  const vessel = (lit: boolean) => on(plate('#8f98a3', false), (t: Tex) => { rect(t, 3, 3, 12, 12, hex('#23272e')); frame(t, 2, 2, 13, 13, hex(BRASS)); rect(t, 4, 4, 11, 11, hex(lit ? '#39c8ff' : '#1b3a4a')); for (let x = 5; x < 11; x += 2) for (let y = 4; y < 12; y++) t.set(x, y, hex(lit ? '#d8f8ff' : '#2c5266')); rivets(t, [[1, 1], [14, 1], [1, 14], [14, 14]], hex('#c8d0d9')) })
+  R.reactor = vessel(false); R.reactor_on = vessel(true)
+  const lid = (lit: boolean) => on(plate('#737c87', false), (t: Tex) => { disc(t, 7.5, 7.5, 6.6, (d) => (d > 5.4 ? hex(BRASS) : hex(lit ? '#2aa6d8' : '#2c343d'))); for (const x of [4, 7, 10]) for (const y of [4, 7, 10]) rect(t, x, y, x + 1, y + 1, hex(lit ? '#e2fbff' : '#8b949e')) })
+  R.reactor_top = lid(false); R.reactor_top_on = lid(true)
+  R.bomb_top = on(plate('#59616c', false), (t) => { rect(t, 1, 1, 14, 14, hex('#49525d')); frame(t, 1, 1, 14, 14, hex('#e9bd49')); sign(t, 7.5, 7.5, 5, hex('#e9bd49'), hex('#1d2026')) })
   // rails: a bend from the south side to the east side, then the same turned
   const wood = pal(['#5f4526', '#74562f', '#8a683a']), iron = pal(['#7d848c', '#a5acb4', '#c9cfd5'])
   const turn = (f: (x: number, y: number) => [number, number], base: (put: (x: number, y: number, c: RGB) => void, t: Tex) => void) => (t: Tex) => { t.each(() => [hex('#8d949c'), 0]); base((x, y, c) => { const [a, b] = f(x, y); if (a >= 0 && a < 16 && b >= 0 && b < 16) t.set(a, b, c) }, t) }
@@ -112,4 +125,4 @@ export function machineTiles(R: Record<string, Recipe | ((t: Tex) => void)>, { h
     for (const [x, y] of [[6, 8], [7, 8], [6, 9], [7, 9]]) put(x, y, hex(on ? '#3fae5a' : '#cf3a33'))
   })
 }
-export const NEW_ORES: Record<string, [string[], 0 | 1 | 2]> = { sulfur: [['#a8901c', '#d6bd2c', '#f0dc4e', '#fff6a0'], 2], bauxite: [['#8f3f26', '#b5563a', '#cf7a58', '#e6a98c'], 0] }
+export const NEW_ORES: Record<string, [string[], 0 | 1 | 2]> = { sulfur: [['#a8901c', '#d6bd2c', '#f0dc4e', '#fff6a0'], 2], bauxite: [['#8f3f26', '#b5563a', '#cf7a58', '#e6a98c'], 0], uranium: [['#3f7a16', '#6fc21e', '#a6f03c', '#e6ff9a'], 1] }

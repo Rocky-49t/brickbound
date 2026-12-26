@@ -145,4 +145,32 @@ export const PLANTS: Preset[] = [
       for (const [x, z] of [[-22, -10], [17, -9], [17, 9]]) { b.box(x, 0, z, x, 2, z, F); b.put(x, 3, z, 'lantern') }
     },
   },
+  {
+    name: 'Enrichment plant', group: 'Contraptions', text: 'Raw uranium goes in on the left. A crusher and a mixer turn it into yellowcake, and three centrifuges turn that into reactor uranium. Two more spin some of it into weapon uranium, the rest goes to a reactor that leaves plutonium behind and gives current for all of it. A pump keeps it cool, and it switches itself off when it gets too hot.',
+    draw(b) {
+      const [wall, trim, tower] = b.r.pick([['concrete', 'enamel_yellow', 'concrete'], ['enamel_cream', 'enamel_teal', 'smooth_stone'], ['enamel_white', 'enamel_maroon', 'concrete'], ['smooth_stone', 'enamel_navy', 'concrete']])
+      b.box(-4, -1, -8, 21, -1, 7, 'asphalt'); b.box(-3, -2, -6, 10, -2, 5, 'smooth_stone'); b.box(-3, -1, -6, 10, -1, 5, 'smooth_stone')
+      b.walls(-3, 0, -6, 10, 5, 5, (x, y, z) => (y === 0 || y === 5 ? trim : y > 1 && y < 5 && ((z === -6 || z === 5) && (x + 3) % 4 !== 0 || (x === -3 && Math.abs(z) < 5 && z % 3 !== 0)) ? 'glass_pane' : wall)); b.box(-3, 6, -6, 10, 6, 5, (x, _, z) => (z > -4 && z < 3 && x > -1 && x < 8 && x % 3 !== 0 ? 'glass' : [wall + '_slab']))
+      // ---- current runs below the floor, and comes up wherever something stands that needs it
+      const up = (x: number, z: number) => b.put(x, -1, z, 'power_cable'); b.box(1, -2, -4, 8, -2, 3, 'power_cable')
+      // ---- ore to dust to yellowcake
+      b.chest(0, 0, 0, NORTH, [['raw_uranium', 64], ['raw_uranium', 64], ['raw_uranium', 64]], 'barrel'); b.put(1, 0, 0, 'crusher', 3); b.chest(2, 0, 0, NORTH, [['sulfur', 64], ['sulfur', 64]], 'barrel'); b.put(3, 0, 0, 'mixer', 3); for (const x of [1, 3]) { b.put(x, 0, 1, 'motor', 2); up(x, 1) } b.chest(4, 0, 0, NORTH, [['yellowcake', 64], ['yellowcake', 32]], 'barrel')
+      // ---- three centrifuges around the yellowcake, and two around what they make
+      for (const [x, z, r] of [[4, 1, 3], [5, 0, 0], [4, -1, 3], [5, 2, 3], [6, 1, 0]]) { b.put(x, 0, z, 'centrifuge', r, { make: x + z > 5 ? 'weapon_uranium' : 'reactor_uranium' }); up(x, z) }
+      b.chest(5, 0, 1, NORTH, [['reactor_uranium', 12]], 'barrel'); b.chest(6, 0, 2, NORTH, [], 'barrel'); b.chest(5, 0, -1, NORTH, [['reactor_uranium', 12]], 'barrel')
+      // ---- the reactor, its water, and what it leaves behind
+      const core = b.put(6, 0, -1, 'reactor', 3); up(6, -1); b.chest(7, 0, -1, NORTH, [], 'barrel'); b.tank(6, 0, -2, 'water', 16); b.put(6, 1, -2, 'pipe'); b.put(6, 1, -3, 'pipe'); b.put(6, 1, -4, 'pipe'); b.put(6, 0, -4, 'pump', DOWN); b.put(6, -1, -4, 'water'); b.put(5, 0, -4, 'motor', 3); up(5, -4); for (const [x, z] of [[7, 3], [8, 3], [8, 2]]) { b.battery(x, 0, z); up(x, z) }
+      // ---- it stops by itself above 60, and the lever stops it as well
+      const on = b.put(9, 1, -3, 'lever', WEST + 8), cool = b.logic(9, 3, -3, 'compare', { cmp: '<', n: 60 }, WEST, UP), both = b.logic(9, 3, -2, 'and', {}, WEST, UP), hot = b.logic(9, 3, -1, 'compare', { cmp: '>', n: 60 }, WEST, UP), lamp = b.put(9, 4, -1, 'lamp_off'), horn = b.put(3, 4, -7, 'sounder', NORTH, { sound: 'siren', far: 96 })
+      b.link(core, [cool, hot], 'heat'); b.link(on, both); b.link(cool, both); b.link(both, core); b.link(hot, [lamp, horn]); b.sign(9, 2, -3, WEST, 'Reactor')
+      const dial = (x: number, y: number, z: number, at: number, label: string) => b.link(b.put(x, y, z, 'sensor', UP, { what: 'fill', mode: 'value' }), b.put(9, 2, at, 'gauge', WEST, { look: 'bar', label })); b.link(core, b.put(9, 2, -2, 'gauge', WEST, { look: 'bar', label: 'Heat' }), 'heat'); dial(5, 1, -1, -1, 'Fuel'); dial(7, 1, -1, 0, 'Plutonium'); dial(6, 1, 2, 1, 'Weapon uranium')
+      // ---- signs, a bench, and what to wear
+      b.sign(0, 0, -1, NORTH, 'Raw uranium'); b.sign(2, 0, -1, NORTH, 'Sulfur and dust'); b.sign(7, 0, -2, NORTH, 'Plutonium'); b.sign(6, 0, 3, SOUTH, 'Weapon uranium'); b.put(-1, 0, 4, 'bomb_bench', 2); b.chest(-2, 0, 4, EAST, [['bomb_casing', 1], ['detonator', 1], ['blast_powder', 16]]); b.chest(-2, 0, 2, EAST, [['hazmat_helmet', 1], ['hazmat_chest', 1], ['hazmat_legs', 1], ['hazmat_boots', 1], ['geiger_counter', 1], ['iodine', 8]])
+      b.air(0, 0, -6, 1, 1, -6); b.door(0, 0, -6, 'steel', 0); b.door(1, 0, -6, 'steel', 0); b.box(-1, 2, -6, 2, 2, -6, trim); b.sign(0, 2, -7, NORTH, 'Enrichment plant'); b.sign(2, 1, -7, NORTH, 'No open food.\nWear a suit'); for (const [x, z] of [[0, -4], [0, 3], [4, -4], [4, 3], [8, 0]]) b.put(x, 4, z, 'steel_slab', 1); for (const [x, z] of [[0, -4], [0, 3], [4, -4], [4, 3], [8, 0]]) b.put(x, 3, z, 'hand_lantern', 1)
+      // ---- a cooling tower, wide below and narrow in the middle, with a fire at the bottom of the steam
+      for (let y = 0; y <= 11; y++) { const r = 2.6 + ((y - 7.5) / 7.5) ** 2 * 1.8; b.box(11, y, -5, 21, y, 5, (x, _, z) => { const d = Math.hypot(x - 16, z); return d <= r + 0.45 && d > r - 0.6 && !(y < 2 && (x + z) % 2 === 0) ? (y === 10 ? trim : tower) : null }) }
+      b.box(14, 8, -2, 18, 8, 2, (x, _, z) => (Math.hypot(x - 16, z) < 2.4 ? 'grate' : null)); for (const [x, z] of [[16, 0], [15, 0], [17, 0], [16, 1], [16, -1]]) b.put(x, 9, z, 'campfire'); b.box(14, -1, -2, 18, -1, 2, (x, _, z) => (Math.hypot(x - 16, z) < 2.4 ? 'water' : null)); b.box(14, -2, -2, 18, -2, 2, 'smooth_stone'); b.box(11, 1, 0, 12, 1, 0, 'pipe')
+      for (const [x, z] of [[-4, -8], [21, -8], [-4, 7], [21, 7]]) { b.box(x, 0, z, x, 2, z, 'steel_fence'); b.put(x, 3, z, 'lantern') }
+    },
+  },
 ]
