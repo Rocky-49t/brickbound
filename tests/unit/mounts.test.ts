@@ -54,6 +54,12 @@ describe('gun mounts', () => {
     const n = said('shot').length; mob(9, Y, 9, { def: { gait: 'walk', mood: 'passive', hp: 10 } }); k.go(2); expect(said('shot').length).toBe(n)
     k.setMeta([[t, { cfg: { people: true, spare: 'ben' } }]]); k.go(2); expect(said('shot').length).toBe(n); k.setMeta([[t, { cfg: { people: true } }]]); k.go(2); expect(said('shot').length).toBeGreaterThan(n); expect(k.s.said.length).toBeGreaterThan(0)
   })
+  test('it shoots down a nuclear bomb that falls, which then does not go off, but leaves those of friends alone', async () => {
+    const { k, said, K } = await range({ nukes: 'on' }), q = posKey(0, Y + 1, 0), t = posKey(1, Y + 1, 0), N = K.nukes!; k.s.save = async () => {}; k.build((p) => { p(0, Y, 0, B.stone); p(1, Y, 0, B.stone); p(0, Y + 1, 0, S('gun_mount', 2)); p(1, Y + 1, 0, S('targeting', 2)) })
+    const went = (what: string) => k.s.log.filter((m: any) => m.t === 'nuke' && m.do === what).length; k.setMeta([[q, { items: [[gun('Machine Gun'), 1], null] }], [t, { cfg: { shells: true, spare: 'ben' } }]]); k.go(1)
+    const f = N.launch('nuke:t.g.p', [6, Y + 45, -14], [0, 0, 0], { armed: true, by: 'Ben' })!; k.go(2); expect(said('shot').length).toBe(0); N.list.delete(f.id)
+    N.launch('nuke:t.g.p', [6, Y + 45, -14], [0, 0, 0], { armed: true, by: 'Zed' }); k.go(9); log('bomb shot at', said('shot').length, 'left', N.list.size); expect(went('shot')).toBe(1); expect(went('go')).toBe(0); expect(N.list.size).toBe(0)
+  })
   test('it leads somebody who runs', async () => {
     const { k, mob, hits, said } = await range(), q = posKey(0, Y + 1, 0); k.build((p) => { p(0, Y, 0, B.stone); p(0, Y + 1, 0, S('gun_mount', 2)); p(1, Y + 1, 0, S('targeting', 2)) }); k.setMeta([[q, { items: [[gun('Rifle'), 1], null] }]]); k.go(2)
     const m = mob(-18, Y, -34, { vx: 6, hp: 1000 }); k.go(5, () => { m.x += 6 / 60 }); log('runner', hits.length, 'of', said('shot').length); expect(hits.length).toBeGreaterThan(said('shot').length * 0.55); expect(said('shot').length).toBeGreaterThan(6)

@@ -67,7 +67,7 @@ export class Scopes {
     }
     for (const q of this.W.arms?.rounds.list.values() ?? []) if (!q.still && len(sub(q.p, me)) < most && !this.W.arms!.rounds.under(q.p) && free(q.p)) l.push({ kind: 3, p: [...q.p], id: 0, loud: 1 })
     // Something this large shows from half as far again.
-    for (const f of this.W.nukes?.list.values() ?? []) if (!f.wet && f.from !== own && len(sub(f.p, me)) < most * 1.5 && free(f.p)) l.push({ kind: 4, p: [...f.p], id: 0, loud: 1 })
+    for (const f of this.W.nukes?.list.values() ?? []) if (!f.wet && !(f.from && f.from === own) && len(sub(f.p, me)) < most * 1.5 && free(f.p)) l.push({ kind: 4, p: [...f.p], id: 0, loud: 1 })
     return l
   }
   /** Does it lie on the ground? */

@@ -6,6 +6,7 @@ import type { Slots } from '../../src/net/codec'
 import { EXAMPLES } from '../../src/game/editor/examples'
 import { field, garage, lake, upright } from './garage'
 import { place, type Placed } from './presetkit'
+import { shop as kit } from './rigkit'
 import { ASSETS } from '../../src/game/editor/assets'
 import { BOXES, defOf, DIR6, ROT_DIR } from '../../src/content/blocks'
 import { itemInfo } from '../../src/game/items'
@@ -133,6 +134,18 @@ describe('the examples of the handbook work: weapons', () => {
   })
   it('the reactor makes plutonium and stops itself when it gets too hot', { timeout: 30000 }, async () => {
     const q = await ex('ex_reactor'), heat = () => q.k.meta.get(q.id(0, 0, 0))?.fire ?? 0; q.k.go(45); expect(heat()).toBeGreaterThan(40); expect(heat()).toBeLessThan(50); expect(Math.abs(q.k.works.power.turn(q.id(3, 0, 0)))).toBeGreaterThan(0.3); q.k.go(80); expect(count(q, [0, 0, -1], 'plutonium')).toBeGreaterThan(0)
+  })
+  it('a reactor that has nothing to cool it warns, then melts and leaves dust, but only where bombs are on', { timeout: 30000 }, async () => {
+    for (const rule of ['on', 'effects']) {
+      const k = await kit(), r = posKey(0, 65, 0), all = (what: string) => k.s.log.filter((m: any) => m.t === 'nuke' && m.do === what); k.s.game.rules = { mode: 'survival', nukes: rule }; k.s.players.set(1, { pid: 1, x: 9, y: 65, z: 0, name: 'Ann' } as any)
+      k.build((p) => { for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) p(x, 64, z, k.B.stone); p(0, 65, 0, k.B.reactor) }); k.setMeta([[r, { items: [['reactor_uranium', 40], null, null, null, null, null] }]]); k.go(60); expect(k.meta.get(r)!.fire).toBeGreaterThan(45); expect(k.key(0, 65, 0)).toBe('reactor')
+      k.go(70); if (rule === 'on') { expect(all('melt').length).toBe(1); expect(k.key(0, 65, 0)).not.toBe('reactor'); expect(k.s.dust.length).toBe(1) } else { expect(all('melt').length).toBe(0); expect(k.key(0, 65, 0)).toBe('reactor'); expect(k.s.dust.length).toBe(0) }
+    }
+  })
+  it('the radar sees a nuclear bomb that falls', async () => {
+    const q = await place('ex_radar', { before: field(-60) }), W = q.k.works, r = q.id(0, 8, 0), at = q.real(0, 60, -50); q.k.s.game.rules.nukes = 'on'; q.k.s.save = async () => {}; q.k.go(1.5); expect(W.scopes.live(r)?.l).toEqual([]); q.k.load(...far(at), 2)
+    W.nukes!.launch('nuke:f.g.p', at, [0, 0, 0], { armed: true, by: 'Ben' }); q.k.go(2); expect(W.scopes.live(r)!.l.map((e: any) => e.kind)).toEqual([4])
+    for (const by of ['d', 'h'] as const) expect(W.arms!.quarries(by, null, q.real(0, 9, 0)).map((e: any) => e.q.id[0])).toEqual(['n'])
   })
   it('the bench for bombs has what one takes, and a bomb that nobody armed does nothing', async () => {
     const q = await ex('ex_bomb_bench'); for (const [id, n] of NUKE_COST.t) expect(count(q, [-1, 0, 0], id), id).toBeGreaterThanOrEqual(n)

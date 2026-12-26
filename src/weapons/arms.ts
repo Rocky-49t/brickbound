@@ -207,7 +207,7 @@ export class Arms {
       const heat = kind === 'd' ? (this.marks(but, from).has(r) ? 1 : 0) : this.heat(r, kind === 's'); if (heat > 0.05) l.push({ q: rig(r), p, heat, r })
     }
     // Nuclear bombs can be shot down as they fall: by radar, or by the heat of the air they push ahead.
-    if (kind === 'd' || kind === 'h') { const N = this.works.nukes; for (const f of N?.list.values() ?? []) if (f.t > 1 && f.from !== but && len(sub(f.p, from)) < REACH[kind]) l.push({ q: N!.quarry(f), p: f.p, heat: kind === 'd' ? 2 : 1.5, r: null }) }
+    if (kind === 'd' || kind === 'h') { const N = this.works.nukes; for (const f of N?.list.values() ?? []) if (f.t > 1 && !(f.from && f.from === but) && len(sub(f.p, from)) < REACH[kind]) l.push({ q: N!.quarry(f), p: f.p, heat: kind === 'd' ? 2 : 1.5, r: null }) }
     return l
   }
   /** What a radar near the launcher has found. Filled in by whoever runs the radars. */
