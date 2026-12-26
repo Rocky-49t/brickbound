@@ -47,7 +47,8 @@ describe('the rocket truck', () => {
     const g = await garage('rocket_truck', { before: field(-260) }), { k, r } = g; k.go(2); whole(g); const d = g.drive(r), a = g.crew('gunner', 0, 2); g.ctl({ gas: 1 }); k.go(5, () => a.look([0, 64, -200])); log('speed', d.speed); expect(d.speed).toBeGreaterThan(9)
     a.click('fire'); k.s.log.length = 0; k.go(1, () => a.look([0, 64, -250])); expect(type(g, 'let')).toBe(0); a.tap('3'); k.go(1); expect(k.works.movers!.at(g.find('slider')[0].k)).toBe(0); g.ctl({ brake: 1 }); k.go(6, () => a.look([r.P[0] + 30, 64, r.P[2] - 90])); log('legs', g.find('slider').map((e) => k.works.movers!.at(e.k))); g.ctl({ gas: 1 }); k.go(2); log('held', d.speed); expect(Math.abs(d.speed)).toBeLessThan(1); g.ctl({})
     const to: V3 = [r.P[0] + 30, 64, r.P[2] - 90]; spot(g, to); k.go(3, () => a.look(to)); a.click('fire'); const l: V3[] = []; k.go(2.5, () => a.look(to)); a.click(''); k.go(5, () => a.look(to)); l.push(...booms(g)); log('let', type(g, 'let'), 'aimed', to.map(Math.round), 'hits', l.map((p) => p.map(Math.round).join(':'))); expect(type(g, 'let')).toBe(24); expect(l.length).toBe(24)
-    expect(l.filter((p) => len(sub(p, to)) < 34).length).toBe(24); expect(upright(r)).toBeGreaterThan(0.97)
+    // The first ones show how well it aims. Those after them come in low over the trench the first ones dug, so they go farther before they touch the ground.
+    expect(l.slice(0, 5).filter((p) => len(sub(p, to)) < 6).length).toBe(5); expect(l.filter((p) => len(sub(p, to)) < 40).length).toBe(24); expect(upright(r)).toBeGreaterThan(0.97)
     a.tap('3'); k.go(3); g.ctl({ gas: 1 }); k.go(3); log('away', d.speed); expect(d.speed).toBeGreaterThan(5)
   })
 })
@@ -89,6 +90,12 @@ describe('the fighter', () => {
   })
 })
 describe('the bomber', () => {
+  it('carries a nuclear bomb on one of its racks, lets it go over the target and is not hit by it', T, async () => {
+    const g = await garage('bomber', { before: field(-700) }), { k, r } = g; k.go(1.5); g.drive(r); const a = g.crew('gunner', 0, 2); lift(g, 90, [0, 0, -30]); g.ctl({ gas: 1, aim: [0, 0] }); const N = k.works.nukes!, rack = g.find('hardpoint')[0].k, n = all(g); k.s.game.rules.nukes = 'on'; k.s.save = async () => {}
+    k.s.worldMeta([[rack, { items: [['nuke:t.g', 1], null, null, null] }]]); N.request(k.who, { k: rack, do: 'set', id: 'nuke:f.g' }); expect(k.meta.get(rack)?.items?.[0]?.[0]).toBe('nuke:t.g'); N.request(k.who, { k: rack, do: 'arm' }); expect(N.at(rack)?.armed).toBeTruthy()
+    a.tap('3'); k.go(1.5); k.s.log.length = 0; N.request(k.who, { k: rack, do: 'drop' }); expect(N.list.size).toBe(1); const f = [...N.list.values()][0]; expect(f.v[2]).toBeLessThan(-20); let hit = 0; k.go(1.5, () => { if (!N.list.size) hit++ }); expect(hit).toBe(0); expect(f.armed).toBe(true); expect(all(g)).toBe(n - 0)
+    k.go(5); const went = k.s.log.filter((m: any) => m.t === 'nuke' && m.do === 'go'); expect(went.length).toBe(1); expect(went[0].z).toBeLessThan(-60)
+  })
   it('starts, turns and lands', T, async () => { const g = await garage('bomber', { before: field(-420) }); g.k.go(2); whole(g); const { y, n } = fly(g, 140); land(g, y, n) })
   it('drops its bombs in a row, only while the bay is open, and its gunners fire', T, async () => {
     const g = await garage('bomber', { before: field(-700) }), { k, r } = g; k.go(1.5); g.drive(r); const a = g.crew('gunner', 0, 2), tail = g.crew('gunner', 1, 3), top = g.crew('gunner', 2, 4); lift(g, 70, [0, 0, -30]); const on = () => { g.ctl({ gas: 1, aim: [0, 0] }) }; on(); k.go(1); const n = all(g)

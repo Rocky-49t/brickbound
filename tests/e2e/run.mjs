@@ -125,6 +125,20 @@ const all = [
     await a.evaluate(async () => { const g = __game, d = __ed, e = g.editor; g.p.flying = true; g.p.put(30, g.body.y + 2, 20); await new Promise((r) => setTimeout(r, 300)); let y = 200; while (y > 1 && !g.session.world.get(30, y, 0)) y--; y++; e.toggle(); d.vary = d.spin = d.goes = false; d.ready = true; d.tool = d.phase = 'stamp'; e.asset = { id: 'ex_belt', seed: 0, turns: 0 }; e.clip = e.build('ex_belt', 0, 0); e.hit = { dir: 2, x: 30, y: y - 1, z: 0, dist: 5 }; e.at = [30, y, 0]; e.stamp(); e.toggle(); __hud.screen = 'none' })
     for (const p of [a, b]) await until(p, () => mark.stored('barrel') > 3, 0, 'the belt fills the barrel')
   }),
+  () => scenario('nuclear', async (user) => {
+    const a = await user(''), id = await make(a, { rules: { nukes: 'on', mode: 'creative' } }); await a.play(id); const b = await user(''); await b.play(id); await until(a, () => __game.session.players.size === 2, 0, 'the guest is there')
+    // The bench builds one, and the guest finds it armed and starts it.
+    await a.evaluate(() => __game.open('bombs')); await a.getByRole('button', { name: 'Tactical Bomb' }).click(); await a.getByRole('button', { name: 'Build it' }).click(); ok(await a.evaluate(() => __game.inv.slots.some((s) => s?.id === 'nuke:t.g')), 'the bench gives a bomb'); await a.evaluate(() => __game.resume())
+    await a.evaluate(async () => { const W = await import('/brickbound/src/engine/world.ts'), C = await import('/brickbound/src/content/blocks.ts'), g = __game, b = new W.BatchBuilder(), k = W.posKey(0, 65, 0); b.set(0, 65, 0, C.S('nuke')); return g.commit(b.build(g.session.world), 'test', [[k, { shell: 'nuke:t.t5', text: '' }]]) })
+    await until(b, async () => { const W = await import('/brickbound/src/engine/world.ts'); return __game.session.meta.get(W.posKey(0, 65, 0))?.shell === 'nuke:t.t5' }, 0, 'the guest sees the bomb'); await b.evaluate(async () => { const W = await import('/brickbound/src/engine/world.ts'); __game.p.put(3, 65, 3); setTimeout(() => __game.nukeAt(W.posKey(0, 65, 0)), 800) })
+    const hold = async (name) => { const q = await b.getByRole('button', { name }).boundingBox(); await b.mouse.move(q.x + 20, q.y + 10); await b.mouse.down(); await b.waitForTimeout(2200); await b.mouse.up() }
+    await b.waitForSelector('text=Hold to arm it'); await hold('Hold to arm it'); await b.waitForSelector('text=Hold to set it off in 5 seconds'); await hold('Hold to set it off in 5 seconds')
+    await until(a, () => !!__hud.alarm, 0, 'the host is warned'); await Promise.all([a, b].map((p) => p.evaluate(() => { __game.p.flying = true; __game.p.put(0, 80, 110) })))
+    for (const p of [a, b]) await until(p, () => __game.session.world.get(0, 62, 0) === 0 && __game.session.dust.length === 1, 0, 'the crater and the dust are there for everyone')
+    await until(a, () => !__game.session.works.nukes.busy, 0, 'the wave has passed'); await a.waitForTimeout(1500); const land = (p) => p.evaluate(() => { let h = 7; for (let x = -40; x < 40; x += 1) for (let z = -40; z < 40; z += 1) for (let y = 45; y < 72; y++) h = (Math.imul(h, 31) + __game.session.world.get(x, y, z)) | 0; return h }); ok((await land(a)) === (await land(b)), 'both have the same land')
+    // With the rule off, one that is armed does nothing, and an owner can switch it with a command.
+    await a.evaluate(() => __game.say('/gamerule nukes off')); await until(b, () => __game.rules.nukes === 'off', 0, 'the rule reaches the guest'); await b.evaluate(() => __game.open('bombs')); await b.waitForSelector('text=Nuclear bombs are switched off in this world')
+  }),
   () => scenario('direct', async (user) => {
     const { a, b, id } = await together(user, '')
     ok(!(await b.evaluate(() => __game.session.relayed)), 'players connect directly')

@@ -3,6 +3,7 @@ import { B, defOf, SOLID } from '../../src/content/blocks'
 import { makeGenerator } from '../../src/engine/gen/make'
 import { World, WY, type WorldDef } from '../../src/engine/world'
 import { carve, columns, seaAt, topOf, type Boom } from '../../src/weapons/crater'
+import { decodeWorld, encodeWorld, noExtras } from '../../src/net/codec'
 import { BatchBuilder, posKey } from '../../src/engine/world'
 import { uranium, hot } from '../../src/engine/gen/lodes'
 import { nukeRule } from '../../src/weapons/nukes'
@@ -69,6 +70,12 @@ describe('what is left', () => {
     const q = (age: number): Zone => ({ x: 0, z: 0, r: 70, p: 0.85, wx: 1, wz: 0, age, life: 3600 }); expect(dustAt([q(60)], 0, 0)).toBeGreaterThan(0.4); expect(dustAt([q(400)], 120, 0)).toBeGreaterThan(dustAt([q(400)], -120, 0)); expect(dustAt([q(3500)], 0, 0)).toBeLessThan(0.05); expect(dustAt([q(60)], 900, 0)).toBe(0)
   })
   it('the rings on the map are in order', () => { for (const k of NUKE_KINDS) { const l = ringsOf(plainNuke(k)).map((r) => r[1]); for (const r of l) expect(r).toBeLessThanOrEqual(l[0]) } })
+})
+describe('saving', () => {
+  it('keeps fallout, and bombs that lie there armed', () => {
+    const w = land({ type: 'flat', scale: 1, size: 0, seed: 1 } as WorldDef), dust = [{ x: 5, z: -9, r: 70, p: 0.85, wx: 0.6, wz: -0.8, age: 120, life: 3600 }], k = posKey(1, 65, 1), meta = new Map([[k, { shell: 'nuke:f.t60', cfg: { armed: 'Me', left: 20 } }]]), d = decodeWorld(encodeWorld(w, { ...noExtras(), dust, meta }))
+    expect(d.dust).toEqual(dust); expect(d.meta!.get(k)).toEqual(meta.get(k))
+  })
 })
 describe('uranium', () => {
   const def = (v: number | undefined): WorldDef => ({ type: 'standard', scale: 1, size: 0, seed: 7, gen: v ? { v } : undefined }) as WorldDef, count = (c: Uint16Array[]) => { let n = 0; for (const a of c) for (const s of a) if (/uranium_ore/.test(defOf(s).key)) n++; return n }
