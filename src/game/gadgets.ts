@@ -17,7 +17,7 @@ import { readNuke, type NukeKind } from '../weapons/nuke'
 import { nukeLooks } from '../weapons/nukelook'
 import type { Game } from './game'
 import { HUES } from './workshop'
-import { hungAt, noseAt } from '../weapons/arms'
+import { hungAt, noseAt, nukeSpot } from '../weapons/arms'
 import { isMine, readShell } from '../weapons/design'
 import { looksOf } from '../weapons/look'
 import { BUSY } from '../works/works'
@@ -91,6 +91,10 @@ function nukeShape(kind: NukeKind): Shape {
 }
 const RED = '#a8322a', RUB = '#2c2d31', LUG = '#212226', STEEL = '#9aa4ae', DARK = '#434a54', BRASS = '#c9a04a', WOOD = '#8a6842', PAINT = '#dc9a2c', M = MAT.metal, L = MAT.leather
 const SHAPES: Record<string, () => Shape> = {
+  // What holds things below a hardpoint: a beam with four feet for a nuclear bomb, a bar for two medium shells, a rail for light ones.
+  rack: () => boxes(shape(), [[-1.5, -3.4, -6, 1.5, -1.2, 6, DARK, M], ...[-3.4, 2].flatMap((z) => [[-4.6, -3.4, z, 4.6, -2.2, z + 1.4, STEEL, M], [-4.6, -2.4, z, -3.4, -0.3, z + 1.4, LUG, 0], [3.4, -2.4, z, 4.6, -0.3, z + 1.4, LUG, 0]] as ABox[])]),
+  rack1: () => boxes(shape(), [[-5.8, -3.4, -2.6, 5.8, -1.5, 2.6, DARK, M], [-6.2, -3, -1.2, 6.2, -1.8, 1.2, STEEL, M]]),
+  rack0: () => boxes(shape(), [[-1.2, -3.4, -4.6, 1.2, 4.4, 4.6, DARK, M], [-1.5, -2.6, -5, 1.5, -1.6, 5, STEEL, M], [-1.5, 2, -5, 1.5, 3, 5, STEEL, M]]),
   // One block across, five sixteenths wide.
   tire: () => { const o = shape(); drum(o, 7.5, -3, 3, RUB, 0, 18); ring(o, 18, 7.2, 8.1, 1.5, -3.2, -0.3, LUG, 0); ring(o, 18, 7.2, 8.1, 1.5, 0.3, 3.2, LUG, 0, 0.5); drum(o, 5, -3.25, 3.25, STEEL, M, 14); drum(o, 3.8, -3.4, 3.4, DARK, M, 12); drum(o, 1.6, -4, 4, BRASS, M, 8); return ring(o, 5, 2.2, 3.2, 1, -3.7, 3.7, STEEL, M) },
   // Iron with a weight across from the pin its rod hangs on, as on old engines, and a cart wheel.
@@ -294,7 +298,16 @@ export class Gadgets {
       case 'hardpoint': case 'shell': {
         const S = this.g.session, m1 = S.meta.get(s.k)
         if (s.key === 'shell') { const d = readShell(m1?.shell); if (d) { const L = looksOf(d), h = isMine(d) ? L.long * 0.36 : L.long / 2; this.put(m1!.shell!, at(8, 1 + h, 8), q, lit) } break }
-        const nose = spin(rq, noseAt(S, W, s.k)); m1?.items?.forEach((e, i) => { const N = readNuke(e?.[0]); if (N) { const L = nukeLooks(N.kind), u = DIR6[Math.min(5, s.s & 7)] as V3, c = add(s.p, mul(u, 0.06 + L.r / 16)), p = r ? r.real(...c) : c; this.put('nuke:' + N.kind, p, upTo(nose), lit); if (m1.cfg?.armed && Math.sin(this.clock * 6) > 0) this.put('spark', add(p, mul(spin(rq, u), L.r / 16 + 0.04)), rq, [1, 1], 0.7); return } const d = readShell(e?.[0]); if (!d) return; const c = hungAt(S, W, s.k, i, d.size), p = r ? r.real(...c) : c; this.put(d.drive === 'n' ? 'bomb:' + e![0] : e![0], p, upTo(nose), lit); if (d.drive === 'p') this.put('screw', mad(p, nose, -looksOf(d).long / 32 - 0.03), upTo(nose), lit, 0.6 + d.size * 0.45) }); break }
+        const own = DIR6[Math.min(5, s.s & 7)] as V3, nose = spin(rq, noseAt(S, W, s.k)), out = spin(rq, own), side = cross(nose, out), hang = basis(side, out, nose), at0 = r ? r.real(...s.p) : s.p, racks = new Set<string>()
+        m1?.items?.forEach((e, i) => {
+          const N = readNuke(e?.[0])
+          if (N) { // its eyes in the beam above it
+            const L = nukeLooks(N.kind), p = mad(at0, out, nukeSpot(L.r)); this.put('nuke:' + N.kind, p, basis(mul(out, -1), nose, cross(out, nose)), lit); this.put('rack', at0, hang, lit, 1, 1, L.long / 30)
+            if (m1.cfg?.armed && Math.sin(this.clock * 6) > 0) this.put('spark', mad(p, out, L.r / 16 + 0.04), rq, [1, 1], 0.7); return
+          }
+          const d = readShell(e?.[0]); if (!d) return; const c = hungAt(S, W, s.k, i, d), p = r ? r.real(...c) : c, q1 = qmul(basis(side, nose, mul(out, -1)), about(Y, Math.PI / 4)) // fins crosswise, so that none of them is in the way
+          if (d.size < 2) racks.add('rack' + d.size); this.put(d.drive === 'n' ? 'bomb:' + e![0] : e![0], p, q1, lit); if (d.drive === 'p') this.put('screw', mad(p, nose, -looksOf(d).long / 32 - 0.03), q1, lit, 0.6 + d.size * 0.45)
+        }); for (const n of racks) this.put(n, at0, hang, lit); break }
       case 'motor': case 'generator': this.put('cog', at(8, 9, 15.3), qmul(along([0, 0, 1], a), Y90), lit, 0.7); break
       case 'rail_truck': { const d = r && this.g.session.works.drives.get(this.g.session.rigs.root(r).id); const w = d?.wheels.find((e) => e.k === s.k), roll = w?.roll ?? 0, sw = w && d ? qmul(r!.O, qmul(frame(d.side, d.fwd), about(Y, w.angle))) : q; for (const x of [-0.41, 0.41]) for (const z of [-0.25, 0.25]) this.put('rail', add(mid, spin(sw, [x, -3 / 16, z])), qmul(sw, about(X, -roll)), lit); break }
       case 'gauge': {

@@ -29,6 +29,7 @@ export const CHANGELOG: Release[] = [
       ['Nuclear bombs', [
         'Four kinds: the Tactical Bomb destroys everything in an area 140 blocks wide, the Fission Bomb 240, and the Hydrogen Bomb 400. The Neutron Bomb kills what lives within 200 blocks and leaves most buildings standing.',
         'They leave a deep crater with glassy ground, flattened buildings, burning forests and broken windows. What stands and what falls depends on what it is made of and how far away it is. Deep bunkers can hold.',
+        'Craters follow the land. Cliffs slide down, hills are cut open, and rivers and the sea run in. A hill shelters what lies behind it.',
         'A blinding flash, a fireball, a shock wave that runs over the land, and a mushroom cloud that can be seen from far away. The sound arrives as late as it should.',
         'Hang one on a Hardpoint under any plane and choose: on the ground, in the air, deep below the ground, or after a timer. With or without a parachute.',
         'In the air it also knocks out electricity around it for a while.',
@@ -49,6 +50,7 @@ export const CHANGELOG: Release[] = [
       ['Stronger weapons', [
         'Shells, rockets, missiles and bombs reach between a quarter and a third farther, and TNT a quarter.',
         'Solid shots, fire and splinters do more as well.',
+        'Shells, rockets and bombs sit tight on their Hardpoints, on racks and rails, and no longer hang in the air below them.',
       ]],
     ],
   },

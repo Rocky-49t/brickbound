@@ -12,6 +12,8 @@ import { BUSY, type Works } from '../works/works'
 import { about, barrelOf, lob, rangeOf, RELOAD, type Barrel, type NoBarrel } from './barrel'
 import { isMine, KICK, NEAR, readShell, standard, type Shell } from './design'
 import { readGun } from './guns'
+import { looksOf } from './look'
+import { nukeLooks } from './nukelook'
 import { Harm } from './harm'
 import { Mounts } from './mounts'
 import { isNuke, readNuke } from './nuke'
@@ -135,7 +137,7 @@ export class Arms {
   /** Which way shells on a hardpoint point, in its own grid: ahead on a vehicle, or as it was set. */
   noseOf(k: number): V3 { return noseAt(this.s, this.works, k) }
   /** Where the next of them hangs. */
-  private hung(k: number, i: number, size: number): V3 { return hungAt(this.s, this.works, k, i, size) }
+  private hung(k: number, i: number, d: Shell): V3 { return hungAt(this.s, this.works, k, i, d) }
   private hardpoint(k: number, dt: number) {
     const g = this.gun(k), G = this.works.signals!; if (g.t > 0) g.t -= dt; const m = this.s.meta.get(k), l = m?.items ?? [], full = l.some((e) => e && hangs(e[0]))
     // That it was filled again it says at once. Racks that fire in turn listen to that: a press that came while it still said empty is for the next one.
@@ -166,7 +168,7 @@ export class Arms {
     const items = m.items!.slice(); items[i] = null; S.worldMeta([[k, { ...m, items }]]); this.gun(k).t = this.works.free ? 5 : 7
     // It says that it is empty a little later, so that racks that wait for each other let go of one for each press.
     this.gun(k).look = 0.5
-    const r = this.rig(k), root = r && S.rigs.root(r), p = this.real(r, this.hung(k, i, d.size)), up = this.way(r, DIR6[Math.min(5, S.world.get(...keyPos(k)) & 7)] as V3), nose = this.way(r, this.noseOf(k)), v = r ? S.rigs.root(r).speedAt(...p) : ([0, 0, 0] as V3)
+    const r = this.rig(k), root = r && S.rigs.root(r), p = this.real(r, this.hung(k, i, d)), up = this.way(r, DIR6[Math.min(5, S.world.get(...keyPos(k)) & 7)] as V3), nose = this.way(r, this.noseOf(k)), v = r ? S.rigs.root(r).speedAt(...p) : ([0, 0, 0] as V3)
     const go = d.drive === 'r' ? add(mul(nose, 14), mul(up, 1.5)) : d.drive === 'p' ? add(mul(nose, 6), mul(up, 1.5)) : d.fill === 'g' ? add(mul(nose, -4), mul(up, 5)) : mul(up, 1.5)
     const q = this.rounds.launch(e[0], add(p, mul(up, 0.35)), add(v, go), { by: who, name: this.names(k, who), from: root, nose, led: who?.pid ?? 0, prey: this.prey(d, who, p, nose, root) }); if (q) { q.t = -0.6; /* it has to get clear of what it hangs on */ if (d.drive === 'n' && (d.fill === 'g' || d.fill === 'k')) { q.d = { ...d, fuse: 't', at: 0.3 }; q.t = 0 } }
     S.all({ t: 'let', x: p[0], y: p[1], z: p[2], d: d.drive, s: d.size, dir: nose.map((n) => Math.round(n * 100) / 100) })
@@ -177,8 +179,8 @@ export class Arms {
   private bomb(k: number, i: number, who: Player | null) {
     const S = this.s, m = S.meta.get(k)!, id = m.items![i]![0], n = readNuke(id), N = this.works.nukes; if (!n || !N) return
     const { armed, ...cfg } = m.cfg ?? {}, items = m.items!.slice(); items[i] = null; this.last.delete(k); S.worldMeta([[k, { ...m, items, cfg }]]); const g = this.gun(k); g.t = 5; g.look = 0.5
-    const r = this.rig(k), root = r && S.rigs.root(r), p = this.real(r, this.hung(k, 0, 2)), up = this.way(r, DIR6[Math.min(5, S.world.get(...keyPos(k)) & 7)] as V3), v = r ? S.rigs.root(r).speedAt(...p) : ([0, 0, 0] as V3)
-    N.launch(id, add(p, mul(up, 0.8)), add(v, mul(up, 2)), { armed: !!armed, by: this.names(k, who), pid: who?.pid ?? 0, from: root })
+    const r = this.rig(k), root = r && S.rigs.root(r), own = DIR6[Math.min(5, S.world.get(...keyPos(k)) & 7)] as V3, off = nukeSpot(nukeLooks(n.kind).r), c = keyPos(k), p = this.real(r, add([c[0] + 0.5, c[1] + 0.5, c[2] + 0.5], mul(own, off))), up = this.way(r, own), v = r ? S.rigs.root(r).speedAt(...p) : ([0, 0, 0] as V3)
+    N.launch(id, add(p, mul(up, Math.max(0.05, 0.65 - off))), add(v, mul(up, 2)), { armed: !!armed, by: this.names(k, who), pid: who?.pid ?? 0, from: root })
     S.all({ t: 'let', x: p[0], y: p[1], z: p[2], d: 'n', s: 2, dir: [0, -1, 0] }); if (root) this.harm.kick(root, mul(up, -1500), p, 1.2)
   }
 
@@ -317,8 +319,13 @@ export class Arms {
 }
 /** The input of a hardpoint that lets go of everything. */
 export const ALL = 0.125
-/** Where shells hang below a hardpoint: to the side and away from it. */
-export const spotOf = (i: number, size: number): [number, number] => (size === 2 ? [0, 0.32] : size === 1 ? [i ? 0.26 : -0.26, 0.2] : [[-0.32, 0.12], [0.32, 0.12], [-0.12, 0.3], [0.12, 0.3]][i] as [number, number])
+/** The underside of a hardpoint, counted from the middle of its block. */
+const UNDER = -3 / 16
+/** Where the middle of a shell hangs below a hardpoint, to the side and away from it, so that it touches what holds it. `r` is how thick it is, in sixteenths. A heavy one hangs right below, two medium ones under a bar, and light ones in pairs on both sides of a rail. */
+export const spotOf = (i: number, size: number, r: number): [number, number] => { const q = r / 16; return size === 2 ? [0, UNDER + q - 0.02] : size === 1 ? [(i ? 1 : -1) * Math.max(0.26, q + 0.01), UNDER + 1.4 / 16 + q - 0.02] : [(i & 1 ? 1 : -1) * (q + 0.07), UNDER + 0.03 + q + (i > 1 ? q * 2 + 0.09 : 0)] }
+/** The same for a nuclear bomb, which hangs from a beam. */
+export const NUKE_BEAM = 1.6
+export const nukeSpot = (r: number) => UNDER + (NUKE_BEAM + r) / 16 - 0.03
 export function noseAt(S: Session, works: Works, k: number): V3 {
   const p = keyPos(k), r = inYard(p[0]) ? S.rigs.at(p[0], p[2]) : null, c = S.meta.get(k)?.cfg?.nose, up = DIR6[Math.min(5, S.world.get(...p) & 7)] as V3, n = Number(c); if (c !== undefined && c !== '' && DIR6[n]) return [...DIR6[n]] as V3
   if (r) {
@@ -329,7 +336,7 @@ export function noseAt(S: Session, works: Works, k: number): V3 {
   return up[1] ? [0, 0, -1] : [0, 1, 0]
 }
 /** The middle of the place where shell `i` hangs, in the grid of its hardpoint. */
-export function hungAt(S: Session, works: Works, k: number, i: number, size: number): V3 {
-  const p = keyPos(k), up = DIR6[Math.min(5, S.world.get(...p) & 7)] as V3, side = cross(noseAt(S, works, k), up), q = spotOf(i, size)
+export function hungAt(S: Session, works: Works, k: number, i: number, d: Shell): V3 {
+  const p = keyPos(k), up = DIR6[Math.min(5, S.world.get(...p) & 7)] as V3, side = cross(noseAt(S, works, k), up), q = spotOf(i, d.size, looksOf(d).r)
   return [0, 1, 2].map((a) => p[a] + 0.5 + side[a] * q[0] + up[a] * q[1]) as V3
 }

@@ -6,6 +6,8 @@ import { carve, columns, seaAt, topOf, type Boom } from '../../src/weapons/crate
 import { decodeWorld, encodeWorld, noExtras } from '../../src/net/codec'
 import { BatchBuilder, posKey } from '../../src/engine/world'
 import { uranium, hot } from '../../src/engine/gen/lodes'
+import { NUKE_BEAM, nukeSpot, spotOf } from '../../src/weapons/arms'
+import { nukeLooks } from '../../src/weapons/nukelook'
 import { nukeRule } from '../../src/weapons/nukes'
 import { paceOf } from '../../src/works/shop'
 import { shop as kit } from './rigkit'
@@ -24,6 +26,45 @@ describe('nuclear bombs', () => {
     expect(n).toBeGreaterThan(20000); expect(topOf(w, 0, 0).y).toBeLessThan(Math.max(5, g - b.deep * 0.8)); expect(topOf(w, Math.round(b.crater * 0.8), 0).y).toBeLessThan(g)
     let rim = 0; for (let a = 0; a < 40; a++) rim = Math.max(rim, topOf(w, Math.round(Math.cos(a) * b.crater * 1.15), Math.round(Math.sin(a) * b.crater * 1.15)).y); expect(rim).toBeGreaterThan(g + 1)
     expect(topOf(w, Math.ceil(b.reach) + 34, 0).y).toBe(g)
+  })
+})
+/** Land of any shape, with water up to 62 where it lies lower. */
+const SEA = 62, shaped = (h: (x: number, z: number) => number) => {
+  const w = new World(); w.setup({ type: 'flat', scale: 1, size: 0, seed: 1 } as WorldDef)
+  w.source = (cx, cz) => { const c = Array.from({ length: WY / 32 }, () => new Uint16Array(32768)); for (let i = 0; i < 1024; i++) { const t = Math.round(h(cx * 32 + (i & 31), cz * 32 + (i >> 5))); for (let y = 0; y <= Math.max(t, SEA); y++) c[y >> 5][((y & 31) << 10) | i] = y > t ? B.water : y === t ? B.grass : y > t - 4 ? B.dirt : B.stone } return c }
+  for (let x = -6; x < 6; x++) for (let z = -6; z < 6; z++) w.install(x, z, w.source(x, z).slice()); return w
+}
+const LANDS = { cliff: (x: number) => (x < 6 ? 100 : 66), hill: (x: number, z: number) => 66 + 48 * Math.exp(-((x + 38) ** 2 + z * z) / 900), slope: (x: number) => 95 - x * 0.45 }
+describe('the crater follows the land', () => {
+  for (const [name, h] of Object.entries(LANDS)) it('on a ' + name + ', without walls or anything that floats', () => {
+    const w = shaped(h), b = boom(w, 'f'); blow(w, b); const top = (x: number, z: number) => topOf(w, x, z).y; let sheer = 0, dug = 0, high = 0
+    for (let x = -40; x <= 40; x++) for (let z = -40; z <= 40; z++) {
+      const y = top(x, z), was = Math.round(h(x, z)); let q = y; while (q > 0 && w.get(x, q, z)) q--; if (q > 0) throw new Error(`something floats at ${x}, ${y}, ${z}`)
+      if (Math.hypot(x, z) > 34) continue; if (y < was - 1) dug++; high = Math.max(high, Math.abs(y - top(x + 1, z)), Math.abs(y - top(x, z + 1))); if (Math.abs(y - top(x + 1, z)) > 9) sheer++
+    }
+    expect(dug).toBeGreaterThan(1800); expect(sheer).toBeLessThan(name === 'cliff' ? 45 : 1); expect(high).toBeLessThan(name === 'cliff' ? 35 : 10)
+  })
+  it('digs into the low side of a cliff too, and higher up on the high side', () => { const w = shaped(LANDS.cliff); blow(w, boom(w, 'f')); expect(topOf(w, 18, 0).y).toBeLessThan(62); expect(topOf(w, -30, 0).y).toBeGreaterThan(topOf(w, 0, 0).y + 8); expect(topOf(w, -30, 0).y).toBeLessThan(99) })
+  it('water runs in from the sea and from rivers, and nowhere stands like a wall', () => {
+    const lands: [string, (x: number, z: number) => number][] = [['shore', (x) => Math.max(44, Math.min(75, 66 - x * 0.35))], ['river', (x, z) => (Math.abs(x - 26 + Math.sin(z / 14) * 5) < 6 ? 56 : 66)], ['sea', () => 48]]
+    for (const [name, h] of lands) {
+      const w = shaped(h), b = boom(w, 'f'); expect(b.sea, name).toBe(SEA); blow(w, b); for (let x = -60; x < 60; x++) for (let z = -60; z < 60; z++) for (let y = 30; y <= SEA; y++) if (w.get(x, y, z) === B.water) for (const [i, k] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!w.get(x + i, y, z + k)) throw new Error(`${name}: water stands beside air at ${x}, ${y}, ${z}`)
+      expect(topOf(w, 0, 0, true)).toEqual({ y: SEA, wet: true }); expect(topOf(w, 0, 0).y).toBeLessThan(h(0, 0) - 4)
+    }
+    const w = shaped(() => 80); expect(boom(w, 'f').sea).toBe(0)
+  })
+  it('who builds behind a hill is better off', () => {
+    const w = shaped((x) => 66 + 34 * Math.exp(-((x - 58) ** 2) / 50)), b = boom(w, 'f'), left = (x: number) => { let n = 0; for (let i = 0; i < 36; i++) n += +(w.get(x + (i % 6), 68 + Math.floor(i / 6), 0) === B.oak_planks); return n }
+    for (const x of [74, -80]) put(w, Array.from({ length: 36 }, (_, i): [number, number, number, number] => [x + (i % 6), 68 + Math.floor(i / 6), 0, B.oak_planks])); blow(w, b); expect(left(74)).toBeGreaterThan(left(-80) + 8)
+  })
+})
+describe('hanging on a hardpoint', () => {
+  it('nothing floats: every shell and bomb touches what holds it, and none is inside another', () => {
+    const under = -3 / 16; for (const size of [0, 1, 2]) for (const r of [2.1 * 0.86, 2.1, 3.9 * 0.86, 3.9, 7]) {
+      if ((size === 0) !== (r < 3) || (size === 2) !== (r > 6)) continue; const q = r / 16, l = [0, 1, 2, 3].slice(0, [4, 2, 1][size]).map((i) => spotOf(i, size, r)); for (const [x, y] of l) if (size === 0) expect(Math.abs(x) - q).toBeLessThan(1.5 / 16); else expect(y - q - under).toBeLessThan(size ? 1.5 / 16 : 0)
+      for (const [i, a] of l.entries()) for (const c of l.slice(i + 1)) expect(Math.hypot(a[0] - c[0], a[1] - c[1])).toBeGreaterThan(q * 2)
+    }
+    for (const k of NUKE_KINDS) { const L = nukeLooks(k); expect(nukeSpot(L.r) - L.r / 16 - under).toBeLessThan(NUKE_BEAM / 16); expect(nukeSpot(L.r) - L.r / 16).toBeGreaterThan(under) }
   })
 })
 const near = (w: World) => { for (let x = -5; x < 5; x++) for (let z = -2; z < 2; z++) w.install(x, z, w.source!(x, z).slice()) }

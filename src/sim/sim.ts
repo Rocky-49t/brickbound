@@ -156,7 +156,8 @@ export class Sim {
     const flow = this.rules.flow !== false, phys = this.physics
     forBatch(b, (x, y, z, s) => {
       if (n < 100 && defOf(s).key === 'sponge') this.soak(x, y, z)
-      if (flow && (n < 4000 || FLUID[s])) this.fluids.touch(x, y, z)
+      // After a very large change only water and what lies open next to it is looked at.
+      if (flow && (n < 4000 || FLUID[s] || (!s && (FLUID[w.get(x + 1, y, z)] || FLUID[w.get(x - 1, y, z)] || FLUID[w.get(x, y, z + 1)] || FLUID[w.get(x, y, z - 1)] || FLUID[w.get(x, y + 1, z)])))) this.fluids.touch(x, y, z)
       if (n < 4000 || s === B.fire) this.blaze.touch(x, y, z, s)
       if (!phys || n > 4000) return
       if (FALLS.has(s >> 6)) this.falls.add(posKey(x, y, z))
